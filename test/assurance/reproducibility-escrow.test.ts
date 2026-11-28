@@ -474,16 +474,35 @@ describe('the escrow proof is wired and cannot drift', () => {
     ]);
   });
 
-  it('bounds check-node honestly and splits browser suites so downstream jobs are not starved', () => {
+  it('parallelises static, hermetic, coverage and browser lanes so downstream jobs are not starved', () => {
     const ci = parseWorkflow('.github/workflows/ci.yml');
     const jobs = new Map(ci.jobs);
+    const staticChecks = jobs.get('static-checks');
+    const testHermetic = jobs.get('test-hermetic');
+    const testCoverage = jobs.get('test-coverage');
     const checkNode = jobs.get('check-node');
+    const browserStorybook = jobs.get('browser-storybook');
+    const browserWeb = jobs.get('browser-web');
+    const browserStudio = jobs.get('browser-studio');
     const checkBrowser = jobs.get('check-browser');
+    expect(staticChecks).toBeDefined();
+    expect(testHermetic).toBeDefined();
+    expect(testCoverage).toBeDefined();
     expect(checkNode).toBeDefined();
+    expect(browserStorybook).toBeDefined();
+    expect(browserWeb).toBeDefined();
+    expect(browserStudio).toBeDefined();
     expect(checkBrowser).toBeDefined();
-    expect(checkNode?.['timeout-minutes']).toBeGreaterThanOrEqual(40);
-    expect(checkBrowser?.['timeout-minutes']).toBeGreaterThanOrEqual(20);
-    expect(checkBrowser?.['needs']).toBe('check-node');
+    expect(staticChecks?.['timeout-minutes']).toBeGreaterThanOrEqual(10);
+    expect(testHermetic?.['timeout-minutes']).toBeGreaterThanOrEqual(10);
+    expect(testCoverage?.['timeout-minutes']).toBeGreaterThanOrEqual(15);
+    expect(testHermetic?.['needs']).toBe('static-checks');
+    expect(testCoverage?.['needs']).toBe('static-checks');
+    expect(checkNode?.['needs']).toEqual(['static-checks', 'test-hermetic', 'test-coverage']);
+    expect(browserStorybook?.['needs']).toBe('check-node');
+    expect(browserWeb?.['needs']).toBe('check-node');
+    expect(browserStudio?.['needs']).toBe('check-node');
+    expect(checkBrowser?.['needs']).toEqual(['browser-storybook', 'browser-web', 'browser-studio']);
   });
 
   it('states the true published package count rather than stale four-package prose', () => {

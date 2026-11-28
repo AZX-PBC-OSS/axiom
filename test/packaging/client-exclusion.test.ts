@@ -264,17 +264,19 @@ describe('the storybook review surface', () => {
     expect(hits, 'compiler or metaschema markers in storybook-static/assets').toEqual([]);
   });
 
-  it('hard-enforces the storybook asset check in check-browser right after storybook:build', () => {
+  it('hard-enforces the storybook asset check in browser-storybook right after storybook:build', () => {
     const ci = readWorkflow('.github/workflows/ci.yml');
+    const browserStorybook = jobNamed(ci, 'browser-storybook');
     const checkBrowser = jobNamed(ci, 'check-browser');
-    const buildStep = checkBrowser.steps.find((step) => step.run === 'pnpm storybook:build');
-    const checkStep = checkBrowser.steps.find(
+    const buildStep = browserStorybook.steps.find((step) => step.run === 'pnpm storybook:build');
+    const checkStep = browserStorybook.steps.find(
       (step) =>
         step.run ===
         'AXIOM_REQUIRE_STORYBOOK_ASSETS=1 pnpm exec vitest run test/packaging/client-exclusion.test.ts',
     );
-    expect(buildStep, 'check-browser must build storybook').toBeDefined();
-    expect(checkStep, 'check-browser must enforce storybook asset exclusion').toBeDefined();
+    expect(buildStep, 'browser-storybook must build storybook').toBeDefined();
+    expect(checkStep, 'browser-storybook must enforce storybook asset exclusion').toBeDefined();
     expect(checkStep?.index).toBe((buildStep?.index ?? -1) + 1);
+    expect(checkBrowser.needs).toContain('browser-storybook');
   });
 });

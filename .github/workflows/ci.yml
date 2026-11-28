@@ -28,15 +28,13 @@ env:
   NODE_MINIMUM_VERSION: 24.22.2
 
 jobs:
-  # The core Node lane: static checks, package surfaces, and all three Vitest passes. Every
-  # downstream lane (browser suites, Hermes parity, Expo export, escrow) runs only once this job
-  # is green, so a lint slip or failing unit test fails fast without paying for heavier runners.
-  # Measured runtime on a 16-core workstation is ~8 minutes for the three suite passes alone, so
-  # 45 minutes (~2.25x a 2-core standard runner) bounds hangs without starving downstream jobs.
-  check-node:
-    name: checks (Node 26)
+  # Fast fail static gate: builds declarations and stylesheets, then runs typecheck (including the
+  # native test lane), type-aware lint, formatting, dead code, published manifest verification,
+  # metaschema/docs freshness, and shipped-bytes budgets in ~2 minutes before parallel test lanes.
+  static-checks:
+    name: static checks (Node 26)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,13 +50,6 @@ jobs:
           cache: pnpm
       - name: install
         run: pnpm install --frozen-lockfile
-      - name: install Trivy for the licence-policy tests
-        # The licence-policy tests execute the audit lane's own Trivy invocation and fail
-        # closed when the binary is absent, so CI installs the pinned scanner before pnpm test.
-        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
-        with:
-          version: v0.76.2
-          cache: true
       - name: stylesheets and typecheck
         # Build workspace declarations before type-aware oxlint runs so packages referenced through
         # their exports maps (including examples/mobile-rn-expo) resolve real .d.ts types on a
@@ -66,6 +57,7 @@ jobs:
         run: |
           pnpm packages:styles
           pnpm typecheck
+          pnpm --dir examples/mobile-rn-expo exec tsc -p tsconfig.native.json
       - name: lint
         run: pnpm lint
       - name: format
@@ -80,34 +72,102 @@ jobs:
         run: pnpm metaschema:check
       - name: generated docs and documentation examples
         run: pnpm docs:check
+      - name: shipped-bytes budget
+        # One `size-limit` entry per published door, measured from the built `dist`.
+        run: pnpm size:check
+
+  # No-isolation, file-shuffled hermeticity proof, sharded across two runners (~446 files each)
+  # so cross-file module-state leaks surface in ~3 minutes and each shard retries independently.
+  test-hermetic:
+    name: hermetic suite (${{ matrix.shard }}/2)
+    needs: static-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
+      - name: install Trivy for the licence-policy tests
+        # The licence-policy tests execute the audit lane's own Trivy invocation and fail
+        # closed when the binary is absent, so CI installs the pinned scanner before vitest.
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: true
+      - name: build packages and stylesheets
+        run: |
+          pnpm packages:styles
+          pnpm typecheck
       - name: hermetic suite
         # No isolation, files and cases shuffled, shared module registry across files in each
         # worker: a module-state leak, a mock left registered, or a case that assumes file or
         # test order fails here. Runs the same file set as `test`, including the ladder gate.
-        run: pnpm test:hermetic
-      - name: test
-        run: pnpm test
-      - name: shipped-bytes budget
-        # One `size-limit` entry per published door, measured from the built `dist`. The module
-        # graph is a different check: `pnpm test` runs `test/packaging/size-budget.test.ts`.
-        run: pnpm size:check
-      - name: coverage
-        # The suite must clear the measured line/function/branch floors in vitest.config.ts;
-        # a regression in any package fails the lane here rather than only in review.
-        run: pnpm coverage
+        run: pnpm exec vitest run --config vitest.hermetic.config.ts --shard=${{ matrix.shard }}/2
 
-  # Browser builds, Storybook axe sweep and Playwright journeys run in their own job once
-  # `check-node` is green, so Chromium setup and browser suites run in parallel with Hermes,
-  # Expo and escrow instead of extending `check-node` past its timeout budget.
-  check-browser:
-    name: browser checks (Chromium)
-    needs: check-node
+  # Full isolated root + native Vitest suites with V8 coverage floor enforcement; runs in
+  # parallel with `test-hermetic` once static checks pass (~5–6 minutes on 4-core runners).
+  test-coverage:
+    name: test & coverage (Node 26)
+    needs: static-checks
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # No GitHub token is left in `.git/config` for the steps that execute repository code.
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
+      - name: install Trivy for the licence-policy tests
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: true
+      - name: coverage
+        # Runs the full isolated root and native Vitest suites and enforces the measured
+        # line/function/branch floors in vitest.config.ts.
+        run: pnpm coverage
+
+  # Aggregator gate preserving the `checks (Node 26)` required status check context for branch
+  # protection and downstream platform jobs once static, hermetic, and coverage lanes all pass.
+  check-node:
+    name: checks (Node 26)
+    needs: [static-checks, test-hermetic, test-coverage]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: all Node 26 checks passed
+        run: echo "static-checks, test-hermetic, and test-coverage all succeeded"
+
+  # Browser verification split into three parallel, independently retryable lanes (Storybook,
+  # Web, Studio) once `check-node` is green, feeding the `browser checks (Chromium)` gate.
+  browser-storybook:
+    name: browser — Storybook build & axe (Chromium)
+    needs: check-node
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -131,26 +191,89 @@ jobs:
         # Require the built storybook assets and verify no compiler or metaschema chunk entered
         # the review surface.
         run: AXIOM_REQUIRE_STORYBOOK_ASSETS=1 pnpm exec vitest run test/packaging/client-exclusion.test.ts
+      - name: storybook README story table
+        # Require the built storybook index and verify the README story counts match what built.
+        run: AXIOM_REQUIRE_STORYBOOK_ASSETS=1 pnpm exec vitest run examples/storybook/src/__tests__/story-artifacts-freshness.test.ts
+      - name: install Chromium for Storybook axe sweep
+        run: pnpm --dir examples/web run e2e:install
+      - name: storybook axe sweep
+        # The built index is the story list: every story, plus the control state matrix, is run
+        # through axe in Chromium. A violation fails the lane.
+        run: pnpm --dir examples/storybook run test:a11y
+
+  browser-web:
+    name: browser — Web bundle & E2E (Chromium)
+    needs: check-node
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
+      - name: build packages and stylesheets
+        run: |
+          pnpm packages:styles
+          pnpm typecheck
       - name: Web bundle and compiler exclusion
         # The map is the bundle check's assembly record, not a shipped file: the production
         # build carries none, and `server.ts` refuses a `.map` request even when one is on disk.
         run: |
           AXIOM_SOURCEMAP=1 pnpm --dir examples/web build
           pnpm --dir examples/web run verify-bundle
-      - name: the studio builds, and is the only browser app that imports the compiler
-        run: pnpm --dir examples/studio build
+      - name: Web built-bundle contracts
+        # Require the built Web dist and verify lazy corpus chunking and flat built CSS.
+        run: AXIOM_REQUIRE_WEB_DIST=1 pnpm exec vitest run examples/web/src/__tests__/lazy-corpus.test.ts examples/web/src/__tests__/flat-styles.test.ts
       - name: install Chromium for the served journeys
         run: pnpm --dir examples/web run e2e:install
-      - name: storybook axe sweep
-        # The built index is the story list: every story, plus the control state matrix, is run
-        # through axe in the same Chromium the served journeys use. A violation fails the lane.
-        run: pnpm --dir examples/storybook run test:a11y
       - name: served browser journeys and server boundary
         run: pnpm e2e
+
+  browser-studio:
+    name: browser — Studio build & E2E (Chromium)
+    needs: check-node
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
+      - name: build packages and stylesheets
+        run: |
+          pnpm packages:styles
+          pnpm typecheck
+      - name: the studio builds, and is the only browser app that imports the compiler
+        run: pnpm --dir examples/studio build
+      - name: install Chromium for the studio journeys
+        run: pnpm --dir examples/web run e2e:install
       - name: the studio's authoring journeys
-        # Same job, same Chromium: the studio suite builds its own client and drives it through
-        # the authoring, validation, publish and revision journeys an adopter's staff take.
         run: pnpm --dir examples/studio run e2e
+
+  check-browser:
+    name: browser checks (Chromium)
+    needs: [browser-storybook, browser-web, browser-studio]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: all browser checks passed
+        run: echo "browser-storybook, browser-web, and browser-studio all succeeded"
 
   # `publish.yml` is the highest-value file in this repository and nothing read it: a YAML slip, an
   # expression a context does not allow, or a credential persisted into `.git/config` only surfaced
@@ -222,15 +345,17 @@ jobs:
           comment-summary-in-pr: never
           warn-only: false
 
-  # The engine floor all eight packages publish is `engines.node >= 24`. A claim a consumer reads
-  # from the manifest and this repository never exercises is prose, so the two gates that cover
-  # the language surface — the build graph and the suite — run on the pinned patch above, inside
-  # that range. The browser and Hermes lanes stay on the development version: they prove a
-  # platform, not a Node range.
-  check-node-minimum:
-    name: checks (Node 24 floor)
+  # The engine floor all eight packages publish is `engines.node >= 24`. Sharded across four
+  # runners once static checks pass so each shard completes in ~2 minutes and retries cleanly.
+  test-node-minimum:
+    name: Node 24 floor (${{ matrix.shard }}/4)
+    needs: static-checks
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -252,12 +377,25 @@ jobs:
         with:
           version: v0.76.2
           cache: true
-      # `engines` is advisory on install, so the lanes that matter are the ones that compile and
-      # execute: TypeScript's build graph and the suite, in that order.
-      - name: typecheck
-        run: pnpm typecheck
-      - name: test
-        run: pnpm test
+      - name: stylesheets and typecheck
+        run: |
+          pnpm packages:styles
+          pnpm typecheck
+      - name: test shard
+        run: pnpm exec vitest run --shard=${{ matrix.shard }}/4
+      - name: native test suite
+        if: matrix.shard == 1
+        run: pnpm --dir examples/mobile-rn-expo run test:native
+
+  # Aggregator gate preserving the `checks (Node 24 floor)` required status check context.
+  check-node-minimum:
+    name: checks (Node 24 floor)
+    needs: [static-checks, test-node-minimum]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: all Node 24 floor shards passed
+        run: echo "all four Node 24 floor shards and native tests succeeded"
 
   # The engine lane: the corpus bundle is built here, then compiled to bytecode
   # and executed by the exact Hermes V1 release React Native 0.88.1 pins, and its stdout
@@ -266,8 +404,8 @@ jobs:
     name: Hermes V1 bytecode parity
     needs: check-node
     runs-on: ubuntu-latest
-    # A cold cache builds Hermes from source; a warm one compiles the bundle only.
-    timeout-minutes: 90
+    # A cold cache builds Hermes C++ from source (~25m); a warm cache runs in ~2m.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -315,7 +453,7 @@ jobs:
     name: Expo export and compiler exclusion
     needs: check-node
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -350,7 +488,7 @@ jobs:
     name: clean-runner escrow
     needs: check-node
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

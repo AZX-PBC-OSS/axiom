@@ -340,11 +340,13 @@ describe('packed package', () => {
       ].join('\n'),
       'utf8',
     );
-    // `--offline` keeps the smoke test to the store the workspace install populated:
-    // an unpublished package must not need the registry to prove its layout works.
+    // `--prefer-offline` reuses every tarball the workspace install already placed in the local
+    // pnpm store while still permitting metadata resolution when a clean runner ran
+    // `pnpm install --frozen-lockfile` (which populates tarballs without registry `*.jsonl`
+    // metadata). The packed `@azx-pbc/axiom-*` packages are pinned by `file:` tarballs above.
     expectSucceeded(
       'installing the packed packages',
-      run('pnpm', ['install', '--offline', '--ignore-scripts'], app),
+      run('pnpm', ['install', '--prefer-offline', '--ignore-scripts', '--no-frozen-lockfile'], app),
     );
 
     const manifest = await readPackedManifest(app);

@@ -75,7 +75,12 @@ function sheets(): readonly { readonly file: string; readonly css: string }[] {
     file: relative,
     css: readFileSync(path.join(ROOT, relative), 'utf8'),
   }));
-  if (!existsSync(DIST)) return files;
+  if (!existsSync(DIST)) {
+    if (process.env['AXIOM_REQUIRE_WEB_DIST'] === '1') {
+      throw new Error('examples/web/dist/assets must exist when AXIOM_REQUIRE_WEB_DIST=1');
+    }
+    return files;
+  }
   const built = readdirSync(DIST)
     .filter((name) => name.endsWith('.css'))
     .map((name) => ({

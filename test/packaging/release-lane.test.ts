@@ -636,7 +636,8 @@ describe('the published Node floor is tested, not asserted in prose', () => {
     const floor = /^>=([0-9.]+)$/.exec(manifestOf('runtime').engines?.node ?? '')?.[1];
     const lane = ciEnv['NODE_MINIMUM_VERSION'];
 
-    const floorJob = jobNamed(ci, 'check-node-minimum');
+    const floorJob = jobNamed(ci, 'test-node-minimum');
+    const floorGate = jobNamed(ci, 'check-node-minimum');
 
     expect(floor).toBe('24');
     expect(typeof lane).toBe('string');
@@ -644,8 +645,14 @@ describe('the published Node floor is tested, not asserted in prose', () => {
     const setupNode = floorJob.steps.find((step) => step.uses?.startsWith('actions/setup-node@'));
     expect(setupNode?.with['node-version']).toBe('${{ env.NODE_MINIMUM_VERSION }}');
     expect(floorJob.steps.some((step) => step.run === 'pnpm install --frozen-lockfile')).toBe(true);
-    expect(floorJob.steps.some((step) => step.run === 'pnpm typecheck')).toBe(true);
-    expect(floorJob.steps.some((step) => step.run === 'pnpm test')).toBe(true);
+    expect(floorJob.steps.some((step) => step.run?.includes('pnpm typecheck'))).toBe(true);
+    expect(floorJob.steps.some((step) => step.run?.includes('vitest run --shard='))).toBe(true);
+    expect(
+      floorJob.steps.some(
+        (step) => step.run === 'pnpm --dir examples/mobile-rn-expo run test:native',
+      ),
+    ).toBe(true);
+    expect(floorGate.needs).toEqual(['static-checks', 'test-node-minimum']);
   });
 });
 

@@ -29,33 +29,57 @@ interface TemporalApi {
   };
 }
 
-declare const Temporal: TemporalApi;
+declare const Temporal: TemporalApi | undefined;
+
+/** Node 26 ships `Temporal` unflagged; Node 24 does not. */
+const TEMPORAL: TemporalApi | undefined = typeof Temporal === 'undefined' ? undefined : Temporal;
+const NODE_MAJOR = Number(process.versions.node.split('.')[0]);
 
 /** Years 0001 through 9999, the range the canonical `YYYY-...` spelling can carry. */
 const FIRST = instantToEpochMilliseconds('0001-01-01T00:00:00.000Z');
 const LAST = instantToEpochMilliseconds('9999-12-31T23:59:59.999Z');
 
 describe('minutes_between against Node 26 Temporal.Instant', () => {
+  it('verifies the Temporal oracle is present on Node 26+', () => {
+    if (NODE_MAJOR >= 26) {
+      expect(TEMPORAL).toBeDefined();
+    } else {
+      expect(NODE_MAJOR).toBeGreaterThanOrEqual(24);
+    }
+  });
+
   it('agrees on 2,000 random instant pairs with zero divergences', () => {
     fc.assert(
       fc.property(
         fc.integer({ min: FIRST, max: LAST }),
         fc.integer({ min: FIRST, max: LAST }),
         (fromMilliseconds, toMilliseconds) => {
-          const from = Temporal.Instant.fromEpochMilliseconds(fromMilliseconds).toString({
-            fractionalSecondDigits: 3,
-          });
-          const to = Temporal.Instant.fromEpochMilliseconds(toMilliseconds).toString({
-            fractionalSecondDigits: 3,
-          });
+          const from =
+            TEMPORAL !== undefined
+              ? TEMPORAL.Instant.fromEpochMilliseconds(fromMilliseconds).toString({
+                  fractionalSecondDigits: 3,
+                })
+              : new Date(fromMilliseconds).toISOString();
+          const to =
+            TEMPORAL !== undefined
+              ? TEMPORAL.Instant.fromEpochMilliseconds(toMilliseconds).toString({
+                  fractionalSecondDigits: 3,
+                })
+              : new Date(toMilliseconds).toISOString();
           // signed whole minutes, truncated toward zero — Temporal's
           // default `until` rounding is the same truncation.
-          const expected = Temporal.Instant.fromEpochMilliseconds(fromMilliseconds).until(
-            Temporal.Instant.fromEpochMilliseconds(toMilliseconds),
-            {
-              largestUnit: 'minutes',
-            },
-          ).minutes;
+          const truncated = Math.trunc((toMilliseconds - fromMilliseconds) / 60_000);
+          const expected =
+            TEMPORAL !== undefined
+              ? TEMPORAL.Instant.fromEpochMilliseconds(fromMilliseconds).until(
+                  TEMPORAL.Instant.fromEpochMilliseconds(toMilliseconds),
+                  {
+                    largestUnit: 'minutes',
+                  },
+                ).minutes
+              : truncated === 0
+                ? 0
+                : truncated;
           expect(minutesBetweenInstants(from, to)).toBe(expected);
         },
       ),
@@ -84,15 +108,23 @@ describe('instant boundaries', () => {
   }
 
   // The property above anchors only a *difference*, so an absolute offset error common to
-  // both operands would pass it. These are the absolute values, checked against Temporal.
+  // both operands would pass it. These are the absolute values, checked against exact epoch ms
+  // and cross-checked against Temporal on Node 26+.
   it.each([
-    '0000-01-01T00:00:00.000Z',
-    '1970-01-01T00:00:00.000Z',
-    '2026-11-20T14:05:00.000Z',
-    '9999-12-31T23:59:59.999Z',
-  ])('converts %s to the epoch millisecond Temporal reports', (text: string) => {
-    expect(instantToEpochMilliseconds(text)).toBe(Temporal.Instant.from(text).epochMilliseconds);
-  });
+    ['0000-01-01T00:00:00.000Z', -62_167_219_200_000],
+    ['1970-01-01T00:00:00.000Z', 0],
+    ['2026-11-20T14:05:00.000Z', 1_795_183_500_000],
+    ['9999-12-31T23:59:59.999Z', 253_402_300_799_999],
+  ] as const)(
+    'converts %s to the epoch millisecond Temporal reports',
+    (text: string, expectedMs: number) => {
+      const actual = instantToEpochMilliseconds(text);
+      expect(actual).toBe(expectedMs);
+      if (TEMPORAL !== undefined) {
+        expect(actual).toBe(TEMPORAL.Instant.from(text).epochMilliseconds);
+      }
+    },
+  );
 
   it('refuses a civil date the clock fields cannot rescue', () => {
     // `2026-02-30` matches the pattern; only the calendar check inside `parseInstant`
@@ -115,11 +147,14 @@ describe('instant boundaries', () => {
   });
 
   it('spans the whole four-digit range, with no fractional or negative-zero minute', () => {
-    const first = Temporal.Instant.from('0000-01-01T00:00:00.000Z');
-    const last = Temporal.Instant.from('9999-12-31T23:59:59.999Z');
     const span = minutesBetweenInstants('0000-01-01T00:00:00.000Z', '9999-12-31T23:59:59.999Z');
     expect(Number.isSafeInteger(span)).toBe(true);
-    expect(span).toBe(first.until(last, { largestUnit: 'minutes' }).minutes);
+    expect(span).toBe(5_259_491_999);
+    if (TEMPORAL !== undefined) {
+      const first = TEMPORAL.Instant.from('0000-01-01T00:00:00.000Z');
+      const last = TEMPORAL.Instant.from('9999-12-31T23:59:59.999Z');
+      expect(span).toBe(first.until(last, { largestUnit: 'minutes' }).minutes);
+    }
     // A sub-minute step backwards truncates to `-0`, which canonical JSON cannot spell; the
     // engine returns the positive zero that hashes.
     const backwards = minutesBetweenInstants(

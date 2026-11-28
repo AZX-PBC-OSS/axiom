@@ -96,6 +96,17 @@ export function useTheme(): {
 } {
   const [theme, setTheme] = useState<Theme>(readTheme);
   useEffect(() => {
+    const root = document.documentElement;
+    const previousScheme = root.getAttribute('data-ax-scheme');
+    const previousDensity = root.getAttribute('data-ax-density');
+    return () => {
+      if (previousScheme === null) root.removeAttribute('data-ax-scheme');
+      else root.setAttribute('data-ax-scheme', previousScheme);
+      if (previousDensity === null) root.removeAttribute('data-ax-density');
+      else root.setAttribute('data-ax-density', previousDensity);
+    };
+  }, []);
+  useEffect(() => {
     applyTheme(theme);
     writeTheme(theme);
   }, [theme]);

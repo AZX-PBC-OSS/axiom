@@ -312,21 +312,24 @@ describe('malformed commands', () => {
     const store = measureStore();
     const before = store.getState();
 
-    // A stored draft is JSON text; `JSON.parse` admits this depth, so the store must refuse it
-    // rather than overflow its own recursive read.
-    const stored: unknown = JSON.parse(JSON.stringify(deepMember(5_000)));
-    const command: unknown = { kind: 'addRowMember', arrayFieldId: 'f_measure', member: stored };
+    // A stored draft is JSON text; depth 500 is >30x past `MAX_MEMBER_NESTING` (16) while
+    // staying inside Node 24 V8's recursive `JSON.stringify` stack limit, and depth 5,000 in
+    // memory proves the command reader itself never overflows its own recursion stack.
+    const stored: unknown = JSON.parse(JSON.stringify(deepMember(500)));
+    for (const member of [stored, deepMember(5_000)]) {
+      const command: unknown = { kind: 'addRowMember', arrayFieldId: 'f_measure', member };
 
-    const parsed = parseCommand(command);
-    expect(parsed.ok ? 'parsed' : parsed.refusal.code).toBe('MALFORMED_COMMAND');
-    expect(parsed.ok ? undefined : parsed.refusal.path).toContain('members');
+      const parsed = parseCommand(command);
+      expect(parsed.ok ? 'parsed' : parsed.refusal.code).toBe('MALFORMED_COMMAND');
+      expect(parsed.ok ? undefined : parsed.refusal.path).toContain('members');
 
-    // The store's own door is total: a host that hands the same value straight to `dispatch`
-    // receives a refusal, not a stack overflow.
-    expect(() => store.dispatch(command as unknown as AuthoringCommand)).not.toThrow();
-    const outcome = store.dispatch(command as unknown as AuthoringCommand);
-    expect(outcome.ok ? undefined : outcome.refusal.code).toBe('MALFORMED_COMMAND');
-    expect(store.getState()).toBe(before);
+      // The store's own door is total: a host that hands the same value straight to `dispatch`
+      // receives a refusal, not a stack overflow.
+      expect(() => store.dispatch(command as unknown as AuthoringCommand)).not.toThrow();
+      const outcome = store.dispatch(command as unknown as AuthoringCommand);
+      expect(outcome.ok ? undefined : outcome.refusal.code).toBe('MALFORMED_COMMAND');
+      expect(store.getState()).toBe(before);
+    }
   });
 
   it('accepts a nested member tree within the bound', () => {

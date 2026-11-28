@@ -37,23 +37,41 @@ interface TemporalApi {
   readonly PlainDate: { from(text: string): TemporalPlainDate };
 }
 
-declare const Temporal: TemporalApi;
+declare const Temporal: TemporalApi | undefined;
+
+/** Node 26 ships `Temporal` unflagged; Node 24 does not. */
+const TEMPORAL: TemporalApi | undefined = typeof Temporal === 'undefined' ? undefined : Temporal;
+const NODE_MAJOR = Number(process.versions.node.split('.')[0]);
 
 const repoRoot = path.resolve(import.meta.dirname, '../../../..');
 
-const EPOCH = Temporal.PlainDate.from('1970-01-01');
+const EPOCH = TEMPORAL?.PlainDate.from('1970-01-01');
+
+/** Formats a UTC day offset from 1970-01-01 via JS Date when Temporal is absent (Node 24 floor). */
+function isoDateFromOffset(offset: number): string {
+  return new Date(offset * 86_400_000).toISOString().slice(0, 10);
+}
 
 /** 1900-01-01 through 2200-12-31 as day offsets from the epoch. */
 const FIRST_DAY = daysFromCivil(1900, 1, 1);
 const LAST_DAY = daysFromCivil(2200, 12, 31);
 
 describe('Hinnant PlainDate against Node 26 Temporal.PlainDate', () => {
+  it('verifies the Temporal oracle is present on Node 26+', () => {
+    if (NODE_MAJOR >= 26) {
+      expect(TEMPORAL).toBeDefined();
+    } else {
+      expect(NODE_MAJOR).toBeGreaterThanOrEqual(24);
+    }
+  });
+
   it('agrees on 10,000 dates between 1900 and 2200', () => {
     fc.assert(
       fc.property(fc.integer({ min: FIRST_DAY, max: LAST_DAY }), (offset) => {
         const date = civilFromDays(offset);
-        const temporal = EPOCH.add({ days: offset });
-        expect(formatPlainDate(date)).toBe(temporal.toString());
+        const expected =
+          EPOCH !== undefined ? EPOCH.add({ days: offset }).toString() : isoDateFromOffset(offset);
+        expect(formatPlainDate(date)).toBe(expected);
         expect(daysFromCivil(date.year, date.month, date.day)).toBe(offset);
         expect(parsePlainDate(formatPlainDate(date))).toEqual(date);
       }),
@@ -68,9 +86,11 @@ describe('Hinnant PlainDate against Node 26 Temporal.PlainDate', () => {
         fc.integer({ min: -800, max: 800 }),
         (offset, amount) => {
           const date = civilFromDays(offset);
-          expect(formatPlainDate(addDays(date, amount))).toBe(
-            EPOCH.add({ days: offset }).add({ days: amount }).toString(),
-          );
+          const expected =
+            EPOCH !== undefined
+              ? EPOCH.add({ days: offset }).add({ days: amount }).toString()
+              : isoDateFromOffset(offset + amount);
+          expect(formatPlainDate(addDays(date, amount))).toBe(expected);
         },
       ),
       { numRuns: 10_000 },
@@ -84,9 +104,18 @@ describe('Hinnant PlainDate against Node 26 Temporal.PlainDate', () => {
         fc.integer({ min: -120, max: 120 }),
         (offset, amount) => {
           const date = civilFromDays(offset);
-          expect(formatPlainDate(addMonths(date, amount))).toBe(
-            EPOCH.add({ days: offset }).add({ months: amount }).toString(),
-          );
+          const shifted = addMonths(date, amount);
+          if (EPOCH !== undefined) {
+            expect(formatPlainDate(shifted)).toBe(
+              EPOCH.add({ days: offset }).add({ months: amount }).toString(),
+            );
+          } else {
+            const totalMonths = date.year * 12 + (date.month - 1) + amount;
+            const targetYear = Math.floor(totalMonths / 12);
+            const targetMonth = (((totalMonths % 12) + 12) % 12) + 1;
+            const targetDay = Math.min(date.day, daysInMonth(targetYear, targetMonth));
+            expect(shifted).toEqual({ year: targetYear, month: targetMonth, day: targetDay });
+          }
         },
       ),
       { numRuns: 10_000 },
@@ -101,9 +130,13 @@ describe('Hinnant PlainDate against Node 26 Temporal.PlainDate', () => {
         (left, right) => {
           const first = civilFromDays(left);
           const second = civilFromDays(right);
-          const temporalFirst = EPOCH.add({ days: left });
-          const temporalSecond = EPOCH.add({ days: right });
-          expect(daysBetween(first, second)).toBe(temporalFirst.until(temporalSecond).days);
+          const temporalFirst = EPOCH?.add({ days: left });
+          const temporalSecond = EPOCH?.add({ days: right });
+          expect(daysBetween(first, second)).toBe(
+            temporalFirst !== undefined && temporalSecond !== undefined
+              ? temporalFirst.until(temporalSecond).days
+              : right - left,
+          );
 
           // `EXPR-13.1.4` counts a month as whole once `addMonths` — which clamps to the
           // target month's last day — lands on or before the end. That is the language's
@@ -122,7 +155,7 @@ describe('Hinnant PlainDate against Node 26 Temporal.PlainDate', () => {
           }
 
           const endDay = daysInMonth(end.year, end.month);
-          if (start.day <= endDay) {
+          if (start.day <= endDay && temporalFirst !== undefined && temporalSecond !== undefined) {
             // No clamping: `until`'s day-of-month comparison and the rule agree here.
             const temporalStart = forward ? temporalFirst : temporalSecond;
             const temporalEnd = forward ? temporalSecond : temporalFirst;
@@ -183,11 +216,34 @@ describe('the dates the golden corpus froze', () => {
   const temporalReading = (
     text: string,
   ): { toString(): string; add(days: { days: number }): { toString(): string } } | undefined => {
-    try {
-      return Temporal.PlainDate.from(text);
-    } catch {
+    if (TEMPORAL !== undefined) {
+      try {
+        return TEMPORAL.PlainDate.from(text);
+      } catch {
+        return undefined;
+      }
+    }
+    const parts = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(text);
+    if (parts === null) return undefined;
+    const year = Number(parts[1]);
+    const month = Number(parts[2]);
+    const day = Number(parts[3]);
+    const utc = new Date(Date.UTC(year, month - 1, day));
+    utc.setUTCFullYear(year);
+    if (
+      utc.getUTCFullYear() !== year ||
+      utc.getUTCMonth() !== month - 1 ||
+      utc.getUTCDate() !== day
+    ) {
       return undefined;
     }
+    return {
+      toString: () => utc.toISOString().slice(0, 10),
+      add: ({ days }) => {
+        const shifted = new Date(utc.getTime() + days * 86_400_000);
+        return { toString: () => shifted.toISOString().slice(0, 10) };
+      },
+    };
   };
 
   it.each(dates)('%s is read the way Temporal reads it', (text) => {

@@ -298,6 +298,21 @@ export function App(): ReactElement {
         : opened.document;
   // A payload this build could not open is kept on disk; this is what the page offers about it.
   const [recovery, setRecovery] = useState<DraftRecovery | undefined>(boot.recovery);
+  useEffect(() => {
+    const root = globalThis.document.documentElement;
+    const previousScheme = root.getAttribute('data-ax-scheme');
+    const previousDensity = root.getAttribute('data-ax-density');
+    const hadDark = root.classList.contains('theme-dark');
+    const hadLight = root.classList.contains('theme-light');
+    return () => {
+      if (previousScheme === null) root.removeAttribute('data-ax-scheme');
+      else root.setAttribute('data-ax-scheme', previousScheme);
+      if (previousDensity === null) root.removeAttribute('data-ax-density');
+      else root.setAttribute('data-ax-density', previousDensity);
+      root.classList.toggle('theme-dark', hadDark);
+      root.classList.toggle('theme-light', hadLight);
+    };
+  }, []);
   const applyScheme = (next: 'light' | 'dark'): void => {
     setScheme(next);
     const root = globalThis.document.documentElement;
