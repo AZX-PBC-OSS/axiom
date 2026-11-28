@@ -8,6 +8,6 @@
  * deliberately leaves the module registry intact.
  *
  * Files that register module mocks (`vi.mock`) must remove them explicitly in `afterAll` with
- * `vi.doUnmock`, enforced by `test/packaging/harness-integrity.test.ts`.
+ * `vi.doUnmock`.
  */
 export {};

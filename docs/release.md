@@ -135,9 +135,7 @@ That split is load-bearing, and getting it wrong is silent in exactly the wrong 
 token present on the configure step only, `~/.npmrc` still held the correct text, so the upload
 looked authenticated — and npm sent the literal string `${NODE_AUTH_TOKEN}` as its bearer. The
 registry answered `401 Unauthorized` on the first `PUT` and the bootstrap path could not publish
-anything. `test/packaging/release-lane.test.ts` now asserts the `env:` sits on the publishing step
-itself and runs the step's own script against a stubbed registry client; the 401 was reproduced
-against a local registry before the fix.
+anything. Keep `NODE_AUTH_TOKEN` scoped directly to the `npm publish` step when bootstrapping.
 
 Once all eight packages exist and each has a trusted publisher, delete `NPM_TOKEN`. An empty token is
 now the OIDC path: the configure step removes `${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}` and `npm publish` exchanges the workflow's
@@ -191,7 +189,7 @@ These cannot be committed to this tree; a maintainer performs them in GitHub and
    because otherwise the commit a tag names was never reviewed.
 7. **Allow only pinned actions.** Set the organisation's Actions policy to allow the actions this
    tree names and to require full-length commit SHAs. Every `uses:` here is already a SHA
-   (`test/assurance/reproducibility-escrow.test.ts` fails otherwise), and the repository setting is
+   (enforced by `zizmor` in the `workflows` CI job), and the repository setting is
    what stops a new workflow from naming a tag instead.
 
 ## When a tag does not publish

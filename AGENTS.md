@@ -10,14 +10,12 @@ the conventions the toolchain cannot check.
 `exactOptionalPropertyTypes`, `noImplicitOverride`, `noFallthroughCasesInSwitch`,
 `noImplicitReturns`, `noPropertyAccessFromIndexSignature`, `noUncheckedSideEffectImports`,
 `isolatedModules`, `isolatedDeclarations`, `verbatimModuleSyntax`, `erasableSyntaxOnly`.
-`test/packaging/review-probe-type-floor.test.ts` pins all twelve flags in `tsconfig.base.json`,
-verifies that this section names every one of them, and confirms no published package under
-`packages/*` lowers any of the twelve. Non-emitting example, tool, and test projects
-(`tsconfig.tools.json`, `tsconfig.hermes-tools.json`, `test/a11y/tsconfig.copy-parity.json`,
-`test/offline/tsconfig.device-store.json`, and the non-library example apps) set
-`isolatedDeclarations: false` only because they never emit `.d.ts` declaration surfaces for
-external consumers (`tsconfig.tools.json` emits cache-only declarations into
-`node_modules/.cache/tsconfig.tools` for project-reference builds). For the native example,
+No published package under `packages/*` lowers any of the twelve. Non-emitting example, tool, and
+test projects (`tsconfig.tools.json`, `tsconfig.hermes-tools.json`,
+`test/a11y/tsconfig.copy-parity.json`, `test/offline/tsconfig.device-store.json`, and the
+non-library example apps) set `isolatedDeclarations: false` only because they never emit `.d.ts`
+declaration surfaces for external consumers (`tsconfig.tools.json` emits cache-only declarations
+into `node_modules/.cache/tsconfig.tools` for project-reference builds). For the native example,
 `examples/mobile-rn-expo/tsconfig.json` is the shipped application floor (`lib: ["es2024"]`,
 `types: []`), while `examples/mobile-rn-expo/tsconfig.native.json` adds DOM and Node types solely
 for the mounted-device jsdom test lane and `examples/mobile-rn-expo/tsconfig.bench.json` adds
@@ -34,11 +32,7 @@ TypeScript rules run at `error` (`ban-ts-comment`, `no-explicit-any`, `no-this-a
 `no-duplicate-type-constituents`, `no-redundant-type-constituents`,
 `no-useless-default-assignment`, `await-thenable`, `no-floating-promises`, `no-misused-promises`,
 `only-throw-error`, `restrict-plus-operands`), and the last eight resolve types, which is why
-`typeAware` is part of the gate rather than an optimisation. `test/packaging/lint-gate.test.ts` fails
-if the plugin, any of the eleven rules, `options.typeAware`, `options.denyWarnings`,
-`options.reportUnusedDisableDirectives`, the `--deny-warnings` script flag, or the decision below
-goes missing. That test is the gate's own proof, because a rule whose plugin is not loaded looks
-exactly like a rule that passes.
+`typeAware` is part of the gate rather than an optimisation.
 
 The remaining 9 families that draw conclusions from type information are **off by name**, not unset:
 `no-unsafe-*`, `no-deprecated`, `no-base-to-string`, `require-array-sort-compare`, and

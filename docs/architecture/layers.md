@@ -342,11 +342,8 @@ These are the existing gates; the new test is the manifest-level complement, not
 - **`test/packaging/package-surface.test.ts`** — pins the exact `form-builder` dependency object,
   the workspace ranges of builder/react/compiler, and the door list. A new sibling on those
   packages already fails there.
-- **`publishOrder()` in `test/packaging/support.ts`** and `release-lane.test.ts` — topologically
-  sorts the workspace dependencies and pins the release order. It proves the graph is acyclic and
-  publishable; it does not prove _which_ edges are allowed.
-- **`test/packaging/lint-gate.test.ts`** — proves the lint gate itself (plugin, rules, type
-  awareness) has not been weakened.
+- **`tools/release-preflight.ts`** and `test/packaging/release-lane.test.ts` — verify lockstep
+  version parity, topological dependency publish order, and changelog / runtime version alignment.
 
 The new test adds exactly three things those cannot see: **direction** (an edge that is declared
 but never imported still installs, so the linter is silent), **the rule table's completeness**
