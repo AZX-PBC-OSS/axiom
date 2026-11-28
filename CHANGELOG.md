@@ -3,6 +3,19 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.2](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.1...v0.0.2) (2026-11-28)
+
+
+### Added
+
+* release Axiom 0.0.1 across all eight packages ([52a7523](https://github.com/AZX-PBC-OSS/axiom/commit/52a75238e815a1c6b6b8a3da167427fbcdbb4941))
+
+
+### Fixed
+
+* **runtime:** keep invalid-pattern refusal engine-independent ([a72934b](https://github.com/AZX-PBC-OSS/axiom/commit/a72934bba7bc3af726483dc424c989e5c2657578))
+* **test:** avoid ES2023 toSorted in Hermes bundle and match web failure copy ([513e8d4](https://github.com/AZX-PBC-OSS/axiom/commit/513e8d455d00753c55cff6a6f0d5f6d0b8326202))
+
 ## 0.0.1 — 2026-11-24
 
 ### Added
