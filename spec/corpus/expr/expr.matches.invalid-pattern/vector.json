@@ -45,12 +45,12 @@
         "messageKey": "runtime.engine_error",
         "ruleId": "r_check",
         "params": {
-          "detail": "matches: the pattern is not a valid regular expression (Invalid regular expression: /(/u: Unterminated group)",
+          "detail": "matches: the pattern is not a valid regular expression",
           "operation": "validate"
         }
       }
     ],
     "lookups": [],
-    "reportHash": "fde6bdd87aa5ae62ab27cfa3cb5f5c05182445d11335de0ccd2d97f82e0f8090"
+    "reportHash": "52bf78b91054ac5f15af7f92eeeae364fcb650510edbfaf3e579804b752454b8"
   }
 }

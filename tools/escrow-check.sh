@@ -22,7 +22,10 @@
 set -euo pipefail
 
 REF="${1:-HEAD}"
-ROOT="$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel)"
+# Resolve the tree root from this script's own path rather than `git rev-parse` so `--list` works
+# inside a gitless `git archive` extraction too; the archive check below still runs `git` against
+# the repository root when invoked without `--list`.
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cd "$ROOT"

@@ -216,8 +216,12 @@ describe('matches', () => {
     expect(applyBuiltin('matches', ['ABC', '^abc$'])).toBe(false);
   });
 
-  it('refuses a computed pattern that does not parse, by name', () => {
-    expect(() => applyBuiltin('matches', ['abc', '('])).toThrow(/not a valid regular expression/);
+  it('refuses a computed pattern that does not parse, with an engine-independent message', () => {
+    // Must not embed host RegExp SyntaxError wording (V8, Hermes, JSC and SpiderMonkey differ),
+    // because this message enters `report.diagnostics[].params.detail` and `reportHash`.
+    expect(() => applyBuiltin('matches', ['abc', '('])).toThrow(
+      /^matches: the pattern is not a valid regular expression$/u,
+    );
   });
 
   it('refuses an unsupported flag', () => {

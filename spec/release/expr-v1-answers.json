@@ -8675,7 +8675,7 @@
           "code": "ENGINE_ERROR",
           "messageKey": "runtime.engine_error",
           "params": {
-            "detail": "matches: the pattern is not a valid regular expression (Invalid regular expression: /(/u: Unterminated group)",
+            "detail": "matches: the pattern is not a valid regular expression",
             "operation": "validate"
           },
           "ruleId": "r_check",
@@ -8684,7 +8684,7 @@
       ],
       "exprVersion": 1,
       "lookups": [],
-      "reportHash": "fde6bdd87aa5ae62ab27cfa3cb5f5c05182445d11335de0ccd2d97f82e0f8090",
+      "reportHash": "52bf78b91054ac5f15af7f92eeeae364fcb650510edbfaf3e579804b752454b8",
       "rules": [
         {
           "evaluateOn": "client",
@@ -23596,6 +23596,12 @@
       "oldReportHash": "bfccff517cecd9f9e81856effb8ecf3433e99f0ea3d7e03f1bd6d2c120774019",
       "newReportHash": "ca4ba2317f7d328aefe84219431b9e29099a700eb8b314abea77259358cc8d0f",
       "reason": "pre-release surface cleanup: // and % are Python's floor pair, sum of an empty numeric list is 0, round and pow state places rather than a mode, and diagnostics now carry their detail; the decided value and every rule status are unchanged"
+    },
+    {
+      "vectorId": "expr.matches.invalid-pattern",
+      "oldReportHash": "fde6bdd87aa5ae62ab27cfa3cb5f5c05182445d11335de0ccd2d97f82e0f8090",
+      "newReportHash": "52bf78b91054ac5f15af7f92eeeae364fcb650510edbfaf3e579804b752454b8",
+      "reason": "Remove host-engine RegExp SyntaxError.message from runtime ENGINE_ERROR detail so reportHash is byte-identical across V8, Hermes V1, JSC, and SpiderMonkey."
     },
     {
       "vectorId": "expr.money_plus.mixed-currency",

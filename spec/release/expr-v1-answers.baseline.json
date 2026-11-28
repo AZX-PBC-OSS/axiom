@@ -146,7 +146,7 @@
     "expr.lower.non-ascii": "ee4ac11a3ff0ddd91e27e92af05474a6437a247aebf7c85259098d9269614a32",
     "expr.map.join": "966d6e5ed5041d60b5477e4889a2ec3dd5138b1d3a8f6825962782344d0fa08f",
     "expr.matches.han": "5ce52dd8f858614fb9d6efc78e89ac17f20baee3c49c029d2700781a5283c3d2",
-    "expr.matches.invalid-pattern": "76f6e3c3c12504a701157c9c1857cde093f76620073f0dd6de7b6fde6bdc6de3",
+    "expr.matches.invalid-pattern": "7a29dad34684b0f4a1324bec2999f43e64d5531da0c59ee942f46c1b42c7f05b",
     "expr.matches.subject-cap": "9124688cc2716675fa8ba76f93c5e713b291e3cfbdb2a1bcf7624f15d1a05ef1",
     "expr.median.even": "41c5c101f5cf19187e2933d55fe41aaddbd2cf22633d9c27ee2b8aed328453c6",
     "expr.minutes_between": "79a4c8e4271b6e06ec7fe30240930c7afbe1878667eb514338b5f976db03c6c5",
@@ -270,6 +270,12 @@
       "oldReportHash": "bfccff517cecd9f9e81856effb8ecf3433e99f0ea3d7e03f1bd6d2c120774019",
       "newReportHash": "ca4ba2317f7d328aefe84219431b9e29099a700eb8b314abea77259358cc8d0f",
       "reason": "pre-release surface cleanup: // and % are Python's floor pair, sum of an empty numeric list is 0, round and pow state places rather than a mode, and diagnostics now carry their detail; the decided value and every rule status are unchanged"
+    },
+    {
+      "vectorId": "expr.matches.invalid-pattern",
+      "oldReportHash": "fde6bdd87aa5ae62ab27cfa3cb5f5c05182445d11335de0ccd2d97f82e0f8090",
+      "newReportHash": "52bf78b91054ac5f15af7f92eeeae364fcb650510edbfaf3e579804b752454b8",
+      "reason": "Remove host-engine RegExp SyntaxError.message from runtime ENGINE_ERROR detail so reportHash is byte-identical across V8, Hermes V1, JSC, and SpiderMonkey."
     },
     {
       "vectorId": "expr.money_plus.mixed-currency",

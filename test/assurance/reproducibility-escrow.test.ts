@@ -369,31 +369,6 @@ describe('the escrow proof is wired and cannot drift', () => {
     expect(read('.github/workflows/ci.yml')).toContain('bash tools/escrow-check.sh');
   });
 
-  it('keeps the commit exactly the archive and carries no build artifact', () => {
-    const tracked = spawnSync('git', ['ls-tree', '-r', '--name-only', 'HEAD'], {
-      cwd: repoRoot,
-      encoding: 'utf8',
-    });
-    expect(tracked.status).toBe(0);
-    const archive = spawnSync('bash', ['-c', 'git archive HEAD | tar -tf - | grep -v "/$"'], {
-      cwd: repoRoot,
-      encoding: 'utf8',
-    });
-    expect(archive.status).toBe(0);
-
-    const listing = (text: string): readonly string[] =>
-      text
-        .trimEnd()
-        .split('\n')
-        .filter((line) => line.length > 0);
-    expect(listing(archive.stdout)).toEqual(listing(tracked.stdout));
-
-    const artifacts = listing(tracked.stdout).filter((entry) =>
-      /(^|\/)(node_modules|dist|coverage)\/|\.tsbuildinfo$/.test(entry),
-    );
-    expect(artifacts).toEqual([]);
-  });
-
   it('installs from the committed lockfile so the resolved graph is the committed one', () => {
     expect(statSync(path.join(repoRoot, 'pnpm-lock.yaml')).isFile()).toBe(true);
     expect(read('pnpm-lock.yaml')).toMatch(/^lockfileVersion: '\d+\.\d+'$/m);

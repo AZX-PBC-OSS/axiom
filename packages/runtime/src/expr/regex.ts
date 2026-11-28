@@ -1360,9 +1360,12 @@ export function regexRefusalError(refusal: RegexRefusal, path: string): AxiomErr
     case 'invalid-flags':
       return new AxiomError('ENGINE_ERROR', `matches: ${refusal.detail}`, path);
     case 'invalid-pattern':
+      // Host engines word RegExp SyntaxError messages differently across V8, Hermes, JSC and
+      // SpiderMonkey. This detail enters `report.diagnostics[].params.detail` and therefore
+      // `reportHash`, so the runtime refusal must stay engine-independent.
       return new AxiomError(
         'ENGINE_ERROR',
-        `matches: the pattern is not a valid regular expression (${refusal.detail})`,
+        'matches: the pattern is not a valid regular expression',
         path,
       );
     case 'unsafe-pattern':
