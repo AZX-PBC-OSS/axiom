@@ -43,13 +43,13 @@ jobs:
         with:
           persist-credentials: false
       - name: initialise the CodeQL database
-        uses: github/codeql-action/init@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: javascript-typescript
           # JavaScript and TypeScript need no build. Naming `none` makes that explicit: if the
           # action's default ever moves to autobuild, this workflow does not silently start one.
           build-mode: none
       - name: analyse and upload the result
-        uses: github/codeql-action/analyze@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:javascript-typescript"
