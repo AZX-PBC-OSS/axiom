@@ -13,6 +13,9 @@
     "includes": [
       "**",
       "!pnpm-lock.yaml",
+      // release-please generates CHANGELOG.md with `*` bullets and double blank lines; excluding
+      // it stops Biome from rejecting automated release PRs.
+      "!CHANGELOG.md",
       "!docs/expr/reference/**",
       "!docs/expr/diagnostics.md",
       "!spec/corpus/expr/**",

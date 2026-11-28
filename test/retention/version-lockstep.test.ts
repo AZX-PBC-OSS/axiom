@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { AXIOM_VERSION } from '@azx-pbc/axiom-runtime';
 import { describe, expect, it } from 'vitest';
+import { changelogProblems } from '../../tools/release-preflight.js';
 
 /**
  * The release's version rules are facts a script can check, not prose in `versioning.md`.
@@ -91,16 +92,14 @@ describe('the release version is one number in every place that states it', () =
 describe('the changelog names the version this checkout would release', () => {
   it('has a heading for AXIOM_VERSION, not a heading for some earlier release', () => {
     const changelog = readText('CHANGELOG.md');
-    // The heading shape release-please writes: `## <version> — <date>`. The date is not asserted;
-    // a release date is a calendar fact, and pinning it here would fail every later release.
-    const heading = new RegExp(
-      `^## ${AXIOM_VERSION.replaceAll('.', '\\.')} — \\d{4}-\\d{2}-\\d{2}$`,
-      'm',
-    );
-    expect(changelog).toMatch(heading);
-    // The newest heading is the version being released: a newer version above it would mean the
-    // changelog has already moved past the manifests, which is the drift this catches.
-    const headings = [...changelog.matchAll(/^## (\d+\.\d+\.\d+)/gm)].map((match) => match[1]);
+    expect(changelogProblems(ROOT, `v${AXIOM_VERSION}`)).toEqual([]);
+    // Both release-please (`## [X.Y.Z](...) (YYYY-MM-DD)`) and curated (`## X.Y.Z — YYYY-MM-DD`)
+    // headings are valid; the newest heading must match the version being released.
+    const headings = [
+      ...changelog.matchAll(
+        /^## \[?(\d+\.\d+\.\d+)\]?(?:\([^)]*\))?\s+(?:— |\()\d{4}-\d{2}-\d{2}\)?$/gm,
+      ),
+    ].map((match) => match[1]);
     expect(headings[0]).toBe(AXIOM_VERSION);
   });
 

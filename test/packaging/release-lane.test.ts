@@ -41,13 +41,15 @@ describe('the preflight refuses a tag the packages cannot honour', () => {
   });
 
   it('planted version mismatch: one package at another version refuses the whole release', () => {
+    const otherVersion = version === '9.9.9' ? '9.9.8' : '9.9.9';
     const mismatched: readonly ReleasePackage[] = packages.map((entry) =>
-      entry.directory === 'compiler' ? { ...entry, version: '0.0.2' } : entry,
+      entry.directory === 'compiler' ? { ...entry, version: otherVersion } : entry,
     );
+    const versions = [version, otherVersion].sort().join(', ');
 
     expect(releaseProblems(`v${version}`, mismatched)).toEqual([
-      'the packages disagree on the version: 0.0.1, 0.0.2',
-      'packages/compiler is 0.0.2 but the tag is v0.0.1',
+      `the packages disagree on the version: ${versions}`,
+      `packages/compiler is ${otherVersion} but the tag is v${version}`,
     ]);
   });
 
