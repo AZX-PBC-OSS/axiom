@@ -3,6 +3,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { AXIOM_VERSION } from '@azx-pbc/axiom-runtime';
 
 const packageRoot = path.resolve(import.meta.dirname, '..', '..');
 const repoRoot = path.resolve(packageRoot, '..', '..');
@@ -356,7 +357,7 @@ describe('packed package', () => {
     expect(Object.keys(manifest.dependencies ?? {})).toEqual(
       expect.arrayContaining(['@azx-pbc/axiom-runtime', '@cfworker/json-schema']),
     );
-    expect(manifest.dependencies?.['@azx-pbc/axiom-runtime']).toBe('0.0.1');
+    expect(manifest.dependencies?.['@azx-pbc/axiom-runtime']).toBe(AXIOM_VERSION);
     for (const [name, version] of Object.entries(manifest.dependencies ?? {})) {
       expect(version, name).not.toMatch(/^(?:workspace|catalog):/);
       // A sibling ships one lockstep version, so it publishes that exact version; a third-party
