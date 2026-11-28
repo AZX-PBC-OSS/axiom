@@ -8,7 +8,9 @@
     "noEmit": true,
     "isolatedDeclarations": false,
     "tsBuildInfoFile": "node_modules/.cache/tsconfig.hermes-tools/tsconfig.tsbuildinfo",
-    "lib": ["es2023"],
+    // ES2022 matches the Hermes V1 runtime floor so unsupported ES2023+ methods (`toSorted`,
+    // `toReversed`, `isWellFormed`, `Object.groupBy`, etc.) fail `tsc -b` locally.
+    "lib": ["es2022"],
     "types": [],
     // The client replay is bundled by tsdown, so its specifiers are the bundler's:
     // extensionless, and a JSON import whose document the bundler inlines. Neither changes

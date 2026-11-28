@@ -16,7 +16,7 @@ test projects (`tsconfig.tools.json`, `tsconfig.hermes-tools.json`,
 non-library example apps) set `isolatedDeclarations: false` only because they never emit `.d.ts`
 declaration surfaces for external consumers (`tsconfig.tools.json` emits cache-only declarations
 into `node_modules/.cache/tsconfig.tools` for project-reference builds). For the native example,
-`examples/mobile-rn-expo/tsconfig.json` is the shipped application floor (`lib: ["es2024"]`,
+`examples/mobile-rn-expo/tsconfig.json` is the shipped application floor (`lib: ["es2022"]`,
 `types: []`), while `examples/mobile-rn-expo/tsconfig.native.json` adds DOM and Node types solely
 for the mounted-device jsdom test lane and `examples/mobile-rn-expo/tsconfig.bench.json` adds
 Node types solely for the benchmark harness.

@@ -11,9 +11,8 @@
     // The bindings render unchanged on Web React 19 and React Native 0.88, so no ambient
     // host types are available to them: a DOM or Node global would not compile here.
     "types": [],
-    // The same library floor as the runtime, for the same target: the Hermes V1
-    // build the mobile bundle runs on.
-    "lib": ["es2023"]
+    // The same ES2022 library floor as the runtime, for the Hermes V1 target.
+    "lib": ["es2022"]
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"],
   "exclude": ["src/__tests__/**"]

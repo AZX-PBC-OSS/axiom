@@ -9,11 +9,12 @@
     // The runtime ships to Node, browsers and Hermes with no ambient host types
     // beyond ECMAScript, so a Node-only global cannot leak into a declaration.
     "types": [],
-    // ES2023 is the newest library the Hermes V1 build this package targets
-    // is known to implement. Keeping the library one edition below the emit target
-    // makes an ES2024-only API (`Object.groupBy`, `Promise.withResolvers`) a compile
-    // error here instead of a runtime failure on the device.
-    "lib": ["es2023"]
+    // ES2022 is the newest ECMAScript library floor Hermes V1 (`hermes-v260318099.0.5`) is proven
+    // to implement (it lacks ES2023 change-array-by-copy methods such as `Array.prototype.toSorted`
+    // and ES2024 APIs such as `Object.groupBy` / `String.prototype.isWellFormed`). Keeping the
+    // compiler floor at ES2022 makes any unsupported method a compile error instead of a runtime
+    // crash on Hermes.
+    "lib": ["es2022"]
   },
   "include": ["src/**/*.ts"],
   "exclude": ["src/**/*.test.ts"]

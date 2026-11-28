@@ -266,14 +266,41 @@ jobs:
       - name: the studio's authoring journeys
         run: pnpm --dir examples/studio run e2e
 
+  browser-personas:
+    name: browser — Personas (Chromium)
+    needs: check-node
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
+      - name: build packages and stylesheets
+        run: |
+          pnpm packages:styles
+          pnpm typecheck
+      - name: install Chromium for the persona journeys
+        run: pnpm --dir examples/web run e2e:install
+      - name: persona acceptance journeys
+        run: pnpm personas
+
   check-browser:
     name: browser checks (Chromium)
-    needs: [browser-storybook, browser-web, browser-studio]
+    needs: [browser-storybook, browser-web, browser-studio, browser-personas]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: all browser checks passed
-        run: echo "browser-storybook, browser-web, and browser-studio all succeeded"
+        run: echo "browser-storybook, browser-web, browser-studio, and browser-personas all succeeded"
 
   # `publish.yml` is the highest-value file in this repository and nothing read it: a YAML slip, an
   # expression a context does not allow, or a credential persisted into `.git/config` only surfaced

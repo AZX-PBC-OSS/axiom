@@ -7,10 +7,11 @@
     { "path": "../../packages/compiler" }
   ],
   "compilerOptions": {
-    // This is the shipped native application floor (`lib: ["es2024"]`, `types: []`); the sibling
-    // `tsconfig.native.json` (jsdom mount tests) and `tsconfig.bench.json` (Node benchmark harness)
-    // widen globals only for their non-shipped harnesses. A native application is bundled by Metro
-    // and never emits `.d.ts` declarations (`noEmit: true`), so `isolatedDeclarations` is off here.
+    // This is the shipped native application floor (`lib: ["es2022"]`, `types: []`) matching
+    // Hermes V1; the sibling `tsconfig.native.json` (jsdom mount tests) and `tsconfig.bench.json`
+    // (Node benchmark harness) widen globals only for their non-shipped harnesses. A native
+    // application is bundled by Metro and never emits `.d.ts` declarations (`noEmit: true`), so
+    // `isolatedDeclarations` is off here.
     "composite": true,
     "noEmit": true,
     "isolatedDeclarations": false,
@@ -20,7 +21,7 @@
     // The compiled fixtures are committed JSON documents, imported as the modules a device
     // ships. The app narrows every one at its boundary before reading it.
     "resolveJsonModule": true,
-    "lib": ["es2024"],
+    "lib": ["es2022"],
     "types": []
   },
   "include": ["App.tsx", "src/**/*.ts", "src/**/*.tsx"],
