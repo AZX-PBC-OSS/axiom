@@ -124,7 +124,7 @@ test.describe('a member of the public on a phone', () => {
     await page.goto('/?fixture=signup');
     const failed = page.locator('[data-served="failed"]');
     await expect(failed).toBeVisible();
-    await expect(failed).toContainText(/could not be loaded/i);
+    await expect(failed).toContainText(/could not be opened/i);
 
     const escape = page.locator('[data-open-offline]');
     await expect(escape).toBeVisible();

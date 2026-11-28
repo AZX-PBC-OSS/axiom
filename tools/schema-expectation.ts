@@ -162,7 +162,7 @@ function describeValue(value: unknown): string {
 }
 
 function diagnosticsOf(diagnostics: readonly Diagnostic[]): readonly string[] {
-  return diagnostics.map((diagnostic) => diagnostic.code).toSorted();
+  return diagnostics.map((diagnostic) => diagnostic.code).sort();
 }
 
 /**
@@ -223,7 +223,7 @@ function reportExpectationProblems(
     }
   }
   if (expectation.diagnostics !== undefined) {
-    const expected = [...expectation.diagnostics].toSorted();
+    const expected = [...expectation.diagnostics].sort();
     const actual = diagnosticsOf(report.diagnostics);
     if (describeValue(actual) !== describeValue(expected)) {
       problems.push(
