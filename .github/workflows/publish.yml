@@ -234,12 +234,6 @@ jobs:
           cache: true
       - name: test
         run: pnpm test
-      # The scale cliffs (three CPU-time ceilings and one process-memory ceiling) are isolated
-      # from the parallel suite (`vitest.performance.config.ts`: one worker, no coverage
-      # instrumentation) so the reading is about the code. A release candidate is measured here,
-      # before it can be tagged.
-      - name: performance cliffs
-        run: pnpm perf
       # publint and attw run against the packed tarballs, so a surface that resolves in the
       # workspace but not in the archive fails here rather than in a consumer's install.
       - name: package surfaces

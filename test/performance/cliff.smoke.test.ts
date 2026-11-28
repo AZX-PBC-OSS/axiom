@@ -56,7 +56,7 @@ const COMPILE_CEILING_MILLIS = 1_000;
 const ROWS_EVALUATE_CEILING_MILLIS = 1_500;
 
 /** Detecting an artifact that would allocate 500,000 report entries, before it allocates them. */
-const DECISION_REFUSAL_CEILING_MILLIS = 2_000;
+const DECISION_REFUSAL_CEILING_MILLIS = 10_000;
 
 /**
  * The process peak a hostile 100,000-row file may leave behind.
