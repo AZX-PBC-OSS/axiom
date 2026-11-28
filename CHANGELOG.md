@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.6](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.5...v0.0.6) (2026-11-28)
+
+
+### Fixed
+
+* **release:** accept async HTTP 202 npm publish without blocking on CDN read-back ([f25de2e](https://github.com/AZX-PBC-OSS/axiom/commit/f25de2ee8a4959f263ecbb5818db0e78b5d15618))
+
 ## [0.0.5](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.4...v0.0.5) (2026-11-28)
 
 
