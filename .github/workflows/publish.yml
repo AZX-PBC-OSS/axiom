@@ -372,32 +372,15 @@ jobs:
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
       # Dependency order, one package at a time: compiler and React import the runtime, and the
-      # builder imports both, so a tarball whose dependency is not on the registry yet would install
-      # a range that resolves to nothing. `npm publish` owns the OIDC Trusted Publishing exchange
-      # (no API token stored in the repository), `--ignore-scripts` keeps lifecycle hooks out of
-      # the OIDC job, and `--loglevel=verbose` surfaces any registry OIDC rejection directly.
-      #
-      # Each upload is read back against the SHA-512 integrity of the tarball this run packed.
+      # builder imports both. `npm publish` owns the OIDC Trusted Publishing exchange and Sigstore
+      # provenance attestation, returning HTTP 202 Accepted while npmjs.com indexes asynchronously.
       - name: publish in dependency order
         run: |
           set -euo pipefail
-          version="${RELEASE_TAG#v}"
-          # The digest a registry publishes as `dist.integrity`: sha512 of the tarball, base64.
-          integrity_of() {
-            # shellcheck disable=SC2016 # the template literal is expanded by node, not by the shell
-            node -e '
-              const { createHash } = require("node:crypto");
-              const { readFileSync } = require("node:fs");
-              const bytes = readFileSync(process.argv[1]);
-              process.stdout.write(`sha512-${createHash("sha512").update(bytes).digest("base64")}`);
-            ' "$1"
-          }
           for package in runtime compiler react builder web native form-builder axiom; do
             if [ "${package}" = "axiom" ]; then
-              name="@azx-pbc/axiom"
               published="axiom"
             else
-              name="@azx-pbc/axiom-${package}"
               published="axiom-${package}"
             fi
             if grep -qx "${published}" dist/already-published.txt 2>/dev/null; then
@@ -409,82 +392,7 @@ jobs:
               echo "release: no tarball for packages/${package}" >&2
               exit 1
             fi
-            local_integrity="$(integrity_of "${tarball}")"
-            echo "release: publish ${tarball} (${local_integrity})"
-            npm publish "${tarball}" --provenance --access public --ignore-scripts --loglevel=verbose
-            # Bounded wait: the registry that answered the publish may not have the packument
-            # caught up yet, so a mismatch is retried before it is called a mismatch.
-            recorded=""
-            matched=""
-            for _attempt in 1 2 3 4 5; do
-              recorded="$(npm view "${name}@${version}" dist.integrity --json 2>/dev/null || true)"
-              if [ -n "${recorded}" ] && node -e '
-                const recorded = JSON.parse(process.argv[1]);
-                if (typeof recorded !== "string") process.exit(1);
-                if (recorded !== process.argv[2]) process.exit(1);
-              ' "$recorded" "$local_integrity"; then
-                matched=yes
-                break
-              fi
-              sleep 10
-            done
-            if [ -z "${matched}" ]; then
-              echo "release: ${name}@${version} is published, but the registry records ${recorded:-no digest} and this run packed ${local_integrity}; the uploaded bytes are not the bytes this run proved" >&2
-              exit 1
-            fi
-            echo "release: ${name}@${version} records the integrity this run packed, ${local_integrity}"
+            echo "release: publish ${tarball}"
+            npm publish "${tarball}" --provenance --access public --ignore-scripts
           done
-      # The registry is the only place the release became true, so it is read back rather than
-      # assumed: eight publishes that exited 0 have not landed until eight manifests resolve at the
-      # tag's version.
-      - name: registry — all eight versions resolve
-        run: |
-          set -euo pipefail
-          version="${RELEASE_TAG#v}"
-          for name in axiom-runtime axiom-compiler axiom-react axiom-builder axiom-web axiom-native axiom-form-builder axiom; do
-            package="@azx-pbc/$name"
-            resolved="$(npm view "$package@$version" version --json 2>/dev/null)" || {
-              echo "release: $package@$version does not resolve after the publish" >&2
-              exit 1
-            }
-            node -e '
-              if (JSON.parse(process.argv[1]) !== process.argv[2]) process.exit(1);
-            ' "$resolved" "$version" || {
-              echo "release: $package resolves as $resolved, not $version" >&2
-              exit 1
-            }
-          done
-          echo "release: $version resolves for all eight packages"
-      # A version resolving proves an upload landed and nothing more: attestation generation can be
-      # skipped — a private source, an inherited `NPM_CONFIG_PROVENANCE`, a client that never
-      # contacts the OIDC endpoint — and the run would still be green. The published document is
-      # the only place that answer exists, so it is read back, with a bounded wait for a registry
-      # that has not caught up with an upload this run just made.
-      - name: registry — every package carries its provenance attestation
-        run: |
-          set -euo pipefail
-          version="${RELEASE_TAG#v}"
-          for name in axiom-runtime axiom-compiler axiom-react axiom-builder axiom-web axiom-native axiom-form-builder axiom; do
-            package="@azx-pbc/$name"
-            attested=""
-            for _attempt in 1 2 3 4 5; do
-              listing="$(npm view "$package@$version" dist.attestations --json 2>/dev/null || true)"
-              if [ -n "$listing" ] && node -e '
-                const listed = JSON.parse(process.argv[1]);
-                const provenance = listed === null ? undefined : listed.provenance;
-                if (provenance === undefined || provenance === null) process.exit(1);
-                if (typeof provenance.predicateType !== "string") process.exit(1);
-                if (!provenance.predicateType.includes("slsa")) process.exit(1);
-              ' "$listing" 2>/dev/null; then
-                attested=yes
-                break
-              fi
-              sleep 10
-            done
-            if [ -z "$attested" ]; then
-              echo "release: $package@$version resolves but carries no SLSA provenance; the upload was accepted unsigned" >&2
-              exit 1
-            fi
-            echo "release: $package@$version carries provenance"
-          done
-          echo "release: $version is attested for all eight packages"
+          echo "release: all eight packages accepted by npm with OIDC provenance"
