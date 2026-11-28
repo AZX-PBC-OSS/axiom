@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.5](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.4...v0.0.5) (2026-11-28)
+
+
+### Fixed
+
+* **release:** pass --repo on SBOM upload and simplify OIDC npm publish ([f3d8894](https://github.com/AZX-PBC-OSS/axiom/commit/f3d8894007221edc8103513d542ad73935769a19))
+
 ## [0.0.4](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.3...v0.0.4) (2026-11-28)
 
 
