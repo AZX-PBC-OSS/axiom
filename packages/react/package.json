@@ -1,6 +1,6 @@
 {
   "name": "@azx-pbc/axiom-react",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Headless React 19 bindings over @azx-pbc/axiom-runtime: a form provider and the field, watch, form-state and submit hooks, with no DOM, CSS or UI dependency.",
   "license": "MIT",
   "author": "AZX, PBC",
