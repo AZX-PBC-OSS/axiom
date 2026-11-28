@@ -17,7 +17,7 @@
  */
 
 /** The version all eight Axiom packages publish at. */
-export const AXIOM_VERSION = '0.0.5'; // x-release-please-version
+export const AXIOM_VERSION = '0.0.6'; // x-release-please-version
 
 /** A parsed release version. `prerelease` is empty for a final release. */
 interface ParsedVersion {
