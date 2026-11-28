@@ -1,0 +1,81 @@
+{
+  "tableId": "t_bands",
+  "tableVersion": 1,
+  "binding": "data",
+  "kind": "lookup",
+  "hitPolicy": "UNIQUE",
+  "columns": [
+    {
+      "columnId": "household_size",
+      "primitive": "integer",
+      "role": "key"
+    },
+    {
+      "columnId": "region",
+      "primitive": "string",
+      "role": "key"
+    },
+    {
+      "columnId": "band",
+      "primitive": "string",
+      "role": "output"
+    },
+    {
+      "columnId": "ceiling",
+      "primitive": "money",
+      "role": "output"
+    }
+  ],
+  "rows": [
+    {
+      "rowId": "row_north_1",
+      "key": [1, "north"],
+      "output": {
+        "band": "band_a",
+        "ceiling": { "minor": "150000", "currency": "AUD", "scale": 2 }
+      }
+    },
+    {
+      "rowId": "row_north_2",
+      "key": [2, "north"],
+      "output": {
+        "band": "band_b",
+        "ceiling": { "minor": "250000", "currency": "AUD", "scale": 2 }
+      }
+    },
+    {
+      "rowId": "row_north_3",
+      "key": [3, "north"],
+      "output": {
+        "band": "band_c",
+        "ceiling": { "minor": "350000", "currency": "AUD", "scale": 2 }
+      }
+    },
+    {
+      "rowId": "row_south_1",
+      "key": [1, "south"],
+      "output": {
+        "band": "band_a",
+        "ceiling": { "minor": "140000", "currency": "AUD", "scale": 2 }
+      }
+    },
+    {
+      "rowId": "row_south_2",
+      "key": [2, "south"],
+      "output": {
+        "band": "band_b",
+        "ceiling": { "minor": "230000", "currency": "AUD", "scale": 2 }
+      }
+    },
+    {
+      "rowId": "row_south_3",
+      "key": [3, "south"],
+      "output": {
+        "band": "band_c",
+        "ceiling": { "minor": "330000", "currency": "AUD", "scale": 2 }
+      }
+    }
+  ],
+  "effectiveFrom": "2026-01-01",
+  "effectiveTo": "2027-01-01"
+}

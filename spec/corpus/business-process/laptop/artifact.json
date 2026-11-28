@@ -1,0 +1,1885 @@
+{
+  "schemaId": "s_laptop_configurator",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_chassis",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.chassis",
+      "options": [
+        {
+          "code": "chassis_13",
+          "labelKey": "option.chassis.inch_13"
+        },
+        {
+          "code": "chassis_15",
+          "labelKey": "option.chassis.inch_15"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_cpu",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.cpu",
+      "options": [
+        {
+          "code": "core_8",
+          "labelKey": "option.cpu.core_8"
+        },
+        {
+          "code": "core_24",
+          "labelKey": "option.cpu.core_24"
+        },
+        {
+          "code": "core_40",
+          "labelKey": "option.cpu.core_40"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_ram",
+      "primitive": "integer",
+      "control": "select",
+      "labelKey": "field.ram",
+      "options": [
+        {
+          "code": 16,
+          "labelKey": "option.ram.gb_16"
+        },
+        {
+          "code": 64,
+          "labelKey": "option.ram.gb_64"
+        },
+        {
+          "code": 128,
+          "labelKey": "option.ram.gb_128",
+          "availableWhen": {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_cpu"
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "core_40"
+              }
+            ]
+          },
+          "unavailableMessageKey": "option.ram.gb_128_reason",
+          "suggests": [
+            {
+              "labelKey": "suggest.cpu_40",
+              "operations": [
+                {
+                  "kind": "value",
+                  "ref": {
+                    "fieldId": "f_cpu"
+                  },
+                  "value": {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": "core_40"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "fieldId": "f_storage",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.storage",
+      "options": [
+        {
+          "code": "storage_512",
+          "labelKey": "option.storage.tb_512"
+        },
+        {
+          "code": "storage_1t",
+          "labelKey": "option.storage.tb_1"
+        },
+        {
+          "code": "storage_2t",
+          "labelKey": "option.storage.tb_2"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_state",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.state",
+      "descriptionKey": "field.state.help",
+      "optionSource": {
+        "kind": "host",
+        "sourceId": "us_states"
+      }
+    },
+    {
+      "fieldId": "f_zip",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.zip",
+      "descriptionKey": "field.zip.help"
+    },
+    {
+      "fieldId": "f_shipping",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.shipping",
+      "options": [
+        {
+          "code": "standard",
+          "labelKey": "option.shipping.standard",
+          "availableWhen": {
+            "kind": "not",
+            "args": [
+              {
+                "kind": "compare",
+                "op": "in",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_state"
+                  },
+                  {
+                    "kind": "list",
+                    "items": [
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": "HI"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": "AK"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "unavailableMessageKey": "option.shipping.standard.reason",
+          "suggests": [
+            {
+              "labelKey": "suggest.pickup",
+              "operations": [
+                {
+                  "kind": "value",
+                  "ref": {
+                    "fieldId": "f_shipping"
+                  },
+                  "value": {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": "pickup"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "expedited",
+          "labelKey": "option.shipping.expedited",
+          "availableWhen": {
+            "kind": "not",
+            "args": [
+              {
+                "kind": "compare",
+                "op": "in",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_state"
+                  },
+                  {
+                    "kind": "list",
+                    "items": [
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": "HI"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": "AK"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "unavailableMessageKey": "option.shipping.expedited.reason",
+          "suggests": [
+            {
+              "labelKey": "suggest.pickup",
+              "operations": [
+                {
+                  "kind": "value",
+                  "ref": {
+                    "fieldId": "f_shipping"
+                  },
+                  "value": {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": "pickup"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "pickup",
+          "labelKey": "option.shipping.pickup"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_subtotal",
+      "primitive": "money",
+      "currency": "USD",
+      "scale": 2,
+      "control": "money",
+      "labelKey": "field.subtotal"
+    },
+    {
+      "fieldId": "f_shipping_cost",
+      "primitive": "money",
+      "currency": "USD",
+      "scale": 2,
+      "control": "money",
+      "labelKey": "field.shipping_cost"
+    },
+    {
+      "fieldId": "f_tax_rate",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.tax_rate"
+    },
+    {
+      "fieldId": "f_tax",
+      "primitive": "money",
+      "currency": "USD",
+      "scale": 2,
+      "control": "money",
+      "labelKey": "field.tax"
+    },
+    {
+      "fieldId": "f_total",
+      "primitive": "money",
+      "currency": "USD",
+      "scale": 2,
+      "control": "money",
+      "labelKey": "field.total"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_machine",
+          "titleKey": "layout.machine",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_chassis",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_cpu",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_ram",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_storage",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_delivery",
+          "titleKey": "layout.delivery",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_state",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_zip",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_shipping",
+              "colSpan": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary",
+      "readouts": [
+        {
+          "labelKey": "layout.summary.tax_rate",
+          "value": {
+            "kind": "path",
+            "path": "f_tax_rate"
+          }
+        },
+        {
+          "labelKey": "layout.summary.tax",
+          "value": {
+            "kind": "path",
+            "path": "f_tax"
+          }
+        }
+      ],
+      "fields": [
+        "f_subtotal",
+        "f_shipping_cost",
+        "f_tax",
+        "f_total"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_subtotal",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "+",
+        "args": [
+          {
+            "kind": "if",
+            "args": [
+              {
+                "kind": "compare",
+                "op": "==",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_chassis"
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": "chassis_13"
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "money",
+                "value": {
+                  "minor": "120000",
+                  "currency": "USD",
+                  "scale": 2
+                }
+              },
+              {
+                "kind": "literal",
+                "domain": "money",
+                "value": {
+                  "minor": "150000",
+                  "currency": "USD",
+                  "scale": 2
+                }
+              }
+            ]
+          },
+          {
+            "kind": "if",
+            "args": [
+              {
+                "kind": "compare",
+                "op": "==",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_cpu"
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": "core_8"
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "money",
+                "value": {
+                  "minor": "0",
+                  "currency": "USD",
+                  "scale": 2
+                }
+              },
+              {
+                "kind": "if",
+                "args": [
+                  {
+                    "kind": "compare",
+                    "op": "==",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_cpu"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": "core_24"
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "money",
+                    "value": {
+                      "minor": "20000",
+                      "currency": "USD",
+                      "scale": 2
+                    }
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "money",
+                    "value": {
+                      "minor": "62000",
+                      "currency": "USD",
+                      "scale": 2
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "call",
+            "op": "*",
+            "args": [
+              {
+                "kind": "call",
+                "op": "to_decimal",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_ram"
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "money",
+                "value": {
+                  "minor": "300",
+                  "currency": "USD",
+                  "scale": 2
+                }
+              }
+            ]
+          },
+          {
+            "kind": "if",
+            "args": [
+              {
+                "kind": "compare",
+                "op": "==",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_storage"
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": "storage_512"
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "money",
+                "value": {
+                  "minor": "0",
+                  "currency": "USD",
+                  "scale": 2
+                }
+              },
+              {
+                "kind": "if",
+                "args": [
+                  {
+                    "kind": "compare",
+                    "op": "==",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_storage"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": "storage_1t"
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "money",
+                    "value": {
+                      "minor": "10000",
+                      "currency": "USD",
+                      "scale": 2
+                    }
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "money",
+                    "value": {
+                      "minor": "40000",
+                      "currency": "USD",
+                      "scale": 2
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "fieldId": "f_subtotal"
+    },
+    {
+      "ruleId": "r_shipping_cost",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "if",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_shipping"
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "expedited"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "money",
+            "value": {
+              "minor": "2500",
+              "currency": "USD",
+              "scale": 2
+            }
+          },
+          {
+            "kind": "literal",
+            "domain": "money",
+            "value": {
+              "minor": "0",
+              "currency": "USD",
+              "scale": 2
+            }
+          }
+        ]
+      },
+      "fieldId": "f_shipping_cost"
+    },
+    {
+      "ruleId": "r_tax_rate",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "member",
+        "args": [
+          {
+            "kind": "call",
+            "op": "lookup",
+            "args": [
+              {
+                "kind": "path",
+                "path": "t_zip_tax_rates"
+              },
+              {
+                "kind": "list",
+                "items": [
+                  {
+                    "kind": "call",
+                    "op": "substring",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_zip"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "integer",
+                        "value": 0
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "integer",
+                        "value": 3
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "path",
+                "path": "context.record_date"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "rate"
+          }
+        ]
+      },
+      "fieldId": "f_tax_rate"
+    },
+    {
+      "ruleId": "r_tax",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "money_from_minor",
+        "args": [
+          {
+            "kind": "call",
+            "op": "round",
+            "args": [
+              {
+                "kind": "call",
+                "op": "*",
+                "args": [
+                  {
+                    "kind": "call",
+                    "op": "money_minor",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_subtotal"
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "path",
+                    "path": "f_tax_rate"
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "USD"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 2
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "half_up"
+          }
+        ]
+      },
+      "fieldId": "f_tax"
+    },
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "+",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_subtotal"
+          },
+          {
+            "kind": "path",
+            "path": "f_shipping_cost"
+          },
+          {
+            "kind": "path",
+            "path": "f_tax"
+          }
+        ]
+      },
+      "fieldId": "f_total"
+    },
+    {
+      "ruleId": "r_zip_five_digits",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "absent",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_zip"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_zip"
+              },
+              {
+                "kind": "literal",
+                "domain": "null",
+                "value": null
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "!=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "len",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_zip"
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 5
+              }
+            ]
+          },
+          {
+            "kind": "call",
+            "op": "ascii_match",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_zip"
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "^[0-9]{5}$"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_zip",
+      "messageKey": "validate.zip_length"
+    },
+    {
+      "ruleId": "r_zip_in_table",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "absent",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_zip"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_zip"
+              },
+              {
+                "kind": "literal",
+                "domain": "null",
+                "value": null
+              }
+            ]
+          },
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_zip"
+              }
+            ]
+          },
+          {
+            "kind": "call",
+            "op": "present",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_tax_rate"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_zip",
+      "messageKey": "validate.zip_not_in_table",
+      "params": {
+        "zip": {
+          "kind": "path",
+          "path": "f_zip"
+        }
+      }
+    },
+    {
+      "ruleId": "r_shipping_serves_state",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "absent",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_shipping"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_shipping"
+              },
+              {
+                "kind": "literal",
+                "domain": "null",
+                "value": null
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_shipping"
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "pickup"
+              }
+            ]
+          },
+          {
+            "kind": "not",
+            "args": [
+              {
+                "kind": "compare",
+                "op": "in",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_state"
+                  },
+                  {
+                    "kind": "list",
+                    "items": [
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": "HI"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": "AK"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_shipping",
+      "messageKey": "validate.shipping_unavailable",
+      "suggests": [
+        {
+          "labelKey": "suggest.pickup",
+          "operations": [
+            {
+              "kind": "value",
+              "ref": {
+                "fieldId": "f_shipping"
+              },
+              "value": {
+                "kind": "literal",
+                "domain": "string",
+                "value": "pickup"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ruleId": "r_f_chassis_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_chassis",
+      "messageKey": "validate.chassis_required"
+    },
+    {
+      "ruleId": "r_f_cpu_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_cpu",
+      "messageKey": "validate.cpu_required"
+    },
+    {
+      "ruleId": "r_f_ram_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_ram",
+      "messageKey": "validate.ram_required"
+    },
+    {
+      "ruleId": "r_f_storage_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_storage",
+      "messageKey": "validate.storage_required"
+    },
+    {
+      "ruleId": "r_f_state_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_state",
+      "messageKey": "validate.state_required"
+    },
+    {
+      "ruleId": "r_f_zip_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_zip",
+      "messageKey": "validate.zip_required"
+    },
+    {
+      "ruleId": "r_f_zip_min_length",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "absent",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_zip"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_zip"
+              },
+              {
+                "kind": "literal",
+                "domain": "null",
+                "value": null
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "len",
+                "args": [
+                  {
+                    "kind": "coalesce",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_zip"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": ""
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 5
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_zip",
+      "messageKey": "validate.zip_length"
+    },
+    {
+      "ruleId": "r_f_zip_max_length",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "absent",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_zip"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_zip"
+              },
+              {
+                "kind": "literal",
+                "domain": "null",
+                "value": null
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "len",
+                "args": [
+                  {
+                    "kind": "coalesce",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_zip"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": ""
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 5
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_zip",
+      "messageKey": "validate.zip_length"
+    },
+    {
+      "ruleId": "r_f_shipping_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_shipping",
+      "messageKey": "validate.shipping_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Configure a laptop",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Configure a laptop"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Build your laptop",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Build your laptop"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "The price is computed from the parts you choose. Sales tax is illustrative: it is resolved from the first three digits of your ZIP code against a demonstration table, and it is charged on the subtotal only.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The price is computed from the parts you choose. Sales tax is illustrative: it is resolved from the first three digits of your ZIP code against a demonstration table, and it is charged on the subtotal only."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.machine": {
+      "en": {
+        "source": "The machine",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The machine"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.delivery": {
+      "en": {
+        "source": "Delivery",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Delivery"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.summary": {
+      "en": {
+        "source": "Your price",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your price"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.summary.tax_rate": {
+      "en": {
+        "source": "Illustrative tax rate",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Illustrative tax rate"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.summary.tax": {
+      "en": {
+        "source": "Tax on the subtotal",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tax on the subtotal"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.chassis": {
+      "en": {
+        "source": "Chassis",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Chassis"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.cpu": {
+      "en": {
+        "source": "Processor",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Processor"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.ram": {
+      "en": {
+        "source": "Memory",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Memory"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.storage": {
+      "en": {
+        "source": "Storage",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Storage"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.state": {
+      "en": {
+        "source": "State",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "State"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.state.help": {
+      "en": {
+        "source": "The states we deliver to. The list is loaded by the host, so it is not part of this document.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The states we deliver to. The list is loaded by the host, so it is not part of this document."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.zip": {
+      "en": {
+        "source": "ZIP code",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "ZIP code"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.zip.help": {
+      "en": {
+        "source": "Five digits. The demonstration tax table is keyed by the first three.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Five digits. The demonstration tax table is keyed by the first three."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.shipping": {
+      "en": {
+        "source": "Shipping",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Shipping"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.subtotal": {
+      "en": {
+        "source": "Subtotal",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Subtotal"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.shipping_cost": {
+      "en": {
+        "source": "Shipping cost",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Shipping cost"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.tax_rate": {
+      "en": {
+        "source": "Tax rate",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tax rate"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.tax": {
+      "en": {
+        "source": "Tax",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tax"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.total": {
+      "en": {
+        "source": "Total",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Total"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.chassis.inch_13": {
+      "en": {
+        "source": "13 inch",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "13 inch"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.chassis.inch_15": {
+      "en": {
+        "source": "15 inch",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "15 inch"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.cpu.core_8": {
+      "en": {
+        "source": "8 core",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "8 core"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.cpu.core_24": {
+      "en": {
+        "source": "24 core",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "24 core"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.cpu.core_40": {
+      "en": {
+        "source": "40 core",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "40 core"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.ram.gb_16": {
+      "en": {
+        "source": "16 GB",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "16 GB"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.ram.gb_64": {
+      "en": {
+        "source": "64 GB",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "64 GB"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.ram.gb_128": {
+      "en": {
+        "source": "128 GB",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "128 GB"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.ram.gb_128_reason": {
+      "en": {
+        "source": "128 GB is fitted only with the 40 core processor.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "128 GB is fitted only with the 40 core processor."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.storage.tb_512": {
+      "en": {
+        "source": "512 GB",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "512 GB"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.storage.tb_1": {
+      "en": {
+        "source": "1 TB",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "1 TB"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.storage.tb_2": {
+      "en": {
+        "source": "2 TB",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "2 TB"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.shipping.standard": {
+      "en": {
+        "source": "Standard",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Standard"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.shipping.expedited": {
+      "en": {
+        "source": "Expedited",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Expedited"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.shipping.pickup": {
+      "en": {
+        "source": "Pick up in store",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Pick up in store"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.shipping.standard.reason": {
+      "en": {
+        "source": "We do not ship this configuration to Hawaii or Alaska. Choose pickup instead.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "We do not ship this configuration to Hawaii or Alaska. Choose pickup instead."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.shipping.expedited.reason": {
+      "en": {
+        "source": "Expedited freight does not serve Hawaii or Alaska. Choose pickup instead.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Expedited freight does not serve Hawaii or Alaska. Choose pickup instead."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "suggest.cpu_40": {
+      "en": {
+        "source": "Switch to the 40 core processor",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Switch to the 40 core processor"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "suggest.pickup": {
+      "en": {
+        "source": "Pick up in store instead",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Pick up in store instead"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.chassis_required": {
+      "en": {
+        "source": "Choose a chassis.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose a chassis."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.cpu_required": {
+      "en": {
+        "source": "Choose a processor.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose a processor."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.ram_required": {
+      "en": {
+        "source": "Choose the memory.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose the memory."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.storage_required": {
+      "en": {
+        "source": "Choose the storage.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose the storage."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.state_required": {
+      "en": {
+        "source": "Choose the state this is delivered to.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose the state this is delivered to."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.zip_required": {
+      "en": {
+        "source": "A ZIP code is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A ZIP code is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.zip_length": {
+      "en": {
+        "source": "A ZIP code is five digits.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A ZIP code is five digits."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.shipping_required": {
+      "en": {
+        "source": "Choose how this is delivered.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose how this is delivered."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.zip_not_in_table": {
+      "en": {
+        "source": "The demonstration tax table has no row for ZIP code {zip}, so the tax and the total cannot be computed. Check the ZIP code.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The demonstration tax table has no row for ZIP code "
+          },
+          {
+            "kind": "argument",
+            "name": "zip"
+          },
+          {
+            "kind": "content",
+            "value": ", so the tax and the total cannot be computed. Check the ZIP code."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.shipping_unavailable": {
+      "en": {
+        "source": "A carrier method is held for a state we do not ship to. Choose pickup.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A carrier method is held for a state we do not ship to. Choose pickup."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  },
+  "datasets": [
+    {
+      "tableId": "t_zip_tax_rates",
+      "tableVersion": 1,
+      "sha256": "e9243f1981dadc9542080a5f06c81bc03b95308ade58333c3530ab15d54d38a9"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.defaultCompute.override",
+  "description": "a computed default applies only while no override is present",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_override": "manual",
+      "f_value": "kept"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_default_ompute_override",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "daa66ede647de5403f8a849a04d090fc4ce5033cca0b2cacb08fca666b8bb02c",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_override",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_value",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_default",
+        "ruleHash": "44bf043ed3d6e5a44eb2841b55de28589443f9a1b7348df3d2bc2042854908b3",
+        "kind": "defaultCompute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "value": "kept"
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "7975baaedd82da4873c048864e1876212158f970dcaeeb6f520befcaa48eb994"
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "vectorId": "expr.gate.server-tier",
+  "description": "A gate only the server evaluates reports every item as DEFERRED on the client.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_count": 5
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "expr_gate_server_tier",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "8619d9737d13bc3babc41b457ee5622e62624be8bdfb88eef0e4f2372ec2c317",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "74847cc83cf4e5f53926e92fbe8cec02dbbd793c2a3d80ff61b9d685c9770d2e",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "server",
+        "status": "DEFERRED",
+        "messageKey": "m.gate",
+        "fields": [
+          {
+            "fieldId": "f_count"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_count",
+            "status": "DEFERRED",
+            "messageKey": "m.item"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [
+      {
+        "code": "DEFERRED_SERVER_CHECK",
+        "severity": "info",
+        "messageKey": "runtime.deferred_server_check",
+        "ruleId": "r_gate"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "324026e92a14ce2a54e25d3745bd4b46fe090d3b691d2ee5b5abe70e616fae61"
+  }
+}

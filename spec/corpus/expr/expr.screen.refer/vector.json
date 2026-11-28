@@ -1,0 +1,68 @@
+{
+  "vectorId": "expr.screen.refer",
+  "description": "a screen that fires referWhen reports SCREEN_REFER and a FAIL status",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_amount": 500,
+      "f_review": true
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_screen_refer",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "b8ca8d7ae9a0e13249f4a851a32f0722570b108556a55d735c60686f8817c56d",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_amount",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_review",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_screen",
+        "ruleHash": "3d2567989b38c72979f5bd5f3fdd9fb1fdfbc055534abdfae0d6d981aa9e3c7d",
+        "kind": "screen",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.screen",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          },
+          {
+            "fieldId": "f_review"
+          }
+        ]
+      }
+    ],
+    "screens": {
+      "r_screen": {
+        "outcome": "SCREEN_REFER",
+        "reasons": [
+          {
+            "code": "AMOUNT_REVIEW",
+            "messageKey": "m.reason",
+            "params": {
+              "amount": 500
+            }
+          }
+        ]
+      }
+    },
+    "primaryScreenId": "r_screen",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "78f2ef5f66f8f76691646b356b89954fb32930c18c91dfad3c569d20723259f8"
+  }
+}

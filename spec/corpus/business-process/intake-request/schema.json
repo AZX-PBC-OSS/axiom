@@ -1,0 +1,286 @@
+{
+  "schemaId": "s_intake_request",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_intake",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "onHide": "exclude",
+  "fields": [
+    {
+      "fieldId": "f_requester_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.requester_name",
+      "required": true,
+      "requiredMessageKey": "validate.requester_name_required"
+    },
+    {
+      "fieldId": "f_requester_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "field.requester_email",
+      "required": true,
+      "requiredMessageKey": "validate.requester_email_required"
+    },
+    {
+      "fieldId": "f_request_kind",
+      "primitive": "string",
+      "control": "radio",
+      "labelKey": "field.request_kind",
+      "options": [
+        {
+          "code": "repair",
+          "labelKey": "option.request_kind.repair"
+        },
+        {
+          "code": "installation",
+          "labelKey": "option.request_kind.installation"
+        }
+      ],
+      "required": true,
+      "requiredMessageKey": "validate.request_kind_required"
+    },
+    {
+      "fieldId": "f_request_details",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.request_details",
+      "required": true,
+      "requiredMessageKey": "validate.request_details_required"
+    },
+    {
+      "fieldId": "f_site_access",
+      "primitive": "record",
+      "labelKey": "field.site_access",
+      "descriptionKey": "field.site_access.help",
+      "visibleWhen": "f_request_kind == \"installation\"",
+      "fields": [
+        {
+          "fieldId": "f_access_contact",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.access_contact",
+          "requiredWhen": "f_request_kind == \"installation\"",
+          "requiredMessageKey": "validate.access_contact_required"
+        },
+        {
+          "fieldId": "f_access_notes",
+          "primitive": "string",
+          "control": "textarea",
+          "labelKey": "field.access_notes",
+          "requiredWhen": "f_request_kind == \"installation\"",
+          "requiredMessageKey": "validate.access_notes_required"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_consent",
+      "primitive": "boolean",
+      "control": "checkbox",
+      "labelKey": "field.consent"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_email_shape",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_requester_email",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.email_shape",
+      "expr": "is_email(f_requester_email ?? \"\")"
+    },
+    {
+      "ruleId": "r_consent_true",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_consent",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.consent",
+      "expr": "f_consent == true"
+    },
+    {
+      "ruleId": "r_gate_intake",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.intake",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_request\")"
+          },
+          {
+            "itemId": "g_email",
+            "messageKey": "gate.item.email",
+            "expr": "rule_ok(\"r_email_shape\")"
+          },
+          {
+            "itemId": "g_consent",
+            "messageKey": "gate.item.consent",
+            "expr": "rule_ok(\"r_consent_true\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_request",
+          "titleKey": "layout.request",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_requester_name",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_requester_email",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_request_kind",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_request_details",
+              "colSpan": 1
+            },
+            {
+              "kind": "section",
+              "titleKey": "layout.site_access",
+              "descriptionKey": "field.site_access.help",
+              "hideWhenEmpty": true,
+              "children": [
+                {
+                  "kind": "field",
+                  "fieldId": "f_access_contact",
+                  "colSpan": 1
+                },
+                {
+                  "kind": "field",
+                  "fieldId": "f_access_notes",
+                  "colSpan": 1
+                }
+              ]
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_consent",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Send us a request"
+    },
+    "layout.heading": {
+      "en": "Tell us what you need"
+    },
+    "layout.heading.text": {
+      "en": "One short form. We ask for access details only when the work needs a site visit."
+    },
+    "layout.request": {
+      "en": "Request"
+    },
+    "layout.site_access": {
+      "en": "Site access"
+    },
+    "field.requester_name": {
+      "en": "Your name"
+    },
+    "field.requester_email": {
+      "en": "Email"
+    },
+    "field.request_kind": {
+      "en": "What do you need?"
+    },
+    "field.request_details": {
+      "en": "Details"
+    },
+    "field.site_access": {
+      "en": "Site access"
+    },
+    "field.site_access.help": {
+      "en": "How our installer reaches the equipment and when someone can let them in."
+    },
+    "field.access_contact": {
+      "en": "Who will provide access?"
+    },
+    "field.access_notes": {
+      "en": "Access notes"
+    },
+    "field.consent": {
+      "en": "I agree to be contacted about this request"
+    },
+    "option.request_kind.repair": {
+      "en": "A repair"
+    },
+    "option.request_kind.installation": {
+      "en": "An installation"
+    },
+    "validate.requester_name_required": {
+      "en": "Your name is required."
+    },
+    "validate.requester_email_required": {
+      "en": "An email address is required."
+    },
+    "validate.request_kind_required": {
+      "en": "Choose the kind of request."
+    },
+    "validate.request_details_required": {
+      "en": "Tell us what you need."
+    },
+    "validate.access_contact_required": {
+      "en": "An installation needs someone who can provide access."
+    },
+    "validate.access_notes_required": {
+      "en": "An installation needs access notes."
+    },
+    "validate.email_shape": {
+      "en": "Enter a valid email address."
+    },
+    "validate.consent": {
+      "en": "Consent is required before we can reply."
+    },
+    "gate.intake": {
+      "en": "The request is not ready to send."
+    },
+    "gate.item.required": {
+      "en": "A required answer is missing."
+    },
+    "gate.item.email": {
+      "en": "The email address is not valid."
+    },
+    "gate.item.consent": {
+      "en": "Consent has not been given."
+    }
+  }
+}

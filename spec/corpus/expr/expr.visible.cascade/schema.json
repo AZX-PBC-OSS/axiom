@@ -1,0 +1,46 @@
+{
+  "schemaId": "expr_visible_cascade",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_show",
+      "primitive": "boolean",
+      "control": "switch"
+    },
+    {
+      "fieldId": "f_a",
+      "primitive": "string",
+      "control": "text"
+    },
+    {
+      "fieldId": "f_b",
+      "primitive": "string",
+      "control": "text"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_visible",
+      "kind": "visible",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "f_show",
+      "fieldIds": [
+        "f_a",
+        "f_b"
+      ]
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

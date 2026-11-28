@@ -1,0 +1,38 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [
+    { "path": "../../packages/runtime" },
+    { "path": "../../packages/compiler" },
+    { "path": "../../packages/react" },
+    { "path": "../../packages/web" },
+    { "path": "../../packages/builder" },
+    { "path": "../../packages/form-builder" }
+  ],
+  "compilerOptions": {
+    // A browser review application is bundled by Vite, never emitted by `tsc`; the tool-owned
+    // module settings are the ones Storybook's Vite builder resolves.
+    "composite": true,
+    "noEmit": true,
+    "isolatedDeclarations": false,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    // The committed corpus fixtures are JSON documents imported as modules; the example
+    // package narrows every one at its boundary before a story reads it.
+    "resolveJsonModule": true,
+    "lib": ["es2024", "dom", "dom.iterable"],
+    // Storybook's config, the Playwright config and the static server are Node programs; the
+    // browser sources still see only `lib.dom` shapes in their own imports.
+    "types": ["node"]
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    ".storybook/**/*.ts",
+    ".storybook/**/*.tsx",
+    "e2e/**/*.ts",
+    "playwright.config.ts",
+    "../shared/src/fixtures/**/*.ts",
+    "../shared/src/configurator.tsx"
+  ]
+}

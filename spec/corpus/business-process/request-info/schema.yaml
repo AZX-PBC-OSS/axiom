@@ -1,0 +1,515 @@
+# The YAML spelling of `schema.json` in this directory.
+# Comments like these are why YAML is an authoring format: the artifact is JSON, and
+# `axiom-cli compile --out` writes the same bytes from either spelling. This mirror is
+# compiled by the fixture harness and must reproduce the same artifact as its JSON source.
+
+schemaId: s_request_info
+schemaVersion: 1
+exprVersion: 1
+titleKey: form.title
+primaryGateId: r_gate_signoff
+locales:
+  - en
+  - es
+  - pt
+  - fr
+defaultLocale: en
+context:
+  roots:
+    - path: oid
+      primitive: string
+      nullability: optional
+    - path: sub
+      primitive: string
+      nullability: optional
+    - path: role
+      primitive: string
+      nullability: optional
+fields:
+  - fieldId: f_response_ref
+    primitive: string
+    control: text
+    labelKey: field.response_ref
+  - fieldId: f_visit_rating
+    primitive: integer
+    control: rating
+    labelKey: field.visit_rating
+    options:
+      - code: 1
+        labelKey: option.rating.one
+      - code: 2
+        labelKey: option.rating.two
+      - code: 3
+        labelKey: option.rating.three
+      - code: 4
+        labelKey: option.rating.four
+      - code: 5
+        labelKey: option.rating.five
+  - fieldId: f_wait_likert
+    primitive: integer
+    control: likert
+    labelKey: field.wait_likert
+    options:
+      - code: 1
+        labelKey: option.likert.strongly_disagree
+      - code: 2
+        labelKey: option.likert.disagree
+      - code: 3
+        labelKey: option.likert.agree
+      - code: 4
+        labelKey: option.likert.strongly_agree
+  - fieldId: f_value_likert
+    primitive: integer
+    control: likert
+    labelKey: field.value_likert
+    options:
+      - code: 1
+        labelKey: option.likert.strongly_disagree
+      - code: 2
+        labelKey: option.likert.disagree
+      - code: 3
+        labelKey: option.likert.neutral
+      - code: 4
+        labelKey: option.likert.agree
+      - code: 5
+        labelKey: option.likert.strongly_agree
+  - fieldId: f_has_pet
+    primitive: boolean
+    control: switch
+    labelKey: field.has_pet
+  - fieldId: f_pet_name
+    primitive: string
+    control: text
+    labelKey: field.pet_name
+    onHide: exclude
+  - fieldId: f_pet_document
+    primitive: array
+    control: tags
+    rowKey:
+      mode: assigned
+    items:
+      primitive: media_ref
+    labelKey: field.pet_document
+    onHide: exclude
+  - fieldId: f_favourites
+    primitive: array
+    control: tags
+    rowKey:
+      mode: assigned
+    items:
+      primitive: string
+    labelKey: field.favourites
+  - fieldId: f_ranking
+    primitive: array
+    control: rank
+    items:
+      primitive: string
+    optionSource:
+      kind: field
+      fieldId: f_favourites
+    labelKey: field.ranking
+  - fieldId: f_reviewer_note
+    primitive: string
+    control: textarea
+    labelKey: field.reviewer_note
+  - fieldId: f_signature
+    primitive: signature_ref
+    control: signature_capture
+    labelKey: field.signature
+    covers:
+      - f_visit_rating
+      - f_pet_name
+rules:
+  - ruleId: r_response_required
+    kind: required
+    scope: field
+    fieldId: f_response_ref
+    evaluateOn: client
+    expr: "true"
+  - ruleId: r_identity_bound
+    kind: validate
+    scope: record
+    severity: block
+    evaluateOn: client
+    messageKey: validate.identity_bound
+    expr: present(context.oid) and present(context.sub)
+  - ruleId: r_rating_range
+    kind: validate
+    scope: field
+    fieldId: f_visit_rating
+    severity: block
+    evaluateOn: client
+    messageKey: validate.rating_range
+    expr: 1 <= f_visit_rating and f_visit_rating <= 5
+  - ruleId: r_wait_range
+    kind: validate
+    scope: field
+    fieldId: f_wait_likert
+    severity: block
+    evaluateOn: client
+    messageKey: validate.wait_range
+    expr: 1 <= f_wait_likert and f_wait_likert <= 4
+  - ruleId: r_pet_visible
+    kind: visible
+    scope: field
+    fieldId: f_pet_name
+    evaluateOn: client
+    expr: f_has_pet == true
+  - ruleId: r_pet_document_visible
+    kind: visible
+    scope: field
+    fieldId: f_pet_document
+    evaluateOn: client
+    expr: f_has_pet == true
+  - ruleId: r_pet_name_required
+    kind: required
+    scope: field
+    fieldId: f_pet_name
+    evaluateOn: client
+    expr: f_has_pet == true
+  - ruleId: r_pet_document_required
+    kind: required
+    scope: field
+    fieldId: f_pet_document
+    evaluateOn: client
+    expr: f_has_pet == true
+  - ruleId: r_ranking_within_favourites
+    kind: validate
+    scope: field
+    fieldId: f_ranking
+    severity: block
+    evaluateOn: client
+    messageKey: validate.ranking_within_favourites
+    expr: len(f_ranking) <= len(f_favourites)
+  - ruleId: r_reviewer_note_visible
+    kind: visible
+    scope: field
+    fieldId: f_reviewer_note
+    evaluateOn: client
+    expr: context.role == "REVIEWER"
+  - ruleId: r_signature_required
+    kind: required
+    scope: field
+    fieldId: f_signature
+    evaluateOn: client
+    expr: "true"
+  - ruleId: r_server_crosscheck
+    kind: validate
+    scope: record
+    severity: block
+    evaluateOn: server
+    messageKey: validate.server_crosscheck
+    expr: f_visit_rating + f_value_likert <= 10
+  - ruleId: r_gate_signoff
+    kind: gate
+    scope: record
+    evaluateOn: client
+    severity: block
+    messageKey: gate.signoff
+    expr: "true"
+    gate:
+      hard: true
+      items:
+        - itemId: g_identity
+          messageKey: gate.item.identity
+          expr: rule_ok("r_identity_bound")
+        - itemId: g_rating
+          messageKey: gate.item.rating
+          expr: rule_ok("r_rating_range")
+        - itemId: g_wait
+          messageKey: gate.item.wait
+          expr: rule_ok("r_wait_range")
+        - itemId: g_ranking
+          messageKey: gate.item.ranking
+          expr: rule_ok("r_ranking_within_favourites")
+        - itemId: g_signature
+          messageKey: gate.item.signature
+          expr: rule_ok("r_signature_required")
+        - itemId: g_crosscheck
+          messageKey: gate.item.crosscheck
+          expr: rule_ok("r_server_crosscheck")
+layout:
+  - kind: section
+    titleKey: layout.response
+    columns: 1
+    children:
+      - kind: field
+        fieldId: f_response_ref
+        colSpan: 1
+  - kind: section
+    titleKey: layout.feedback
+    columns: 2
+    children:
+      - kind: field
+        fieldId: f_visit_rating
+        colSpan: 2
+      - kind: field
+        fieldId: f_wait_likert
+        colSpan: 1
+      - kind: field
+        fieldId: f_value_likert
+        colSpan: 1
+  - kind: callout
+    tone: info
+    titleKey: layout.pet.callout
+    textKey: layout.pet.callout.text
+  - kind: section
+    titleKey: layout.pet
+    columns: 2
+    children:
+      - kind: field
+        fieldId: f_has_pet
+        colSpan: 2
+      - kind: field
+        fieldId: f_pet_name
+        colSpan: 1
+      - kind: field
+        fieldId: f_pet_document
+        colSpan: 1
+  - kind: section
+    titleKey: layout.documents
+    columns: 2
+    children:
+      - kind: field
+        fieldId: f_favourites
+        colSpan: 2
+      - kind: field
+        fieldId: f_ranking
+        colSpan: 2
+  - kind: summary_card
+    titleKey: layout.summary
+    readouts:
+      - labelKey: layout.summary.rating
+        value: f_visit_rating
+  - kind: divider
+  - kind: section
+    titleKey: layout.review
+    columns: 1
+    children:
+      - kind: field
+        fieldId: f_reviewer_note
+        colSpan: 1
+      - kind: field
+        fieldId: f_signature
+        colSpan: 1
+messages:
+  layout.response:
+    en: Your response
+    es: Tu respuesta
+    pt: A sua resposta
+    fr: Votre réponse
+  layout.feedback:
+    en: Your feedback
+    es: Tu opinión
+    pt: A sua opinião
+    fr: Votre avis
+  layout.pet:
+    en: Your pet
+    es: Tu mascota
+    pt: O seu animal
+    fr: Votre animal
+  layout.pet.callout:
+    en: Only what the visit needs
+    es: Solo lo que necesita la visita
+    pt: Apenas o que a visita precisa
+    fr: Uniquement ce dont la visite a besoin
+  layout.pet.callout.text:
+    en: If you have a pet, its name and vaccination record are requested; otherwise they are left out of the submission.
+    es: Si tienes mascota, se piden su nombre y su cartilla; si no, se omiten del envío.
+    pt: Se tem um animal, pedimos o nome e o boletim de vacinas; caso contrário, ficam fora da submissão.
+    fr: Si vous avez un animal, son nom et son carnet de vaccination sont demandés ; sinon ils sont omis de l'envoi.
+  layout.documents:
+    en: Documents and ranking
+    es: Documentos y clasificación
+    pt: Documentos e classificação
+    fr: Documents et classement
+  layout.summary:
+    en: Summary
+    es: Resumen
+    pt: Resumo
+    fr: Résumé
+  layout.summary.rating:
+    en: Your rating
+    es: Tu valoración
+    pt: A sua avaliação
+    fr: Votre note
+  layout.review:
+    en: Review and sign
+    es: Revisar y firmar
+    pt: Rever e assinar
+    fr: Vérifier et signer
+  form.title:
+    en: Tell us about the visit
+    es: Cuéntenos sobre la visita
+    pt: Conte-nos sobre a visita
+    fr: Parlez-nous de la visite
+  field.response_ref:
+    en: Response reference
+    es: Referencia de la respuesta
+    pt: Referência da resposta
+    fr: Référence de la réponse
+  field.visit_rating:
+    en: Overall rating
+    es: Valoración general
+    pt: Avaliação geral
+    fr: Note globale
+  field.wait_likert:
+    en: The wait was acceptable
+    es: La espera fue aceptable
+    pt: A espera foi aceitável
+    fr: L'attente était acceptable
+  field.value_likert:
+    en: The visit was good value
+    es: La visita tuvo buena relación calidad-precio
+    pt: A visita teve uma boa relação qualidade-preço
+    fr: La visite était un bon rapport qualité-prix
+  field.has_pet:
+    en: There is a pet on the property
+    es: Hay una mascota en la propiedad
+    pt: Há um animal de estimação na propriedade
+    fr: Il y a un animal sur la propriété
+  field.pet_name:
+    en: Pet name
+    es: Nombre de la mascota
+    pt: Nome do animal
+    fr: Nom de l'animal
+  field.pet_document:
+    en: Pet addendum photo
+    es: Foto del anexo de mascota
+    pt: Fotografia do aditamento do animal
+    fr: Photo de l'avenant animal
+  field.favourites:
+    en: Three things you liked
+    es: Tres cosas que le gustaron
+    pt: Três coisas de que gostou
+    fr: Trois choses qui vous ont plu
+  field.ranking:
+    en: Rank them
+    es: Ordénelas
+    pt: Ordene-as
+    fr: Classez-les
+  field.reviewer_note:
+    en: Reviewer note
+    es: Nota del revisor
+    pt: Nota do revisor
+    fr: Note du réviseur
+  field.signature:
+    en: Signature
+    es: Firma
+    pt: Assinatura
+    fr: Signature
+  option.rating.one:
+    en: 1 star
+    es: 1 estrella
+    pt: 1 estrela
+    fr: 1 étoile
+  option.rating.two:
+    en: 2 stars
+    es: 2 estrellas
+    pt: 2 estrelas
+    fr: 2 étoiles
+  option.rating.three:
+    en: 3 stars
+    es: 3 estrellas
+    pt: 3 estrelas
+    fr: 3 étoiles
+  option.rating.four:
+    en: 4 stars
+    es: 4 estrellas
+    pt: 4 estrelas
+    fr: 4 étoiles
+  option.rating.five:
+    en: 5 stars
+    es: 5 estrellas
+    pt: 5 estrelas
+    fr: 5 étoiles
+  option.likert.strongly_disagree:
+    en: Strongly disagree
+    es: Totalmente en desacuerdo
+    pt: Discordo totalmente
+    fr: Pas du tout d'accord
+  option.likert.disagree:
+    en: Disagree
+    es: En desacuerdo
+    pt: Discordo
+    fr: Pas d'accord
+  option.likert.neutral:
+    en: Neither agree nor disagree
+    es: Ni de acuerdo ni en desacuerdo
+    pt: Nem concordo nem discordo
+    fr: Ni d'accord ni pas d'accord
+  option.likert.agree:
+    en: Agree
+    es: De acuerdo
+    pt: Concordo
+    fr: D'accord
+  option.likert.strongly_agree:
+    en: Strongly agree
+    es: Totalmente de acuerdo
+    pt: Concordo totalmente
+    fr: Tout à fait d'accord
+  validate.identity_bound:
+    en: This response is not bound to an identity yet.
+    es: Esta respuesta aún no está vinculada a una identidad.
+    pt: Esta resposta ainda não está associada a uma identidade.
+    fr: Cette réponse n'est pas encore liée à une identité.
+  validate.rating_range:
+    en: The rating is outside the scale.
+    es: La valoración está fuera de la escala.
+    pt: A avaliação está fora da escala.
+    fr: La note est hors de l'échelle.
+  validate.wait_range:
+    en: The answer is outside the scale.
+    es: La respuesta está fuera de la escala.
+    pt: A resposta está fora da escala.
+    fr: La réponse est hors de l'échelle.
+  validate.ranking_within_favourites:
+    en: Rank only what you listed.
+    es: Ordene solo lo que enumeró.
+    pt: Ordene apenas o que indicou.
+    fr: Classez seulement ce que vous avez listé.
+  validate.server_crosscheck:
+    en: The answers disagree with the server record.
+    es: Las respuestas no coinciden con el registro del servidor.
+    pt: As respostas não coincidem com o registo do servidor.
+    fr: Les réponses ne concordent pas avec le dossier du serveur.
+  gate.signoff:
+    en: The response is not ready to sign off.
+    es: La respuesta no está lista para firmarse.
+    pt: A resposta não está pronta para assinatura.
+    fr: La réponse n'est pas prête à être validée.
+  gate.item.identity:
+    en: The identity is not bound.
+    es: La identidad no está vinculada.
+    pt: A identidade não está associada.
+    fr: L'identité n'est pas liée.
+  gate.item.rating:
+    en: The rating is out of range.
+    es: La valoración está fuera de rango.
+    pt: A avaliação está fora do intervalo.
+    fr: La note est hors plage.
+  gate.item.wait:
+    en: The wait answer is out of range.
+    es: La respuesta sobre la espera está fuera de rango.
+    pt: A resposta sobre a espera está fora do intervalo.
+    fr: La réponse sur l'attente est hors plage.
+  gate.item.ranking:
+    en: The ranking is longer than the list.
+    es: El orden es más largo que la lista.
+    pt: A ordenação é maior do que a lista.
+    fr: Le classement est plus long que la liste.
+  gate.item.signature:
+    en: The signature is missing.
+    es: Falta la firma.
+    pt: Falta a assinatura.
+    fr: La signature manque.
+  gate.item.crosscheck:
+    en: The server cross-check has not completed.
+    es: La verificación del servidor no ha terminado.
+    pt: A verificação do servidor não terminou.
+    fr: La vérification du serveur n'est pas terminée.
+  count.things:
+    en: "{count, plural, one {# thing} other {# things}}"
+    es: "{count, plural, one {# cosa} other {# cosas}}"
+    pt: "{count, plural, one {# coisa} other {# coisas}}"
+    fr: "{count, plural, one {# chose} other {# choses}}"

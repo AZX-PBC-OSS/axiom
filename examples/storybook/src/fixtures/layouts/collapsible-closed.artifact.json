@@ -1,0 +1,94 @@
+{
+  "schemaId": "story_collapsible_closed",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "target": "client",
+  "fields": [
+    {
+      "fieldId": "f_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "layout.name"
+    },
+    {
+      "fieldId": "f_phone",
+      "primitive": "string",
+      "control": "phone",
+      "labelKey": "layout.phone"
+    }
+  ],
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.details",
+      "descriptionKey": "layout.collapsible.closed",
+      "columns": 1,
+      "collapsible": true,
+      "defaultExpanded": false,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_name",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_phone",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "layout.details": {
+      "en": {
+        "source": "Additional contacts",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Additional contacts"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.collapsible.closed": {
+      "en": {
+        "source": "Collapsed by default. Expand this section to enter backup contact details.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Collapsed by default. Expand this section to enter backup contact details."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.name": {
+      "en": {
+        "source": "Backup contact name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Backup contact name"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.phone": {
+      "en": {
+        "source": "Backup phone number",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Backup phone number"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

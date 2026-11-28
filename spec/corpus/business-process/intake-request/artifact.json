@@ -1,0 +1,714 @@
+{
+  "schemaId": "s_intake_request",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_requester_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.requester_name"
+    },
+    {
+      "fieldId": "f_requester_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "field.requester_email"
+    },
+    {
+      "fieldId": "f_request_kind",
+      "primitive": "string",
+      "control": "radio",
+      "labelKey": "field.request_kind",
+      "options": [
+        {
+          "code": "repair",
+          "labelKey": "option.request_kind.repair"
+        },
+        {
+          "code": "installation",
+          "labelKey": "option.request_kind.installation"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_request_details",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.request_details"
+    },
+    {
+      "fieldId": "f_site_access",
+      "primitive": "record",
+      "labelKey": "field.site_access",
+      "descriptionKey": "field.site_access.help",
+      "fields": [
+        {
+          "fieldId": "f_access_contact",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.access_contact"
+        },
+        {
+          "fieldId": "f_access_notes",
+          "primitive": "string",
+          "control": "textarea",
+          "labelKey": "field.access_notes"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_consent",
+      "primitive": "boolean",
+      "control": "checkbox",
+      "labelKey": "field.consent"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_intake",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_request",
+          "titleKey": "layout.request",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_requester_name",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_requester_email",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_request_kind",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_request_details",
+              "colSpan": 1
+            },
+            {
+              "kind": "section",
+              "titleKey": "layout.site_access",
+              "descriptionKey": "field.site_access.help",
+              "columns": 1,
+              "hideWhenEmpty": true,
+              "children": [
+                {
+                  "kind": "field",
+                  "fieldId": "f_access_contact",
+                  "colSpan": 1
+                },
+                {
+                  "kind": "field",
+                  "fieldId": "f_access_notes",
+                  "colSpan": 1
+                }
+              ]
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_consent",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_email_shape",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "is_email",
+        "args": [
+          {
+            "kind": "coalesce",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_requester_email"
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": ""
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_requester_email",
+      "messageKey": "validate.email_shape"
+    },
+    {
+      "ruleId": "r_consent_true",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_consent"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_consent",
+      "messageKey": "validate.consent"
+    },
+    {
+      "ruleId": "r_gate_intake",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.intake",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_request"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_email",
+            "messageKey": "gate.item.email",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_email_shape"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_consent",
+            "messageKey": "gate.item.consent",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_consent_true"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_requester_name_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_requester_name",
+      "messageKey": "validate.requester_name_required"
+    },
+    {
+      "ruleId": "r_f_requester_email_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_requester_email",
+      "messageKey": "validate.requester_email_required"
+    },
+    {
+      "ruleId": "r_f_request_kind_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_request_kind",
+      "messageKey": "validate.request_kind_required"
+    },
+    {
+      "ruleId": "r_f_request_details_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_request_details",
+      "messageKey": "validate.request_details_required"
+    },
+    {
+      "ruleId": "r_f_site_access_visible",
+      "kind": "visible",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_request_kind"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "installation"
+          }
+        ]
+      },
+      "fieldId": "f_site_access"
+    },
+    {
+      "ruleId": "r_f_access_contact_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_request_kind"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "installation"
+          }
+        ]
+      },
+      "fieldId": "f_access_contact",
+      "messageKey": "validate.access_contact_required"
+    },
+    {
+      "ruleId": "r_f_access_notes_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_request_kind"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "installation"
+          }
+        ]
+      },
+      "fieldId": "f_access_notes",
+      "messageKey": "validate.access_notes_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Send us a request",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Send us a request"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Tell us what you need",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tell us what you need"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "One short form. We ask for access details only when the work needs a site visit.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "One short form. We ask for access details only when the work needs a site visit."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.request": {
+      "en": {
+        "source": "Request",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Request"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.site_access": {
+      "en": {
+        "source": "Site access",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Site access"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.requester_name": {
+      "en": {
+        "source": "Your name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your name"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.requester_email": {
+      "en": {
+        "source": "Email",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Email"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.request_kind": {
+      "en": {
+        "source": "What do you need?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "What do you need?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.request_details": {
+      "en": {
+        "source": "Details",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Details"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.site_access": {
+      "en": {
+        "source": "Site access",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Site access"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.site_access.help": {
+      "en": {
+        "source": "How our installer reaches the equipment and when someone can let them in.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "How our installer reaches the equipment and when someone can let them in."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.access_contact": {
+      "en": {
+        "source": "Who will provide access?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Who will provide access?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.access_notes": {
+      "en": {
+        "source": "Access notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Access notes"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.consent": {
+      "en": {
+        "source": "I agree to be contacted about this request",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "I agree to be contacted about this request"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.request_kind.repair": {
+      "en": {
+        "source": "A repair",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A repair"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.request_kind.installation": {
+      "en": {
+        "source": "An installation",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "An installation"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.requester_name_required": {
+      "en": {
+        "source": "Your name is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your name is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.requester_email_required": {
+      "en": {
+        "source": "An email address is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "An email address is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.request_kind_required": {
+      "en": {
+        "source": "Choose the kind of request.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose the kind of request."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.request_details_required": {
+      "en": {
+        "source": "Tell us what you need.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tell us what you need."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.access_contact_required": {
+      "en": {
+        "source": "An installation needs someone who can provide access.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "An installation needs someone who can provide access."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.access_notes_required": {
+      "en": {
+        "source": "An installation needs access notes.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "An installation needs access notes."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.email_shape": {
+      "en": {
+        "source": "Enter a valid email address.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Enter a valid email address."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.consent": {
+      "en": {
+        "source": "Consent is required before we can reply.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Consent is required before we can reply."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.intake": {
+      "en": {
+        "source": "The request is not ready to send.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The request is not ready to send."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required answer is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required answer is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.email": {
+      "en": {
+        "source": "The email address is not valid.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The email address is not valid."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.consent": {
+      "en": {
+        "source": "Consent has not been given.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Consent has not been given."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  },
+  "onHide": "exclude"
+}

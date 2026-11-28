@@ -1,0 +1,212 @@
+{
+  "schemaId": "s_topic_list",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_labels",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "datasets": [
+    {
+      "tableId": "t_topic_codes",
+      "tableVersion": 1
+    }
+  ],
+  "fields": [
+    {
+      "fieldId": "f_review_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.review_ref",
+      "required": true,
+      "requiredMessageKey": "validate.review_ref_required"
+    },
+    {
+      "fieldId": "f_labels",
+      "primitive": "array",
+      "control": "multiselect",
+      "items": {
+        "primitive": "string"
+      },
+      "options": [
+        {
+          "code": "welcome",
+          "labelKey": "option.label.welcome"
+        },
+        {
+          "code": "follow_up",
+          "labelKey": "option.label.follow_up"
+        },
+        {
+          "code": "urgent",
+          "labelKey": "option.label.urgent"
+        },
+        {
+          "code": "resolved",
+          "labelKey": "option.label.resolved"
+        }
+      ],
+      "minItems": 1,
+      "labelKey": "field.labels",
+      "descriptionKey": "field.labels.help"
+    },
+    {
+      "fieldId": "f_distinct_count",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.distinct_count"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_distinct_count",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_distinct_count",
+      "evaluateOn": "client",
+      "expr": "count_distinct(f_labels)"
+    },
+    {
+      "ruleId": "r_labels_known",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.labels_known",
+      "expr": "all(l in f_labels: in_set(t_topic_codes, l))"
+    },
+    {
+      "ruleId": "r_labels_unique",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.labels_unique",
+      "expr": "count_distinct(f_labels) == len(f_labels)"
+    },
+    {
+      "ruleId": "r_gate_labels",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.labels",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_labels\")"
+          },
+          {
+            "itemId": "g_known",
+            "messageKey": "gate.item.known",
+            "expr": "rule_ok(\"r_labels_known\")"
+          },
+          {
+            "itemId": "g_unique",
+            "messageKey": "gate.item.unique",
+            "expr": "rule_ok(\"r_labels_unique\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_labels",
+          "titleKey": "layout.labels",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_review_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_labels",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_distinct_count",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Topic list"
+    },
+    "layout.heading": {
+      "en": "Pick the topics"
+    },
+    "layout.heading.text": {
+      "en": "A list of text labels from a closed set, checked against the published table."
+    },
+    "layout.labels": {
+      "en": "Topics"
+    },
+    "field.review_ref": {
+      "en": "Review reference"
+    },
+    "field.labels": {
+      "en": "Topics"
+    },
+    "field.labels.help": {
+      "en": "Each entry is a string from the declared option list; the set table is the published membership domain."
+    },
+    "field.distinct_count": {
+      "en": "Different topics"
+    },
+    "option.label.welcome": {
+      "en": "Welcome"
+    },
+    "option.label.follow_up": {
+      "en": "Follow up"
+    },
+    "option.label.urgent": {
+      "en": "Urgent"
+    },
+    "option.label.resolved": {
+      "en": "Resolved"
+    },
+    "validate.review_ref_required": {
+      "en": "The review reference is required."
+    },
+    "validate.labels_known": {
+      "en": "Every topic must be in the published set."
+    },
+    "validate.labels_unique": {
+      "en": "A topic may not be listed twice."
+    },
+    "gate.labels": {
+      "en": "The topic list is not ready."
+    },
+    "gate.item.required": {
+      "en": "A required value is missing."
+    },
+    "gate.item.known": {
+      "en": "A topic is not in the published set."
+    },
+    "gate.item.unique": {
+      "en": "A topic is listed twice."
+    }
+  }
+}

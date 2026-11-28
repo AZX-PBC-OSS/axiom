@@ -1,0 +1,77 @@
+# Trivy exceptions for the dependency audit lane. An entry is a decision with a reason and an
+# expiry: `expired_at` stops the suppression when the date passes, so a waiver cannot outlive
+# its review. Prefer upgrading or replacing the dependency; suppress only what cannot be fixed
+# in this change.
+#
+# vulnerabilities:
+#   - id: CVE-2026-00000
+#     paths:
+#       - "pnpm-lock.yaml"
+#     statement: "Reachable only through a build-time dependency; no runtime path."
+#     expired_at: 2027-01-31
+vulnerabilities: []
+
+licenses:
+  # The repository's licence policy is the allow-list in `trivy.yaml`: MIT, Apache-2.0,
+  # BSD-2-Clause, BSD-3-Clause, ISC and Unicode-DFS-2016. Every entry below is a licence of a
+  # build-time dependency that no package in `packages/*` distributes — a bundler, a browser data
+  # package, a public-domain dedication, or a dual licence whose other branch is allow-listed.
+  # Accepting one is a policy decision of the operator's, so each entry carries the packages it
+  # covers and an expiry that brings the decision back for review.
+  - id: BlueOak-1.0.0
+    paths:
+      - "pnpm-lock.yaml"
+    statement: "graceful-fs, minimatch and sax: permissive licence of npm's own tooling, pulled in by Vite and Expo; nothing in packages/* ships it."
+    expired_at: 2027-02-28
+  - id: MPL-2.0
+    paths:
+      - "pnpm-lock.yaml"
+    statement: "lightningcss: Vite's optional CSS engine, a build-time tool that is not distributed."
+    expired_at: 2027-02-28
+  - id: CC-BY-4.0
+    paths:
+      - "pnpm-lock.yaml"
+    statement: "caniuse-lite: browser support data consumed by browserslist during the build; data, not code, and not distributed."
+    expired_at: 2027-02-28
+  - id: Python-2.0
+    paths:
+      - "pnpm-lock.yaml"
+    statement: "argparse: permissive licence of a transitive Expo CLI dependency; build-time only."
+    expired_at: 2027-02-28
+  - id: Unlicense
+    paths:
+      - "pnpm-lock.yaml"
+    statement: "big-integer and stream-buffers: public-domain dedication of transitive Expo packaging tooling; nothing in packages/* distributes them."
+    expired_at: 2027-02-28
+  - id: 0BSD
+    paths:
+      - "pnpm-lock.yaml"
+    statement: "jsc-safe-url: zero-clause BSD, a Metro bundling dependency; build-time only."
+    expired_at: 2027-02-28
+  # Both licences arrive with `@cyclonedx/cdxgen`'s manifest reader (`@npmcli/package-json` ->
+  # `spdx-expression-parse`). They are licence-identifier data and attribution text, not code that
+  # is linked or distributed; the generator runs in the release lane and its output is a data file.
+  - id: CC-BY-3.0
+    paths:
+      - "pnpm-lock.yaml"
+    statement: "spdx-exceptions: the SPDX exception list, a data table read by cdxgen's manifest parser; attribution is the file's own header and nothing in packages/* ships it."
+    expired_at: 2027-02-28
+  - id: CC0-1.0
+    paths:
+      - "pnpm-lock.yaml"
+    statement: "spdx-license-ids: the SPDX identifier list, a public-domain data table read by cdxgen's manifest parser; build-time only."
+    expired_at: 2027-02-28
+  # A dual-licensed dependency is accepted only by electing its allow-listed branch, and the
+  # compound expression is the id that says so: accepting the non-allow-listed component by
+  # name would also accept it standing alone. The spelling is the one Trivy's expression
+  # normaliser produces, which is why the audit lane pins the scanner version.
+  - id: (MIT OR CC0-1.0)
+    paths:
+      - "pnpm-lock.yaml"
+    statement: "type-fest: dual-licensed, and MIT is on the allow-list, so the MIT branch is the one this repository takes."
+    expired_at: 2027-02-28
+  - id: (BSD-3-Clause OR GPL-2.0)
+    paths:
+      - "pnpm-lock.yaml"
+    statement: "node-forge: dual-licensed, and BSD-3-Clause is on the allow-list, so the BSD-3-Clause branch is the one this repository takes."
+    expired_at: 2027-02-28

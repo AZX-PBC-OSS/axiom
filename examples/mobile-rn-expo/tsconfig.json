@@ -1,0 +1,30 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [
+    { "path": "../../packages/runtime" },
+    { "path": "../../packages/react" },
+    { "path": "../../packages/native" },
+    { "path": "../../packages/compiler" }
+  ],
+  "compilerOptions": {
+    // This is the shipped native application floor (`lib: ["es2024"]`, `types: []`); the sibling
+    // `tsconfig.native.json` (jsdom mount tests) and `tsconfig.bench.json` (Node benchmark harness)
+    // widen globals only for their non-shipped harnesses. A native application is bundled by Metro
+    // and never emits `.d.ts` declarations (`noEmit: true`), so `isolatedDeclarations` is off here.
+    "composite": true,
+    "noEmit": true,
+    "isolatedDeclarations": false,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    // The compiled fixtures are committed JSON documents, imported as the modules a device
+    // ships. The app narrows every one at its boundary before reading it.
+    "resolveJsonModule": true,
+    "lib": ["es2024"],
+    "types": []
+  },
+  "include": ["App.tsx", "src/**/*.ts", "src/**/*.tsx"],
+  // A mounted device test needs the DOM the application program deliberately withholds; the
+  // `*.mount.tsx` files are checked by `tsconfig.native.json` and run by the device lane.
+  "exclude": ["src/__tests__/*.mount.tsx"]
+}

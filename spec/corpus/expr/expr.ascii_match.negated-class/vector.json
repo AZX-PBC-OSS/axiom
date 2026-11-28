@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.ascii_match.negated-class",
+  "description": "a negated class matches every code point outside its ranges",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "abc"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_ascii_match_negated_class",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "2f0eae8559a796df860e6fff20661ee0e3c84449e21c39ba7daa3a06405f4c0a",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "80cb2df65d0d2762787092fa4434e6d4f4b94ef7f88af18da2ca52905d43a5af",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "ac360343790c71de1a4744711df7d0bad2f9daeba8ad74a89dc12785afef9951"
+  }
+}

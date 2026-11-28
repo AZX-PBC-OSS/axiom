@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.day.civil",
+  "description": "day reads the day of the month, checked against the month and the leap year when the date was read",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_date": "2024-02-29"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_day_civil",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "0d21e4258e77c9777c91c137b25f2001d1e8c42867575bb818d5bf1bc94443c2",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "5bc4fafa4ab4638129a50b8df16bcadd5b7254327d783cb8e1cd9339843b04b7",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_date"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "49f82009b56c9d8c8d9c20977368e8e7f272e5a367234b526fb78667cd2f4e24"
+  }
+}

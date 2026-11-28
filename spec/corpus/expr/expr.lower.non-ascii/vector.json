@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.lower.non-ascii",
+  "description": "lower leaves a non-ASCII code point unchanged",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "Ä"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_lower_non_ascii",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "bcc8ecdabb7fc175a37cd362fa3277bcd8d53e6f1228b7effbe7f83d2168194d",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "e0ceff5d1617994bc03335baa8bd74be2b6921a3ec810ef396729bdc5befc5d4",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "0d3abb21885c3669fc653f77dea092bfc74818cc73a03bffc7116fee0c74e94b"
+  }
+}

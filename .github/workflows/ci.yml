@@ -1,0 +1,383 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Every lane reads the repository and uploads nothing.
+permissions:
+  contents: read
+
+# A run superseded on the same ref is wasted work: the newest commit is the one that
+# matters, so an in-flight run is cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A superseded pull request run is wasted work, so it is cancelled. A push to `main` is
+  # the record of what landed, so that run is allowed to finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: 26.13.1
+  # Two different facts, quoted so neither is read as the other:
+  #   * the range consumers must satisfy is `engines.node >= 24`, which all eight packages publish;
+  #   * 24.22.2 is only the exact patch this lane pins to exercise that range. It is a
+  #     reproducible build of the floor, not the floor itself and not a range.
+  # Kept beside the development version so the claim and the lane that tests it are read together.
+  NODE_MINIMUM_VERSION: 24.22.2
+
+jobs:
+  # The core Node lane: static checks, package surfaces, and all three Vitest passes. Every
+  # downstream lane (browser suites, Hermes parity, Expo export, escrow) runs only once this job
+  # is green, so a lint slip or failing unit test fails fast without paying for heavier runners.
+  # Measured runtime on a 16-core workstation is ~8 minutes for the three suite passes alone, so
+  # 45 minutes (~2.25x a 2-core standard runner) bounds hangs without starving downstream jobs.
+  check-node:
+    name: checks (Node 26)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No GitHub token is left in `.git/config` for the steps that execute repository code.
+          persist-credentials: false
+      # pnpm reads its pinned version from the `packageManager` field of package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
+      - name: install Trivy for the licence-policy tests
+        # The licence-policy tests execute the audit lane's own Trivy invocation and fail
+        # closed when the binary is absent, so CI installs the pinned scanner before pnpm test.
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: true
+      - name: stylesheets and typecheck
+        # Build workspace declarations before type-aware oxlint runs so packages referenced through
+        # their exports maps (including examples/mobile-rn-expo) resolve real .d.ts types on a
+        # clean checkout, matching publish.yml's order.
+        run: |
+          pnpm packages:styles
+          pnpm typecheck
+      - name: lint
+        run: pnpm lint
+      - name: format
+        run: pnpm format:check
+      - name: architecture, dead code and declarations
+        # Oxlint owns boundaries, cycles, casts and focused/skipped tests; knip owns unused
+        # files, exports and dependencies; publint and attw own the published surface.
+        run: |
+          pnpm deadcode:check
+          pnpm packages:check
+      - name: metaschema drift
+        run: pnpm metaschema:check
+      - name: generated docs and documentation examples
+        run: pnpm docs:check
+      - name: hermetic suite
+        # No isolation, files and cases shuffled, shared module registry across files in each
+        # worker: a module-state leak, a mock left registered, or a case that assumes file or
+        # test order fails here. Runs the same file set as `test`, including the ladder gate.
+        run: pnpm test:hermetic
+      - name: test
+        run: pnpm test
+      - name: shipped-bytes budget
+        # One `size-limit` entry per published door, measured from the built `dist`. The module
+        # graph is a different check: `pnpm test` runs `test/packaging/size-budget.test.ts`.
+        run: pnpm size:check
+      - name: coverage
+        # The suite must clear the measured line/function/branch floors in vitest.config.ts;
+        # a regression in any package fails the lane here rather than only in review.
+        run: pnpm coverage
+
+  # Browser builds, Storybook axe sweep and Playwright journeys run in their own job once
+  # `check-node` is green, so Chromium setup and browser suites run in parallel with Hermes,
+  # Expo and escrow instead of extending `check-node` past its timeout budget.
+  check-browser:
+    name: browser checks (Chromium)
+    needs: check-node
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No GitHub token is left in `.git/config` for the steps that execute repository code.
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
+      - name: build packages and stylesheets
+        run: |
+          pnpm packages:styles
+          pnpm typecheck
+      - name: storybook build
+        # Every story imports a package through its exports map. A story that stops compiling
+        # fails here, before the browser lanes, and the built storybook is what the axe sweep
+        # reads.
+        run: pnpm storybook:build
+      - name: storybook compiler exclusion
+        # Require the built storybook assets and verify no compiler or metaschema chunk entered
+        # the review surface.
+        run: AXIOM_REQUIRE_STORYBOOK_ASSETS=1 pnpm exec vitest run test/packaging/client-exclusion.test.ts
+      - name: Web bundle and compiler exclusion
+        # The map is the bundle check's assembly record, not a shipped file: the production
+        # build carries none, and `server.ts` refuses a `.map` request even when one is on disk.
+        run: |
+          AXIOM_SOURCEMAP=1 pnpm --dir examples/web build
+          pnpm --dir examples/web run verify-bundle
+      - name: the studio builds, and is the only browser app that imports the compiler
+        run: pnpm --dir examples/studio build
+      - name: install Chromium for the served journeys
+        run: pnpm --dir examples/web run e2e:install
+      - name: storybook axe sweep
+        # The built index is the story list: every story, plus the control state matrix, is run
+        # through axe in the same Chromium the served journeys use. A violation fails the lane.
+        run: pnpm --dir examples/storybook run test:a11y
+      - name: served browser journeys and server boundary
+        run: pnpm e2e
+      - name: the studio's authoring journeys
+        # Same job, same Chromium: the studio suite builds its own client and drives it through
+        # the authoring, validation, publish and revision journeys an adopter's staff take.
+        run: pnpm --dir examples/studio run e2e
+
+  # `publish.yml` is the highest-value file in this repository and nothing read it: a YAML slip, an
+  # expression a context does not allow, or a credential persisted into `.git/config` only surfaced
+  # when the tag was already pushed, which is the one moment a release cannot be retried cheaply.
+  # actionlint owns the workflow schema and expression contexts; zizmor owns the security posture of
+  # the workflows themselves. Both tools are pinned, and the job name is the required status check's
+  # context — branch protection names `workflows`, so renaming the job silently unrequires it.
+  workflows:
+    name: workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint (schema and expression contexts)
+        uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2.2.0
+        with:
+          version: 1.7.12
+          # shellcheck and pyflakes would be downloaded at whatever version the action chooses; the
+          # tools this lane promises to pin are actionlint itself. Its own shell parsing still runs.
+          shellcheck: false
+          pyflakes: false
+          cache: false
+      - name: zizmor (workflow security audit)
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.33.1
+          inputs: .github/workflows
+          collect: workflows
+          persona: regular
+          # Offline, so the result is a function of the commit and not of what the advisory services
+          # answered that minute. Findings are rendered as annotations; no SARIF upload is asked for,
+          # so the job needs no `security-events` permission.
+          online-audits: false
+          advanced-security: false
+          annotations: true
+          fail-on-no-inputs: true
+
+  # The gate that runs while a dependency can still be refused. The scheduled audit reports after a
+  # vulnerable version is already in the lockfile on `main`, and Dependabot creates no advisory for
+  # this lockfile's shape, so review time is the only point at which the change can be stopped. The
+  # severity floor is `moderate`, which is the `qs` advisory class; the licence list is exactly
+  # `trivy.yaml`'s `notice` list, so the two lanes cannot disagree about what this repository allows.
+  dependency-review:
+    name: dependency review
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          license-check: true
+          vulnerability-check: true
+          allow-licenses: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-DFS-2016
+          # `@cyclonedx/cdxgen`'s manifest reader brings these two data-table licences; the same
+          # decision is recorded with an expiry in `.github/trivyignore.yaml`. Naming them here
+          # keeps the review-time gate reading the policy rather than re-waiving them silently.
+          allow-dependencies-licenses: pkg:npm/spdx-exceptions, pkg:npm/spdx-license-ids
+          # A comment would need `pull-requests: write`; the check itself is the record.
+          comment-summary-in-pr: never
+          warn-only: false
+
+  # The engine floor all eight packages publish is `engines.node >= 24`. A claim a consumer reads
+  # from the manifest and this repository never exercises is prose, so the two gates that cover
+  # the language surface — the build graph and the suite — run on the pinned patch above, inside
+  # that range. The browser and Hermes lanes stay on the development version: they prove a
+  # platform, not a Node range.
+  check-node-minimum:
+    name: checks (Node 24 floor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No GitHub token is left in `.git/config` for the steps that execute repository code.
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_MINIMUM_VERSION }}
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
+      # The suite includes the licence-policy cases, which execute Trivy and fail closed when
+      # the binary is absent; the floor lane installs the pinned scanner for the same reason.
+      - name: install Trivy for the licence-policy tests
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: true
+      # `engines` is advisory on install, so the lanes that matter are the ones that compile and
+      # execute: TypeScript's build graph and the suite, in that order.
+      - name: typecheck
+        run: pnpm typecheck
+      - name: test
+        run: pnpm test
+
+  # The engine lane: the corpus bundle is built here, then compiled to bytecode
+  # and executed by the exact Hermes V1 release React Native 0.88.1 pins, and its stdout
+  # must match Node 26's byte for byte.
+  hermes-v1-parity:
+    name: Hermes V1 bytecode parity
+    needs: check-node
+    runs-on: ubuntu-latest
+    # A cold cache builds Hermes from source; a warm one compiles the bundle only.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No GitHub token is left in `.git/config` for the steps that execute repository code.
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
+      # The bundle is assembled from the entry points the packages publish, so their
+      # declarations and `dist` have to exist before it is built.
+      - name: build the packages
+        run: pnpm typecheck
+      - name: build the corpus bundle
+        run: pnpm exec tsx tools/build-hermes-corpus.ts
+      # The client replay is the device lane's own subject: the four committed fixtures through the
+      # application's admission gate and evaluator, bundled without the compiler.
+      - name: build the client replay bundle
+        run: pnpm exec tsx tools/build-client-e2e.ts
+      # The tag keys the cache: actions/cache never overwrites an existing entry, so a
+      # stable key would build a bumped React Native's new engine on every run and cache
+      # none of them. Keying on the tag builds a bumped release once and caches it.
+      - name: resolve the Hermes tag
+        id: hermes-tag
+        run: echo "tag=hermes-v$(node -p "require('./examples/mobile-rn-expo/node_modules/react-native/package.json').dependencies['hermes-compiler']")" >> "$GITHUB_OUTPUT"
+      - name: cache the Hermes build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.hermes-build
+          key: hermes-build-${{ runner.os }}-${{ steps.hermes-tag.outputs.tag }}
+      - name: compile the bundle to bytecode and diff both engines' output
+        run: bash tools/hermes-ci.sh
+      # The same engine, the client bundle: a 0-byte diff here is the device's report parity.
+      - name: run the client replay on both engines
+        run: bash tools/hermes-ci.sh dist/client-e2e.js
+
+  # The mobile lane: both platform bundles are exported, and the proof that the compiler is
+  # not in either of them runs against what was actually emitted.
+  expo-export:
+    name: Expo export and compiler exclusion
+    needs: check-node
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No GitHub token is left in `.git/config` for the steps that execute repository code.
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
+      # Metro resolves the workspace packages through their manifests, which point at
+      # `dist`, so the packages are built before the export starts.
+      - name: build the packages
+        run: pnpm typecheck
+      - name: export both platforms for verification
+        # `export:verify` states the external source maps the bundle check reads. The shipping
+        # `export` emits none: a map beside the bytecode is 6 MB per platform that the app never
+        # reads, so it is a verification artifact and stays out of the export a release ships.
+        run: pnpm --dir examples/mobile-rn-expo run export:verify
+      - name: verify the emitted bundles
+        run: pnpm --dir examples/mobile-rn-expo run verify-bundle
+
+  # The escrow lane: the tree CI tests can be rebuilt from the commit alone, with no
+  # working-tree state and no local artifacts — and reproduces: the archive is extracted
+  # twice, the built dist trees and packed tarballs digest equal, and the archive listing
+  # is exactly the tracked files with no build artifact among them.
+  escrow-clean-build:
+    name: clean-runner escrow
+    needs: check-node
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No GitHub token is left in `.git/config` for the steps that execute repository code.
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: install Trivy for the licence-policy tests
+        # This lane runs `pnpm test`, and the licence-policy tests execute Trivy itself and fail
+        # closed when the binary is absent.
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: true
+      # Node's distribution needs libatomic on minimal Linux containers.
+      - name: install libatomic1 when the image lacks it
+        run: |
+          if ! dpkg -s libatomic1 >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libatomic1
+          fi
+      # The script owns the proof: it prints the gate list it runs, so the lane and the
+      # script cannot drift apart.
+      - name: archive, reproduce and gate the commit
+        run: bash tools/escrow-check.sh

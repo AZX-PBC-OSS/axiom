@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.add_days.across-century",
+  "description": "1900 is not a leap year",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_date": "1900-02-28"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_add_days_across_century",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "bfee3e8cccc9590cc9d5865ecd68c68e09fbf4afed7174c5fc4672820ec2c6ba",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "176b55474594f84eb7513cb9de219ebca574131749f4b42b177417221ed8467c",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_date"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "a957acd714ce94e84548385f0e6e82df0494502461338a35cc329b56996c1e94"
+  }
+}

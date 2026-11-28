@@ -1,0 +1,37 @@
+{
+  "schemaId": "expr_pow_fractional_exponent",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_base",
+      "primitive": "integer",
+      "control": "integer"
+    },
+    {
+      "fieldId": "f_exp",
+      "primitive": "decimal",
+      "control": "decimal"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "round_down(pow(f_base, f_exp), 2) == decimal \"9.84\""
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

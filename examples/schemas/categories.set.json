@@ -1,0 +1,7 @@
+{
+  "tableId": "t_categories",
+  "tableVersion": 1,
+  "binding": "behavior",
+  "kind": "set",
+  "values": ["ROUTINE", "ESCALATED", "CLOSED"]
+}

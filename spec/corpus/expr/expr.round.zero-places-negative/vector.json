@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.round.zero-places-negative",
+  "description": "round at zero places rounds a negative half away from zero",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_dec": "-2.5"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_round_zero_places_negative",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "ce58f7ad586dad38af8f6882d2b7bedcb1e4336a1b8372e50307430e490b84a7",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_dec",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "c3eedea9db026e51ce0f9b92c01e1c5ab43081086c9a9a713de9d11fddbcff3d",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_dec"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "b09824f2f53e98d25e29914d12db43eb74ba1a067ae3099eeed03ca6e2ed2be9"
+  }
+}

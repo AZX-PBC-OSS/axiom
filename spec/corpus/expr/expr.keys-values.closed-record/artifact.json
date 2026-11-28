@@ -1,0 +1,124 @@
+{
+  "schemaId": "expr_keys_values_closed_record",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_totals",
+      "primitive": "record",
+      "fields": [
+        {
+          "fieldId": "f_a",
+          "primitive": "integer",
+          "control": "integer"
+        },
+        {
+          "fieldId": "f_b",
+          "primitive": "integer",
+          "control": "integer"
+        },
+        {
+          "fieldId": "f_c",
+          "primitive": "integer",
+          "control": "integer"
+        }
+      ]
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_members",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "and",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "call",
+                "op": "keys",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_totals"
+                  }
+                ]
+              },
+              {
+                "kind": "list",
+                "items": [
+                  {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": "f_a"
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": "f_b"
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": "f_c"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "call",
+                "op": "sum",
+                "args": [
+                  {
+                    "kind": "call",
+                    "op": "values",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_totals"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 6
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.members"
+    }
+  ],
+  "messages": {
+    "m.members": {
+      "en": {
+        "source": "The record's members or totals changed.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The record's members or totals changed."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

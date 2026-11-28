@@ -1,0 +1,275 @@
+{
+  "vectorId": "form.home-upgrade.quoted-works",
+  "description": "A heat-pump household claiming the grant with two quoted works and no heat pump quote, the second work above the cap: the row rule fails on that second row and its alternative removes it, resolved from the symbolic current row to its own key rather than the first row, the array rule fails for the missing heat pump quote and its alternative appends the installation as a concrete row, and the server eligibility check defers on a client tier. Bound to spec/corpus/business-process/home-upgrade.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_heating": "heat_pump",
+      "f_income_band": "middle",
+      "f_subsidy": true,
+      "f_works": [
+        {
+          "f_work_code": "loft_insulation",
+          "f_work_cost": {
+            "minor": "120000",
+            "currency": "GBP",
+            "scale": 2
+          }
+        },
+        {
+          "f_work_code": "solar_thermal",
+          "f_work_cost": {
+            "minor": "750000",
+            "currency": "GBP",
+            "scale": 2
+          }
+        }
+      ]
+    },
+    "overlay": {
+      "accessVersion": 1,
+      "defaultAccess": "read_write",
+      "rules": []
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_home_upgrade",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "109c6bf3140977ddde7b530899f48d0b378193d63a4ec0183fdb6aeb4688f3df",
+    "status": "FAIL",
+    "accessVersion": 1,
+    "access": [
+      {
+        "fieldId": "f_grant",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_heating",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_subsidy",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_works",
+        "access": "read_write"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_heating_required",
+        "ruleHash": "cae85e92941062cd5ce5641ea71fe91a538275c99ca1c8dbe08c230be758597a",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.heating_required"
+      },
+      {
+        "ruleId": "r_f_income_band_required",
+        "ruleHash": "530a37dac9b05fe470bf8845e02b4c275cbba063c3e4bbf84b472c898d3b21aa",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.income_band_required"
+      },
+      {
+        "ruleId": "r_f_work_cost_required",
+        "ruleHash": "e07c97589e99f2fbf8810a8f63313860a7a792ca8df427d5aee70004c640fbdd",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.work_cost_required",
+        "rowKey": "loft_insulation"
+      },
+      {
+        "ruleId": "r_f_work_cost_required",
+        "ruleHash": "e07c97589e99f2fbf8810a8f63313860a7a792ca8df427d5aee70004c640fbdd",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.work_cost_required",
+        "rowKey": "solar_thermal"
+      },
+      {
+        "ruleId": "r_grant",
+        "ruleHash": "1ecaaa950648ca6b63160d466480ab87e06cbaa649584f9958c717b854d5689f",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_subsidy"
+          }
+        ],
+        "value": {
+          "minor": "600000",
+          "currency": "GBP",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_grant_eligibility",
+        "ruleHash": "32c01d08b00181de3567e78c343e07d4e508e8f60fb60519f1faa30848355f84",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "server",
+        "status": "DEFERRED",
+        "messageKey": "validate.grant_eligibility",
+        "fields": [
+          {
+            "fieldId": "f_income_band"
+          },
+          {
+            "fieldId": "f_subsidy"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_grant_needs_heat_pump",
+        "ruleHash": "fa4a60beafce24e781faf9fe46abbfef59d5c446e026f686e9b72575a2b7f5d8",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.grant_needs_heat_pump",
+        "fields": [
+          {
+            "fieldId": "f_heating"
+          },
+          {
+            "fieldId": "f_income_band"
+          },
+          {
+            "fieldId": "f_subsidy"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_heat_pump_quoted",
+        "ruleHash": "3f71cb7cb3568cecc3884dcc1672a469025c9b8498947e87372626fcb74bbcb7",
+        "kind": "validate",
+        "scope": "array",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.heat_pump_quoted",
+        "fields": [
+          {
+            "fieldId": "f_subsidy"
+          },
+          {
+            "fieldId": "f_work_code"
+          },
+          {
+            "fieldId": "f_works"
+          }
+        ],
+        "suggestions": [
+          {
+            "labelKey": "suggest.add_heat_pump",
+            "operations": [
+              {
+                "kind": "append",
+                "fieldId": "f_works",
+                "row": {
+                  "f_work_code": "heat_pump_install",
+                  "f_work_cost": {
+                    "minor": "600000",
+                    "currency": "GBP",
+                    "scale": 2
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "ruleId": "r_work_cap",
+        "ruleHash": "c62ae47dbdbf0721688fb9b82c930f3c2673333802d68d0d0a80a6481df63aef",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.work_over_cap",
+        "rowKey": "loft_insulation",
+        "fields": [
+          {
+            "fieldId": "f_subsidy"
+          },
+          {
+            "fieldId": "f_work_cost",
+            "rowKey": "loft_insulation"
+          },
+          {
+            "fieldId": "f_works"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_work_cap",
+        "ruleHash": "c62ae47dbdbf0721688fb9b82c930f3c2673333802d68d0d0a80a6481df63aef",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.work_over_cap",
+        "rowKey": "solar_thermal",
+        "fields": [
+          {
+            "fieldId": "f_subsidy"
+          },
+          {
+            "fieldId": "f_work_cost",
+            "rowKey": "solar_thermal"
+          },
+          {
+            "fieldId": "f_works"
+          }
+        ],
+        "suggestions": [
+          {
+            "labelKey": "suggest.remove_work",
+            "operations": [
+              {
+                "kind": "removeRow",
+                "fieldId": "f_works",
+                "rowKey": "solar_thermal"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "DEFERRED_SERVER_CHECK",
+        "severity": "info",
+        "messageKey": "runtime.deferred_server_check",
+        "ruleId": "r_grant_eligibility",
+        "fieldId": "f_subsidy"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "6126034d3061bb676a1bdd1f9da70717953d12ee1d443d0887fd40fb75d7b912"
+  }
+}

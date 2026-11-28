@@ -1,0 +1,10 @@
+{
+  "name": "assessment-record",
+  "artifactSha256": "72f9b00596c8d6621380cac3274c5828c16b7f8d4199a504ec8faccc929e1f46",
+  "artifactCanonicalSha256": "e3c6df1c1b8743e73622cd4536a6c18b662ecc2df3204cacb078e24d9cc47417",
+  "datasets": [
+    {
+      "file": "measure-cost.v1.json"
+    }
+  ]
+}

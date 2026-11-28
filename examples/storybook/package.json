@@ -1,0 +1,40 @@
+{
+  "name": "@azx-pbc/example-storybook",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Storybook for Axiom's browser surfaces: every control, every layout container, the capability forms and the authoring components, over the packages' public doors.",
+  "type": "module",
+  "scripts": {
+    "dev": "storybook dev -p 6006",
+    "build": "storybook build -o storybook-static",
+    "pretest": "pnpm run build",
+    "test": "playwright test",
+    "test:a11y": "playwright test --grep @a11y",
+    "screenshots": "playwright test --grep @screenshots"
+  },
+  "dependencies": {
+    "@azx-pbc/axiom-builder": "workspace:*",
+    "@azx-pbc/axiom-form-builder": "workspace:*",
+    "@azx-pbc/axiom-react": "workspace:*",
+    "@azx-pbc/axiom-runtime": "workspace:*",
+    "@azx-pbc/axiom-web": "workspace:*",
+    "@azx-pbc/example-shared": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "catalog:",
+    "@playwright/test": "catalog:",
+    "@storybook/addon-a11y": "catalog:",
+    "@storybook/addon-docs": "catalog:",
+    "@storybook/react-vite": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "storybook": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

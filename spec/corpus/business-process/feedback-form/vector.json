@@ -1,0 +1,213 @@
+{
+  "vectorId": "workflow.feedback-form",
+  "description": "A feedback form: a 1–5 rating, declared topics, a bounded comment, and a contact email revealed only when the respondent agrees to be contacted. A one- or two-star rating needs a comment. Bound to spec/corpus/business-process/feedback-form.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_rating": 2,
+      "f_topics": [
+        "cleanliness",
+        "communication"
+      ],
+      "f_comment": "The kitchen was left dirty after the visit.",
+      "f_may_contact": true,
+      "f_contact_email": "amara@example.com"
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_feedback_form",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "468ed870df1c4501d343f8187d81802ac396711e189044e5815997645b117656",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_comment",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_contact_email",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_may_contact",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_rating",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_topics",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_comment_length",
+        "ruleHash": "468eb383d317d3ae7a6df7acaa4b941e1ee366f5e0146d3be3cfed01d53741a0",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.comment_length",
+        "fields": [
+          {
+            "fieldId": "f_comment"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_contact_email_required",
+        "ruleHash": "032f0cedb5fdfd31802a315bc644ae2a578974f3bde324fa39f7ad85700dfd12",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_may_contact"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_contact_email_shape",
+        "ruleHash": "8bb622bc1a367a9e59cc2bf0a12ee0d90171a2a3e5ab0af5ccc50f2d32dbd19c",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.contact_email_shape",
+        "fields": [
+          {
+            "fieldId": "f_contact_email"
+          },
+          {
+            "fieldId": "f_may_contact"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_contact_visible",
+        "ruleHash": "47ba669168a9578c44c592907a053263fc1d1bf563424d5fb31b7e38a9e99069",
+        "kind": "visible",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_may_contact"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_gate_feedback",
+        "ruleHash": "d77ff2416b5a42468616fbca8d851293f229c6bb50a915d330ea35ce1c7a01df",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.feedback"
+      },
+      {
+        "ruleId": "r_low_rating_comment",
+        "ruleHash": "369866b5aa693ed3542d9b10c3fcdd1a387c35adfe29d28afbcae33e4c9ed5be",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.low_rating_comment",
+        "fields": [
+          {
+            "fieldId": "f_comment"
+          },
+          {
+            "fieldId": "f_rating"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_rating_range",
+        "ruleHash": "a6ffec43f637bcb148ac7e12182ca02197ed1e085658b5e658461596d73bc0db",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.rating_range",
+        "fields": [
+          {
+            "fieldId": "f_rating"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_rating_required",
+        "ruleHash": "6a3ffa35084fc1a641b859afe15a1e39a711a7ac13c4a1c5d48865c0bf4ff9c7",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_topics_required",
+        "ruleHash": "5944e25805e26ae5f58850ca7bca2d96c7d45e0f0e343298980826828b2db2e3",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      }
+    ],
+    "gates": {
+      "r_gate_feedback": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_rating",
+            "ruleId": "r_rating_range",
+            "status": "PASS",
+            "messageKey": "gate.item.rating"
+          },
+          {
+            "itemId": "g_comment",
+            "ruleId": "r_comment_length",
+            "status": "PASS",
+            "messageKey": "gate.item.comment"
+          },
+          {
+            "itemId": "g_low_rating",
+            "ruleId": "r_low_rating_comment",
+            "status": "PASS",
+            "messageKey": "gate.item.low_rating"
+          },
+          {
+            "itemId": "g_contact_email",
+            "ruleId": "r_contact_email_shape",
+            "status": "PASS",
+            "messageKey": "gate.item.contact_email"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_feedback",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "f0297ebf0d76a6830478d2bb34ec2703e9bc94fc71604170ff8e27b8eb88acc6"
+  }
+}

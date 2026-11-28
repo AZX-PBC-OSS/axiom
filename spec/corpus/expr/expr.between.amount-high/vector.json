@@ -1,0 +1,61 @@
+{
+  "vectorId": "expr.between.amount-high",
+  "description": "between includes its upper bound: an amount equal to high passes",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_amount": "200",
+      "f_low": "100",
+      "f_high": "200"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_between_amount_high",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "1645202585d3d2befdbc32902bc200a99da30573c5d93d4d195ccebf31d68297",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_amount",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_high",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_low",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "7be3f92feaa5ecfa4aca96c6a97a4e3d4af6c4fc23d409052a5b5a0e22685a83",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          },
+          {
+            "fieldId": "f_high"
+          },
+          {
+            "fieldId": "f_low"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "d20e2b0e26af226a7795ca36a49bc5f5034347a7c29128f720e91f8398b065c4"
+  }
+}

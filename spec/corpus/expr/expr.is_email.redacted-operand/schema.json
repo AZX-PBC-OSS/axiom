@@ -1,0 +1,20 @@
+{
+  "schemaId": "expr_is_email_redacted_operand",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [{ "fieldId": "f_text", "primitive": "string", "control": "text" }],
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "is_email(f_text)"
+    }
+  ],
+  "messages": { "m.check": { "en": "Message for m.check." } }
+}

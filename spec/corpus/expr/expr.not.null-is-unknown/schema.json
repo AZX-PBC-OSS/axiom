@@ -1,0 +1,32 @@
+{
+  "schemaId": "expr_not_null_is_unknown",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_reading",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "not (f_reading + 1 > 5)"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

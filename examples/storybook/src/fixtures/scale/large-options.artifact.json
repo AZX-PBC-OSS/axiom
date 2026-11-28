@@ -1,0 +1,2001 @@
+{
+  "schemaId": "story_scale_options",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "target": "client",
+  "fields": [
+    {
+      "fieldId": "f_region",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "scale.region",
+      "options": [
+        {
+          "code": "region_001",
+          "labelKey": "scale.region.r001"
+        },
+        {
+          "code": "region_002",
+          "labelKey": "scale.region.r002"
+        },
+        {
+          "code": "region_003",
+          "labelKey": "scale.region.r003"
+        },
+        {
+          "code": "region_004",
+          "labelKey": "scale.region.r004"
+        },
+        {
+          "code": "region_005",
+          "labelKey": "scale.region.r005"
+        },
+        {
+          "code": "region_006",
+          "labelKey": "scale.region.r006"
+        },
+        {
+          "code": "region_007",
+          "labelKey": "scale.region.r007"
+        },
+        {
+          "code": "region_008",
+          "labelKey": "scale.region.r008"
+        },
+        {
+          "code": "region_009",
+          "labelKey": "scale.region.r009"
+        },
+        {
+          "code": "region_010",
+          "labelKey": "scale.region.r010"
+        },
+        {
+          "code": "region_011",
+          "labelKey": "scale.region.r011"
+        },
+        {
+          "code": "region_012",
+          "labelKey": "scale.region.r012"
+        },
+        {
+          "code": "region_013",
+          "labelKey": "scale.region.r013"
+        },
+        {
+          "code": "region_014",
+          "labelKey": "scale.region.r014"
+        },
+        {
+          "code": "region_015",
+          "labelKey": "scale.region.r015"
+        },
+        {
+          "code": "region_016",
+          "labelKey": "scale.region.r016"
+        },
+        {
+          "code": "region_017",
+          "labelKey": "scale.region.r017"
+        },
+        {
+          "code": "region_018",
+          "labelKey": "scale.region.r018"
+        },
+        {
+          "code": "region_019",
+          "labelKey": "scale.region.r019"
+        },
+        {
+          "code": "region_020",
+          "labelKey": "scale.region.r020"
+        },
+        {
+          "code": "region_021",
+          "labelKey": "scale.region.r021"
+        },
+        {
+          "code": "region_022",
+          "labelKey": "scale.region.r022"
+        },
+        {
+          "code": "region_023",
+          "labelKey": "scale.region.r023"
+        },
+        {
+          "code": "region_024",
+          "labelKey": "scale.region.r024"
+        },
+        {
+          "code": "region_025",
+          "labelKey": "scale.region.r025"
+        },
+        {
+          "code": "region_026",
+          "labelKey": "scale.region.r026"
+        },
+        {
+          "code": "region_027",
+          "labelKey": "scale.region.r027"
+        },
+        {
+          "code": "region_028",
+          "labelKey": "scale.region.r028"
+        },
+        {
+          "code": "region_029",
+          "labelKey": "scale.region.r029"
+        },
+        {
+          "code": "region_030",
+          "labelKey": "scale.region.r030"
+        },
+        {
+          "code": "region_031",
+          "labelKey": "scale.region.r031"
+        },
+        {
+          "code": "region_032",
+          "labelKey": "scale.region.r032"
+        },
+        {
+          "code": "region_033",
+          "labelKey": "scale.region.r033"
+        },
+        {
+          "code": "region_034",
+          "labelKey": "scale.region.r034"
+        },
+        {
+          "code": "region_035",
+          "labelKey": "scale.region.r035"
+        },
+        {
+          "code": "region_036",
+          "labelKey": "scale.region.r036"
+        },
+        {
+          "code": "region_037",
+          "labelKey": "scale.region.r037"
+        },
+        {
+          "code": "region_038",
+          "labelKey": "scale.region.r038"
+        },
+        {
+          "code": "region_039",
+          "labelKey": "scale.region.r039"
+        },
+        {
+          "code": "region_040",
+          "labelKey": "scale.region.r040"
+        },
+        {
+          "code": "region_041",
+          "labelKey": "scale.region.r041"
+        },
+        {
+          "code": "region_042",
+          "labelKey": "scale.region.r042"
+        },
+        {
+          "code": "region_043",
+          "labelKey": "scale.region.r043"
+        },
+        {
+          "code": "region_044",
+          "labelKey": "scale.region.r044"
+        },
+        {
+          "code": "region_045",
+          "labelKey": "scale.region.r045"
+        },
+        {
+          "code": "region_046",
+          "labelKey": "scale.region.r046"
+        },
+        {
+          "code": "region_047",
+          "labelKey": "scale.region.r047"
+        },
+        {
+          "code": "region_048",
+          "labelKey": "scale.region.r048"
+        },
+        {
+          "code": "region_049",
+          "labelKey": "scale.region.r049"
+        },
+        {
+          "code": "region_050",
+          "labelKey": "scale.region.r050"
+        },
+        {
+          "code": "region_051",
+          "labelKey": "scale.region.r051"
+        },
+        {
+          "code": "region_052",
+          "labelKey": "scale.region.r052"
+        },
+        {
+          "code": "region_053",
+          "labelKey": "scale.region.r053"
+        },
+        {
+          "code": "region_054",
+          "labelKey": "scale.region.r054"
+        },
+        {
+          "code": "region_055",
+          "labelKey": "scale.region.r055"
+        },
+        {
+          "code": "region_056",
+          "labelKey": "scale.region.r056"
+        },
+        {
+          "code": "region_057",
+          "labelKey": "scale.region.r057"
+        },
+        {
+          "code": "region_058",
+          "labelKey": "scale.region.r058"
+        },
+        {
+          "code": "region_059",
+          "labelKey": "scale.region.r059"
+        },
+        {
+          "code": "region_060",
+          "labelKey": "scale.region.r060"
+        },
+        {
+          "code": "region_061",
+          "labelKey": "scale.region.r061"
+        },
+        {
+          "code": "region_062",
+          "labelKey": "scale.region.r062"
+        },
+        {
+          "code": "region_063",
+          "labelKey": "scale.region.r063"
+        },
+        {
+          "code": "region_064",
+          "labelKey": "scale.region.r064"
+        },
+        {
+          "code": "region_065",
+          "labelKey": "scale.region.r065"
+        },
+        {
+          "code": "region_066",
+          "labelKey": "scale.region.r066"
+        },
+        {
+          "code": "region_067",
+          "labelKey": "scale.region.r067"
+        },
+        {
+          "code": "region_068",
+          "labelKey": "scale.region.r068"
+        },
+        {
+          "code": "region_069",
+          "labelKey": "scale.region.r069"
+        },
+        {
+          "code": "region_070",
+          "labelKey": "scale.region.r070"
+        },
+        {
+          "code": "region_071",
+          "labelKey": "scale.region.r071"
+        },
+        {
+          "code": "region_072",
+          "labelKey": "scale.region.r072"
+        },
+        {
+          "code": "region_073",
+          "labelKey": "scale.region.r073"
+        },
+        {
+          "code": "region_074",
+          "labelKey": "scale.region.r074"
+        },
+        {
+          "code": "region_075",
+          "labelKey": "scale.region.r075"
+        },
+        {
+          "code": "region_076",
+          "labelKey": "scale.region.r076"
+        },
+        {
+          "code": "region_077",
+          "labelKey": "scale.region.r077"
+        },
+        {
+          "code": "region_078",
+          "labelKey": "scale.region.r078"
+        },
+        {
+          "code": "region_079",
+          "labelKey": "scale.region.r079"
+        },
+        {
+          "code": "region_080",
+          "labelKey": "scale.region.r080"
+        },
+        {
+          "code": "region_081",
+          "labelKey": "scale.region.r081"
+        },
+        {
+          "code": "region_082",
+          "labelKey": "scale.region.r082"
+        },
+        {
+          "code": "region_083",
+          "labelKey": "scale.region.r083"
+        },
+        {
+          "code": "region_084",
+          "labelKey": "scale.region.r084"
+        },
+        {
+          "code": "region_085",
+          "labelKey": "scale.region.r085"
+        },
+        {
+          "code": "region_086",
+          "labelKey": "scale.region.r086"
+        },
+        {
+          "code": "region_087",
+          "labelKey": "scale.region.r087"
+        },
+        {
+          "code": "region_088",
+          "labelKey": "scale.region.r088"
+        },
+        {
+          "code": "region_089",
+          "labelKey": "scale.region.r089"
+        },
+        {
+          "code": "region_090",
+          "labelKey": "scale.region.r090"
+        },
+        {
+          "code": "region_091",
+          "labelKey": "scale.region.r091"
+        },
+        {
+          "code": "region_092",
+          "labelKey": "scale.region.r092"
+        },
+        {
+          "code": "region_093",
+          "labelKey": "scale.region.r093"
+        },
+        {
+          "code": "region_094",
+          "labelKey": "scale.region.r094"
+        },
+        {
+          "code": "region_095",
+          "labelKey": "scale.region.r095"
+        },
+        {
+          "code": "region_096",
+          "labelKey": "scale.region.r096"
+        },
+        {
+          "code": "region_097",
+          "labelKey": "scale.region.r097"
+        },
+        {
+          "code": "region_098",
+          "labelKey": "scale.region.r098"
+        },
+        {
+          "code": "region_099",
+          "labelKey": "scale.region.r099"
+        },
+        {
+          "code": "region_100",
+          "labelKey": "scale.region.r100"
+        },
+        {
+          "code": "region_101",
+          "labelKey": "scale.region.r101"
+        },
+        {
+          "code": "region_102",
+          "labelKey": "scale.region.r102"
+        },
+        {
+          "code": "region_103",
+          "labelKey": "scale.region.r103"
+        },
+        {
+          "code": "region_104",
+          "labelKey": "scale.region.r104"
+        },
+        {
+          "code": "region_105",
+          "labelKey": "scale.region.r105"
+        },
+        {
+          "code": "region_106",
+          "labelKey": "scale.region.r106"
+        },
+        {
+          "code": "region_107",
+          "labelKey": "scale.region.r107"
+        },
+        {
+          "code": "region_108",
+          "labelKey": "scale.region.r108"
+        },
+        {
+          "code": "region_109",
+          "labelKey": "scale.region.r109"
+        },
+        {
+          "code": "region_110",
+          "labelKey": "scale.region.r110"
+        },
+        {
+          "code": "region_111",
+          "labelKey": "scale.region.r111"
+        },
+        {
+          "code": "region_112",
+          "labelKey": "scale.region.r112"
+        },
+        {
+          "code": "region_113",
+          "labelKey": "scale.region.r113"
+        },
+        {
+          "code": "region_114",
+          "labelKey": "scale.region.r114"
+        },
+        {
+          "code": "region_115",
+          "labelKey": "scale.region.r115"
+        },
+        {
+          "code": "region_116",
+          "labelKey": "scale.region.r116"
+        },
+        {
+          "code": "region_117",
+          "labelKey": "scale.region.r117"
+        },
+        {
+          "code": "region_118",
+          "labelKey": "scale.region.r118"
+        },
+        {
+          "code": "region_119",
+          "labelKey": "scale.region.r119"
+        },
+        {
+          "code": "region_120",
+          "labelKey": "scale.region.r120"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_note",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "scale.note"
+    }
+  ],
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "scale.section",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_region",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_note",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "scale.region.r001": {
+      "en": {
+        "source": "Region 001",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 001"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r002": {
+      "en": {
+        "source": "Region 002",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 002"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r003": {
+      "en": {
+        "source": "Region 003",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 003"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r004": {
+      "en": {
+        "source": "Region 004",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 004"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r005": {
+      "en": {
+        "source": "Region 005",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 005"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r006": {
+      "en": {
+        "source": "Region 006",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 006"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r007": {
+      "en": {
+        "source": "Region 007",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 007"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r008": {
+      "en": {
+        "source": "Region 008",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 008"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r009": {
+      "en": {
+        "source": "Region 009",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 009"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r010": {
+      "en": {
+        "source": "Region 010",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 010"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r011": {
+      "en": {
+        "source": "Region 011",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 011"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r012": {
+      "en": {
+        "source": "Region 012",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 012"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r013": {
+      "en": {
+        "source": "Region 013",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 013"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r014": {
+      "en": {
+        "source": "Region 014",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 014"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r015": {
+      "en": {
+        "source": "Region 015",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 015"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r016": {
+      "en": {
+        "source": "Region 016",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 016"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r017": {
+      "en": {
+        "source": "Region 017",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 017"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r018": {
+      "en": {
+        "source": "Region 018",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 018"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r019": {
+      "en": {
+        "source": "Region 019",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 019"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r020": {
+      "en": {
+        "source": "Region 020",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 020"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r021": {
+      "en": {
+        "source": "Region 021",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 021"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r022": {
+      "en": {
+        "source": "Region 022",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 022"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r023": {
+      "en": {
+        "source": "Region 023",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 023"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r024": {
+      "en": {
+        "source": "Region 024",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 024"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r025": {
+      "en": {
+        "source": "Region 025",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 025"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r026": {
+      "en": {
+        "source": "Region 026",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 026"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r027": {
+      "en": {
+        "source": "Region 027",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 027"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r028": {
+      "en": {
+        "source": "Region 028",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 028"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r029": {
+      "en": {
+        "source": "Region 029",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 029"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r030": {
+      "en": {
+        "source": "Region 030",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 030"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r031": {
+      "en": {
+        "source": "Region 031",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 031"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r032": {
+      "en": {
+        "source": "Region 032",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 032"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r033": {
+      "en": {
+        "source": "Region 033",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 033"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r034": {
+      "en": {
+        "source": "Region 034",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 034"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r035": {
+      "en": {
+        "source": "Region 035",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 035"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r036": {
+      "en": {
+        "source": "Region 036",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 036"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r037": {
+      "en": {
+        "source": "Region 037",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 037"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r038": {
+      "en": {
+        "source": "Region 038",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 038"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r039": {
+      "en": {
+        "source": "Region 039",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 039"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r040": {
+      "en": {
+        "source": "Region 040",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 040"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r041": {
+      "en": {
+        "source": "Region 041",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 041"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r042": {
+      "en": {
+        "source": "Region 042",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 042"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r043": {
+      "en": {
+        "source": "Region 043",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 043"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r044": {
+      "en": {
+        "source": "Region 044",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 044"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r045": {
+      "en": {
+        "source": "Region 045",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 045"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r046": {
+      "en": {
+        "source": "Region 046",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 046"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r047": {
+      "en": {
+        "source": "Region 047",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 047"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r048": {
+      "en": {
+        "source": "Region 048",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 048"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r049": {
+      "en": {
+        "source": "Region 049",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 049"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r050": {
+      "en": {
+        "source": "Region 050",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 050"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r051": {
+      "en": {
+        "source": "Region 051",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 051"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r052": {
+      "en": {
+        "source": "Region 052",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 052"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r053": {
+      "en": {
+        "source": "Region 053",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 053"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r054": {
+      "en": {
+        "source": "Region 054",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 054"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r055": {
+      "en": {
+        "source": "Region 055",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 055"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r056": {
+      "en": {
+        "source": "Region 056",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 056"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r057": {
+      "en": {
+        "source": "Region 057",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 057"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r058": {
+      "en": {
+        "source": "Region 058",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 058"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r059": {
+      "en": {
+        "source": "Region 059",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 059"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r060": {
+      "en": {
+        "source": "Region 060",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 060"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r061": {
+      "en": {
+        "source": "Region 061",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 061"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r062": {
+      "en": {
+        "source": "Region 062",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 062"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r063": {
+      "en": {
+        "source": "Region 063",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 063"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r064": {
+      "en": {
+        "source": "Region 064",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 064"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r065": {
+      "en": {
+        "source": "Region 065",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 065"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r066": {
+      "en": {
+        "source": "Region 066",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 066"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r067": {
+      "en": {
+        "source": "Region 067",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 067"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r068": {
+      "en": {
+        "source": "Region 068",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 068"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r069": {
+      "en": {
+        "source": "Region 069",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 069"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r070": {
+      "en": {
+        "source": "Region 070",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 070"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r071": {
+      "en": {
+        "source": "Region 071",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 071"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r072": {
+      "en": {
+        "source": "Region 072",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 072"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r073": {
+      "en": {
+        "source": "Region 073",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 073"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r074": {
+      "en": {
+        "source": "Region 074",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 074"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r075": {
+      "en": {
+        "source": "Region 075",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 075"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r076": {
+      "en": {
+        "source": "Region 076",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 076"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r077": {
+      "en": {
+        "source": "Region 077",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 077"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r078": {
+      "en": {
+        "source": "Region 078",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 078"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r079": {
+      "en": {
+        "source": "Region 079",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 079"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r080": {
+      "en": {
+        "source": "Region 080",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 080"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r081": {
+      "en": {
+        "source": "Region 081",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 081"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r082": {
+      "en": {
+        "source": "Region 082",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 082"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r083": {
+      "en": {
+        "source": "Region 083",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 083"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r084": {
+      "en": {
+        "source": "Region 084",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 084"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r085": {
+      "en": {
+        "source": "Region 085",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 085"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r086": {
+      "en": {
+        "source": "Region 086",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 086"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r087": {
+      "en": {
+        "source": "Region 087",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 087"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r088": {
+      "en": {
+        "source": "Region 088",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 088"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r089": {
+      "en": {
+        "source": "Region 089",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 089"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r090": {
+      "en": {
+        "source": "Region 090",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 090"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r091": {
+      "en": {
+        "source": "Region 091",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 091"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r092": {
+      "en": {
+        "source": "Region 092",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 092"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r093": {
+      "en": {
+        "source": "Region 093",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 093"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r094": {
+      "en": {
+        "source": "Region 094",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 094"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r095": {
+      "en": {
+        "source": "Region 095",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 095"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r096": {
+      "en": {
+        "source": "Region 096",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 096"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r097": {
+      "en": {
+        "source": "Region 097",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 097"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r098": {
+      "en": {
+        "source": "Region 098",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 098"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r099": {
+      "en": {
+        "source": "Region 099",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 099"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r100": {
+      "en": {
+        "source": "Region 100",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 100"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r101": {
+      "en": {
+        "source": "Region 101",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 101"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r102": {
+      "en": {
+        "source": "Region 102",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 102"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r103": {
+      "en": {
+        "source": "Region 103",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 103"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r104": {
+      "en": {
+        "source": "Region 104",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 104"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r105": {
+      "en": {
+        "source": "Region 105",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 105"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r106": {
+      "en": {
+        "source": "Region 106",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 106"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r107": {
+      "en": {
+        "source": "Region 107",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 107"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r108": {
+      "en": {
+        "source": "Region 108",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 108"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r109": {
+      "en": {
+        "source": "Region 109",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 109"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r110": {
+      "en": {
+        "source": "Region 110",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 110"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r111": {
+      "en": {
+        "source": "Region 111",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 111"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r112": {
+      "en": {
+        "source": "Region 112",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 112"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r113": {
+      "en": {
+        "source": "Region 113",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 113"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r114": {
+      "en": {
+        "source": "Region 114",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 114"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r115": {
+      "en": {
+        "source": "Region 115",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 115"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r116": {
+      "en": {
+        "source": "Region 116",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 116"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r117": {
+      "en": {
+        "source": "Region 117",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 117"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r118": {
+      "en": {
+        "source": "Region 118",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 118"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r119": {
+      "en": {
+        "source": "Region 119",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 119"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region.r120": {
+      "en": {
+        "source": "Region 120",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region 120"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.region": {
+      "en": {
+        "source": "Delivery region",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Delivery region"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.note": {
+      "en": {
+        "source": "Delivery note",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Delivery note"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.section": {
+      "en": {
+        "source": "Delivery",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Delivery"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

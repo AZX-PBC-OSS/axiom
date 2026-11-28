@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.add_days",
+  "description": "add_days crosses a month boundary",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_date": "2026-02-19"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_add_days",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "92051e705eb23121b2859982153c32221a7d3ca851dd82d7bec21ddebced5174",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "cce3ae1f049daa53245233d7fcbdc2de2cd6ccb2a6842e65cd4c7e184a756307",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_date"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "823558683235e63b17109167679d3fb5bcaca6f85ec6c8c9215251a7d4400b25"
+  }
+}

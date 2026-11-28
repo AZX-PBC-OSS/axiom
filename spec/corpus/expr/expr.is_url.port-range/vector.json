@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.is_url.port-range",
+  "description": "a port outside 1..65535 is not a URL authority",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "https://example.com:70000"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_is_url_port_range",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "b419971d59d6baf7fb9a6b6e5617475806f2fce7d419348dc3ad4f9ca6b32068",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "3e924b28c6f8e78f0fdba670670162ed6ca55e394819e1ce7b1fe7a577193c62",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "b11799d9c475821683aeb2ec1698d7ce8ed4b833239e690f681217e873f1fed8"
+  }
+}

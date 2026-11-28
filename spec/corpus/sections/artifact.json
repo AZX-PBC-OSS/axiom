@@ -1,0 +1,420 @@
+{
+  "schemaId": "demo_sections",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_amount",
+      "primitive": "integer",
+      "control": "integer"
+    },
+    {
+      "fieldId": "f_count",
+      "primitive": "integer",
+      "control": "integer"
+    },
+    {
+      "fieldId": "f_note",
+      "primitive": "string",
+      "control": "text"
+    }
+  ],
+  "primaryGateId": "r_gate_primary",
+  "primaryScreenId": "r_screen_refer",
+  "rules": [
+    {
+      "ruleId": "r_screen_pass",
+      "kind": "screen",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_note"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "requested"
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "screen.pass",
+      "reasons": [
+        {
+          "code": "NOTE_PRESENT",
+          "messageKey": "screen.pass.note",
+          "when": {
+            "kind": "compare",
+            "op": ">",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_amount"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 1000
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "ruleId": "r_server_check",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "server",
+      "expr": {
+        "kind": "compare",
+        "op": "<=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_amount"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 100
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "validate.server"
+    },
+    {
+      "ruleId": "r_gate_secondary",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_count"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 0
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "gate.secondary",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "i_never",
+            "messageKey": "gate.item_never",
+            "expr": {
+              "kind": "compare",
+              "op": ">",
+              "args": [
+                {
+                  "kind": "path",
+                  "path": "f_count"
+                },
+                {
+                  "kind": "literal",
+                  "domain": "integer",
+                  "value": 100
+                }
+              ]
+            }
+          }
+        ],
+        "activeWhen": {
+          "kind": "literal",
+          "domain": "boolean",
+          "value": false
+        }
+      }
+    },
+    {
+      "ruleId": "r_gate_primary",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_amount"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 0
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "gate.primary",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "i_amount",
+            "messageKey": "gate.item_amount",
+            "expr": {
+              "kind": "compare",
+              "op": ">",
+              "args": [
+                {
+                  "kind": "path",
+                  "path": "f_amount"
+                },
+                {
+                  "kind": "literal",
+                  "domain": "integer",
+                  "value": 10
+                }
+              ]
+            },
+            "params": {
+              "amount": {
+                "kind": "path",
+                "path": "f_amount"
+              }
+            }
+          },
+          {
+            "itemId": "i_count",
+            "messageKey": "gate.item_count",
+            "expr": {
+              "kind": "compare",
+              "op": ">",
+              "args": [
+                {
+                  "kind": "path",
+                  "path": "f_count"
+                },
+                {
+                  "kind": "literal",
+                  "domain": "integer",
+                  "value": 5
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_screen_refer",
+      "kind": "screen",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_amount"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 0
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "screen.refer",
+      "referWhen": {
+        "kind": "compare",
+        "op": ">",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_count"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 0
+          }
+        ]
+      },
+      "reasons": [
+        {
+          "code": "REVIEW_AMOUNT",
+          "messageKey": "screen.refer.amount",
+          "when": {
+            "kind": "compare",
+            "op": ">",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_amount"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 10
+              }
+            ]
+          },
+          "params": {
+            "amount": {
+              "kind": "path",
+              "path": "f_amount"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "gate.primary": {
+      "en": {
+        "source": "The primary gate did not pass.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The primary gate did not pass."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item_amount": {
+      "en": {
+        "source": "The amount {amount} needs a check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The amount "
+          },
+          {
+            "kind": "argument",
+            "name": "amount"
+          },
+          {
+            "kind": "content",
+            "value": " needs a check."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item_count": {
+      "en": {
+        "source": "The required check count was not met.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The required check count was not met."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.secondary": {
+      "en": {
+        "source": "The secondary gate checks nothing while it is off.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The secondary gate checks nothing while it is off."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item_never": {
+      "en": {
+        "source": "This item is only read when its gate is in force.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "This item is only read when its gate is in force."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "screen.refer": {
+      "en": {
+        "source": "The record needs review.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The record needs review."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "screen.refer.amount": {
+      "en": {
+        "source": "The amount {amount} needs a second look.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The amount "
+          },
+          {
+            "kind": "argument",
+            "name": "amount"
+          },
+          {
+            "kind": "content",
+            "value": " needs a second look."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "screen.pass": {
+      "en": {
+        "source": "The record passes screening.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The record passes screening."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "screen.pass.note": {
+      "en": {
+        "source": "The note is present.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The note is present."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.server": {
+      "en": {
+        "source": "The server checks the amount.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The server checks the amount."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

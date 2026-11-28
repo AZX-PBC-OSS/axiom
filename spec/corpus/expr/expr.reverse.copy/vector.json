@@ -1,0 +1,49 @@
+{
+  "vectorId": "expr.reverse.copy",
+  "description": "reverse returns a copy in reverse order",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_nums": [
+        1,
+        2,
+        3
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_reverse_copy",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "bf6e9815d1bead3cc877c98a3815118d3e1e3afd2f4aa7cdaff879331a7d8bf6",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "73b161e605a351664bf4469b919b9dcc6c7f14bbc06eeee22a5e3e2f76866d03",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "1e52ba5e05c06adecba4c2fcfce3139be95a06636a321d55a193b9af5d464077"
+  }
+}

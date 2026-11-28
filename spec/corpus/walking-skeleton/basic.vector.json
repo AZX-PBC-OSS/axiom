@@ -1,0 +1,281 @@
+{
+  "vectorId": "walking-skeleton.basic",
+  "description": "One record through the walking skeleton: sums, money, civil dates, lazy if, coalesce, an absent reading, a redacted reading, a stored write-only reading, a computed value, a computed default with no active override and a server-tier rule.",
+  "schema": "basic.schema.json",
+  "input": {
+    "values": {
+      "f_measure_a": "10.5",
+      "f_measure_b": "4.5",
+      "f_redacted_measure": "9",
+      "f_secret": "not-for-device-eyes",
+      "f_fee": {
+        "minor": "1050",
+        "currency": "AUD",
+        "scale": 2
+      },
+      "f_completed_on": "2026-01-31",
+      "f_note": "café"
+    },
+    "context": {
+      "visit_sequence": 3
+    },
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "write_only"
+      }
+    ],
+    "redacted": [
+      {
+        "fieldId": "f_redacted_measure"
+      }
+    ],
+    "sessionWrites": []
+  },
+  "env": {
+    "tier": "client",
+    "accessVersion": 1
+  },
+  "expectedReport": {
+    "schemaId": "demo_walking_skeleton",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "c76ac402dd6ed1870430cd7d2cdbe6df3eb287b8610382bcc32d44c4e47292ac",
+    "status": "DEFERRED",
+    "accessVersion": 1,
+    "access": [
+      {
+        "fieldId": "f_completed_on",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_fee",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_measure_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_measure_b",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_measure_c",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_missing_note",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_note",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_note_echo",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_note_override",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_redacted_measure",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_secret",
+        "access": "write_only"
+      },
+      {
+        "fieldId": "f_total",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_default_note",
+        "ruleHash": "9ee292d6ddfffe74d5ffdd8c2231a181c945fffcf08880851a04b9ff3489cbbf",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.default_note",
+        "fields": [
+          {
+            "fieldId": "f_missing_note"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_fee_total",
+        "ruleHash": "77ed7c9b6ef1d31cf3a3bb16ad2d021fe657658da5ad6e54a4940045411796b1",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.fee_total",
+        "fields": [
+          {
+            "fieldId": "f_fee"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_history_window",
+        "ruleHash": "2cc5c839d80d351d6204c06b0b833fe395110e19f8497254b539285eec3d3987",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "server",
+        "status": "DEFERRED",
+        "messageKey": "validate.history_window"
+      },
+      {
+        "ruleId": "r_lazy_branch",
+        "ruleHash": "fd74851cdbfb76592f9bf067540793c70faa131dde196f995dbef97c54721aaa",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.lazy_branch",
+        "fields": [
+          {
+            "fieldId": "f_measure_a"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_measure_sum",
+        "ruleHash": "2cddbb04ec1f1333e1dbbe8282312b53a88a3bb0195503ac95108a9f4cd57d41",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.measure_sum",
+        "fields": [
+          {
+            "fieldId": "f_measure_a"
+          },
+          {
+            "fieldId": "f_measure_b"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_missing_measure",
+        "ruleHash": "31d5bb6632b2f2f6b54498302a944213bd993f50d648a45a0af62a68c903beaf",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "validate.missing_measure",
+        "fields": [
+          {
+            "fieldId": "f_measure_c"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_note_echo",
+        "ruleHash": "78fabce438cb31de715f6d1e517b980ec0c0f71aa59d6dc7242a7317fd7a89a0",
+        "kind": "defaultCompute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_note"
+          }
+        ],
+        "value": "café"
+      },
+      {
+        "ruleId": "r_redacted_measure",
+        "ruleHash": "50094c9302015fa2af077ec3358998b8608219cc06eb5818fe45181e0ea0dc3a",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "DEFERRED",
+        "messageKey": "validate.redacted_measure",
+        "fields": [
+          {
+            "fieldId": "f_redacted_measure"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_review_window",
+        "ruleHash": "0514428f7f6777818c64579279a551e3cd67d637bb2c747ebe6347881d7ffb03",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.review_window",
+        "fields": [
+          {
+            "fieldId": "f_completed_on"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_secret_note",
+        "ruleHash": "ea9a7116fb8948f7190f07d0b14ebd1d4eacb8b3bfd6b801dcb6c4a6838be43a",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "validate.secret_note",
+        "fields": [
+          {
+            "fieldId": "f_secret"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_total",
+        "ruleHash": "81a5758ba5e4e10dd63022e2bf53ba20687478f0f2e3411c5e102e69f7436e9a",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_measure_a"
+          },
+          {
+            "fieldId": "f_measure_b"
+          }
+        ],
+        "value": "15"
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "ACCESS_DENIED",
+        "severity": "warn",
+        "messageKey": "runtime.access_denied",
+        "fieldId": "f_secret"
+      },
+      {
+        "code": "DEFERRED_SERVER_CHECK",
+        "severity": "info",
+        "messageKey": "runtime.deferred_server_check",
+        "ruleId": "r_history_window"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "103ea176c8f1ec0692a15c18ce972aef97ff2640f158f6e13d14a54442b2b8ef"
+  }
+}

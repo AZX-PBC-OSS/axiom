@@ -1,0 +1,49 @@
+{
+  "vectorId": "expr.server-tier-defers",
+  "description": "a server-only rule defers on the client with a diagnostic",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_int": 4
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "expr_server_tier_defers",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "e8609ac0cdfcfb12c76032826a02eff10d88bac39fb6df92f2b9517550ed11b0",
+    "status": "DEFERRED",
+    "accessVersion": 0,
+    "access": [],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "830682501a6aad599c93ec83983f304bbbe2b14ff2c39ca77e040bd0fa5d19bb",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "server",
+        "status": "DEFERRED",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_int"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "DEFERRED_SERVER_CHECK",
+        "severity": "info",
+        "messageKey": "runtime.deferred_server_check",
+        "ruleId": "r_check"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "f2a8c5a7af1d2b706f51b4632e25d62121a4e04ab67c99f07977931934cc723d"
+  }
+}

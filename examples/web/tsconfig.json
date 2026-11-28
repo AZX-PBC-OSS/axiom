@@ -1,0 +1,35 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [
+    { "path": "../../packages/runtime" },
+    { "path": "../../packages/react" },
+    { "path": "../../packages/compiler" },
+    { "path": "../../packages/web" }
+  ],
+  "compilerOptions": {
+    // A browser application is bundled by Vite, never emitted by `tsc`; the tool-owned
+    // module settings are the ones the bundler actually resolves.
+    "composite": true,
+    "noEmit": true,
+    "isolatedDeclarations": false,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    // The compiled fixtures are committed JSON documents, imported as the modules a client
+    // ships. The app narrows every one at its boundary before reading it.
+    "resolveJsonModule": true,
+    "lib": ["es2024", "dom", "dom.iterable"],
+    // A browser application has no ambient host types: a Node global in client source is
+    // a compile error here rather than a runtime failure in the browser.
+    "types": []
+  },
+  // The renderer is the built `@azx-pbc/axiom-web` through its exports map. The example package
+  // still owns the committed fixtures, which are source this project typechecks.
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "../shared/src/fixtures/**/*.ts",
+    "../shared/src/configurator.tsx",
+    "vite.config.ts"
+  ]
+}

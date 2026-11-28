@@ -1,0 +1,60 @@
+{
+  "schemaId": "expr_compute_chain",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_a",
+      "primitive": "integer",
+      "control": "integer"
+    },
+    {
+      "fieldId": "f_mid",
+      "primitive": "integer",
+      "control": "integer"
+    },
+    {
+      "fieldId": "f_end",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_mid",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_mid",
+      "severity": "block",
+      "evaluateOn": "client",
+      "expr": "f_a * 2"
+    },
+    {
+      "ruleId": "r_end",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_end",
+      "severity": "block",
+      "evaluateOn": "client",
+      "expr": "f_mid + 1"
+    },
+    {
+      "ruleId": "r_check_value",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "f_end == 7"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

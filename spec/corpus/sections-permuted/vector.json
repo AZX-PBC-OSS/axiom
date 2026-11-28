@@ -1,0 +1,186 @@
+{
+  "vectorId": "sections.permuted",
+  "description": "The multi-section artifact with its rules declared in the opposite order: the same rules decide the same report, so the independently derived hash must not move.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_amount": 12,
+      "f_count": 3,
+      "f_note": "requested"
+    }
+  },
+  "env": {
+    "tier": "client",
+    "accessVersion": 1
+  },
+  "expectedReport": {
+    "schemaId": "demo_sections",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "372507d4bc67164ae8596613f4add74a99b20193712156d3251981c094c42573",
+    "status": "FAIL",
+    "accessVersion": 1,
+    "access": [
+      {
+        "fieldId": "f_amount",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_count",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_note",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate_primary",
+        "ruleHash": "e7ebefaf90c9206bafa8d093aa28f509a4d083d42bbd970d5d4b1eb29ceecbba",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "gate.primary",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          },
+          {
+            "fieldId": "f_count"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_gate_secondary",
+        "ruleHash": "9e20eb8584bf79ab471e14915a7bed837fa5a748714b63789e159eb7cf0c7c2c",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.secondary",
+        "fields": [
+          {
+            "fieldId": "f_count"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_screen_pass",
+        "ruleHash": "d879b3dbc48e93fc3561888144da7a60669c74baf8137d16a7a884ede996530c",
+        "kind": "screen",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "screen.pass",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          },
+          {
+            "fieldId": "f_note"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_screen_refer",
+        "ruleHash": "4eaf6aa83e6e5ce26fc6c956b9e8944b8cc87553c2c5cb7f5c43ac2d45598e2c",
+        "kind": "screen",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "screen.refer",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          },
+          {
+            "fieldId": "f_count"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_server_check",
+        "ruleHash": "94c4572baa0bd934469544c211d08a1a72162b0b937441e712dab9533c8663b5",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "server",
+        "status": "DEFERRED",
+        "messageKey": "validate.server",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_primary": {
+        "items": [
+          {
+            "itemId": "i_amount",
+            "status": "PASS",
+            "messageKey": "gate.item_amount",
+            "params": {
+              "amount": 12
+            },
+            "fields": [
+              {
+                "fieldId": "f_amount"
+              }
+            ]
+          },
+          {
+            "itemId": "i_count",
+            "status": "FAIL",
+            "messageKey": "gate.item_count",
+            "fields": [
+              {
+                "fieldId": "f_count"
+              }
+            ]
+          }
+        ]
+      },
+      "r_gate_secondary": {
+        "active": false
+      }
+    },
+    "screens": {
+      "r_screen_pass": {
+        "outcome": "SCREEN_PASS",
+        "reasons": []
+      },
+      "r_screen_refer": {
+        "outcome": "SCREEN_REFER",
+        "reasons": [
+          {
+            "code": "REVIEW_AMOUNT",
+            "messageKey": "screen.refer.amount",
+            "params": {
+              "amount": 12
+            }
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_primary",
+    "primaryScreenId": "r_screen_refer",
+    "diagnostics": [
+      {
+        "code": "DEFERRED_SERVER_CHECK",
+        "severity": "info",
+        "messageKey": "runtime.deferred_server_check",
+        "ruleId": "r_server_check"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "cf951b143ad1b559bd44bb2a16705358e02051197d901d4b5ca919cc16dbdec9"
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "vectorId": "expr.sum_money",
+  "description": "`sum` over a money list answers money of the element spelling",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": {
+        "minor": "1000",
+        "currency": "AUD",
+        "scale": 2
+      },
+      "f_b": {
+        "minor": "500",
+        "currency": "AUD",
+        "scale": 2
+      }
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_sum_money",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "cbea0578c66673107c48e8a31906ef1618faf97b53817326d65d39e01bbf5704",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_b",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "b83ca882009fbdb5f694379da95735ef906f7af68ce5e18b43b091d3135a8565",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "9ae9390dbd8fa4836a7bcdd6b0d65ee464f6470e1269dfc6de983818e70ae20e"
+  }
+}

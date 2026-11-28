@@ -1,0 +1,69 @@
+{
+  "name": "@azx-pbc/axiom-form-builder",
+  "version": "0.0.1",
+  "description": "The rule builder, rule list, condition and validation editors and the reference picker over the headless authoring store, plus the tray, canvas and inspector vocabulary a host's shell maps to its own commands.",
+  "license": "MIT",
+  "author": "AZX, PBC",
+  "homepage": "https://github.com/AZX-PBC-OSS/axiom",
+  "bugs": {
+    "url": "https://github.com/AZX-PBC-OSS/axiom/issues"
+  },
+  "keywords": [
+    "axiom",
+    "authoring",
+    "form-builder",
+    "react",
+    "ui",
+    "accessibility"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AZX-PBC-OSS/axiom.git",
+    "directory": "packages/form-builder"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "browser": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./styles.css": "./dist/styles.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "dependencies": {
+    "@azx-pbc/axiom-builder": "workspace:*",
+    "@azx-pbc/axiom-compiler": "workspace:*",
+    "@azx-pbc/axiom-runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@testing-library/react": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "jsdom": "catalog:",
+    "react-dom": "catalog:",
+    "vitest": "catalog:"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "prepack": "tsx ../../tools/build-package-styles.ts",
+    "check:publish": "publint && attw --pack . --profile esm-only --exclude-entrypoints ./styles.css"
+  }
+}

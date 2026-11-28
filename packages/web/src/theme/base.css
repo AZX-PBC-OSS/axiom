@@ -1,0 +1,2151 @@
+/*
+ * The Axiom reference component styles.
+ *
+ * Every selector is one of the adapter's `.ax-*` hooks or a legacy `axiom-*` name kept for the
+ * existing examples. Nothing here styles a bare element outside `.ax-form`, so importing this
+ * sheet cannot restyle a host's page; and nothing here declares a literal colour, size or
+ * duration — every value is a token from `tokens.css`.
+ *
+ * The renderer stays headless: these rules are what the reference adapter paints when a host
+ * copies it. A host that prefers its own design system keeps the same markup and drops the sheet.
+ */
+
+.ax-form {
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--ax-space-5);
+  inline-size: 100%;
+  max-inline-size: var(--ax-measure);
+  margin-inline: auto;
+  color: var(--ax-fg);
+  font-family: var(--ax-font-sans);
+  font-size: var(--ax-text-body);
+  line-height: var(--ax-leading-body);
+}
+
+/* The width contract: `measure` is the reading column, `fill` uses the container up to a
+ * sensible maximum, and `narrow` is the honest 390 px phone column. A host number arrives as
+ * `custom` with its own max-inline-size, which is the one value CSS cannot enumerate. */
+.ax-form[data-width="measure"] {
+  max-inline-size: var(--ax-measure);
+}
+
+.ax-form[data-width="fill"] {
+  max-inline-size: var(--ax-width-fill);
+}
+
+.ax-form[data-width="narrow"] {
+  inline-size: var(--ax-width-narrow);
+  max-inline-size: 100%;
+}
+
+/* The authored columns are still the hint above the breakpoint; a phone preview is one column
+ * at every width, because that is what makes the preview honest. */
+.ax-form[data-width="narrow"] .ax-grid {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+/* Prose, not data: a paragraph or list item breaks at the measure rather than stretching. */
+.ax-form :is(p, li) {
+  text-wrap: pretty;
+}
+
+.ax-form *,
+.ax-form *::before,
+.ax-form *::after {
+  box-sizing: inherit;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Headings and containers
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-form :is(h2, h3, h4, h5, h6) {
+  margin: 0;
+  color: var(--ax-fg);
+  font-weight: var(--ax-weight-semibold);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.ax-form h2 {
+  font-size: var(--ax-text-page);
+}
+
+.ax-form h3 {
+  font-size: var(--ax-text-section);
+}
+
+.ax-form h4 {
+  font-size: var(--ax-text-group);
+}
+
+.ax-form :is(h5, h6) {
+  font-size: var(--ax-text-body);
+}
+
+/* The authored role, not only the HTML depth: a section's own heading is the section size, a
+ * group's is the group size, and a layout heading header is the page title. */
+.ax-form .ax-section > :is(h2, h3, h4, h5, h6) {
+  font-size: var(--ax-text-section);
+}
+
+.ax-form .ax-group > :is(h2, h3, h4, h5, h6) {
+  font-size: var(--ax-text-group);
+}
+
+.ax-form > header > :is(h2, h3, h4, h5, h6) {
+  font-size: var(--ax-text-page);
+}
+
+.ax-section,
+.ax-group,
+.ax-step,
+.ax-sop {
+  display: grid;
+  gap: var(--ax-space-4);
+  min-inline-size: 0;
+}
+
+.ax-section,
+.ax-group,
+.ax-step {
+  padding-block: var(--ax-space-5);
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+/* The first container on the surface starts at the surface's own edge. */
+.ax-form > :is(.ax-section, .ax-group, .ax-step):first-child,
+.ax-section > :is(.ax-section, .ax-group, .ax-step):first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.ax-section > p,
+.ax-group > p,
+.ax-step > p,
+.ax-sop > p {
+  margin: 0;
+  color: var(--ax-fg-muted);
+}
+
+/* A section's own toggle is a quiet text button above its body, never one of the card's fields. */
+.ax-section > button,
+.ax-group > button {
+  justify-self: start;
+  min-block-size: var(--ax-touch-height);
+  padding-block: var(--ax-space-1);
+  padding-inline: var(--ax-space-2);
+  border: 0;
+  border-radius: var(--ax-radius-0);
+  background: transparent;
+  color: var(--ax-accent);
+  font: inherit;
+  font-size: var(--ax-text-sm);
+  font-weight: var(--ax-weight-medium);
+  cursor: pointer;
+  text-align: start;
+}
+
+.ax-section > button:hover,
+.ax-group > button:hover {
+  background: var(--ax-accent-soft);
+  color: var(--ax-accent-contrast);
+}
+
+/* The authored column count is the inline `grid-template-columns` the adapter emits. */
+.ax-grid {
+  display: grid;
+  gap: var(--ax-space-4);
+  align-items: start;
+  min-inline-size: 0;
+}
+
+.axiom-grid-item {
+  min-inline-size: 0;
+}
+
+.ax-sop {
+  padding: var(--ax-space-4);
+  border-inline-start: 2px solid var(--ax-accent);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface-2);
+}
+
+.ax-sop > h4 {
+  font-size: var(--ax-text-base);
+}
+
+.ax-form hr {
+  margin: 0;
+  border: 0;
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+/* A single record or a repeating record is one named group, and the legend is its heading. */
+.ax-form fieldset {
+  display: grid;
+  gap: var(--ax-space-3);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-block-start: 1px solid var(--ax-divider);
+  border-radius: var(--ax-radius-0);
+  background: transparent;
+}
+
+.ax-form fieldset:first-child {
+  border-block-start: 0;
+}
+
+.ax-form legend {
+  padding: 0;
+  color: var(--ax-fg);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  line-height: var(--ax-leading-tight);
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * One field: label, control, help, failure
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-field {
+  display: grid;
+  align-content: start;
+  gap: var(--ax-space-1);
+  min-inline-size: 0;
+}
+
+.ax-label {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  line-height: var(--ax-leading-tight);
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+}
+
+/* The required marker the adapter renders is the label's only span. Shape and text agree: the
+ * asterisk is `aria-hidden`, and the control carries `aria-required`. */
+.ax-label > span[aria-hidden="true"] {
+  color: var(--ax-danger);
+}
+
+.ax-required {
+  color: var(--ax-danger);
+}
+
+.ax-hint {
+  margin: var(--ax-space-1) 0 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-hint);
+  font-weight: var(--ax-weight-regular);
+  line-height: var(--ax-leading-body);
+  overflow-wrap: anywhere;
+}
+
+.ax-error {
+  margin: var(--ax-space-1) 0 0;
+  color: var(--ax-danger);
+  font-size: var(--ax-text-error);
+  font-weight: var(--ax-weight-medium);
+  line-height: var(--ax-leading-body);
+  overflow-wrap: anywhere;
+}
+
+.ax-field[data-required] .ax-label {
+  color: var(--ax-fg);
+}
+
+.ax-field[data-invalid] .ax-label {
+  color: var(--ax-danger);
+}
+
+.ax-field[data-readonly] .ax-label {
+  color: var(--ax-fg-muted);
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Controls, one per declared kind
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-control {
+  inline-size: 100%;
+  min-block-size: var(--ax-control-height);
+  margin: 0;
+  padding-block: var(--ax-space-1);
+  padding-inline: var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+  font-family: inherit;
+  font-size: var(--ax-text-control);
+  font-weight: var(--ax-weight-regular);
+  line-height: var(--ax-leading-body);
+  transition:
+    border-color var(--ax-duration-fast) var(--ax-ease),
+    background-color var(--ax-duration-fast) var(--ax-ease);
+}
+
+/* A whole number's stepper is one control, not three: the group owns the border, the focus
+ * ring and the height, and its three cells share that one box with no gaps. The input keeps no
+ * border of its own; the buttons are square at the control height and separated by one hairline.
+ * The group never wraps, so a phone shrinks the input rather than stacking the cells. */
+.ax-stepper {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  inline-size: 100%;
+  min-inline-size: 0;
+  /* The group's one hairline is an inset outline: it draws the border without adding two
+   * pixels to the box, so the group is exactly one control tall and the cells stay square. */
+  outline: 1px solid var(--ax-border);
+  outline-offset: -1px;
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+}
+
+.ax-stepper:focus-within {
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: -2px;
+}
+
+.ax-stepper > .ax-control {
+  flex: 1 1 auto;
+  inline-size: auto;
+  min-inline-size: 0;
+  min-block-size: var(--ax-control-height);
+  border: 0;
+  border-radius: 0;
+}
+
+.ax-stepper > .ax-control:focus-visible {
+  outline: none;
+}
+
+.ax-stepper__button {
+  flex: 0 0 auto;
+  inline-size: var(--ax-control-height);
+  min-block-size: var(--ax-control-height);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--ax-surface-2);
+  color: var(--ax-fg);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--ax-text-control);
+  font-weight: var(--ax-weight-semibold);
+  line-height: 1;
+}
+
+.ax-stepper__button:first-child {
+  border-inline-end: 1px solid var(--ax-border);
+}
+
+.ax-stepper__button:last-child {
+  border-inline-start: 1px solid var(--ax-border);
+}
+
+.ax-stepper__button:hover:not(:disabled) {
+  background: var(--ax-surface-3);
+  color: var(--ax-accent);
+}
+
+.ax-stepper__button:focus-visible {
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: -2px;
+}
+
+.ax-stepper:has(.ax-stepper__button:focus-visible) {
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: 2px;
+}
+
+.ax-stepper__button:disabled {
+  background: var(--ax-surface);
+  color: var(--ax-fg-subtle);
+  cursor: not-allowed;
+}
+
+/* A number, an amount or a civil date is scanned by column, so its digits are tabular. */
+.ax-form
+  :is(
+    .ax-control--integer,
+    .ax-control--decimal,
+    .ax-control--money,
+    .ax-control--percentage,
+    .ax-control--quantity,
+    .ax-control--date,
+    .ax-control--datetime,
+    .ax-media-line
+  ),
+.ax-form input[type="date"],
+.ax-form input[type="datetime-local"] {
+  font-variant-numeric: tabular-nums;
+}
+
+.ax-control:hover:not(:disabled) {
+  border-color: var(--ax-border-strong);
+}
+
+.ax-control:focus-visible {
+  border-color: var(--ax-accent);
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: 2px;
+}
+
+.ax-control:disabled {
+  background: var(--ax-surface-2);
+  color: var(--ax-fg-subtle);
+  cursor: not-allowed;
+}
+
+.ax-control[readonly] {
+  background: var(--ax-surface-2);
+}
+
+.ax-control[aria-invalid="true"] {
+  border-color: var(--ax-danger);
+}
+
+.ax-control[aria-busy="true"] {
+  border-color: var(--ax-accent);
+  cursor: progress;
+}
+
+.ax-control::placeholder {
+  color: var(--ax-fg-subtle);
+  opacity: 1;
+}
+
+.ax-control--textarea {
+  min-block-size: 7rem;
+  resize: vertical;
+}
+
+/* A choice mark is a 20px box with a 4px corner, in the accent only when it is checked. The row
+ * is 44px whether the label sits beside it (standalone boolean, checkbox group) or above it. */
+input.ax-control--checkbox,
+input.ax-control--radio,
+.ax-choice input[type="checkbox"],
+.ax-choice input[type="radio"],
+.ax-check input[type="checkbox"] {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  flex: none;
+  inline-size: var(--ax-control-mark);
+  block-size: var(--ax-control-mark);
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ax-border-strong);
+  border-radius: var(--ax-radius-xs);
+  background: var(--ax-surface);
+  color: var(--ax-fg-on-accent);
+  cursor: pointer;
+}
+
+input.ax-control--checkbox::after,
+.ax-choice input[type="checkbox"]::after,
+.ax-check input[type="checkbox"]::after {
+  content: "";
+  inline-size: 0.5rem;
+  block-size: 0.3rem;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  opacity: 0;
+  transform: rotate(-45deg) translateY(-1px);
+}
+
+input.ax-control--checkbox:checked,
+.ax-choice input[type="checkbox"]:checked,
+.ax-check input[type="checkbox"]:checked {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+}
+
+input.ax-control--checkbox:checked::after,
+.ax-choice input[type="checkbox"]:checked::after,
+.ax-check input[type="checkbox"]:checked::after {
+  opacity: 1;
+}
+
+input.ax-control--radio,
+.ax-choice input[type="radio"] {
+  border-radius: var(--ax-radius-xs);
+}
+
+input.ax-control--radio::after,
+.ax-choice input[type="radio"]::after {
+  content: "";
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: var(--ax-radius-xs);
+  background: currentColor;
+  transform: scale(0);
+}
+
+input.ax-control--radio:checked,
+.ax-choice input[type="radio"]:checked {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+}
+
+input.ax-control--radio:checked::after,
+.ax-choice input[type="radio"]:checked::after {
+  transform: scale(1);
+}
+
+/* A switch is a 36×20 track with a 16px thumb; the label is the row, not the track. */
+input.ax-control--switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  inline-size: var(--ax-control-switch-inline);
+  block-size: var(--ax-control-switch-block);
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ax-border-strong);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface-3);
+  cursor: pointer;
+}
+
+input.ax-control--switch::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-start: 1px;
+  inline-size: var(--ax-control-switch-thumb);
+  block-size: var(--ax-control-switch-thumb);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+  transition: inset-inline-start var(--ax-duration-fast) var(--ax-ease);
+}
+
+input.ax-control--switch:checked {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+}
+
+input.ax-control--switch:checked::after {
+  inset-inline-start: calc(100% - var(--ax-control-switch-thumb) - 1px);
+  background: var(--ax-fg-on-accent);
+}
+
+input.ax-control--checkbox:focus-visible,
+input.ax-control--radio:focus-visible,
+input.ax-control--switch:focus-visible,
+.ax-choice input:focus-visible,
+.ax-check input:focus-visible {
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: 2px;
+}
+
+input.ax-control--checkbox:disabled,
+input.ax-control--radio:disabled,
+input.ax-control--switch:disabled,
+.ax-choice input:disabled,
+.ax-check input:disabled {
+  border-color: var(--ax-border);
+  border-style: dashed;
+  background: var(--ax-surface-2);
+  cursor: not-allowed;
+}
+
+input.ax-control--checkbox:checked:disabled,
+input.ax-control--radio:checked:disabled,
+input.ax-control--switch:checked:disabled,
+.ax-choice input:checked:disabled,
+.ax-check input:checked:disabled {
+  border-color: var(--ax-fg-subtle);
+  background: var(--ax-fg-subtle);
+}
+
+/* The standalone boolean and the radio choice: one 44px row with the label beside the mark. */
+.ax-choice,
+.ax-check {
+  display: flex;
+  align-items: center;
+  gap: var(--ax-space-3);
+  min-block-size: var(--ax-touch-height);
+  cursor: pointer;
+}
+
+.ax-radio-group {
+  display: grid;
+  gap: var(--ax-space-1);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+select.ax-control {
+  padding-block: var(--ax-space-1);
+  cursor: pointer;
+}
+
+select.ax-control[multiple] {
+  min-block-size: 9rem;
+}
+
+/* A signature value is a drawing area, not a text box: dashed, taller, and centred. */
+output.ax-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ax-space-2);
+  background: var(--ax-surface-2);
+  overflow-wrap: anywhere;
+}
+
+.ax-control.ax-control--signature_capture {
+  align-items: center;
+  justify-content: center;
+  min-block-size: 9rem;
+  border: 1px dashed var(--ax-border-strong);
+  border-radius: var(--ax-radius-0);
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      transparent 0 0.5rem,
+      color-mix(in srgb, var(--ax-border) 12%, transparent) 0.5rem 0.5625rem
+    ),
+    var(--ax-surface);
+  font-family: var(--ax-font-mono);
+  text-align: center;
+}
+
+/* A computed value reads as evidence: monospace, tabular, quiet surface. */
+[data-readonly] bdi,
+[data-summary] bdi {
+  font-variant-numeric: tabular-nums;
+  unicode-bidi: isolate;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Record rows
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-rows {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ax-row {
+  padding-block: var(--ax-space-4);
+  border-block-start: 1px solid var(--ax-divider);
+  background: transparent;
+  min-inline-size: 0;
+}
+
+.ax-rows > .ax-row:first-child {
+  border-block-start: 0;
+  padding-block-start: 0;
+}
+
+.ax-row > [role="group"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--ax-space-3);
+  align-items: start;
+  min-inline-size: 0;
+}
+
+.ax-row-key {
+  grid-column: 1 / -1;
+  padding-block-end: var(--ax-space-2);
+  color: var(--ax-fg-muted);
+  font-family: var(--ax-font-mono);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+}
+
+.ax-row .ax-actions {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Actions
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ax-space-2);
+}
+
+.ax-actions button {
+  min-block-size: var(--ax-touch-height);
+  padding-block: 0;
+  padding-inline: var(--ax-space-4);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-xs);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+  font: inherit;
+  font-size: var(--ax-text-sm);
+  font-weight: var(--ax-weight-medium);
+  cursor: pointer;
+}
+
+.ax-actions button:hover:not(:disabled) {
+  border-color: var(--ax-border-strong);
+  background: var(--ax-surface-3);
+}
+
+.ax-actions button:disabled {
+  color: var(--ax-fg-subtle);
+  cursor: not-allowed;
+}
+
+/* A media action is still a button, but the attach/remove pair reads as one control row:
+ * secondary ink for the action that adds, quiet danger for the one that destroys. */
+.ax-button {
+  min-block-size: var(--ax-touch-height);
+  padding-block: 0;
+  padding-inline: var(--ax-space-4);
+  border-radius: var(--ax-radius-xs);
+  font: inherit;
+  font-size: var(--ax-text-sm);
+  font-weight: var(--ax-weight-medium);
+  cursor: pointer;
+}
+
+.ax-button--secondary {
+  border: 1px solid var(--ax-border);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+}
+
+.ax-button--secondary:hover:not(:disabled) {
+  border-color: var(--ax-border-strong);
+  background: var(--ax-surface-3);
+}
+
+.ax-button--danger {
+  border: 1px solid var(--ax-border);
+  background: transparent;
+  color: var(--ax-danger);
+}
+
+.ax-button--danger:hover:not(:disabled) {
+  border-color: var(--ax-danger);
+  background: var(--ax-danger-soft);
+}
+
+.ax-button:disabled {
+  color: var(--ax-fg-subtle);
+  cursor: not-allowed;
+}
+
+.ax-button:focus-visible {
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Media references
+ * ---------------------------------------------------------------------------------------- */
+
+/* ------------------------------------------------------------------------------------------
+ * Capture panels
+ *
+ * The panel is a group, so its border comes from the fieldset reset rather than the UA. Every
+ * actionable element is at least the 44px touch target, and the only colour used for state is
+ * the error ink — every state also states itself in words.
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-capture,
+.ax-signature {
+  display: grid;
+  gap: var(--ax-space-3);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ax-capture__legend,
+.ax-signature__legend {
+  padding: 0;
+  color: var(--ax-fg);
+  font-size: var(--ax-text-group);
+  font-weight: var(--ax-weight-semibold);
+  line-height: var(--ax-leading-tight);
+}
+
+.ax-capture:focus,
+.ax-signature:focus {
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: 2px;
+}
+
+.ax-capture__sources {
+  display: grid;
+  gap: var(--ax-space-3);
+}
+
+.ax-capture__source {
+  display: grid;
+  justify-items: start;
+  gap: var(--ax-space-1);
+}
+
+.ax-capture__source .ax-button,
+.ax-capture__file-input,
+.ax-capture__open,
+.ax-signature__typed,
+.ax-signature__upload {
+  min-block-size: var(--ax-touch-height);
+}
+
+.ax-capture__file {
+  display: grid;
+  gap: var(--ax-space-1);
+  min-inline-size: 0;
+}
+
+.ax-capture__file-input {
+  inline-size: 100%;
+  padding: var(--ax-space-1);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-xs);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+  font: inherit;
+  font-size: var(--ax-text-sm);
+}
+
+.ax-capture__file-input:focus-visible {
+  border-color: var(--ax-accent);
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: 2px;
+}
+
+.ax-capture__live {
+  inline-size: 100%;
+  max-inline-size: 32rem;
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--ax-border);
+  background: var(--ax-fg);
+  object-fit: cover;
+}
+
+.ax-capture__preview {
+  max-inline-size: min(24rem, 100%);
+  max-block-size: 16rem;
+  border: 1px solid var(--ax-border);
+  background: var(--ax-surface-2);
+}
+
+.ax-capture__open {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ax-accent);
+  font-size: var(--ax-text-sm);
+  font-weight: var(--ax-weight-medium);
+}
+
+.ax-capture__open:hover {
+  color: var(--ax-accent-hover);
+}
+
+.ax-capture__open:focus-visible {
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: 2px;
+}
+
+.ax-capture__timer {
+  margin: 0;
+  color: var(--ax-fg);
+  font-size: var(--ax-text-control);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--ax-weight-semibold);
+}
+
+.ax-capture__status,
+.ax-capture__file-line,
+.ax-capture__refusal,
+.ax-capture__error {
+  margin: 0;
+  font-size: var(--ax-text-sm);
+  line-height: var(--ax-leading-body);
+}
+
+.ax-capture__refusal,
+.ax-capture__error {
+  display: grid;
+  justify-items: start;
+  gap: var(--ax-space-2);
+}
+
+.ax-signature__modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-2) var(--ax-space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ax-signature__modes .ax-choice {
+  min-block-size: var(--ax-touch-height);
+}
+
+.ax-signature__pad {
+  display: block;
+  max-inline-size: 100%;
+  border: 1px solid var(--ax-border);
+  background: var(--ax-surface);
+  touch-action: none;
+}
+
+.ax-signature__field {
+  display: grid;
+  gap: var(--ax-space-1);
+  min-inline-size: 0;
+}
+
+.ax-signature__typed,
+.ax-signature__upload {
+  inline-size: 100%;
+  padding-inline: var(--ax-space-2);
+  font: inherit;
+  font-size: var(--ax-text-control);
+}
+
+.ax-signature__actions {
+  flex-wrap: wrap;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Date and time entries
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-date-field {
+  position: relative;
+  display: grid;
+  gap: var(--ax-space-1);
+  min-inline-size: 0;
+}
+
+.ax-date-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--ax-space-1);
+  align-items: stretch;
+}
+
+.ax-date-toggle {
+  min-inline-size: var(--ax-control-height);
+  padding-inline: var(--ax-space-2);
+}
+
+.ax-date-popover {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: calc(100% + var(--ax-space-1));
+  inset-inline-start: 0;
+  padding: var(--ax-space-2);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+}
+
+.ax-date-popover .rdp-root {
+  --rdp-accent-color: var(--ax-accent);
+  --rdp-accent-background-color: var(--ax-accent-soft);
+  color: var(--ax-fg);
+  font-family: var(--ax-font-sans);
+  font-size: var(--ax-text-body);
+}
+
+.ax-date-popover .rdp-day_button {
+  min-block-size: var(--ax-control-height);
+  border: 1px solid transparent;
+  border-radius: var(--ax-radius-0);
+  background: transparent;
+  color: var(--ax-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ax-date-popover .rdp-selected .rdp-day_button {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+  color: var(--ax-fg-on-accent);
+}
+
+.ax-date-popover .rdp-today .rdp-day_button {
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: -2px;
+}
+
+.ax-date-popover .rdp-disabled .rdp-day_button {
+  color: var(--ax-fg-subtle);
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+
+.ax-duration {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  min-inline-size: 0;
+}
+
+.ax-duration-unit {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+  border-inline-start: 0;
+  border-start-end-radius: var(--ax-radius-0);
+  border-end-end-radius: var(--ax-radius-0);
+  background: var(--ax-surface-2);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-hint);
+}
+
+.ax-datetime {
+  display: grid;
+  gap: var(--ax-space-2);
+  min-inline-size: 0;
+}
+
+.ax-time {
+  display: flex;
+  align-items: center;
+  gap: var(--ax-space-1);
+  min-inline-size: 0;
+}
+
+.ax-time-segments {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-block-size: var(--ax-control-height);
+  padding-inline: var(--ax-space-2);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+  font-size: var(--ax-text-control);
+  font-variant-numeric: tabular-nums;
+}
+
+.ax-time-period {
+  min-inline-size: var(--ax-control-height);
+  padding-inline: var(--ax-space-2);
+  font-size: var(--ax-text-hint);
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Address and coordinate
+ * ---------------------------------------------------------------------------------------- */
+
+/* An address is one value of six members: two columns where there is room, one below the grid
+ * breakpoint. Every track is `minmax(0, 1fr)`, so a long street line wraps its own grid cell
+ * rather than widening the form. The fieldset chrome comes from the form's group rule above. */
+.ax-form .ax-address {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ax-address-member {
+  display: grid;
+  gap: var(--ax-space-1);
+  min-inline-size: 0;
+}
+
+.ax-address-member--wide {
+  grid-column: 1 / -1;
+}
+
+.ax-form .ax-address .ax-control {
+  min-inline-size: 0;
+}
+
+/* A coordinate is a capture row and two manual entries. The manual pair shares the address
+ * grid's two-column rhythm and collapses with it. */
+.ax-location-capture {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-2);
+}
+
+.ax-form .ax-location-manual {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ax-space-3);
+  min-inline-size: 0;
+}
+
+.ax-location-member {
+  display: grid;
+  gap: var(--ax-space-1);
+  min-inline-size: 0;
+}
+
+.ax-form .ax-location .ax-control {
+  min-inline-size: 0;
+}
+
+.ax-position-status:empty {
+  display: none;
+}
+
+.ax-position-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-4);
+  margin: 0;
+}
+
+.ax-position-summary > div {
+  display: flex;
+  gap: var(--ax-space-1);
+  align-items: baseline;
+}
+
+.ax-position-summary dt {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-hint);
+}
+
+.ax-position-summary dd {
+  margin: 0;
+  color: var(--ax-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Schedule: a month grid and a proportional day column
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-schedule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem);
+  gap: var(--ax-space-4);
+  align-items: start;
+  min-inline-size: 0;
+}
+
+.ax-schedule-calendar,
+.ax-schedule-day {
+  min-inline-size: 0;
+}
+
+.ax-schedule .rdp-root {
+  --rdp-accent-color: var(--ax-accent);
+  --rdp-accent-background-color: var(--ax-accent-soft);
+  --rdp-today-color: var(--ax-accent);
+  color: var(--ax-fg);
+  font-family: var(--ax-font-sans);
+  font-size: var(--ax-text-body);
+}
+
+.ax-schedule .rdp-months,
+.ax-schedule .rdp-month {
+  inline-size: 100%;
+}
+
+.ax-schedule .rdp-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ax-space-2);
+}
+
+.ax-schedule .rdp-button_previous,
+.ax-schedule .rdp-button_next {
+  min-block-size: var(--ax-control-height);
+  min-inline-size: var(--ax-control-height);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+  cursor: pointer;
+}
+
+.ax-schedule .rdp-month_caption {
+  font-size: var(--ax-text-body);
+  font-weight: var(--ax-weight-semibold);
+}
+
+.ax-schedule .rdp-month_grid {
+  inline-size: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.ax-schedule .rdp-weekday {
+  padding-block: var(--ax-space-1);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-xs);
+  font-weight: var(--ax-weight-medium);
+}
+
+.ax-schedule .rdp-day {
+  padding: 2px;
+  text-align: center;
+}
+
+.ax-schedule .rdp-day_button {
+  inline-size: 100%;
+  min-block-size: var(--ax-control-height);
+  border: 1px solid transparent;
+  border-radius: var(--ax-radius-0);
+  background: transparent;
+  color: var(--ax-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ax-schedule .rdp-day_button:hover {
+  border-color: var(--ax-border-strong);
+  background: var(--ax-surface-2);
+}
+
+.ax-schedule .rdp-selected .rdp-day_button {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+  color: var(--ax-fg-on-accent);
+}
+
+.ax-schedule .rdp-today .rdp-day_button {
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: -2px;
+}
+
+.ax-schedule .rdp-disabled .rdp-day_button {
+  color: var(--ax-fg-subtle);
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+
+.ax-schedule .rdp-outside {
+  visibility: hidden;
+}
+
+.ax-schedule-day {
+  display: grid;
+  gap: var(--ax-space-2);
+}
+
+.ax-schedule-day-title {
+  margin: 0;
+  color: var(--ax-fg);
+  font-size: var(--ax-text-body);
+  font-weight: var(--ax-weight-medium);
+}
+
+.ax-schedule-slots {
+  /* The axis labels live in a gutter of the list's own box, sized to the longest label the
+   * clock prints ("12:00 PM"), not in whatever margin happened to sit beside the timeline. A
+   * label painted outside a reserved gutter is off the left edge of a phone. */
+  position: relative;
+  block-size: 22rem;
+  max-inline-size: 100%;
+  margin-inline-start: calc(var(--ax-space-7) + var(--ax-space-2));
+  border-inline-start: 1px solid var(--ax-divider);
+}
+
+.ax-schedule-slot {
+  position: absolute;
+  inset-inline: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+  min-block-size: var(--ax-control-height);
+  padding: var(--ax-space-1) var(--ax-space-2);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.ax-schedule-slot:hover {
+  border-color: var(--ax-border-strong);
+  background: var(--ax-surface-2);
+}
+
+.ax-schedule-slot[data-selected] {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent-soft);
+}
+
+.ax-schedule-slot[data-active] {
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: 2px;
+}
+
+.ax-schedule-slot-time {
+  font-size: var(--ax-text-hint);
+  font-weight: var(--ax-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.ax-schedule-slot-duration {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-xs);
+}
+
+.ax-schedule-axis {
+  position: absolute;
+  /* The reserved gutter above is the label's box: no negative margin and no -100% mirror, both
+   * of which place the text outside the list instead of inside the space made for it. */
+  inset-inline-start: calc(-1 * calc(var(--ax-space-7) + var(--ax-space-2)));
+  inline-size: calc(calc(var(--ax-space-7) + var(--ax-space-2)) - var(--ax-space-1));
+  color: var(--ax-fg-subtle);
+  font-size: var(--ax-text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.ax-schedule-axis--start {
+  inset-block-start: 0;
+}
+
+.ax-schedule-axis--end {
+  inset-block-end: 0;
+}
+
+.ax-schedule-skeleton {
+  block-size: 22rem;
+  border-radius: var(--ax-radius-0);
+  background: repeating-linear-gradient(
+    180deg,
+    var(--ax-surface-2) 0 2.75rem,
+    var(--ax-surface) 2.75rem 3.5rem
+  );
+}
+
+.ax-schedule-error {
+  display: grid;
+  gap: var(--ax-space-2);
+  padding: var(--ax-space-2);
+  border-inline-start: 3px solid var(--ax-danger);
+  background: var(--ax-danger-soft);
+}
+
+.ax-schedule-error p {
+  margin: 0;
+  color: var(--ax-danger);
+  font-size: var(--ax-text-hint);
+}
+
+@media (max-width: 34rem) {
+  .ax-schedule {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ax-schedule-slots {
+    block-size: 20rem;
+    /* The gutter is the label's box, so it must not shrink below the label's measure. */
+    margin-inline-start: calc(var(--ax-space-7) + var(--ax-space-2));
+  }
+}
+
+/* A slider is a number with a track: the value, both ends and the declared marks are text, and
+ * the input keeps the 44 px target and the global focus ring. */
+.ax-slider {
+  display: grid;
+  gap: var(--ax-space-1);
+  min-inline-size: 0;
+}
+
+.ax-slider-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ax-space-2);
+}
+
+.ax-slider-value {
+  color: var(--ax-fg);
+  font-size: var(--ax-text-control);
+  font-variant-numeric: tabular-nums;
+}
+
+.ax-slider-bounds {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-hint);
+  font-variant-numeric: tabular-nums;
+}
+
+.ax-slider input[type="range"] {
+  inline-size: 100%;
+  min-block-size: var(--ax-control-height);
+  accent-color: var(--ax-accent);
+}
+
+.ax-slider-ticks {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ax-space-2);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-hint);
+}
+
+.ax-slider-tick {
+  white-space: nowrap;
+}
+
+/* A money entry states its currency once, in a prefix attached to the input. The value itself
+ * is the amount at the declared scale, grouped by the locale's mark; the scale is never text. */
+.ax-money {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: stretch;
+  min-inline-size: 0;
+}
+
+.ax-money-prefix {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+  border-inline-end: 0;
+  border-start-start-radius: var(--ax-radius-0);
+  border-end-start-radius: var(--ax-radius-0);
+  background: var(--ax-surface-2);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-control);
+  font-variant-numeric: tabular-nums;
+}
+
+.ax-money > .ax-control {
+  border-start-start-radius: var(--ax-radius-0);
+  border-end-start-radius: var(--ax-radius-0);
+}
+
+.ax-form[data-width="fill"] .ax-money {
+  max-inline-size: 18rem;
+}
+
+.ax-media {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr);
+  column-gap: var(--ax-space-3);
+  align-items: start;
+  min-inline-size: 0;
+}
+
+.ax-media-thumb {
+  inline-size: 3rem;
+  block-size: 3rem;
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface-2);
+  object-fit: cover;
+}
+
+.ax-media-thumb--glyph {
+  display: grid;
+  place-content: center;
+  gap: 2px;
+  padding: 2px;
+  text-align: center;
+  color: var(--ax-fg-muted);
+  overflow: hidden;
+}
+
+.ax-media-glyph {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.ax-media-type {
+  font-size: var(--ax-text-xs);
+  overflow-wrap: anywhere;
+}
+
+.ax-media-body {
+  display: grid;
+  gap: var(--ax-space-2);
+  min-inline-size: 0;
+}
+
+.ax-media-line {
+  font-family: var(--ax-font-mono);
+  font-size: var(--ax-text-xs);
+  color: var(--ax-fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.ax-media-list {
+  gap: var(--ax-space-2);
+}
+
+.ax-media-item {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr);
+  column-gap: var(--ax-space-3);
+  align-items: start;
+}
+
+.ax-media-item > .ax-error {
+  grid-column: 2;
+  margin: 0;
+}
+
+.ax-media-item .ax-actions {
+  justify-content: flex-start;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Ordered lists (rank)
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-rank {
+  display: grid;
+  gap: var(--ax-space-2);
+}
+
+.ax-rank-list {
+  display: grid;
+  gap: var(--ax-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A filtering combobox paints its candidates as options of this list, and keeps focus in the entry
+ * above it: the entry the arrow keys point at is the only thing that says where Enter would land,
+ * so it carries the ring a focused option would. Both declarations come from the background and an
+ * outline, so pointing at an option moves nothing. */
+.ax-rank-list [role="option"]:hover,
+.ax-rank-list [role="option"][data-active] {
+  background: var(--ax-surface-2);
+}
+
+.ax-rank-list [role="option"][data-active] {
+  border-radius: var(--ax-radius-xs);
+  outline: 2px solid var(--ax-accent);
+  outline-offset: -2px;
+}
+
+.ax-rank-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ax-space-2);
+  min-block-size: var(--ax-row-height);
+  padding-block: var(--ax-space-2);
+  border-block-start: 1px solid var(--ax-divider);
+  background: transparent;
+}
+
+.ax-rank-label {
+  font-weight: var(--ax-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.ax-rank-item .ax-actions {
+  flex: 0 0 auto;
+}
+
+.ax-rank-item .ax-actions button {
+  display: inline-grid;
+  min-inline-size: var(--ax-control-height);
+  padding-inline: var(--ax-space-2);
+  place-items: center;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Wizard
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-wizard {
+  display: grid;
+  gap: var(--ax-space-4);
+  min-inline-size: 0;
+}
+
+/* The checkpoint bar: numbered circles joined by a hairline, each with its title beneath.
+   Every state is carried by a glyph and by text, so a reader who cannot distinguish the accent
+   from the danger colour still reads complete, current, blocked and unvisited apart. */
+.ax-checkpoints {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.ax-checkpoints__list {
+  display: flex;
+  align-items: flex-start;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ax-checkpoint {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  justify-content: center;
+  min-inline-size: 0;
+}
+
+/* The hairline joins the previous circle's centre to this one's, behind both. */
+.ax-checkpoint:not(:first-child)::before {
+  position: absolute;
+  inset-block-start: calc(var(--ax-checkpoint-size) / 2);
+  inset-inline-start: -50%;
+  z-index: 0;
+  inline-size: 100%;
+  block-size: 1px;
+  background: var(--ax-divider);
+  content: "";
+}
+
+.ax-checkpoint__item {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  /* One column bounded by the checkpoint's own width. An `auto` track grows to the label's
+   * `max-content` and a long step title then overruns the `li` by its own extra pixels. */
+  grid-template-columns: minmax(0, 1fr);
+  inline-size: 100%;
+  max-inline-size: 100%;
+  justify-items: center;
+  gap: var(--ax-space-1);
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+}
+
+.ax-checkpoint__marker {
+  display: grid;
+  place-items: center;
+  inline-size: var(--ax-checkpoint-size);
+  block-size: var(--ax-checkpoint-size);
+  border: 1px solid var(--ax-divider);
+  border-radius: 2px;
+  background: var(--ax-surface);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+  font-weight: var(--ax-weight-semibold);
+  line-height: 1;
+}
+
+.ax-checkpoint__label {
+  max-inline-size: min(10rem, 100%);
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ax-checkpoint__count {
+  color: var(--ax-danger);
+  font-size: var(--ax-text-xs);
+  font-weight: var(--ax-weight-semibold);
+  white-space: nowrap;
+}
+
+/* Current: a filled accent ring and a bold label. */
+.ax-checkpoint__item[aria-current="step"] .ax-checkpoint__marker {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+  color: var(--ax-surface);
+}
+
+.ax-checkpoint__item[aria-current="step"] .ax-checkpoint__label {
+  color: var(--ax-fg);
+  font-weight: var(--ax-weight-semibold);
+}
+
+/* Complete: a check glyph and normal text. */
+.ax-checkpoint__item[data-step-state="complete"] .ax-checkpoint__marker {
+  border-color: var(--ax-fg);
+  color: var(--ax-fg);
+}
+
+/* Blocked: a warning glyph and the visible count beside it. */
+.ax-checkpoint__item[data-step-state="blocked"] .ax-checkpoint__marker {
+  border-color: var(--ax-danger);
+  color: var(--ax-danger);
+  font-weight: var(--ax-weight-bold);
+}
+
+/* Unvisited: an outlined circle, and a label that is not the current page's. */
+.ax-checkpoint__item[data-step-state="unvisited"] .ax-checkpoint__marker {
+  border-style: dashed;
+}
+
+button.ax-checkpoint__item {
+  cursor: pointer;
+}
+
+button.ax-checkpoint__item:hover .ax-checkpoint__marker {
+  border-color: var(--ax-accent);
+}
+
+button.ax-checkpoint__item:focus-visible {
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: 2px;
+}
+
+.ax-wizard > [role="status"] {
+  margin: 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Error summary and readout
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-summary {
+  padding: 0 0 0 var(--ax-space-3);
+  border: 0;
+  border-inline-start: 2px solid var(--ax-danger);
+  border-radius: var(--ax-radius-0);
+  background: transparent;
+  color: var(--ax-fg);
+}
+
+.ax-summary:focus-visible {
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: 2px;
+}
+
+.ax-summary-title {
+  margin: 0 0 var(--ax-space-1);
+  color: var(--ax-fg);
+  font-size: var(--ax-text-sm);
+  font-weight: var(--ax-weight-semibold);
+  line-height: 1.4;
+}
+
+.ax-summary > ul {
+  display: grid;
+  gap: var(--ax-space-1);
+  margin: 0;
+  padding-inline-start: var(--ax-space-5);
+}
+
+.ax-summary-item {
+  color: var(--ax-fg);
+  font-size: var(--ax-text-sm);
+  line-height: 1.45;
+}
+
+.ax-summary-item > a {
+  display: inline-block;
+  min-block-size: 2.75rem;
+  padding-block: var(--ax-space-1);
+  color: var(--ax-danger);
+  font-weight: var(--ax-weight-medium);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ax-readout {
+  display: grid;
+  gap: var(--ax-space-3);
+  padding-block: var(--ax-space-4);
+  border-block-start: 1px solid var(--ax-divider);
+  background: transparent;
+}
+
+.ax-readout > p {
+  margin: 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.ax-readout > dl {
+  display: grid;
+  margin: 0;
+}
+
+.ax-readout > dl > div {
+  display: grid;
+  /* The label keeps a readable floor even beside a value with no break opportunity (a 150
+   * character identifier): an `auto` value track otherwise consumes the whole row and the
+   * label is laid out in a zero-width box. */
+  grid-template-columns: minmax(6rem, 1fr) auto;
+  gap: var(--ax-space-3);
+  align-items: baseline;
+  padding-block: var(--ax-space-2);
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+.ax-readout > dl > div:first-child {
+  border-block-start: 0;
+}
+
+.ax-readout dt {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.ax-readout dd {
+  margin: 0;
+  color: var(--ax-fg);
+  font-weight: var(--ax-weight-semibold);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.ax-readout dd bdi {
+  font-family: var(--ax-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Callouts
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-callout {
+  display: grid;
+  gap: var(--ax-space-1);
+  padding: var(--ax-space-4);
+  border: 1px solid var(--ax-divider);
+  border-inline-start: 2px solid var(--ax-accent);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface-2);
+  color: var(--ax-fg);
+}
+
+.ax-callout > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ax-callout > p:first-child {
+  font-weight: var(--ax-weight-semibold);
+}
+
+.ax-callout[data-tone="warning"] {
+  border-color: var(--ax-warn);
+  background: var(--ax-warn-soft);
+}
+
+.ax-callout[data-tone="info"] {
+  border-color: var(--ax-info);
+  background: var(--ax-info-soft);
+}
+
+.ax-callout[data-tone="danger"] {
+  border-color: var(--ax-danger);
+  background: var(--ax-danger-soft);
+}
+
+.ax-callout[data-tone="success"] {
+  border-color: var(--ax-ok);
+  background: var(--ax-ok-soft);
+}
+
+/* ------------------------------------------------------------------------------------------
+ * The configurator's choice list and the dialog it opens
+ *
+ * The choice list paints a field whose offered codes the record refuses or cannot decide, so
+ * each entry keeps a reason in words beside the label and stays focusable and pressable. The
+ * dialog the host opens from a staged write is still reserved: the rules below give the reserved
+ * names their first paint from the reserved tokens, so a surface built on them is born themed
+ * rather than arriving unstyled, and the dialog's markup will carry them unchanged.
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-form .ax-choice-list {
+  display: grid;
+  gap: var(--ax-space-1);
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.ax-form .ax-choice-list [role="listbox"] {
+  display: grid;
+  gap: var(--ax-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ax-form .ax-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: var(--ax-space-4);
+  background: var(--ax-overlay-scrim);
+}
+
+.ax-form .ax-dialog {
+  inline-size: 100%;
+  max-inline-size: var(--ax-dialog-width);
+  max-block-size: calc(100vb - var(--ax-space-8));
+  overflow: auto;
+  padding: var(--ax-space-5);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-dialog-surface);
+  color: var(--ax-fg);
+}
+
+.ax-form .ax-dialog-title {
+  margin: 0 0 var(--ax-space-2);
+  color: var(--ax-fg);
+  font-size: var(--ax-text-section);
+  font-weight: var(--ax-weight-semibold);
+  line-height: var(--ax-leading-tight);
+}
+
+.ax-form .ax-option {
+  display: grid;
+  gap: var(--ax-space-1);
+  min-block-size: var(--ax-touch-height);
+  padding-inline: var(--ax-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--ax-radius-xs);
+  align-content: center;
+  cursor: pointer;
+}
+
+.ax-form .ax-option:hover {
+  background: var(--ax-surface-2);
+}
+
+/* Every entry is a stop the keyboard can land on, and an entry reached by arrow is focused while
+ * its own `tabindex` is -1: the ring is the only thing that says where the reader is. */
+.ax-form .ax-option:focus-visible {
+  border-color: var(--ax-accent);
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: -2px;
+}
+
+.ax-form .ax-option[aria-selected="true"] {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent-soft);
+}
+
+.ax-form .ax-option[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+.ax-form .ax-option-label {
+  font-weight: var(--ax-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.ax-form .ax-option-reason {
+  margin: 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-hint);
+  line-height: var(--ax-leading-body);
+}
+
+/* An unavailable option keeps its reason in words; the muted ink is never the only sign,
+ * because the reason sentence above states the same fact. */
+.ax-form .ax-option[data-option-state="unavailable"] {
+  color: var(--ax-fg-subtle);
+}
+
+.ax-form .ax-option[data-option-state="undetermined"] {
+  color: var(--ax-fg-muted);
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Utility and motion
+ * ---------------------------------------------------------------------------------------- */
+
+.ax-visually-hidden,
+.axiom-visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ax-form
+  :is(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--ax-focus-ring);
+  outline-offset: 2px;
+}
+
+/* A multiple selection is a checkbox group: one 44px row per choice, stacked at every width so a
+ * phone never has to modifier-click or open a native listbox. */
+.ax-checklist {
+  display: grid;
+  gap: var(--ax-space-1);
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+/* WCAG 1.4.10: an authored column count is a presentation hint, not a layout commitment.
+ * The inline `grid-template-columns` the adapter emits is the authored count at every width
+ * above the breakpoint; below it, every grid is one column. The value and the artifact are
+ * untouched. */
+@media (max-width: 34rem) {
+  .ax-form .ax-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  /* At 390 px two 183 px address or coordinate columns would leave no room for a 44 px target
+   * and a label. One column, and the wide members resume their normal flow. */
+  .ax-form .ax-address,
+  .ax-form .ax-location-manual {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ax-address-member--wide {
+    grid-column: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ax-form *,
+  .ax-form *::before,
+  .ax-form *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Forced colours: the platform palette replaces the token palette, and no state is carried
+ * by colour alone. Decorative layers are dropped, focus takes the Highlight outline, and an
+ * invalid field keeps its failure sentence while its label gains an underline no colour
+ * change can take away. */
+@media (forced-colors: active) {
+  /* Decorative layers are dropped so the platform owns every pixel. */
+  .ax-control.ax-control--signature_capture,
+  .ax-schedule-skeleton {
+    forced-color-adjust: auto;
+    background: Canvas;
+  }
+
+  .ax-form
+    :is(
+      a,
+      button,
+      input,
+      select,
+      textarea,
+      summary,
+      [tabindex]:not([tabindex="-1"])
+    ):focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .ax-summary:focus-visible {
+    outline: 3px solid Highlight;
+  }
+
+  .ax-control {
+    border-color: ButtonText;
+  }
+
+  .ax-control[aria-invalid="true"] {
+    border-color: Mark;
+    border-width: 2px;
+  }
+
+  /* Invalid is never colour alone: the failure sentence stays, and the label gains an
+   * underline beside the Mark ink. */
+  .ax-field[data-invalid] .ax-label {
+    color: Mark;
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 2px;
+  }
+
+  .ax-error,
+  .ax-checkpoint__count {
+    color: Mark;
+  }
+
+  .ax-control:disabled,
+  .ax-actions button:disabled,
+  .ax-button:disabled {
+    border-color: GrayText;
+    background: Canvas;
+    color: GrayText;
+  }
+
+  .ax-control[readonly] {
+    border-style: dashed;
+  }
+
+  input.ax-control--checkbox:checked,
+  .ax-choice input[type="checkbox"]:checked,
+  .ax-check input[type="checkbox"]:checked,
+  input.ax-control--radio:checked,
+  .ax-choice input[type="radio"]:checked,
+  input.ax-control--switch:checked {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .ax-checkpoint__item[aria-current="step"] .ax-checkpoint__marker {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .ax-checkpoint__item[data-step-state="complete"] .ax-checkpoint__marker {
+    border-color: Highlight;
+    color: Highlight;
+  }
+
+  .ax-form .ax-option:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .ax-form .ax-option[aria-selected="true"] {
+    border-color: Highlight;
+  }
+
+  .ax-schedule-slot[data-selected] {
+    border-color: Highlight;
+    outline: 2px solid Highlight;
+  }
+
+  .ax-schedule-slot[data-active] {
+    outline: 3px solid Highlight;
+  }
+}

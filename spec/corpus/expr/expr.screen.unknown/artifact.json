@@ -1,0 +1,56 @@
+{
+  "schemaId": "expr_screen_unknown",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_amount",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryScreenId": "r_screen",
+  "rules": [
+    {
+      "ruleId": "r_screen",
+      "kind": "screen",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_amount"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 0
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.screen"
+    }
+  ],
+  "messages": {
+    "m.screen": {
+      "en": {
+        "source": "Message for m.screen.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.screen."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

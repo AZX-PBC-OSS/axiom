@@ -1,0 +1,32 @@
+{
+  "schemaId": "expr_add_minutes_overflow",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_at",
+      "primitive": "instant",
+      "control": "datetime"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "add_minutes(f_at, 2) == instant \"0000-01-01T00:00:00.000Z\""
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

@@ -1,0 +1,473 @@
+{
+  "schemaId": "demo_walking_skeleton",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "context": {
+    "roots": [
+      {
+        "path": "visit_sequence",
+        "primitive": "integer",
+        "nullability": "required"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "fieldId": "f_measure_a",
+      "primitive": "decimal",
+      "control": "decimal"
+    },
+    {
+      "fieldId": "f_measure_b",
+      "primitive": "decimal",
+      "control": "decimal"
+    },
+    {
+      "fieldId": "f_measure_c",
+      "primitive": "decimal",
+      "control": "decimal"
+    },
+    {
+      "fieldId": "f_redacted_measure",
+      "primitive": "decimal",
+      "control": "decimal"
+    },
+    {
+      "fieldId": "f_secret",
+      "primitive": "string",
+      "control": "text"
+    },
+    {
+      "fieldId": "f_fee",
+      "primitive": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "control": "money"
+    },
+    {
+      "fieldId": "f_completed_on",
+      "primitive": "date",
+      "control": "date"
+    },
+    {
+      "fieldId": "f_note",
+      "primitive": "string",
+      "control": "text"
+    },
+    {
+      "fieldId": "f_missing_note",
+      "primitive": "string",
+      "control": "text"
+    },
+    {
+      "fieldId": "f_total",
+      "primitive": "decimal",
+      "control": "decimal"
+    },
+    {
+      "fieldId": "f_note_echo",
+      "primitive": "string",
+      "control": "text"
+    },
+    {
+      "fieldId": "f_note_override",
+      "primitive": "record",
+      "fields": [
+        {
+          "fieldId": "f_override_original",
+          "primitive": "string",
+          "control": "text"
+        },
+        {
+          "fieldId": "f_override_reason",
+          "primitive": "string",
+          "control": "text"
+        },
+        {
+          "fieldId": "f_override_note",
+          "primitive": "string",
+          "control": "text"
+        },
+        {
+          "fieldId": "f_override_by",
+          "primitive": "string",
+          "control": "text"
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "validate.fee_total": {
+      "en": "The fee total is not the expected amount."
+    },
+    "validate.measure_sum": {
+      "en": "The recorded measures do not reach the required total."
+    },
+    "validate.review_window": {
+      "en": "The completion date is outside the review window."
+    },
+    "validate.missing_measure": {
+      "en": "A required measure could not be read."
+    },
+    "validate.redacted_measure": {
+      "en": "A measure was withheld for this device."
+    },
+    "validate.secret_note": {
+      "en": "The protected note could not be read."
+    },
+    "validate.lazy_branch": {
+      "en": "The completed branch did not hold."
+    },
+    "validate.default_note": {
+      "en": "The note default did not apply."
+    },
+    "validate.history_window": {
+      "en": "The visit is outside the server-side history window."
+    }
+  },
+  "rules": [
+    {
+      "ruleId": "r_measure_sum",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_total",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.measure_sum",
+      "expr": {
+        "kind": "compare",
+        "op": ">=",
+        "args": [
+          {
+            "kind": "call",
+            "op": "sum",
+            "args": [
+              {
+                "kind": "list",
+                "items": [
+                  {
+                    "kind": "path",
+                    "path": "f_measure_a"
+                  },
+                  {
+                    "kind": "path",
+                    "path": "f_measure_b"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "decimal",
+            "value": "15"
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_fee_total",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.fee_total",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "call",
+            "op": "+",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_fee"
+              },
+              {
+                "kind": "literal",
+                "domain": "money",
+                "value": {
+                  "minor": "250",
+                  "currency": "AUD",
+                  "scale": 2
+                }
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "money",
+            "value": {
+              "minor": "1300",
+              "currency": "AUD",
+              "scale": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_review_window",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_completed_on",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "validate.review_window",
+      "expr": {
+        "kind": "compare",
+        "op": "<=",
+        "args": [
+          {
+            "kind": "call",
+            "op": "days_between",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_completed_on"
+              },
+              {
+                "kind": "literal",
+                "domain": "date",
+                "value": "2026-02-28"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 20
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_missing_measure",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_measure_c",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "validate.missing_measure",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_measure_c"
+          },
+          {
+            "kind": "literal",
+            "domain": "decimal",
+            "value": "0"
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_redacted_measure",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_redacted_measure",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "validate.redacted_measure",
+      "expr": {
+        "kind": "compare",
+        "op": ">",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_redacted_measure"
+          },
+          {
+            "kind": "literal",
+            "domain": "decimal",
+            "value": "0"
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_secret_note",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_secret",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "validate.secret_note",
+      "expr": {
+        "kind": "compare",
+        "op": "!=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_secret"
+          },
+          {
+            "kind": "literal",
+            "domain": "null",
+            "value": null
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_lazy_branch",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_measure_a",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "validate.lazy_branch",
+      "expr": {
+        "kind": "if",
+        "args": [
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_measure_a"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "10"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "call",
+                "op": "//",
+                "args": [
+                  {
+                    "kind": "literal",
+                    "domain": "integer",
+                    "value": 1
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "integer",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_default_note",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "validate.default_note",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "coalesce",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_missing_note"
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "none"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "none"
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "sum",
+        "args": [
+          {
+            "kind": "list",
+            "items": [
+              {
+                "kind": "path",
+                "path": "f_measure_a"
+              },
+              {
+                "kind": "path",
+                "path": "f_measure_b"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_note_echo",
+      "kind": "defaultCompute",
+      "scope": "field",
+      "fieldId": "f_note_echo",
+      "overrideFieldId": "f_note_override",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "path",
+        "path": "f_note"
+      }
+    },
+    {
+      "ruleId": "r_history_window",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "server",
+      "messageKey": "validate.history_window",
+      "expr": {
+        "kind": "compare",
+        "op": ">=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "context.visit_sequence"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 2
+          }
+        ]
+      }
+    }
+  ]
+}

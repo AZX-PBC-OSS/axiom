@@ -1,0 +1,56 @@
+{
+  "vectorId": "expr.access.write-only-session",
+  "description": "a write_only field is readable for the session that wrote it",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_secret": "x"
+    },
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "write_only"
+      }
+    ],
+    "sessionWrites": [
+      {
+        "fieldId": "f_secret"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_access_write_only_session",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "7cd4e964826440f2967527eb0fe8afb8ff4505bbae9567ff5db26c5a9aa1383a",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "write_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "0a296bbd99d117e44272ad5c5955da313ecf8374550635f02f6177c75c2b7252",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_secret"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "c20d304cc784c5812c9e4ef30a5b59a9b0519eaed75e1b8d29288209c853cd15"
+  }
+}

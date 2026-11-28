@@ -1,0 +1,49 @@
+{
+  "vectorId": "expr.to_string.money",
+  "description": "to_string renders a money amount at its declared scale, with no currency symbol",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_fee": {
+        "minor": "1050",
+        "currency": "AUD",
+        "scale": 2
+      }
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_to_string_money",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "bcbd6f4ad4094eeee163f628c41b92827b3459fccd51296ee8c1fbd57987357f",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_fee",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "6fb3daa9bf02a1aea78113440c8521781776f863fb2fa047369ed20e7d8c8a9b",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_fee"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "35340b2552dc99a0bc24f5005ccacda291358b4d9a6d8b041973be14c682a8d2"
+  }
+}

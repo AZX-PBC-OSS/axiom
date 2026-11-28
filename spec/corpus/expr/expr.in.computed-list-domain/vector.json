@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.in.computed-list-domain",
+  "description": "A computed list keeps the declared domain of the members it was produced with.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_int": 1,
+      "f_flag": true
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_in_computed_list_domain",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "7b742b87ab0328ad1d84e23ea24ef132d972f48ec7b6dc0de59b6d222f4e1818",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_flag",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_int",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "5df5a08c9077621d202b3d7eaac5833d7403d3777e45f2a7d24fd3dd15d9005b",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_flag"
+          },
+          {
+            "fieldId": "f_int"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "fb19d65b65043b74f88b70369ef017eaa587a0ae8a751ca19af5eda21b19cddd"
+  }
+}

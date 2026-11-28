@@ -1,0 +1,496 @@
+{
+  "schemaId": "s_access_handover",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_client_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.client_name",
+      "descriptionKey": "field.client_name.help"
+    },
+    {
+      "fieldId": "f_case_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.case_ref",
+      "descriptionKey": "field.case_ref.help"
+    },
+    {
+      "fieldId": "f_triage_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.triage_note",
+      "descriptionKey": "field.triage_note.help"
+    },
+    {
+      "fieldId": "f_summary",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.summary",
+      "descriptionKey": "field.summary.help"
+    },
+    {
+      "fieldId": "f_staff_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.staff_ref"
+    },
+    {
+      "fieldId": "f_staff_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.staff_notes"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.client",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_client_name",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_case_ref",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_summary",
+          "colSpan": 1
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.internal",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_triage_note",
+          "colSpan": 1
+        },
+        {
+          "kind": "section",
+          "titleKey": "layout.staff",
+          "columns": 1,
+          "collapsible": true,
+          "defaultExpanded": false,
+          "visibleWhen": {
+            "kind": "call",
+            "op": "has_cap",
+            "args": [
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "staff_notes"
+              }
+            ]
+          },
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_staff_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_staff_notes",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_case_ref_format",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "matches",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_case_ref"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "^CASE-[0-9]{4}$"
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_case_ref",
+      "messageKey": "validate.case_ref_format"
+    },
+    {
+      "ruleId": "r_eligibility",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "server",
+      "expr": {
+        "kind": "not",
+        "args": [
+          {
+            "kind": "call",
+            "op": "contains",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_summary"
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "duplicate"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_summary",
+      "messageKey": "validate.eligibility"
+    },
+    {
+      "ruleId": "r_f_client_name_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_client_name",
+      "messageKey": "validate.client_name_required"
+    },
+    {
+      "ruleId": "r_f_case_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_case_ref",
+      "messageKey": "validate.case_ref_required"
+    },
+    {
+      "ruleId": "r_f_triage_note_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_triage_note",
+      "messageKey": "validate.triage_note_required"
+    },
+    {
+      "ruleId": "r_f_summary_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_summary",
+      "messageKey": "validate.summary_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Hand a case to the assessment team",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Hand a case to the assessment team"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Case handover",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Case handover"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "Part of this record belongs to the server. The page states each value it did not receive instead of showing an empty box.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Part of this record belongs to the server. The page states each value it did not receive instead of showing an empty box."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.client": {
+      "en": {
+        "source": "The client",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The client"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.internal": {
+      "en": {
+        "source": "Internal notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Internal notes"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.staff": {
+      "en": {
+        "source": "Staff review",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Staff review"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.client_name": {
+      "en": {
+        "source": "Client name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Client name"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.client_name.help": {
+      "en": {
+        "source": "Held by the case system. The server settles it when this record is submitted.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Held by the case system. The server settles it when this record is submitted."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.case_ref": {
+      "en": {
+        "source": "Case reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Case reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.case_ref.help": {
+      "en": {
+        "source": "Masked for this page. The server confirms the format when the case is recorded.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Masked for this page. The server confirms the format when the case is recorded."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.triage_note": {
+      "en": {
+        "source": "Triage note",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Triage note"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.triage_note.help": {
+      "en": {
+        "source": "Accepted by the case system and never sent back to this device.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Accepted by the case system and never sent back to this device."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.summary": {
+      "en": {
+        "source": "What does the client need?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "What does the client need?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.summary.help": {
+      "en": {
+        "source": "The person handing the case on writes this. An empty box is the one gap the page can fix.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The person handing the case on writes this. An empty box is the one gap the page can fix."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.staff_ref": {
+      "en": {
+        "source": "Staff reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Staff reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.staff_notes": {
+      "en": {
+        "source": "Staff review note",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Staff review note"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.client_name_required": {
+      "en": {
+        "source": "The case needs a client name.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The case needs a client name."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.case_ref_required": {
+      "en": {
+        "source": "The case needs a reference.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The case needs a reference."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.triage_note_required": {
+      "en": {
+        "source": "Write the triage note before handing the case on.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Write the triage note before handing the case on."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.summary_required": {
+      "en": {
+        "source": "Describe what the client needs.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Describe what the client needs."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.case_ref_format": {
+      "en": {
+        "source": "A case reference reads CASE- and four digits.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A case reference reads CASE- and four digits."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.eligibility": {
+      "en": {
+        "source": "The server could not match this handover to an open case.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The server could not match this handover to an open case."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

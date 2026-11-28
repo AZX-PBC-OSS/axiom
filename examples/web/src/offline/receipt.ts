@@ -1,0 +1,746 @@
+import type { CompiledField } from '@azx-pbc/axiom-runtime';
+import { admitFixture, FIXTURES } from '@azx-pbc/example-shared/fixtures';
+import { clearDraft, clearReceipt, readDraft, writeReceipt } from '../draft';
+import { chromeFor } from '../host-copy';
+import { retryDelayMs } from './queue';
+import type { SubmissionQueue } from './queue';
+import type { QueuedSubmission } from './types';
+
+/**
+ * The bridge between the receipt the workspace paints and the queue beside it.
+ *
+ * The workspace owns the receipt and is another lane's file, so this module is deliberately
+ * outside it: it observes the receipt as rendered, queues the submission when the device is
+ * offline, and upgrades the receipt when the server later accepts the record. It never pretends
+ * a refusal was a send, and it writes the server's report back to the device's own receipt store
+ * so a reload keeps the attested copy rather than the offline one.
+ *
+ * The values are the draft the device already keeps. A draft is the runtime's own submission
+ * projection (`form.exportSubmission()`), recorded on every input, so the queue sends exactly
+ * what the form would have sent. When there is no draft the form was never edited: the record is
+ * the fixture's bundled seed, and that is what is queued.
+ */
+
+const OFFLINE_ORIGIN = 'offline';
+const SERVER_ORIGIN = 'server';
+const OFFLINE_MODE = 'data-offline-mode';
+const SIMULATED_MODE = 'simulated';
+const LOCAL_ONLY_MODE = 'local-only';
+const RECEIPT_PRINCIPAL = 'data-receipt-principal';
+const DRAFT_PERSISTED = 'data-draft-persisted';
+const QUEUE_LINE = 'data-queue-receipt';
+const OBSERVED = 'data-offline-observed';
+const DELIVERED_PREFIX = 'axiom.example.web.delivered.';
+
+/** In-memory submission values carried from the workspace submit handler to the queue bridge. */
+export interface RememberedSubmission {
+  readonly schemaId: string;
+  readonly schemaVersion: number;
+  readonly values: Readonly<Record<string, unknown>>;
+}
+
+const rememberedSubmissions = new Map<string, RememberedSubmission>();
+
+function rememberedKey(fixture: string, reportHash: string): string {
+  return `${fixture}\0${reportHash}`;
+}
+
+/** Records exported submission values for an offline receipt so storage refusals never substitute the seed. */
+export function rememberOfflineSubmission(
+  fixture: string,
+  reportHash: string,
+  submission: RememberedSubmission,
+): void {
+  rememberedSubmissions.set(rememberedKey(fixture, reportHash), submission);
+}
+
+/** Clears remembered in-memory submission values for one receipt or for an entire fixture. */
+export function forgetOfflineSubmission(fixture: string, reportHash?: string): void {
+  if (reportHash !== undefined) {
+    rememberedSubmissions.delete(rememberedKey(fixture, reportHash));
+    return;
+  }
+  const prefix = `${fixture}\0`;
+  for (const key of [...rememberedSubmissions.keys()]) {
+    if (key.startsWith(prefix)) rememberedSubmissions.delete(key);
+  }
+}
+
+function documentLocale(): string | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const lang = document.documentElement.getAttribute('lang');
+  return lang === null || lang === '' ? undefined : lang;
+}
+
+function deliveredKey(fixture: string, reportHash: string): string {
+  return `${DELIVERED_PREFIX}${fixture}.${reportHash}`;
+}
+
+/**
+ * Records that an offline receipt hash has already been accepted by the server so a later offline
+ * load cannot re-enqueue it under a fresh `clientId` if the attested receipt could not be stored.
+ */
+function markDelivered(fixture: string, reportHash: string): void {
+  const key = deliveredKey(fixture, reportHash);
+  try {
+    window.localStorage.setItem(key, '1');
+    return;
+  } catch {
+    // Fall back to sessionStorage when localStorage is full or refusing writes.
+  }
+  try {
+    window.sessionStorage.setItem(key, '1');
+  } catch {
+    // Both browser storage areas refused; in-memory tracking still guards this page.
+  }
+}
+
+function isDelivered(fixture: string, reportHash: string): boolean {
+  const key = deliveredKey(fixture, reportHash);
+  try {
+    if (window.localStorage.getItem(key) === '1') return true;
+  } catch {
+    // Ignore refusing localStorage on read.
+  }
+  try {
+    if (window.sessionStorage.getItem(key) === '1') return true;
+  } catch {
+    // Ignore refusing sessionStorage on read.
+  }
+  return false;
+}
+
+/** Clears delivered markers for a fixture when the reader deliberately starts a fresh record. */
+function clearDeliveredForFixture(fixture: string): void {
+  const prefix = `${DELIVERED_PREFIX}${fixture}.`;
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      const keys: string[] = [];
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index);
+        if (key !== null && key.startsWith(prefix)) keys.push(key);
+      }
+      for (const key of keys) storage.removeItem(key);
+    } catch {
+      // Storage unavailable.
+    }
+  }
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** One report body's identity, or `undefined` when the text is not a report this build reads. */
+function reportFactsOf(text: string):
+  | {
+      readonly schemaId: string;
+      readonly schemaVersion: number;
+      readonly reportHash: string;
+      readonly status: string;
+    }
+  | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed)) return undefined;
+  const schemaId = parsed['schemaId'];
+  const schemaVersion = parsed['schemaVersion'];
+  const reportHash = parsed['reportHash'];
+  const status = parsed['status'];
+  if (
+    typeof schemaId !== 'string' ||
+    typeof schemaVersion !== 'number' ||
+    !Number.isInteger(schemaVersion) ||
+    typeof reportHash !== 'string' ||
+    typeof status !== 'string'
+  ) {
+    return undefined;
+  }
+  return { schemaId, schemaVersion, reportHash, status };
+}
+
+/** The receipt's stated hash, or `undefined` when the page has not painted one. */
+function receiptHashOf(section: HTMLElement): string | undefined {
+  const element = section.querySelector<HTMLElement>('[data-receipt-hash]');
+  const text = element?.textContent?.trim();
+  return text === undefined || text === '' || text === 'absent' ? undefined : text;
+}
+
+function originOf(section: HTMLElement): string | undefined {
+  const element = section.querySelector<HTMLElement>('[data-report-origin]');
+  return element?.getAttribute('data-report-origin') ?? undefined;
+}
+
+function fixtureOfLocation(): string | undefined {
+  const fixture = new URLSearchParams(window.location.search).get('fixture');
+  return fixture === null || fixture === '' ? undefined : fixture;
+}
+
+function principalOfLocation(): string {
+  return new URLSearchParams(window.location.search).get('principal') ?? 'default';
+}
+
+function principalOf(section: HTMLElement): string {
+  const fromSection = section.getAttribute(RECEIPT_PRINCIPAL)?.trim();
+  if (fromSection !== undefined && fromSection !== '') return fromSection;
+  return principalOfLocation();
+}
+
+function receiptIdOfLocation(): string | undefined {
+  const id = new URLSearchParams(window.location.search).get('receipt');
+  return id === null || id === '' ? undefined : id;
+}
+
+/** A stable id across retries, minted by the device. */
+export function newClientId(): string {
+  const cryptoValue = globalThis.crypto;
+  if (typeof cryptoValue?.randomUUID === 'function') return cryptoValue.randomUUID();
+  return `client-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** The values and artifact identity one receipt's submission carries. */
+export interface SubmissionValues {
+  readonly schemaId: string;
+  readonly artifactVersion: number;
+  readonly values: Readonly<Record<string, unknown>>;
+  readonly signatureFieldId: string | null;
+}
+
+/** The field whose value the server signs, or `null` when the artifact declares none. */
+function signatureFieldOf(fields: readonly CompiledField[]): string | null {
+  for (const field of fields) {
+    if (field.covers !== undefined && field.covers.length > 0) return field.fieldId;
+    if (field.fields !== undefined) {
+      const nested = signatureFieldOf(field.fields);
+      if (nested !== null) return nested;
+    }
+  }
+  return null;
+}
+
+export interface SubmissionValuesOptions {
+  /** Report hash for looking up in-memory submission values recorded at submit time. */
+  readonly reportHash?: string;
+  /** When `false`, refuses to read draft storage or fall back to the fixture seed if in-memory values are absent. */
+  readonly allowStorageFallback?: boolean;
+  /** When `false`, refuses to fall back to the fixture seed when no draft exists. */
+  readonly allowSeedFallback?: boolean;
+}
+
+/**
+ * The record to send, taken from in-memory submitted values, the draft this device kept, or
+ * (only when allowed) the fixture's bundled seed.
+ *
+ * A draft under another artifact version is not this record: adopting it would send values the
+ * report never evaluated. When draft persistence failed and in-memory submission values are not
+ * present, returns `undefined` rather than silently substituting a stale draft or the seed.
+ */
+export function submissionValuesOf(
+  fixtureName: string,
+  reportSchemaId: string,
+  reportSchemaVersion: number,
+  options: SubmissionValuesOptions = {},
+): SubmissionValues | undefined {
+  const source = FIXTURES.find((fixture) => fixture.name === fixtureName);
+  if (source === undefined) return undefined;
+  let admitted: ReturnType<typeof admitFixture>;
+  try {
+    admitted = admitFixture(source);
+  } catch {
+    return undefined;
+  }
+  if (admitted.kind !== 'ready') return undefined;
+  // The seed or draft may only stand in for the record the receipt evaluated. A build whose
+  // bundled document is a different version is not that record, and sending it under this
+  // report's identity would be a different submission wearing the same receipt.
+  if (
+    admitted.artifact.schemaId !== reportSchemaId ||
+    admitted.artifact.schemaVersion !== reportSchemaVersion
+  ) {
+    return undefined;
+  }
+  const signatureFieldId = signatureFieldOf(admitted.artifact.fields);
+  if (options.reportHash !== undefined) {
+    const remembered = rememberedSubmissions.get(rememberedKey(fixtureName, options.reportHash));
+    if (
+      remembered !== undefined &&
+      remembered.schemaId === reportSchemaId &&
+      remembered.schemaVersion === reportSchemaVersion
+    ) {
+      return {
+        schemaId: remembered.schemaId,
+        artifactVersion: remembered.schemaVersion,
+        values: remembered.values,
+        signatureFieldId,
+      };
+    }
+  }
+  if (options.allowStorageFallback === false) return undefined;
+  const draft = readDraft(fixtureName);
+  if (
+    draft !== undefined &&
+    draft.schemaId === reportSchemaId &&
+    draft.schemaVersion === reportSchemaVersion
+  ) {
+    return {
+      schemaId: draft.schemaId,
+      artifactVersion: draft.schemaVersion,
+      values: draft.values,
+      signatureFieldId,
+    };
+  }
+  if (options.allowSeedFallback === false) return undefined;
+  return {
+    schemaId: admitted.artifact.schemaId,
+    artifactVersion: admitted.artifact.schemaVersion,
+    values: admitted.vector.input.values,
+    signatureFieldId,
+  };
+}
+
+/** The receipt line's words for one queued record. */
+export function queueLineText(entry: QueuedSubmission, online: boolean, locale?: string): string {
+  const chrome = chromeFor(locale);
+  if (entry.status === 'failed') {
+    return entry.failure ?? chrome.queueNotSent;
+  }
+  if (entry.status === 'claimed') {
+    return online ? chrome.queueSendingToServer : chrome.queueWaitingForConnection;
+  }
+  if (entry.nextAttemptAt !== null) {
+    return online ? chrome.queueWillRetryOnline : chrome.queueWillRetryOffline;
+  }
+  return online ? chrome.queueSendingNow : chrome.queueWillSendOffline;
+}
+
+interface Upgrade {
+  readonly entry: QueuedSubmission;
+  readonly report: string;
+  readonly newHash: string;
+  readonly status: string;
+}
+
+export interface ReceiptBridge {
+  /** Repaints every receipt from the queue's current records. */
+  readonly sync: () => void;
+  /** Replaces one offline receipt with the server's attested copy. */
+  readonly upgrade: (entry: QueuedSubmission, report: string) => void;
+  /** Stops observing receipt mutations and click events. */
+  readonly disconnect: () => void;
+}
+
+export interface ReceiptBridgeOptions {
+  readonly queue: SubmissionQueue;
+  /** The served API root, or `undefined` for a static build where a queue has nowhere to go. */
+  readonly apiBase: string | undefined;
+  readonly isOnline: () => boolean;
+  readonly now: () => Date;
+  readonly createClientId: () => string;
+}
+
+/**
+ * Writes the receipt's queue state as attributes on the receipt itself.
+ *
+ * The receipt is a React-managed subtree, so adding a child from outside React is not safe: a
+ * later reconciliation can remove the siblings it no longer finds where it put them. The state
+ * therefore travels as attributes, and the stylesheet in `status.ts` paints them through a
+ * pseudo-element. The global live region announces the same fact, so the visual line is never
+ * the only statement.
+ */
+function paintQueueLine(section: HTMLElement, entry: QueuedSubmission, online: boolean): void {
+  const locale = section.getAttribute('lang') ?? documentLocale();
+  section.setAttribute(QUEUE_LINE, entry.status);
+  section.setAttribute('data-queue-client-id', entry.clientId);
+  section.setAttribute('data-queue-report-hash', entry.reportHash);
+  section.setAttribute('data-queue-message', queueLineText(entry, online, locale));
+  if (entry.failure === null) section.removeAttribute('data-queue-failure');
+  else section.setAttribute('data-queue-failure', entry.failure);
+}
+
+function setText(element: Element | null, text: string): void {
+  if (element !== null && element.textContent !== text) element.textContent = text;
+}
+
+/** The report status as a word a person reads, for the verdict heading. */
+function verdictWord(status: string, locale?: string): string {
+  const chrome = chromeFor(locale);
+  switch (status) {
+    case 'SUBMIT':
+    case 'PASS':
+      return chrome.verdictAcceptedWord;
+    case 'BLOCKED':
+    case 'FAIL':
+      return chrome.verdictRefusedWord;
+    case 'UNDETERMINED':
+      return chrome.verdictUndeterminedWord;
+    default:
+      return chrome.verdictReadyWord;
+  }
+}
+
+/** The report status as a complete sentence, for the live region. */
+function verdictSentence(status: string, locale?: string): string {
+  const chrome = chromeFor(locale);
+  switch (status) {
+    case 'SUBMIT':
+    case 'PASS':
+      return chrome.verdictAcceptedSentence;
+    case 'BLOCKED':
+    case 'FAIL':
+      return chrome.verdictRefusedSentence;
+    case 'UNDETERMINED':
+      return chrome.verdictUndeterminedSentence;
+    default:
+      return chrome.verdictReadySentence;
+  }
+}
+
+/**
+ * Persists the server's attested receipt and cleans up the superseded offline copy.
+ *
+ * When `writeReceipt` fails (for example, `localStorage` quota exceeded or a refusing store),
+ * the stale offline receipt is still removed and the write is retried once space is freed. If
+ * the server copy still cannot be persisted, the draft is preserved rather than discarded and
+ * the offline hash is marked delivered so a later offline load never re-enqueues the accepted
+ * record under a fresh `clientId`.
+ */
+function persistServerReceipt(upgrade: Upgrade): boolean {
+  const { entry, report, newHash } = upgrade;
+  const payload = {
+    origin: SERVER_ORIGIN,
+    principal: entry.principal,
+    text: report,
+    recordedAt: new Date().toISOString(),
+    // This upgrade path has the server's report bytes but not its record summary; the digest's
+    // prefix is the short id the receipt can quote.
+    recordId: newHash.slice(0, 8),
+  } as const;
+  let stored = writeReceipt(entry.fixture, newHash, payload);
+  const id = receiptIdOfLocation();
+  if (id !== undefined && id !== newHash) clearReceipt(entry.fixture, id);
+  if (entry.reportHash !== newHash) clearReceipt(entry.fixture, entry.reportHash);
+  if (!stored) {
+    stored = writeReceipt(entry.fixture, newHash, payload);
+  }
+  if (stored) {
+    clearDraft(entry.fixture);
+    forgetOfflineSubmission(entry.fixture, entry.reportHash);
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('receipt') !== newHash) {
+      query.set('receipt', newHash);
+      try {
+        window.history.replaceState({}, '', `${window.location.pathname}?${query.toString()}`);
+      } catch {
+        // Sandboxed origins can refuse history updates; the server receipt is already persisted.
+      }
+    }
+    return true;
+  }
+  // Storage refused the server receipt even after freeing the old offline copy; record the
+  // offline hash as delivered so a reload cannot re-enqueue an already-accepted submission.
+  markDelivered(entry.fixture, entry.reportHash);
+  return false;
+}
+
+function applyServerReceipt(section: HTMLElement, upgrade: Upgrade): void {
+  const { entry, report, newHash, status } = upgrade;
+  const locale = section.getAttribute('lang') ?? documentLocale();
+  const chrome = chromeFor(locale);
+  section.setAttribute('data-receipt-upgraded', SERVER_ORIGIN);
+  section.setAttribute('data-offline-from', entry.reportHash);
+  section.removeAttribute(OFFLINE_MODE);
+  setText(section.querySelector('#receipt-title'), chrome.receiptSent);
+  const outcome = section.querySelector<HTMLElement>('[data-receipt-outcome]');
+  if (outcome !== null) {
+    const accepted = status === 'SUBMIT' || status === 'PASS' || status === 'UNKNOWN';
+    outcome.setAttribute('data-receipt-outcome', accepted ? 'accepted' : 'refused');
+    setText(outcome, accepted ? chrome.receiptAccepted : chrome.receiptNotAccepted);
+  }
+  const origin = section.querySelector<HTMLElement>('[data-report-origin]');
+  if (origin !== null) {
+    origin.setAttribute('data-report-origin', SERVER_ORIGIN);
+    setText(origin, chrome.receiptServer);
+  }
+  setText(section.querySelector('[data-receipt-hash]'), newHash);
+  const verdict = section.querySelector<HTMLElement>('[data-receipt-verdict]');
+  if (verdict !== null) {
+    verdict.setAttribute('data-receipt-verdict', status);
+    setText(verdict.querySelector('strong'), verdictWord(status, locale));
+  }
+  setText(section.querySelector('[data-testid="report"]'), report);
+  section.setAttribute(QUEUE_LINE, 'sent');
+  section.setAttribute('data-queue-client-id', entry.clientId);
+  section.setAttribute('data-queue-report-hash', entry.reportHash);
+  section.setAttribute('data-queue-message', chrome.queueSentToServer);
+  section.removeAttribute('data-queue-failure');
+  // The submit status lives in the form above the receipt and still names the device's verdict.
+  setText(document.querySelector('[data-submit-status]'), verdictSentence(status, locale));
+}
+
+/**
+ * Connects the receipt to the queue. `sync` is idempotent, because a repeated scan must not
+ * enqueue the same receipt twice.
+ */
+export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
+  const { queue, apiBase, isOnline, now, createClientId } = options;
+  const upgrades = new Map<string, Upgrade>();
+  const reportsByHash = new Map<string, string>();
+  const deliveredHashes = new Set<string>();
+  // Tracks which receipt DOM elements have already been enqueued (by offline hash), so removing
+  // attributes or clearing the queue row after server acceptance never causes the same receipt
+  // element to be enqueued a second time under a fresh `clientId`.
+  const enqueuedSections = new WeakMap<HTMLElement, string>();
+  // Every client id a receipt in this page has already represented, including one whose receipt
+  // has since been replaced by "Start another". The same record submitted twice produces the
+  // same offline report hash; the hash must not make the second receipt adopt the first's row.
+  const represented = new Set<string>();
+  let scheduled = false;
+
+  const enqueue = async (section: HTMLElement, oldHash: string): Promise<void> => {
+    section.setAttribute(OBSERVED, 'queued');
+    enqueuedSections.set(section, oldHash);
+    try {
+      const text = section.querySelector('[data-testid="report"]')?.textContent;
+      if (typeof text !== 'string' || text === '') {
+        section.setAttribute(OBSERVED, 'unreadable');
+        enqueuedSections.delete(section);
+        return;
+      }
+      const facts = reportFactsOf(text);
+      const fixture = fixtureOfLocation();
+      if (facts === undefined || fixture === undefined) {
+        section.setAttribute(OBSERVED, 'unreadable');
+        enqueuedSections.delete(section);
+        return;
+      }
+      const reportHash = facts.reportHash === '' ? oldHash : facts.reportHash;
+      const draftPersisted = section.getAttribute(DRAFT_PERSISTED) !== 'false';
+      const submitted = submissionValuesOf(fixture, facts.schemaId, facts.schemaVersion, {
+        reportHash,
+        allowStorageFallback: draftPersisted,
+        allowSeedFallback: draftPersisted,
+      });
+      if (submitted === undefined) {
+        section.setAttribute(OBSERVED, 'unreadable');
+        if (!draftPersisted) {
+          const locale = section.getAttribute('lang') ?? documentLocale();
+          section.setAttribute(QUEUE_LINE, 'failed');
+          section.setAttribute('data-queue-message', chromeFor(locale).queueStorageRefused);
+        }
+        enqueuedSections.delete(section);
+        return;
+      }
+      const onlineNow = isOnline();
+      const entry: QueuedSubmission = {
+        payloadVersion: 1,
+        clientId: createClientId(),
+        fixture,
+        schemaId: submitted.schemaId,
+        artifactVersion: submitted.artifactVersion,
+        principal: principalOf(section),
+        values: submitted.values,
+        signatureFieldId: submitted.signatureFieldId,
+        reportHash,
+        reportText: text,
+        queuedAt: now().toISOString(),
+        status: 'queued',
+        attempts: 0,
+        nextAttemptAt: onlineNow ? new Date(now().getTime() + retryDelayMs(1)).toISOString() : null,
+        claimToken: null,
+        claimedAt: null,
+        failure: null,
+      };
+      const held = await queue.enqueue(entry);
+      represented.add(held.clientId);
+      paintQueueLine(section, held, onlineNow);
+      // When a submission failed while the browser still reports itself online, no future
+      // `online` event will arrive to wake the queue; kicking `flush` schedules the backoff
+      // timer from `nextAttemptAt`.
+      if (onlineNow) void queue.flush();
+    } catch {
+      const locale = section.getAttribute('lang') ?? documentLocale();
+      enqueuedSections.delete(section);
+      section.setAttribute(OBSERVED, 'refused');
+      section.setAttribute(QUEUE_LINE, 'failed');
+      section.setAttribute('data-queue-message', chromeFor(locale).queueStorageRefused);
+    }
+  };
+
+  const sync = (): void => {
+    const entries = queue.snapshot().entries;
+    const fixture = fixtureOfLocation();
+    // A client id on a receipt is the association between that section and one queued record.
+    // Two receipts can carry the same offline report (the same record submitted twice), so the
+    // hash alone must not make the second receipt adopt the first one's entry.
+    const attached = new Set([
+      ...represented,
+      ...[...document.querySelectorAll<HTMLElement>(`[${QUEUE_LINE}][data-queue-client-id]`)]
+        .map((line) => line.getAttribute('data-queue-client-id'))
+        .filter((id): id is string => id !== null),
+    ]);
+    for (const section of document.querySelectorAll<HTMLElement>('section[data-receipt]')) {
+      const from = section.getAttribute('data-offline-from');
+      const codeHash = receiptHashOf(section);
+      // Before an upgrade the code holds the offline hash; after it, `data-offline-from` does.
+      const upgrade = upgrades.get(from ?? codeHash ?? '');
+      if (upgrade !== undefined && originOf(section) !== SERVER_ORIGIN) {
+        applyServerReceipt(section, upgrade);
+      }
+      if (section.getAttribute('data-receipt-upgraded') === SERVER_ORIGIN) {
+        // The queue's snapshot may still name the claim for one refresh; the receipt has already
+        // been answered by the server, so the line must not fall back to "Sending".
+        const locale = section.getAttribute('lang') ?? documentLocale();
+        section.setAttribute(QUEUE_LINE, 'sent');
+        section.setAttribute('data-queue-message', chromeFor(locale).queueSentToServer);
+        continue;
+      }
+      const oldHash = from ?? codeHash;
+      const ownClientId =
+        section.getAttribute('data-queue-client-id') ??
+        section
+          .querySelector<HTMLElement>(`[${QUEUE_LINE}]`)
+          ?.getAttribute('data-queue-client-id') ??
+        null;
+      const entry =
+        oldHash === undefined
+          ? undefined
+          : entries.find(
+              (held) =>
+                held.reportHash === oldHash &&
+                (ownClientId === null
+                  ? !attached.has(held.clientId)
+                  : held.clientId === ownClientId),
+            );
+      if (entry !== undefined) {
+        represented.add(entry.clientId);
+        paintQueueLine(section, entry, isOnline());
+      }
+      if (originOf(section) === OFFLINE_ORIGIN && oldHash !== undefined) {
+        const observed = section.getAttribute(OBSERVED);
+        if (observed !== null || entry !== undefined) continue;
+        if (
+          enqueuedSections.get(section) === oldHash ||
+          deliveredHashes.has(oldHash) ||
+          (fixture !== undefined && isDelivered(fixture, oldHash))
+        ) {
+          continue;
+        }
+        if (section.getAttribute(OFFLINE_MODE) === SIMULATED_MODE) {
+          // A deliberate simulated offline evaluation chosen by the reader is never queued and
+          // never reconciled with a server.
+          section.setAttribute(OBSERVED, 'simulated');
+        } else if (section.getAttribute(OFFLINE_MODE) === LOCAL_ONLY_MODE) {
+          section.setAttribute(OBSERVED, 'local-only');
+        } else if (apiBase !== undefined) {
+          void enqueue(section, oldHash);
+        } else {
+          section.setAttribute(OBSERVED, 'no-server');
+        }
+      }
+    }
+  };
+
+  const scheduleSync = (): void => {
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => {
+      scheduled = false;
+      sync();
+    });
+  };
+
+  const upgrade = (entry: QueuedSubmission, report: string): void => {
+    const facts = reportFactsOf(report);
+    const sections = [...document.querySelectorAll<HTMLElement>('section[data-receipt]')];
+    const target = sections.find(
+      (section) =>
+        (section.getAttribute('data-offline-from') ?? receiptHashOf(section)) === entry.reportHash,
+    );
+    if (facts === undefined) {
+      deliveredHashes.add(entry.reportHash);
+      markDelivered(entry.fixture, entry.reportHash);
+      if (target !== undefined) {
+        const locale = target.getAttribute('lang') ?? documentLocale();
+        target.setAttribute(QUEUE_LINE, 'failed');
+        target.setAttribute('data-queue-message', chromeFor(locale).queueUnreadableReceipt);
+      }
+      return;
+    }
+    const resolved: Upgrade = {
+      entry,
+      report,
+      newHash: facts.reportHash,
+      status: facts.status,
+    };
+    deliveredHashes.add(entry.reportHash);
+    upgrades.set(entry.reportHash, resolved);
+    reportsByHash.set(facts.reportHash, report);
+    persistServerReceipt(resolved);
+    if (target !== undefined) applyServerReceipt(target, resolved);
+    scheduleSync();
+  };
+
+  const observer = new MutationObserver(scheduleSync);
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: [
+      'data-report-origin',
+      'data-receipt-hash',
+      'data-receipt-verdict',
+      'data-receipt-principal',
+      'data-draft-persisted',
+      'data-offline-observed',
+      'data-offline-mode',
+    ],
+  });
+
+  // The receipt's Download action is a React closure over the offline report it painted. Once
+  // the server's report is the one on screen, the closure would download the weaker copy; this
+  // capture-phase handler answers with the attested bytes instead, before React's delegated
+  // listener sees the click. Starting another record clears delivered markers so a deliberate
+  // repeat submission is enqueued under its own fresh clientId.
+  const onDocumentClick = (event: MouseEvent): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.closest('[data-start-another]') !== null) {
+      deliveredHashes.clear();
+      const fixture = fixtureOfLocation();
+      if (fixture !== undefined) {
+        clearDeliveredForFixture(fixture);
+        forgetOfflineSubmission(fixture);
+      }
+      return;
+    }
+    const button = target.closest('[data-download-report]');
+    if (button === null) return;
+    const section = button.closest('section[data-receipt]');
+    if (!(section instanceof HTMLElement)) return;
+    if (section.getAttribute('data-receipt-upgraded') !== SERVER_ORIGIN) return;
+    const hash = receiptHashOf(section);
+    const report = hash === undefined ? undefined : reportsByHash.get(hash);
+    if (hash === undefined || report === undefined) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const blob = new Blob([report], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `axiom-server-${hash.slice(0, 12)}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+  document.addEventListener('click', onDocumentClick, true);
+
+  const disconnect = (): void => {
+    observer.disconnect();
+    document.removeEventListener('click', onDocumentClick, true);
+  };
+
+  return { sync, upgrade, disconnect };
+}

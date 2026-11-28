@@ -1,0 +1,46 @@
+{
+  "schemaId": "expr_screen_reason_missing_params",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_missing",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "primaryScreenId": "r_screen",
+  "rules": [
+    {
+      "ruleId": "r_screen",
+      "kind": "screen",
+      "scope": "record",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "m.screen",
+      "expr": "true",
+      "reasons": [
+        {
+          "code": "NEEDS_REVIEW",
+          "messageKey": "m.reason",
+          "when": "true",
+          "params": {
+            "count": "f_missing"
+          }
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "m.screen": {
+      "en": "Message for m.screen."
+    },
+    "m.reason": {
+      "en": "Message for m.reason."
+    }
+  }
+}

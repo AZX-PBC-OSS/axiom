@@ -1,0 +1,48 @@
+{
+  "vectorId": "expr.first.names",
+  "description": "first returns the first element of a text list",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_names": [
+        "a",
+        "b"
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_first_names",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "0c5fe5b4bc5600f1fdf9243fe23dec0f0b8621e515ba836789f337dc327cc4b5",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_names",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "60b3e2f6c02f9e1c0a0e1f3f7e1d8ed0a5fcd479500ee4c6d7e2da63d7c0e796",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_names"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "7f0219c82fbfb1f0ded65bf2d4bfce2fd3ef61c8d669f8889a7e082fb41390c8"
+  }
+}

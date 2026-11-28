@@ -1,0 +1,44 @@
+{
+  "schemaId": "story_heading_and_divider",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "messages": {
+    "layout.heading.title": { "en": "Site inspection intake" },
+    "layout.heading.text": { "en": "Complete both parts before handing the form to the assessor." },
+    "layout.primary": { "en": "Primary contact" },
+    "layout.secondary": { "en": "Additional details" },
+    "layout.name": { "en": "Full name" },
+    "layout.notes": { "en": "Site notes" }
+  },
+  "fields": [
+    { "fieldId": "f_name", "primitive": "string", "control": "text", "labelKey": "layout.name" },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "layout.notes"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading.title",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.primary",
+      "columns": 1,
+      "children": [{ "kind": "field", "fieldId": "f_name", "colSpan": 1 }]
+    },
+    { "kind": "divider" },
+    {
+      "kind": "section",
+      "titleKey": "layout.secondary",
+      "columns": 1,
+      "children": [{ "kind": "field", "fieldId": "f_notes", "colSpan": 1 }]
+    }
+  ]
+}

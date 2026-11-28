@@ -1,0 +1,216 @@
+{
+  "vectorId": "workflow.intake-request",
+  "description": "A public intake form: a record section that appears only for an installation, its two answers required only while it is revealed, and a consent checkbox that gates submit. Bound to spec/corpus/business-process/intake-request.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_requester_name": "Amara Okafor",
+      "f_requester_email": "amara@example.com",
+      "f_request_kind": "installation",
+      "f_request_details": "Replace the unit on the west wall.",
+      "f_site_access": {
+        "f_access_contact": "Building manager",
+        "f_access_notes": "Gate code 4412. Mornings only."
+      },
+      "f_consent": true
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_intake_request",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "78bc8fbd0c1b7ac397ed19aefab69fc087691b5277f9236c7d636cd3f4c89c6f",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_access_contact",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_access_notes",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_consent",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_request_details",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_request_kind",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_requester_email",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_requester_name",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_site_access",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_consent_true",
+        "ruleHash": "711cf95e7135e6b6427fe8ff0eb3fd2cd250475f0edeb41c09adad5264a1be62",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.consent",
+        "fields": [
+          {
+            "fieldId": "f_consent"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_email_shape",
+        "ruleHash": "7406443c4530e3eb5193b4a6e7c8d202855417c1e95db59032cabf1a077b6a6d",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.email_shape",
+        "fields": [
+          {
+            "fieldId": "f_requester_email"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_access_contact_required",
+        "ruleHash": "3a9cc9a6c89c1e34b695c27f66265eb07d1659567ca9c0c91343c683926cb3f5",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.access_contact_required",
+        "fields": [
+          {
+            "fieldId": "f_request_kind"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_access_notes_required",
+        "ruleHash": "3fcf2fc5c62fa5cb9862f2beb3bd77782833c9be8e98c5091c7f1a947f280def",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.access_notes_required",
+        "fields": [
+          {
+            "fieldId": "f_request_kind"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_request_details_required",
+        "ruleHash": "b5dc3ebd66aba01f2316b40cdfa937a274062aa27a4604692f52e356c991cacd",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.request_details_required"
+      },
+      {
+        "ruleId": "r_f_request_kind_required",
+        "ruleHash": "200baeb6e2830151697f02cf564cefe754d7ee1c1678eeb6e4caa9b10e5f535c",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.request_kind_required"
+      },
+      {
+        "ruleId": "r_f_requester_email_required",
+        "ruleHash": "1741b860b6e803826307b827044047b69058aaf1bcf668fa3d8901efcc407ff3",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.requester_email_required"
+      },
+      {
+        "ruleId": "r_f_requester_name_required",
+        "ruleHash": "e09d9ec114672d0cd81e1f5c14adaec83e0e5c83a8b2551d9081351add0b4818",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.requester_name_required"
+      },
+      {
+        "ruleId": "r_f_site_access_visible",
+        "ruleHash": "d40aa4ec0395f83ee0e2d53fff922498c1b41a66073153f3a6e9eef26a47ce7a",
+        "kind": "visible",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_request_kind"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_gate_intake",
+        "ruleHash": "f21065aac21807e43093aa83eefe6efd2e13bf083d048b4bf59df21752694fad",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.intake"
+      }
+    ],
+    "gates": {
+      "r_gate_intake": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_email",
+            "ruleId": "r_email_shape",
+            "status": "PASS",
+            "messageKey": "gate.item.email"
+          },
+          {
+            "itemId": "g_consent",
+            "ruleId": "r_consent_true",
+            "status": "PASS",
+            "messageKey": "gate.item.consent"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_intake",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "28812d27290d26df319969903030986f7106a6f9e21962d2bde496afd1be1d9c"
+  }
+}

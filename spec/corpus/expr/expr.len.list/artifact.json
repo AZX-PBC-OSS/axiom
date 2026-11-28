@@ -1,0 +1,67 @@
+{
+  "schemaId": "expr_len_list",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_tags",
+      "primitive": "array",
+      "control": "tags",
+      "items": {
+        "primitive": "string"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      }
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "call",
+            "op": "len",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_tags"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 2
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.check"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

@@ -1,0 +1,541 @@
+{
+  "schemaId": "s_signup",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": [
+    "en",
+    "es",
+    "pt",
+    "fr",
+    "ar"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_full_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.full_name"
+    },
+    {
+      "fieldId": "f_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "field.email"
+    },
+    {
+      "fieldId": "f_phone",
+      "primitive": "string",
+      "control": "phone",
+      "labelKey": "field.phone"
+    },
+    {
+      "fieldId": "f_site",
+      "primitive": "string",
+      "control": "url",
+      "labelKey": "field.site"
+    },
+    {
+      "fieldId": "f_plan",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.plan",
+      "options": [
+        {
+          "code": "basic",
+          "labelKey": "option.plan.basic"
+        },
+        {
+          "code": "plus",
+          "labelKey": "option.plan.plus"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_budget",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "field.budget"
+    },
+    {
+      "fieldId": "f_visits",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.visits"
+    },
+    {
+      "fieldId": "f_channels",
+      "primitive": "array",
+      "control": "multiselect",
+      "items": {
+        "primitive": "string"
+      },
+      "labelKey": "field.channels",
+      "options": [
+        {
+          "code": "email",
+          "labelKey": "option.channel.email"
+        },
+        {
+          "code": "phone",
+          "labelKey": "option.channel.phone"
+        },
+        {
+          "code": "post",
+          "labelKey": "option.channel.post"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_staff_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.staff_ref"
+    },
+    {
+      "fieldId": "f_staff_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.staff_notes"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_name_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_full_name",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_email_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_email",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_email_shape",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_email",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.email_shape",
+      "expr": "is_email(f_email)"
+    },
+    {
+      "ruleId": "r_phone_shape",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_phone",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "validate.phone_shape",
+      "expr": "is_phone(f_phone)"
+    },
+    {
+      "ruleId": "r_site_shape",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_site",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "validate.site_shape",
+      "expr": "is_url(f_site)"
+    },
+    {
+      "ruleId": "r_visits_range",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_visits",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.visits_range",
+      "params": {
+        "visits": "f_visits"
+      },
+      "expr": "1 <= f_visits and f_visits <= 12"
+    },
+    {
+      "ruleId": "r_budget_positive",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_budget",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.budget_positive",
+      "expr": "f_budget > money_from_minor(decimal \"0\", \"AUD\", 2, \"half_up\")"
+    },
+    {
+      "ruleId": "r_channels_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_channels",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_staff_notes_visible",
+      "kind": "visible",
+      "scope": "field",
+      "fieldId": "f_staff_notes",
+      "evaluateOn": "client",
+      "expr": "has_cap(\"staff_notes\")"
+    },
+    {
+      "ruleId": "r_staff_notes_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_staff_notes",
+      "evaluateOn": "client",
+      "expr": "has_cap(\"staff_notes\")"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.intro.title",
+      "textKey": "layout.intro.text"
+    },
+    {
+      "kind": "sop_block",
+      "titleKey": "layout.intro.sop",
+      "textKey": "layout.intro.sop.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.identity",
+      "columns": 2,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_full_name",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_email",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_phone",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_site",
+          "colSpan": 2
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.plan",
+      "columns": 2,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_plan",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_budget",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_visits",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_channels",
+          "colSpan": 1
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary",
+      "readouts": [
+        {
+          "labelKey": "layout.summary.visits",
+          "value": "f_visits"
+        }
+      ],
+      "fields": [
+        "f_plan",
+        "f_channels"
+      ]
+    },
+    {
+      "kind": "divider"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.staff",
+      "columns": 1,
+      "collapsible": true,
+      "defaultExpanded": false,
+      "children": [
+        {
+          "kind": "callout",
+          "tone": "info",
+          "titleKey": "layout.staff.callout",
+          "textKey": "layout.staff.callout.text"
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_staff_ref",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_staff_notes",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "layout.intro.title": {
+      "en": "Before you start",
+      "es": "Antes de empezar",
+      "pt": "Antes de começar",
+      "fr": "Avant de commencer",
+      "ar": "قبل أن تبدأ"
+    },
+    "layout.intro.text": {
+      "en": "Every field marked required must be filled in before you submit.",
+      "es": "Todos los campos obligatorios deben rellenarse antes de enviar.",
+      "pt": "Todos os campos obrigatórios têm de ser preenchidos antes de submeter.",
+      "fr": "Tous les champs obligatoires doivent être remplis avant l'envoi.",
+      "ar": "يجب تعبئة كل حقل مطلوب قبل الإرسال."
+    },
+    "layout.intro.sop": {
+      "en": "How this works",
+      "es": "Cómo funciona",
+      "pt": "Como funciona",
+      "fr": "Comment cela fonctionne",
+      "ar": "كيف يعمل هذا"
+    },
+    "layout.intro.sop.text": {
+      "en": "We ask for contact details and your plan, and for nothing else.",
+      "es": "Pedimos los datos de contacto y tu plan, y nada más.",
+      "pt": "Pedimos os dados de contacto e o seu plano, e nada mais.",
+      "fr": "Nous demandons vos coordonnées et votre formule, rien d'autre.",
+      "ar": "نطلب بيانات الاتصال وخطتك، ولا نطلب أي شيء آخر."
+    },
+    "layout.identity": {
+      "en": "Your details",
+      "es": "Tus datos",
+      "pt": "Os seus dados",
+      "fr": "Vos coordonnées",
+      "ar": "بياناتك"
+    },
+    "layout.plan": {
+      "en": "Your plan",
+      "es": "Tu plan",
+      "pt": "O seu plano",
+      "fr": "Votre formule",
+      "ar": "خطتك"
+    },
+    "layout.summary": {
+      "en": "Summary",
+      "es": "Resumen",
+      "pt": "Resumo",
+      "fr": "Résumé",
+      "ar": "الملخص"
+    },
+    "layout.summary.visits": {
+      "en": "Visits per year",
+      "es": "Visitas al año",
+      "pt": "Visitas por ano",
+      "fr": "Visites par an",
+      "ar": "الزيارات سنويًا"
+    },
+    "layout.staff": {
+      "en": "Staff use",
+      "es": "Uso interno",
+      "pt": "Uso interno",
+      "fr": "Usage interne",
+      "ar": "الاستخدام الداخلي"
+    },
+    "layout.staff.callout": {
+      "en": "Restricted",
+      "es": "Restringido",
+      "pt": "Restrito",
+      "fr": "Restreint",
+      "ar": "مقيّد"
+    },
+    "layout.staff.callout.text": {
+      "en": "Only a device granted the notes capability sees this section.",
+      "es": "Solo un dispositivo con la capacidad de notas ve esta sección.",
+      "pt": "Apenas um dispositivo com a capacidade de notas vê esta secção.",
+      "fr": "Seul un appareil disposant de la capacité notes voit cette section.",
+      "ar": "لا يرى هذا القسم إلا جهاز مُنح صلاحية الملاحظات."
+    },
+    "form.title": {
+      "en": "Sign up",
+      "es": "Registro",
+      "pt": "Inscrição",
+      "fr": "Inscription",
+      "ar": "التسجيل"
+    },
+    "field.full_name": {
+      "en": "Full name",
+      "es": "Nombre completo",
+      "pt": "Nome completo",
+      "fr": "Nom complet",
+      "ar": "الاسم الكامل"
+    },
+    "field.email": {
+      "en": "Email address",
+      "es": "Correo electrónico",
+      "pt": "Endereço de email",
+      "fr": "Adresse électronique",
+      "ar": "عنوان البريد الإلكتروني"
+    },
+    "field.phone": {
+      "en": "Mobile number",
+      "es": "Número de móvil",
+      "pt": "Número de telemóvel",
+      "fr": "Numéro de portable",
+      "ar": "رقم الهاتف المحمول"
+    },
+    "field.site": {
+      "en": "Website",
+      "es": "Sitio web",
+      "pt": "Sítio web",
+      "fr": "Site web",
+      "ar": "الموقع الإلكتروني"
+    },
+    "field.plan": {
+      "en": "Plan",
+      "es": "Plan",
+      "pt": "Plano",
+      "fr": "Formule",
+      "ar": "الخطة"
+    },
+    "field.budget": {
+      "en": "Budget",
+      "es": "Presupuesto",
+      "pt": "Orçamento",
+      "fr": "Budget",
+      "ar": "الميزانية"
+    },
+    "field.visits": {
+      "en": "Visits per year",
+      "es": "Visitas al año",
+      "pt": "Visitas por ano",
+      "fr": "Visites par an",
+      "ar": "الزيارات سنويًا"
+    },
+    "field.channels": {
+      "en": "Contact channels",
+      "es": "Canales de contacto",
+      "pt": "Canais de contacto",
+      "fr": "Canaux de contact",
+      "ar": "قنوات الاتصال"
+    },
+    "field.staff_ref": {
+      "en": "Reference",
+      "es": "Referencia",
+      "pt": "Referência",
+      "fr": "Référence",
+      "ar": "المرجع"
+    },
+    "field.staff_notes": {
+      "en": "Internal notes",
+      "es": "Notas internas",
+      "pt": "Notas internas",
+      "fr": "Notes internes",
+      "ar": "ملاحظات داخلية"
+    },
+    "option.plan.basic": {
+      "en": "Basic",
+      "es": "Básico",
+      "pt": "Básico",
+      "fr": "Basique",
+      "ar": "أساسي"
+    },
+    "option.plan.plus": {
+      "en": "Plus",
+      "es": "Plus",
+      "pt": "Plus",
+      "fr": "Plus",
+      "ar": "بلس"
+    },
+    "option.channel.email": {
+      "en": "Email",
+      "es": "Correo",
+      "pt": "Email",
+      "fr": "Courriel",
+      "ar": "البريد الإلكتروني"
+    },
+    "option.channel.phone": {
+      "en": "Phone",
+      "es": "Teléfono",
+      "pt": "Telefone",
+      "fr": "Téléphone",
+      "ar": "الهاتف"
+    },
+    "option.channel.post": {
+      "en": "Post",
+      "es": "Correo postal",
+      "pt": "Correio",
+      "fr": "Courrier",
+      "ar": "البريد"
+    },
+    "validate.email_shape": {
+      "en": "Enter an email address like name@example.com.",
+      "es": "Introduce una dirección de correo como nombre@ejemplo.com.",
+      "pt": "Introduza um endereço de email como nome@exemplo.com.",
+      "fr": "Saisissez une adresse électronique comme nom@exemple.com.",
+      "ar": "أدخل عنوان بريد إلكتروني مثل name@example.com."
+    },
+    "validate.phone_shape": {
+      "en": "This is not an international mobile number.",
+      "es": "Esto no es un número de móvil internacional.",
+      "pt": "Este não é um número de telemóvel internacional.",
+      "fr": "Ce n'est pas un numéro de portable international.",
+      "ar": "هذا ليس رقم هاتف محمول دوليًا."
+    },
+    "validate.site_shape": {
+      "en": "This is not a website address.",
+      "es": "Esto no es una dirección de sitio web.",
+      "pt": "Este não é um endereço de sítio web.",
+      "fr": "Ce n'est pas une adresse de site web.",
+      "ar": "هذا ليس عنوان موقع إلكتروني."
+    },
+    "validate.visits_range": {
+      "en": "Enter between 1 and 12 visits; {visits} is outside that range.",
+      "es": "Introduce entre 1 y 12 visitas; {visits} está fuera de ese intervalo.",
+      "pt": "Introduza entre 1 e 12 visitas; {visits} está fora desse intervalo.",
+      "fr": "Saisissez entre 1 et 12 visites ; {visits} est hors de cette plage.",
+      "ar": "أدخل بين 1 و12 زيارة؛ {visits} خارج هذا النطاق."
+    },
+    "validate.budget_positive": {
+      "en": "The budget must be greater than zero.",
+      "es": "El presupuesto debe ser mayor que cero.",
+      "pt": "O orçamento tem de ser maior que zero.",
+      "fr": "Le budget doit être supérieur à zéro.",
+      "ar": "يجب أن تكون الميزانية أكبر من صفر."
+    },
+    "count.visits": {
+      "en": "{count, plural, one {# visit} other {# visits}}",
+      "es": "{count, plural, one {# visita} other {# visitas}}",
+      "pt": "{count, plural, one {# visita} other {# visitas}}",
+      "fr": "{count, plural, one {# visite} other {# visites}}",
+      "ar": "{count, plural, zero {لا زيارات} one {زيارة واحدة} two {زيارتان} few {# زيارات} many {# زيارة} other {# زيارة}}"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [{ "path": "../../packages/runtime" }, { "path": "../../packages/react" }],
+  "compilerOptions": {
+    // The measurement harness is Node code, not a client module: it reads a monotonic clock and
+    // the heap, which the app's own project deliberately has no types for.
+    "composite": true,
+    "noEmit": true,
+    "isolatedDeclarations": false,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "lib": ["es2024"],
+    "types": ["node"]
+  },
+  "include": ["bench/**/*.ts", "src/bench/**/*.ts"]
+}

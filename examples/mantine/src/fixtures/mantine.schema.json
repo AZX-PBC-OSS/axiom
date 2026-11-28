@@ -1,0 +1,432 @@
+{
+  "schemaId": "s_mantine_field_report",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_contact_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.contact_name",
+      "descriptionKey": "field.contact_name.help",
+      "required": true,
+      "requiredMessageKey": "validate.contact_required"
+    },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.notes",
+      "descriptionKey": "field.notes.help"
+    },
+    {
+      "fieldId": "f_visit_count",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.visit_count",
+      "descriptionKey": "field.visit_count.help"
+    },
+    {
+      "fieldId": "f_visit_date",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.visit_date"
+    },
+    {
+      "fieldId": "f_visit_time",
+      "primitive": "time",
+      "control": "time",
+      "labelKey": "field.visit_time",
+      "descriptionKey": "field.visit_time.help"
+    },
+    {
+      "fieldId": "f_visit_duration",
+      "primitive": "duration",
+      "control": "duration",
+      "unit": "minutes",
+      "labelKey": "field.visit_duration",
+      "descriptionKey": "field.visit_duration.help"
+    },
+    {
+      "fieldId": "f_region",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.region",
+      "options": [
+        { "code": "metro", "labelKey": "option.region.metro" },
+        { "code": "regional", "labelKey": "option.region.regional" },
+        { "code": "remote", "labelKey": "option.region.remote" }
+      ]
+    },
+    {
+      "fieldId": "f_channels",
+      "primitive": "array",
+      "control": "multiselect",
+      "items": { "primitive": "string" },
+      "labelKey": "field.channels",
+      "descriptionKey": "field.channels.help",
+      "options": [
+        { "code": "email", "labelKey": "option.channel.email" },
+        { "code": "phone", "labelKey": "option.channel.phone" },
+        { "code": "post", "labelKey": "option.channel.post" }
+      ]
+    },
+    {
+      "fieldId": "f_on_site",
+      "primitive": "boolean",
+      "control": "checkbox",
+      "labelKey": "field.on_site"
+    },
+    {
+      "fieldId": "f_urgent",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.urgent"
+    },
+    {
+      "fieldId": "f_urgent_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.urgent_note",
+      "descriptionKey": "field.urgent_note.help",
+      "visibleWhen": "f_urgent"
+    },
+    {
+      "fieldId": "f_priority",
+      "primitive": "string",
+      "control": "radio",
+      "labelKey": "field.priority",
+      "options": [
+        { "code": "low", "labelKey": "option.priority.low" },
+        { "code": "normal", "labelKey": "option.priority.normal" },
+        { "code": "high", "labelKey": "option.priority.high" }
+      ]
+    },
+    {
+      "fieldId": "f_satisfaction",
+      "primitive": "integer",
+      "control": "rating",
+      "labelKey": "field.satisfaction",
+      "descriptionKey": "field.satisfaction.help",
+      "options": [
+        { "code": 1, "labelKey": "option.rating.one" },
+        { "code": 2, "labelKey": "option.rating.two" },
+        { "code": 3, "labelKey": "option.rating.three" },
+        { "code": 4, "labelKey": "option.rating.four" },
+        { "code": 5, "labelKey": "option.rating.five" }
+      ]
+    },
+    {
+      "fieldId": "f_effort",
+      "primitive": "integer",
+      "control": "likert",
+      "labelKey": "field.effort",
+      "options": [
+        { "code": 1, "labelKey": "option.effort.strongly_disagree" },
+        { "code": 2, "labelKey": "option.effort.disagree" },
+        { "code": 3, "labelKey": "option.effort.neither" },
+        { "code": 4, "labelKey": "option.effort.agree" },
+        { "code": 5, "labelKey": "option.effort.strongly_agree" }
+      ]
+    },
+    {
+      "fieldId": "f_follow_up",
+      "primitive": "timeslot",
+      "control": "timeslot",
+      "labelKey": "field.follow_up",
+      "descriptionKey": "field.follow_up.help",
+      "optionSource": { "kind": "host", "sourceId": "follow_up_slots" }
+    },
+    {
+      "fieldId": "f_site_address",
+      "primitive": "address",
+      "control": "address",
+      "labelKey": "field.site_address",
+      "descriptionKey": "field.site_address.help"
+    },
+    {
+      "fieldId": "f_site_location",
+      "primitive": "coordinate",
+      "control": "map",
+      "labelKey": "field.site_location",
+      "descriptionKey": "field.site_location.help"
+    },
+    {
+      "fieldId": "f_material_quantity",
+      "primitive": "quantity",
+      "control": "quantity",
+      "units": ["m", "each"],
+      "scale": 0,
+      "labelKey": "field.material_quantity"
+    },
+    {
+      "fieldId": "f_keywords",
+      "primitive": "array",
+      "control": "tags",
+      "items": { "primitive": "string" },
+      "labelKey": "field.keywords",
+      "descriptionKey": "field.keywords.help",
+      "options": [
+        { "code": "safety", "labelKey": "option.keyword.safety" },
+        { "code": "wiring", "labelKey": "option.keyword.wiring" },
+        { "code": "access", "labelKey": "option.keyword.access" },
+        { "code": "noise", "labelKey": "option.keyword.noise" }
+      ]
+    },
+    {
+      "fieldId": "f_ranked_priorities",
+      "primitive": "array",
+      "control": "rank",
+      "items": { "primitive": "string" },
+      "labelKey": "field.ranked_priorities",
+      "descriptionKey": "field.ranked_priorities.help",
+      "options": [
+        { "code": "safety", "labelKey": "option.ranked.safety" },
+        { "code": "access", "labelKey": "option.ranked.access" },
+        { "code": "cleanliness", "labelKey": "option.ranked.cleanliness" },
+        { "code": "cost", "labelKey": "option.ranked.cost" }
+      ]
+    },
+    {
+      "fieldId": "f_photo",
+      "primitive": "media_ref",
+      "control": "media_capture",
+      "labelKey": "field.photo",
+      "descriptionKey": "field.photo.help"
+    },
+    {
+      "fieldId": "f_signature",
+      "primitive": "signature_ref",
+      "control": "signature_capture",
+      "labelKey": "field.signature",
+      "descriptionKey": "field.signature.help",
+      "covers": ["f_contact_name", "f_rows"]
+    },
+    {
+      "fieldId": "f_rows",
+      "primitive": "array",
+      "rowKey": { "mode": "natural", "fieldId": "f_row_code" },
+      "labelKey": "field.rows",
+      "descriptionKey": "field.rows.help",
+      "minItems": 1,
+      "fields": [
+        {
+          "fieldId": "f_row_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.row_code"
+        },
+        {
+          "fieldId": "f_row_quantity",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.row_quantity"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_total_quantity",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.total_quantity"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_contact_min",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_contact_name",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.contact_min",
+      "expr": "len(f_contact_name) >= 3"
+    },
+    {
+      "ruleId": "r_visits_max",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_visit_count",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.visits_max",
+      "expr": "f_visit_count <= 5"
+    },
+    {
+      "ruleId": "r_total_quantity",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total_quantity",
+      "evaluateOn": "client",
+      "expr": "sum(r in f_rows: r.f_row_quantity)"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "callout",
+      "tone": "info",
+      "titleKey": "page.offline",
+      "textKey": "page.offline.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "section.visit",
+      "columns": 2,
+      "children": [
+        { "kind": "field", "fieldId": "f_contact_name", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_visit_count", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_visit_date", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_visit_time", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_visit_duration", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_region", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_channels", "colSpan": 2 }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "section.details",
+      "columns": 2,
+      "children": [
+        { "kind": "field", "fieldId": "f_on_site", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_priority", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_notes", "colSpan": 2 },
+        { "kind": "field", "fieldId": "f_urgent", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_urgent_note", "colSpan": 2 },
+        { "kind": "field", "fieldId": "f_satisfaction", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_effort", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_follow_up", "colSpan": 2 }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "section.site",
+      "columns": 2,
+      "children": [
+        { "kind": "field", "fieldId": "f_site_address", "colSpan": 2 },
+        { "kind": "field", "fieldId": "f_site_location", "colSpan": 2 },
+        { "kind": "field", "fieldId": "f_material_quantity", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_keywords", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_ranked_priorities", "colSpan": 2 }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "section.evidence",
+      "columns": 2,
+      "children": [
+        { "kind": "field", "fieldId": "f_photo", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_signature", "colSpan": 1 }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "section.lines",
+      "columns": 1,
+      "children": [{ "kind": "field", "fieldId": "f_rows", "colSpan": 1 }]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "summary.title",
+      "readouts": [
+        { "labelKey": "summary.name", "value": "f_contact_name" },
+        { "labelKey": "summary.quantity", "value": "f_total_quantity" }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Field service report" },
+    "page.offline": { "en": "This report keeps a draft on this device" },
+    "page.offline.text": {
+      "en": "Saving a draft needs no network. A submission receipt is issued here; the server still validates the record it receives."
+    },
+    "section.visit": { "en": "Visit" },
+    "section.details": { "en": "Details" },
+    "section.site": { "en": "Site" },
+    "section.evidence": { "en": "Evidence" },
+    "section.lines": { "en": "Line items" },
+    "summary.title": { "en": "Summary" },
+    "summary.name": { "en": "Contact" },
+    "summary.quantity": { "en": "Total quantity" },
+    "field.contact_name": { "en": "Contact name" },
+    "field.contact_name.help": { "en": "Who did you meet?" },
+    "field.notes": { "en": "Notes" },
+    "field.notes.help": { "en": "Anything the office should know." },
+    "field.visit_count": { "en": "Visits" },
+    "field.visit_count.help": { "en": "How many visits this report covers (at most five)." },
+    "field.visit_date": { "en": "Visit date" },
+    "field.visit_time": { "en": "Visit time" },
+    "field.visit_time.help": { "en": "The clock time the visit started, as HH:MM." },
+    "field.visit_duration": { "en": "Time on site" },
+    "field.visit_duration.help": { "en": "A whole number of the unit the artifact declares." },
+    "field.region": { "en": "Region" },
+    "field.channels": { "en": "Contact channels" },
+    "field.channels.help": { "en": "How the office may reach the contact." },
+    "field.on_site": { "en": "The visit was on site" },
+    "field.urgent": { "en": "Mark as urgent" },
+    "field.urgent_note": { "en": "Why is it urgent?" },
+    "field.urgent_note.help": { "en": "One sentence the duty manager can act on." },
+    "field.priority": { "en": "Priority" },
+    "field.satisfaction": { "en": "Satisfaction" },
+    "field.satisfaction.help": { "en": "How the contact rated the visit." },
+    "field.effort": { "en": "Effort" },
+    "field.follow_up": { "en": "Follow-up slot" },
+    "field.follow_up.help": { "en": "The windows the host offers for the next visit." },
+    "field.site_address": { "en": "Site address" },
+    "field.site_address.help": {
+      "en": "A complete address writes one value; a partial one stays a draft."
+    },
+    "field.site_location": { "en": "Site location" },
+    "field.site_location.help": {
+      "en": "The host supplies the map; this editor is the coordinate fallback."
+    },
+    "field.material_quantity": { "en": "Material used" },
+    "field.keywords": { "en": "Keywords" },
+    "field.keywords.help": { "en": "Free tags the office can filter on." },
+    "field.ranked_priorities": { "en": "Priorities, most important first" },
+    "field.ranked_priorities.help": { "en": "Add the concerns, then order them." },
+    "field.photo": { "en": "Photo evidence" },
+    "field.photo.help": { "en": "The host stores the file; Axiom records only the reference." },
+    "field.signature": { "en": "Signature" },
+    "field.signature.help": { "en": "Signs the contact name and every line item." },
+    "field.rows": { "en": "Line items" },
+    "field.rows.help": { "en": "At least one line is required." },
+    "field.row_code": { "en": "Code" },
+    "field.row_quantity": { "en": "Quantity" },
+    "field.total_quantity": { "en": "Total quantity" },
+    "option.region.metro": { "en": "Metro" },
+    "option.region.regional": { "en": "Regional" },
+    "option.region.remote": { "en": "Remote" },
+    "option.channel.email": { "en": "Email" },
+    "option.channel.phone": { "en": "Phone" },
+    "option.channel.post": { "en": "Post" },
+    "option.priority.low": { "en": "Low" },
+    "option.priority.normal": { "en": "Normal" },
+    "option.priority.high": { "en": "High" },
+    "option.rating.one": { "en": "1 star" },
+    "option.rating.two": { "en": "2 stars" },
+    "option.rating.three": { "en": "3 stars" },
+    "option.rating.four": { "en": "4 stars" },
+    "option.rating.five": { "en": "5 stars" },
+    "option.effort.strongly_disagree": { "en": "Strongly disagree" },
+    "option.effort.disagree": { "en": "Disagree" },
+    "option.effort.neither": { "en": "Neither" },
+    "option.effort.agree": { "en": "Agree" },
+    "option.effort.strongly_agree": { "en": "Strongly agree" },
+    "option.ranked.safety": { "en": "Safety" },
+    "option.ranked.access": { "en": "Access" },
+    "option.ranked.cleanliness": { "en": "Cleanliness" },
+    "option.ranked.cost": { "en": "Cost" },
+    "option.keyword.safety": { "en": "Safety" },
+    "option.keyword.wiring": { "en": "Wiring" },
+    "option.keyword.access": { "en": "Access" },
+    "option.keyword.noise": { "en": "Noise" },
+    "slot.morning": { "en": "Morning, 09:00–11:00" },
+    "slot.afternoon": { "en": "Afternoon, 13:00–15:00" },
+    "validate.contact_required": { "en": "Please name the person you met." },
+    "validate.contact_min": { "en": "Please enter at least three characters." },
+    "validate.visits_max": { "en": "A report covers at most five visits." }
+  }
+}

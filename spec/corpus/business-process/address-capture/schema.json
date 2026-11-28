@@ -1,0 +1,58 @@
+{
+  "schemaId": "s_address_capture",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_home",
+      "primitive": "address",
+      "control": "address",
+      "labelKey": "field.home",
+      "required": true,
+      "requiredMessageKey": "validate.home_required"
+    },
+    {
+      "fieldId": "f_country",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.country"
+    },
+    {
+      "fieldId": "f_same",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.same"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_country",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_country",
+      "evaluateOn": "client",
+      "expr": "f_home.country"
+    },
+    {
+      "ruleId": "r_same",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_same",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.same",
+      "expr": "f_home == f_home"
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Address capture" },
+    "field.home": { "en": "Home address" },
+    "field.country": { "en": "Country" },
+    "field.same": { "en": "Address confirmed" },
+    "validate.home_required": { "en": "A home address is required." },
+    "validate.same": { "en": "The address could not be compared with itself." }
+  }
+}

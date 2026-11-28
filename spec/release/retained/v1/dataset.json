@@ -1,0 +1,25 @@
+{
+  "tableId": "t_rate",
+  "tableVersion": 1,
+  "binding": "behavior",
+  "kind": "decision_table",
+  "columns": [
+    { "columnId": "category", "primitive": "string", "role": "key" },
+    { "columnId": "rate", "primitive": "integer", "role": "output" }
+  ],
+  "rows": [
+    {
+      "rowId": "row_standard",
+      "key": ["standard"],
+      "outcome": "PASS",
+      "output": { "rate": 20 }
+    },
+    {
+      "rowId": "row_reduced",
+      "key": ["reduced"],
+      "outcome": "PASS",
+      "output": { "rate": 10 }
+    }
+  ],
+  "hitPolicy": "UNIQUE"
+}

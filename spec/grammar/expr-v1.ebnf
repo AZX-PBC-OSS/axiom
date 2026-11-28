@@ -1,0 +1,149 @@
+(* --------------------------------------------------------------------------------------------- *)
+(* Expr v1 — the frozen grammar, EXPR-3.1.1.                                                     *)
+(*                                                                                               *)
+(* One production per line. The structural rules are the parser's own function names             *)
+(* (`packages/compiler/src/expr/parse/grammar.ts`), so a reader can move between the two.         *)
+(* The `builtin-*` productions are the callable surface: each states the width its call admits.   *)
+(* The parser accepts an empty argument list for any call; the type checker refuses a width       *)
+(* outside the builtin production, which is where arity is decided.                              *)
+(*                                                                                               *)
+(* This file is a published compatibility artifact. `test/dsl/grammar-lock.test.ts` proves it     *)
+(* agrees with the registries: a built-in added to `BUILTIN_OPERATORS` without a production       *)
+(* fails the suite, and a production naming a name that is not in the registry fails too.         *)
+(* --------------------------------------------------------------------------------------------- *)
+
+(* Comments are not part of Expr v1: an expression is stored as an AST, which carries no note, *)
+(* so a comment would disappear at the first structural rewrite. Put a note in the field's or     *)
+(* rule's `descriptionKey`, in the message catalogue, or in the YAML authoring file, where `#`   *)
+(* is a comment because the file format has one.                                                  *)
+
+(* --- Expressions ------------------------------------------------------------------------------ *)
+
+expression      = conditional ;
+conditional     = coalesce [ "?" expression ":" expression ] ;      (* right-associative; `c ? a : b` is `if(c, a, b)` *)
+coalesce        = disjunction { "??" disjunction } ;                  (* left-associative *)
+disjunction     = conjunction { ( "or" | "||" ) conjunction } ;       (* left-associative; `||` is `or` *)
+conjunction     = comparison { ( "and" | "&&" ) comparison } ;        (* left-associative; `&&` is `and` *)
+comparison      = additive { comparisonOp additive } ;                (* a chain: `a < b <= c` is `(a < b) and (b <= c)`; `in` does not chain *)
+comparisonOp    = "==" | "=" | "===" | "!=" | "<>" | "!==" | "<" | "<=" | ">" | ">=" | "in" ;   (* `=` and `===` are `==`, `<>` and `!==` are `!=`; `in` is infix only *)
+additive        = multiplicative { ( "+" | "-" ) multiplicative } ;    (* `+` and `-` are left-associative *)
+multiplicative  = power { ( "*" | "%" | "//" | "/" ) power } ;        (* left-associative; `%` is floor remainder, `//` is floor division; `/` is canonical division *)
+power           = unary [ ( "**" | "^" ) power ] ;                    (* right-associative; `**` and `^` are `pow(a, b)` *)
+unary           = "not" unary | "!" unary | "-" unary | "-" scalarLiteral | primary ;   (* `not`/`!` bind tighter than comparison; a negative literal is one token *)
+primary         = scalarLiteral | "true" | "false" | "null" | "None" | "nil" | typedLiteral | "if" "(" expression "," expression "," expression ")" | call | methodCall | methodProperty | path | implicitPath | list | "(" expression ")" | comprehension ;
+
+call            = IDENT "(" [ arguments ] ")" { "." IDENT } ;          (* IDENT must name a builtin-* production below; any other name is UNKNOWN_IDENTIFIER *)
+methodCall      = ( call | methodCall | path | implicitPath | "(" expression ")" | list | STRING ) "." IDENT "(" [ arguments ] ")" ;   (* IDENT names a member of the closed method map below; the receiver is the first operand *)
+methodProperty  = ( call | methodCall | path | implicitPath | "(" expression ")" | list | STRING ) "." "length" ;   (* `x.length` lowers to `len(x)` on a string or list, and reads member `length` on a record *)
+arguments       = expression { "," expression } ;
+path            = IDENT { "." IDENT } ;
+implicitPath    = "$" IDENT { "." IDENT } ;                            (* the sigil is part of the canonical path, EXPR-3.1.5 *)
+list            = "[" [ expression { "," expression } ] "]" ;
+comprehension   = IDENT "in" expression ":" expression [ "if" expression ] ;   (* only as an aggregate argument, EXPR-3.1.2 *)
+
+scalarLiteral   = INT | DEC | STRING ;
+typedLiteral    = ( "decimal" | "date" | "instant" ) STRING | "money" STRING STRING | "money" "{" "minor" ":" STRING "," "currency" ":" STRING "," "scale" ":" INT "}" ;
+
+(* --- Accepted spellings ---------------------------------------------------------------------- *)
+(* Each spelling below lowers to a node the language already has; no new node kind exists.       *)
+(* `<>` and `!==` are `!=`; `=` and `===` are `==`; `None` and `nil` are `null`;                 *)
+(* `&&` is `and`; `||` is `or`; `!` is `not`.                                                    *)
+(* `%` is the floor remainder and `//` is floor division, both at the multiplicative level.      *)
+(* A comparison chain `a < b <= c` is `(a < b) and (b <= c)`, one comparison per adjacent pair;  *)
+(* `in` is not chainable, and `x in ys in zs` is refused with the explicit conjunction as repair.*)
+(* AND/OR/NOT in any casing are `and`/`or`/`not`, each only at the operator's own width (2, 2, 1).*)
+(* A closed method map: length->len, trim->trim, lower/toLowerCase->lower, upper/toUpperCase->upper, *)
+(* startsWith->starts_with, endsWith->ends_with, includes->contains, slice, split, join, replace,*)
+(* indexOf->index_of; the receiver becomes the first operand. `x.length` lowers to `len(x)` on   *)
+(* a string or list at typecheck time and reads member `length` on a record.                     *)
+
+(* --- The callable built-in surface, one production per name ---------------------------------- *)
+
+builtin-len                = "len" "(" expression ")" ;
+builtin-lower              = "lower" "(" expression ")" ;
+builtin-upper              = "upper" "(" expression ")" ;
+builtin-trim               = "trim" "(" expression ")" ;
+builtin-starts-with        = "starts_with" "(" expression "," expression ")" ;
+builtin-ends-with          = "ends_with" "(" expression "," expression ")" ;
+builtin-contains           = "contains" "(" expression "," expression ")" ;
+builtin-between            = "between" "(" expression "," expression "," expression ")" ;
+builtin-ascii-match        = "ascii_match" "(" expression "," expression ")" ;
+builtin-is-email           = "is_email" "(" expression ")" ;
+builtin-is-phone           = "is_phone" "(" expression ")" ;
+builtin-is-url             = "is_url" "(" expression ")" ;
+builtin-is-unique          = "is_unique" "(" expression [ "," expression ] ")" ;
+builtin-all                = "all" "(" expression ")" ;
+builtin-any                = "any" "(" expression ")" ;
+builtin-present            = "present" "(" expression ")" ;
+builtin-absent             = "absent" "(" expression ")" ;
+builtin-empty              = "empty" "(" expression ")" ;
+builtin-is-relevant        = "is_relevant" "(" expression ")" ;
+builtin-sum                = "sum" "(" expression ")" ;
+builtin-count-where        = "count_where" "(" expression ")" ;
+builtin-count-distinct     = "count_distinct" "(" expression ")" ;
+builtin-min                = "min" "(" expression ")" ;
+builtin-max                = "max" "(" expression ")" ;
+builtin-to-decimal         = "to_decimal" "(" expression ")" ;
+builtin-to-string          = "to_string" "(" expression ")" ;
+builtin-parse-integer      = "parse_integer" "(" expression ")" ;
+builtin-parse-decimal      = "parse_decimal" "(" expression ")" ;
+builtin-round              = "round" "(" expression "," expression ")" ;
+builtin-round-up           = "round_up" "(" expression "," expression ")" ;
+builtin-round-down         = "round_down" "(" expression "," expression ")" ;
+builtin-round-even         = "round_even" "(" expression "," expression ")" ;
+builtin-pow                = "pow" "(" expression "," expression ")" ;                    (* exact integer exponent at arithmetic precision; `**`/`^` desugar here *)
+builtin-money-minor        = "money_minor" "(" expression ")" ;
+builtin-money-from-minor   = "money_from_minor" "(" expression "," expression "," expression "," expression ")" ;
+builtin-money-currency     = "money_currency" "(" expression ")" ;
+builtin-money-scale        = "money_scale" "(" expression ")" ;
+builtin-add-days           = "add_days" "(" expression "," expression ")" ;
+builtin-add-months         = "add_months" "(" expression "," expression ")" ;
+builtin-add-minutes        = "add_minutes" "(" expression "," expression ")" ;
+builtin-days-between       = "days_between" "(" expression "," expression ")" ;
+builtin-months-between     = "months_between" "(" expression "," expression ")" ;
+builtin-minutes-between    = "minutes_between" "(" expression "," expression ")" ;
+builtin-duration-minutes   = "duration_minutes" "(" expression ")" ;
+builtin-duration-seconds   = "duration_seconds" "(" expression ")" ;
+builtin-in-set             = "in_set" "(" expression "," expression [ "," expression ] ")" ;
+builtin-lookup             = "lookup" "(" expression "," expression [ "," expression ] ")" ;
+builtin-decide-keys        = "decide_keys" "(" expression "," expression [ "," expression ] ")" ;
+builtin-digest             = "digest" "(" expression "," expression ")" ;
+builtin-member             = "member" "(" expression "," expression ")" ;
+builtin-keys               = "keys" "(" expression ")" ;
+builtin-values             = "values" "(" expression ")" ;
+builtin-has-cap            = "has_cap" "(" expression ")" ;
+builtin-rule-ok            = "rule_ok" "(" expression ")" ;
+builtin-no-blocking        = "no_blocking" "(" expression ")" ;
+builtin-rule-ok-in         = "rule_ok_in" "(" expression ")" ;
+builtin-no-blocking-in     = "no_blocking_in" "(" expression ")" ;
+builtin-required-in        = "required_in" "(" expression ")" ;
+builtin-abs                = "abs" "(" expression ")" ;
+builtin-ceil               = "ceil" "(" expression ")" ;
+builtin-floor              = "floor" "(" expression ")" ;
+builtin-avg                = "avg" "(" expression ")" ;
+builtin-median             = "median" "(" expression ")" ;
+builtin-first              = "first" "(" expression ")" ;
+builtin-last               = "last" "(" expression ")" ;
+builtin-replace            = "replace" "(" expression "," expression "," expression ")" ;
+builtin-split              = "split" "(" expression "," expression ")" ;
+builtin-join               = "join" "(" expression "," expression ")" ;
+builtin-substring          = "substring" "(" expression "," expression "," expression ")" ;
+builtin-index-of           = "index_of" "(" expression "," expression ")" ;
+builtin-add-years          = "add_years" "(" expression "," expression ")" ;
+builtin-start-of-day       = "start_of_day" "(" expression ")" ;
+builtin-civil-date         = "civil_date" "(" expression ")" ;
+builtin-matches            = "matches" "(" expression "," expression [ "," expression ] ")" ;
+builtin-map                = "map" "(" expression ")" ;
+builtin-filter             = "filter" "(" expression ")" ;
+builtin-mode               = "mode" "(" expression ")" ;
+builtin-concat             = "concat" "(" expression "," expression { "," expression } ")" ; (* 2..32 operands *)
+builtin-year               = "year" "(" expression ")" ;
+builtin-month              = "month" "(" expression ")" ;
+builtin-day                = "day" "(" expression ")" ;
+builtin-weekday            = "weekday" "(" expression ")" ;
+builtin-parse-date         = "parse_date" "(" expression ")" ;
+builtin-parse-instant      = "parse_instant" "(" expression ")" ;
+builtin-sort               = "sort" "(" expression ")" ;
+builtin-slice              = "slice" "(" expression "," expression "," expression ")" ;
+builtin-distinct           = "distinct" "(" expression ")" ;
+builtin-reverse            = "reverse" "(" expression ")" ;

@@ -1,0 +1,85 @@
+{
+  "schemaId": "expr_last_interior_absent",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_rate",
+      "primitive": "decimal",
+      "control": "decimal"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "context": {
+    "roots": [
+      {
+        "path": "rate",
+        "primitive": "decimal",
+        "nullability": "required"
+      }
+    ]
+  },
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "call",
+            "op": "last",
+            "args": [
+              {
+                "kind": "list",
+                "items": [
+                  {
+                    "kind": "literal",
+                    "domain": "decimal",
+                    "value": "1"
+                  },
+                  {
+                    "kind": "path",
+                    "path": "context.rate"
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "decimal",
+                    "value": "2"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "decimal",
+            "value": "2"
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.check"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

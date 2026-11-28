@@ -1,0 +1,78 @@
+{
+  "tables": [
+    {
+      "tableId": "t_tax_rates",
+      "tableVersion": 1,
+      "binding": "data",
+      "kind": "lookup",
+      "columns": [
+        {
+          "columnId": "postal_code",
+          "primitive": "string",
+          "role": "key"
+        },
+        {
+          "columnId": "rate",
+          "primitive": "decimal",
+          "role": "output"
+        }
+      ],
+      "rows": [
+        {
+          "rowId": "row_02110",
+          "key": ["02110"],
+          "output": {
+            "rate": "0.08"
+          }
+        },
+        {
+          "rowId": "row_10001",
+          "key": ["10001"],
+          "output": {
+            "rate": "0.08"
+          }
+        }
+      ],
+      "hitPolicy": "UNIQUE",
+      "effectiveFrom": "2026-01-01",
+      "effectiveTo": "2026-07-01"
+    },
+    {
+      "tableId": "t_tax_rates",
+      "tableVersion": 2,
+      "binding": "data",
+      "kind": "lookup",
+      "columns": [
+        {
+          "columnId": "postal_code",
+          "primitive": "string",
+          "role": "key"
+        },
+        {
+          "columnId": "rate",
+          "primitive": "decimal",
+          "role": "output"
+        }
+      ],
+      "rows": [
+        {
+          "rowId": "row_02110_v2",
+          "key": ["02110"],
+          "output": {
+            "rate": "0.12"
+          }
+        },
+        {
+          "rowId": "row_10001_v2",
+          "key": ["10001"],
+          "output": {
+            "rate": "0.12"
+          }
+        }
+      ],
+      "hitPolicy": "UNIQUE",
+      "effectiveFrom": "2026-07-01",
+      "effectiveTo": "2027-01-01"
+    }
+  ]
+}

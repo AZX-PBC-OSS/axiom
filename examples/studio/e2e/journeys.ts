@@ -1,0 +1,175 @@
+import { expect } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+
+/**
+ * The shared moves a studio journey makes, against the host as it is now: the package's palette,
+ * canvas and inspector, the host's rules and translation sections, and the preview.
+ *
+ * These are locators and clicks, not claims: each journey states its own assertions, so deleting a
+ * journey removes a named proof rather than shrinking this file. Every wait is on state the
+ * application paints — a `data-*` attribute or a settled sentence — never on a clock.
+ */
+
+/** One fixture, by the words its button carries in the studio's English catalogue. */
+export type FixtureName = string;
+
+/** The stable identity behind each fixture's catalogue label, old spelling and new. */
+const FIXTURE_ID: Readonly<Record<string, string>> = {
+  'Time-Window Booking': 'time_window_booking',
+  'Time-window booking': 'time_window_booking',
+  'Multi-Column Request': 'multi_column_request',
+  'Multi-column request': 'multi_column_request',
+  'Offline Multi-Section Assessment': 'offline_assessment',
+  'Offline assessment': 'offline_assessment',
+  'Multi-Locale Feedback Survey': 'multi_locale_feedback',
+  'Feedback survey (4 languages)': 'multi_locale_feedback',
+  'Regional Rate Lookup': 'lookup_rates',
+  'Regional rate lookup': 'lookup_rates',
+};
+
+/** Opens the studio and one fixture, and waits for the first open to be a form, not a wall. */
+export async function openFixture(page: Page, name: FixtureName): Promise<void> {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Admin Studio' })).toBeVisible();
+  const id = FIXTURE_ID[name];
+  if (id === undefined) throw new Error(`unknown fixture name: ${name}`);
+  await page.locator(`[data-fixture="${id}"]`).click();
+  // The pages are kept mounted behind the active tab, so the strict preview and the translator
+  // work are attached from the first open even while Questions is the tab on screen.
+  await expect(page.locator('[data-studio-preview="strict"]')).toBeAttached();
+  await expect(page.locator('[data-outstanding]')).toBeAttached();
+}
+
+/**
+ * One block from the tray, added and named in the rail the new row opens.
+ *
+ * The tray adds a declaration in one click; the author's name for it is the rail's Question row
+ * (or a container's Name row). `submit` is the old palette's confirmation label and is kept in
+ * the signature so a journey reads as the intent it always stated.
+ */
+export async function addBlock(
+  page: Page,
+  block: RegExp,
+  _submit: string,
+  answers: Readonly<Record<string, string>> = {},
+): Promise<void> {
+  // The palette lives on the Questions page. A journey may be on Tests or Publish after its
+  // previous step (the publish action is in the header), so the tab is stated rather than assumed.
+  await pageTab(page, 'Questions').click();
+  await page.getByRole('button', { name: block }).click();
+  const rail = page.locator('[data-region="rail"]');
+  const fields = Object.entries(answers);
+  for (const [label, value] of fields) {
+    const alternatives =
+      label === 'Label'
+        ? [/^Question/u, /^Name$/u]
+        : label === 'Title'
+          ? [/^Name$/u, /^Title$/u]
+          : [new RegExp(label, 'u')];
+    let input = rail.getByRole('textbox', { name: alternatives[0] });
+    for (const alternative of alternatives.slice(1)) {
+      if ((await input.count()) > 0) break;
+      input = rail.getByRole('textbox', { name: alternative });
+    }
+    await input.fill(value);
+    await input.press('Enter');
+  }
+}
+
+/** One question row on the canvas, by the label an author reads. */
+export function card(page: Page, label: string): Locator {
+  return page.locator('[data-question-row]').filter({ hasText: label }).first();
+}
+
+/** Selects a row and the rail pane that edits it. */
+export async function inspect(
+  page: Page,
+  label: string,
+  pane: 'Field' | 'Translations' | 'Validation' = 'Field',
+): Promise<void> {
+  await card(page, label).locator('.studio-row__label').click();
+  const rail = page.locator('[data-region="rail"]');
+  const tab =
+    pane === 'Field' ? /^Field$/u : pane === 'Translations' ? /^Translations$/u : /^Checks$/u;
+  await rail.getByRole('tab', { name: tab }).click();
+}
+
+/** The rules section's new-rule panel. */
+export function newRule(page: Page): Locator {
+  return page.locator('[data-new-rule]');
+}
+
+/** The package's rule builder inside that panel, where the template's own fields live. */
+export function ruleBuilder(page: Page): Locator {
+  return page.locator('[data-rule-builder]');
+}
+
+/** Picks a rule template and commits it with the message the check raises. */
+export async function addTemplateRule(
+  page: Page,
+  template: string,
+  message: string,
+): Promise<void> {
+  await pageTab(page, 'Checks').click();
+  await page.locator('#new-rule-template').selectOption(template);
+  await page.locator('#new-rule-message').fill(message);
+}
+
+/** One tab of the editor's own strip, never the rail's nested panes. */
+export function pageTab(page: Page, name: string): Locator {
+  return page.locator('.studio-tabs > .ui-tabs-list').getByRole('tab', { name, exact: true });
+}
+
+/** One history control, by its label. */
+export function historyButton(page: Page, name: 'Undo' | 'Redo'): Locator {
+  return page.getByRole('button', { name, exact: true });
+}
+
+/** The preview's control for one field. */
+export function binding(page: Page, fieldId: string): Locator {
+  return page.locator(`[data-preview-binding="${fieldId}"]`);
+}
+
+/** Restricts one page to one capability through the host's control. */
+export async function restrictPage(
+  page: Page,
+  capability: string,
+  pageLabel?: string,
+): Promise<void> {
+  await pageTab(page, 'Checks').click();
+  const section = page.locator('#capability-section');
+  await expect(section.locator('option')).not.toHaveCount(0);
+  if (pageLabel !== undefined) {
+    await section.selectOption({ label: pageLabel });
+    // The host keeps the chosen page in state; wait for the select to paint that choice before
+    // asking the host to write the rule, or the click reads the previous page.
+    await expect(section.locator('option:checked')).toHaveText(pageLabel);
+  }
+  await page.locator('#capability-id').fill(capability);
+  await page.getByRole('button', { name: /^(Restrict the page|Apply the permission)$/u }).click();
+}
+
+/** Captures the record the preview holds as one piece of publish evidence. */
+export async function captureRecord(page: Page): Promise<void> {
+  await pageTab(page, 'Tests').click();
+  await page.getByRole('button', { name: 'Save these answers as a test', exact: true }).click();
+  await expect(page.locator('[data-run-note]')).not.toHaveText('');
+}
+
+/** Undo, and wait for the history to settle. */
+export async function undo(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+}
+
+/** Redo, and wait for the history to settle. */
+export async function redo(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+}
+
+/** The source tab's editor, applied. */
+export async function applySource(page: Page, text: string): Promise<void> {
+  await pageTab(page, 'Source').click();
+  await page.locator('#source-text').fill(text);
+  await page.getByRole('button', { name: 'Apply changes' }).click();
+  await pageTab(page, 'Questions').click();
+}

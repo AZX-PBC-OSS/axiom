@@ -1,0 +1,32 @@
+{
+  "schemaId": "expr_server_tier_defers",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_int",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "server",
+      "messageKey": "m.check",
+      "expr": "f_int > 3"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

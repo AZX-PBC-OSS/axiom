@@ -1,0 +1,62 @@
+{
+  "vectorId": "expr.gate.warn-unknown-cause",
+  "description": "a warn gate records its undecidedness at its own severity, so the report does not block",
+  "schema": "artifact.json",
+  "input": {
+    "values": {}
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_warn_unknown_cause",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "010d7030a5fee9b1df17e4f4ae711833873b86db136b686633508d08aa5aeb46",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_reading",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "2c82aa8684ab343fe03d9fc25909a9282a0cb411804ddb8ad300938206bff510",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.gate",
+        "fields": [
+          {
+            "fieldId": "f_reading"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_ok",
+            "status": "PASS",
+            "messageKey": "m.item"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [
+      {
+        "code": "UNDETERMINED",
+        "severity": "warn",
+        "messageKey": "runtime.undetermined",
+        "ruleId": "r_gate"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "d42ee3c0ba77b70783ebc0d883d6ee50f68bb95262c5c3ab7f84641e8293d150"
+  }
+}

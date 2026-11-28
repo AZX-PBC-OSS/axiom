@@ -1,0 +1,47 @@
+{
+  "schemaId": "expr_gate_policy_warn",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_secret",
+      "primitive": "string",
+      "control": "text"
+    }
+  ],
+  "primaryGateId": "r_gate",
+  "rules": [
+    {
+      "ruleId": "r_gate",
+      "kind": "gate",
+      "scope": "record",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "m.gate",
+      "expr": "true",
+      "gate": {
+        "hard": false,
+        "items": [
+          {
+            "itemId": "i_secret",
+            "messageKey": "m.item",
+            "expr": "f_secret == \"x\""
+          }
+        ],
+        "onReadOnlyError": "warn"
+      }
+    }
+  ],
+  "messages": {
+    "m.gate": {
+      "en": "Message for m.gate."
+    },
+    "m.item": {
+      "en": "Message for m.item."
+    }
+  }
+}

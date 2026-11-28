@@ -1,0 +1,200 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { applyBrandAccent } from '../theme/presets.js';
+import type { AccentBrand } from '../theme/presets.js';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * The accent brand, measured before it is written.
+ *
+ * `applyBrandAccent` restates the accent role as scoped overrides and refuses a pair below
+ * the AA threshold with the measured ratio, leaving the target untouched. The fallback
+ * surfaces below mirror `tokens.css`, so the last test pins them to the sheet.
+ */
+
+function root(): HTMLElement {
+  const element = document.createElement('div');
+  document.body.append(element);
+  return element;
+}
+
+/**
+ * The published WCAG contrast ratios the hand-rolled guard is checked against.
+ *
+ * `applyBrandAccent` decides with its own sRGB luminance and the 4.5:1 AA minimum, so the ratio
+ * it refuses with is the only ratio it exposes. These four pairs are the reference values the
+ * WCAG 2 relative-luminance definition produces; an oracle that reproduces them can check a
+ * refusal, or an acceptance, where the guard's own arithmetic is otherwise unobservable. The
+ * guard stays hand-rolled: this is the missing reference, not a second implementation of it.
+ */
+const WCAG_REFERENCE = [
+  { foreground: '#000000', background: '#ffffff', ratio: 21.0 },
+  { foreground: '#777777', background: '#ffffff', ratio: 4.48 },
+  { foreground: '#1f46cc', background: '#ffffff', ratio: 7.48 },
+  { foreground: '#ffffff', background: '#161618', ratio: 18.07 },
+] as const;
+
+function srgbChannel(value: number): number {
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function relativeLuminance(hex: string): number {
+  const digits = hex.slice(1);
+  const red = Number.parseInt(digits.slice(0, 2), 16);
+  const green = Number.parseInt(digits.slice(2, 4), 16);
+  const blue = Number.parseInt(digits.slice(4, 6), 16);
+  return (
+    0.2126 * srgbChannel(red / 255) +
+    0.7152 * srgbChannel(green / 255) +
+    0.0722 * srgbChannel(blue / 255)
+  );
+}
+
+function wcagContrast(foreground: string, background: string): number {
+  const ordered = [relativeLuminance(foreground), relativeLuminance(background)].sort(
+    (left, right) => right - left,
+  );
+  const lighter = ordered[0] ?? 0;
+  const darker = ordered[1] ?? 0;
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+const PASSING: AccentBrand = {
+  accent: '#1f46cc',
+  accentHover: '#1a3aa8',
+  accentSoft: '#e4e9fb',
+  accentContrast: '#1b2f6e',
+  onAccent: '#ffffff',
+};
+
+describe('applyBrandAccent', () => {
+  it('writes the accent role as scoped overrides and follows with ok and info', () => {
+    const element = root();
+    const result = applyBrandAccent(element, PASSING);
+    expect(result).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('#1f46cc');
+    expect(element.style.getPropertyValue('--ax-accent-hover')).toBe('#1a3aa8');
+    expect(element.style.getPropertyValue('--ax-accent-soft')).toBe('#e4e9fb');
+    expect(element.style.getPropertyValue('--ax-accent-contrast')).toBe('#1b2f6e');
+    expect(element.style.getPropertyValue('--ax-fg-on-accent')).toBe('#ffffff');
+    expect(element.style.getPropertyValue('--ax-focus-ring')).toBe('#1f46cc');
+    // Success and information follow the one accent rather than keeping the reference blue.
+    expect(element.style.getPropertyValue('--ax-ok')).toBe('#1f46cc');
+    expect(element.style.getPropertyValue('--ax-ok-soft')).toBe('#e4e9fb');
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#1f46cc');
+    expect(element.style.getPropertyValue('--ax-info-soft')).toBe('#e4e9fb');
+  });
+
+  it('honours an explicit focus ring', () => {
+    const element = root();
+    const result = applyBrandAccent(element, { ...PASSING, focusRing: '#0f2fa0' });
+    expect(result).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-focus-ring')).toBe('#0f2fa0');
+  });
+
+  it('refuses an accent below the threshold and states the measured ratio', () => {
+    const element = root();
+    const result = applyBrandAccent(element, {
+      ...PASSING,
+      accent: '#777777',
+      accentHover: '#666666',
+    });
+    expect(result.kind).toBe('refused');
+    if (result.kind !== 'refused') throw new Error('the brand was expected to be refused');
+    expect(result.ratio).toBeDefined();
+    if (result.ratio === undefined) throw new Error('a contrast refusal states its ratio');
+    expect(result.ratio).toBeLessThan(4.5);
+    expect(result.reason).toContain('#777777 on #ffffff');
+    expect(result.reason).toContain(`${result.ratio.toFixed(2)}:1`);
+    expect(result.reason).toContain('4.5:1');
+    expect(result.reason).toContain('accent text on the surface');
+    // A refusal writes nothing: the target keeps the system accent.
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+  });
+
+  it('refuses unreadable text on a filled accent', () => {
+    const element = root();
+    const result = applyBrandAccent(element, { ...PASSING, onAccent: '#8a94c2' });
+    expect(result.kind).toBe('refused');
+    if (result.kind !== 'refused') throw new Error('the brand was expected to be refused');
+    expect(result.reason).toContain('text on a filled accent');
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+  });
+
+  it('refuses a spelling it cannot measure', () => {
+    const element = root();
+    const result = applyBrandAccent(element, { ...PASSING, accent: 'brand-blue' });
+    expect(result.kind).toBe('refused');
+    if (result.kind !== 'refused') throw new Error('the brand was expected to be refused');
+    expect(result.ratio).toBeUndefined();
+    expect(result.reason).toContain('brand-blue');
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+  });
+
+  it('measures against the dark surface under a dark scheme', () => {
+    const element = root();
+    element.setAttribute('data-ax-scheme', 'dark');
+    // A light accent fails on a light surface but passes on the dark one.
+    const result = applyBrandAccent(element, {
+      accent: '#8ca4ff',
+      accentHover: '#8ca4ff',
+      accentSoft: '#1a2240',
+      accentContrast: '#cfe0ff',
+      onAccent: '#0b1020',
+    });
+    expect(result).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('#8ca4ff');
+  });
+
+  it('pins the fallback surfaces to the sheet', () => {
+    const tokens = readFileSync(
+      path.resolve(process.cwd(), 'packages/web/src/theme/tokens.css'),
+      'utf8',
+    );
+    const light = /:root\s*\{[^}]*--ax-surface:\s*(#[0-9a-f]{6})/i.exec(tokens);
+    const dark = /\[data-ax-scheme="dark"\]\s*\{[^}]*--ax-surface:\s*(#[0-9a-f]{6})/i.exec(tokens);
+    expect(light?.[1]?.toLowerCase()).toBe('#ffffff');
+    expect(dark?.[1]?.toLowerCase()).toBe('#161618');
+  });
+});
+
+describe('the WCAG contrast oracle', () => {
+  it.each(WCAG_REFERENCE)(
+    'measures $foreground on $background at $ratio:1',
+    ({ foreground, background, ratio }) => {
+      expect(wcagContrast(foreground, background)).toBeCloseTo(ratio, 2);
+    },
+  );
+
+  it('agrees with the guard on the pair it refuses and the pair it applies', () => {
+    const refused = root();
+    const refusal = applyBrandAccent(refused, {
+      ...PASSING,
+      accent: '#777777',
+      accentHover: '#666666',
+    });
+    expect(refusal.kind).toBe('refused');
+    if (refusal.kind !== 'refused') throw new Error('the brand was expected to be refused');
+    expect(refusal.ratio).toBeCloseTo(wcagContrast('#777777', '#ffffff'), 2);
+    expect(wcagContrast('#777777', '#ffffff')).toBeLessThan(4.5);
+
+    const applied = root();
+    expect(applyBrandAccent(applied, PASSING)).toEqual({ kind: 'applied' });
+    expect(wcagContrast('#1f46cc', '#ffffff')).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('agrees with the guard that white on the dark surface clears AA', () => {
+    const element = root();
+    element.setAttribute('data-ax-scheme', 'dark');
+    const result = applyBrandAccent(element, {
+      accent: '#ffffff',
+      accentHover: '#ffffff',
+      accentSoft: '#161618',
+      accentContrast: '#ffffff',
+      onAccent: '#161618',
+    });
+    expect(result).toEqual({ kind: 'applied' });
+    expect(wcagContrast('#ffffff', '#161618')).toBeGreaterThanOrEqual(4.5);
+  });
+});

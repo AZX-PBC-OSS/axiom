@@ -1,0 +1,36 @@
+{
+  "schemaId": "story_sop_block",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "messages": {
+    "layout.sop.title": { "en": "Standard operating procedure" },
+    "layout.sop.text": {
+      "en": "Verify photo identification and site access approval before recording readings on the meter."
+    },
+    "layout.section": { "en": "Verification" },
+    "layout.assessor": { "en": "Assessor name" }
+  },
+  "fields": [
+    {
+      "fieldId": "f_assessor",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "layout.assessor"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "sop_block",
+      "titleKey": "layout.sop.title",
+      "textKey": "layout.sop.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.section",
+      "columns": 1,
+      "children": [{ "kind": "field", "fieldId": "f_assessor", "colSpan": 1 }]
+    }
+  ]
+}

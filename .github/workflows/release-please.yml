@@ -1,0 +1,82 @@
+name: release-please
+
+# Conventional commits on `main` are the release input. This lane opens (and keeps current) one
+# release PR that bumps all eight package versions and the changelog together; the nine
+# `extra-files` entries in `release-please-config.json` (eight package manifests plus
+# `packages/runtime/src/version.ts`) are what make the versions lockstep, and
+# merging that PR is what creates the `vX.Y.Z` tag. The tag is the only thing `.github/workflows/
+# publish.yml` runs on, so this workflow never publishes and *cannot* publish: it holds no registry
+# credential, no `id-token`, and no `packages` permission. A version this lane releases and the
+# publish lane cannot both upload it: `publish.yml` reads the registry first and skips a version a
+# package already holds, so one release can be finished but never rewritten.
+on:
+  push:
+    branches: [main]
+
+# The workflow token is read-only by default in this repository, so both writes this lane needs are
+# declared here and nowhere else: `contents` to create the release tag and GitHub release,
+# `pull-requests` to open and update the release PR.
+permissions:
+  contents: write
+  pull-requests: write
+
+# A superseded push is a release PR that would be rewritten by the next run anyway; the newest
+# commit is the one that matters. It is not cancelled mid-write, because a tag created halfway is
+# not something the next run repairs.
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: release PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # No checkout: the action reads `release-please-config.json` and
+      # `.release-please-manifest.json` through the GitHub API and writes through it, so nothing in
+      # this lane needs the tree on disk.
+      # A tag created with `github.token` cannot start another workflow, so the tag would exist and
+      # `publish.yml` would never run. A GitHub App installation token raises a real event and
+      # carries no long-lived secret; a fine-grained PAT is still accepted for a repository that
+      # has not installed the App. Either way the tag must be pushed by an identity that can start
+      # workflows, and the tag ruleset must let that identity create it — a repository setting.
+      - name: Mint the release app token
+        id: app-token
+        if: ${{ vars.RELEASE_PLEASE_APP_ID != '' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_PLEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          # An App token otherwise inherits every permission the installation was granted. These
+          # two are the only writes this lane performs, so they are the only ones it can present.
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Run release-please
+        id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          token: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN || github.token }}
+
+      # The silent failure this lane exists to prevent: a tag that recorded a release while no
+      # package ever reached the registry. The rule that refuses deleting or moving a release tag
+      # means the version cannot be reclaimed, so the repair is loud here rather than discovered
+      # at the registry later: bump and release again, or re-run `publish.yml` against the tag.
+      #
+      # The `secrets` context is not allowed in a step `if:`, so the PAT decision is made in the
+      # shell. The secret is the only input; its presence is what suppresses the warning.
+      - name: Say so when the tag cannot start publishing
+        if: ${{ steps.release.outputs.release_created == 'true' && steps.app-token.outputs.token == '' }}
+        env:
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+          RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${RELEASE_PLEASE_TOKEN:-}" ]; then
+            echo "release-please: the PAT created ${TAG_NAME}, so the tag starts the publish workflow"
+            exit 0
+          fi
+          echo "::warning::${TAG_NAME} was tagged by a token that cannot start a workflow, so .github/workflows/publish.yml did not run. Re-run that workflow against ${TAG_NAME}, or release the next patch."

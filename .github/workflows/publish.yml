@@ -1,0 +1,531 @@
+name: publish
+
+# A tag is the release record: `v0.0.1` publishes 0.0.1 of all eight packages and nothing else. The
+# tag comes from merging release-please's release PR (`.github/workflows/release-please.yml`); that
+# lane holds no registry credential and no `id-token`, so it cannot publish.
+on:
+  push:
+    tags: ["v*"]
+  # A tag raised by a token that cannot start a workflow, or a publish that stopped after two of
+  # eight packages, has to be finishable: the tag is immutable, so the version cannot be reclaimed
+  # and publishing it is the only repair. A dispatch still names a version — the input is the tag
+  # itself, and every preflight below runs exactly as it does for a tag push — so this adds a way
+  # to finish a release, never a way to publish something that was not tagged.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, for example v0.0.2"
+        required: true
+        type: string
+
+# The build needs nothing but the repository. `id-token: write` is granted to exactly one job — the
+# one that uploads — because it is both the provenance mint and the trusted-publishing credential.
+permissions:
+  contents: read
+
+# One release at a time, not one per tag. Two tags in flight both publish without an explicit
+# `--tag`, so each sets `dist-tags.latest`; whichever loop finished last would win, and a slower
+# older release would move `latest` back. A constant group serialises them instead. A release is
+# never cancelled mid-publish, so `cancel-in-progress` is false.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: 26.13.1
+
+jobs:
+  verify:
+    # The tagged commit is the one that reaches the registry, so everything that can fail for a
+    # reason unrelated to the upload fails here — before the approval gate, before the upload, and
+    # without ever holding a credential. It packs the eight tarballs the publish job uploads, so the
+    # artefact offered to the registry is the one this job proved.
+    name: verify the tagged commit and build the tarballs
+    # Pinned rather than `-latest`: the image decides the toolchain that builds the tarballs.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # The tag this run publishes, whether it was pushed or named in a dispatch. Everything below
+      # reads this, so the two triggers cannot drift apart.
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tag being published: the pushed ref, or the one a dispatch named.
+          ref: ${{ inputs.tag || github.ref }}
+          # The ancestry preflight asks whether the tag's commit is on `main`, which is a question
+          # about the graph: a shallow clone has no merge base to answer it.
+          fetch-depth: 0
+          # No credential is left in `.git/config`: this job runs repository scripts, and a token
+          # persisted by checkout would be readable by every one of them. The repository is public,
+          # so the unauthenticated fetch below still answers the ancestry question.
+          persist-credentials: false
+      # pnpm reads its pinned version from the `packageManager` field of package.json, so the
+      # release is built by the tool the lockfile was written by.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      # No pnpm cache in the release lane. A cache is shared state written by runs this lane did
+      # not perform, and a poisoned entry would reach the tarballs the registry publishes. setup-node
+      # turns the cache on by itself when the manifest declares `packageManager`, so the disable is
+      # explicit rather than the absence of a `cache:` key. The lane is rare and its install is
+      # reproducible from the lockfile, so it pays for a cold store.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      # Provenance is not generated for a non-public source repository, and the failure is not
+      # uniform: sometimes the upload is refused, sometimes it is accepted unsigned. Both are
+      # unacceptable for a release that claims an attestation, and the repair is a repository
+      # setting rather than a code change, so it is settled before the build and not after it.
+      - name: preflight — the source repository is public, so provenance can be attested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          visibility="$(gh api "repos/${GITHUB_REPOSITORY}" --jq .visibility)"
+          if [ "${visibility}" != "public" ]; then
+            echo "release: the repository is ${visibility}; npm cannot attest provenance for a non-public source" >&2
+            exit 1
+          fi
+          echo "release: repository visibility is public"
+      # Credential and registry state, settled together before the build spends forty minutes on a
+      # release that cannot be uploaded. Two questions, one call per package:
+      #
+      #   * is this version already on the registry? A version is published once and never
+      #     replaced. One that is already there is skipped, so a publish that stopped halfway is
+      #     finished by re-running the same tag instead of by burning a version.
+      #   * can this run publish at all? `NPM_TOKEN` set means the bootstrap: npm trusted
+      #     publishing is configured per existing package, so a name that does not exist yet cannot
+      #     have a trusted publisher, and the first publish of each name is what a token is for.
+      #     `NPM_TOKEN` empty means OIDC: every name exists, so each has (or must be given) a
+      #     trusted publisher naming this workflow, and the CLI mints the id-token itself. The empty
+      #     token is refused only when the registry proves it is needed — a package absent from the
+      #     registry cannot OIDC-publish — so a genuine bootstrap mistake fails here, not at upload.
+      #
+      # Only whether the secret exists is asked for, never its value: this job runs the repository's
+      # install, build and test commands, and the publish job is the only one that needs the
+      # credential. The `npm view` below is an anonymous read and needs none of it for eight public
+      # names.
+      - name: preflight — which packages still need this version, and the credential that can publish them
+        env:
+          NPM_TOKEN_SET: ${{ secrets.NPM_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          absent=""
+          # The names this run must skip, one per line. It travels with the tarballs, so the publish
+          # job skips exactly what this probe found.
+          already="$RUNNER_TEMP/already-published.txt"
+          : > "$already"
+          for name in axiom-runtime axiom-compiler axiom-react axiom-builder axiom-web axiom-native axiom-form-builder axiom; do
+            package="@azx-pbc/$name"
+            if listed="$(npm view "$package" versions --json 2>"$RUNNER_TEMP/registry.err")"; then
+              decision="$(node -e '
+                const [listed, version] = process.argv.slice(1);
+                const versions = JSON.parse(listed);
+                const all = Array.isArray(versions) ? versions : [versions];
+                console.log(all.includes(version) ? "published" : "unpublished");
+              ' "$listed" "$version")"
+              case "$decision" in
+                published)
+                  echo "release: $package@$version is already on the registry; this run will skip it"
+                  printf '%s\n' "$name" >> "$already"
+                  ;;
+                unpublished) ;;
+                *)
+                  echo "release: the registry response for $package could not be read" >&2
+                  exit 1
+                  ;;
+              esac
+            elif grep -q 'E404' "$RUNNER_TEMP/registry.err"; then
+              absent="$absent $package"
+            else
+              echo "release: the registry did not answer for $package:" >&2
+              cat "$RUNNER_TEMP/registry.err" >&2
+              exit 1
+            fi
+          done
+          if [ "${NPM_TOKEN_SET}" = "true" ]; then
+            echo "release: NPM_TOKEN is set — this run publishes with the bootstrap token"
+          elif [ -n "$absent" ]; then
+            echo "release: no NPM_TOKEN, and$absent not on the registry; a name that does not exist cannot have a trusted publisher, so this run needs the bootstrap token" >&2
+            exit 1
+          else
+            echo "release: no NPM_TOKEN — every name exists, so this run publishes over OIDC (trusted publishing)"
+          fi
+          if [ -s "$already" ]; then
+            echo "release: resuming $version for the packages still missing: $(tr '\n' ' ' < "$already")"
+          fi
+      # The registry is the one authority this lane cannot re-run, so the tree is installed from
+      # the lockfile rather than resolved: a publish must ship the versions the commit pinned.
+      - name: install
+        run: pnpm install --frozen-lockfile
+      # Trusted publishing and the attestation both live in the npm CLI that ships with the image,
+      # not in this repository, so the version is asserted rather than assumed. `semver` owns the
+      # comparison: the floor is one expression, and a fourth component or a prerelease is not
+      # silently truncated by a hand-decoded major/minor/patch split. It runs after `install`
+      # because the comparison is a declared dependency, not a bundled one. This inline script is
+      # one of two consumers: `tools/release-preflight.ts` imports the same package for the tag
+      # grammar, which is what makes it visible to knip instead of hidden behind the YAML.
+      - name: preflight — the toolchain supports trusted publishing
+        run: |
+          set -euo pipefail
+          npm_version="$(npm --version)"
+          # shellcheck disable=SC2016 # the template literal is expanded by node, not by the shell
+          node --input-type=module -e '
+            import semver from "semver";
+            const floor = "11.5.1";
+            if (!semver.gte(process.argv[1], floor)) {
+              console.error(`release: npm ${process.argv[1]} predates trusted publishing, which this lane relies on`);
+              process.exit(1);
+            }
+          ' "$npm_version"
+          echo "release: node $(node --version), npm ${npm_version}, pnpm $(pnpm --version)"
+      # An advisory published after the merge is invisible to the lane that gated the merge, and a
+      # dependency is the one part of a tarball this repository does not author. `pnpm audit` reads
+      # the committed lockfile, so this answers for exactly the graph the tarballs were built from.
+      # The floor and the waivers are the audit lane's: `--audit-level=moderate` with the accepted
+      # advisories named in `pnpm-workspace.yaml`. A level here that CI does not use would let a
+      # moderate through the gate and stop it at the tag, or the other way round.
+      - name: audit — no known advisory at publish time
+        run: pnpm audit --audit-level=moderate
+      # The tag is the release record, so it must name a commit that landed on `main`: a tag on a
+      # side branch would publish an unreviewed commit under the version main is about to carry.
+      # `--is-ancestor` answers that from the graph, which is why the checkout above fetched it.
+      - name: preflight — the tag is on main
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          if ! release_commit="$(git rev-parse --verify --quiet "${RELEASE_TAG}^{commit}")"; then
+            echo "release: ${RELEASE_TAG} does not name a commit in this repository" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$release_commit" origin/main; then
+            echo "release: ${RELEASE_TAG} points at ${release_commit}, which is not an ancestor of origin/main" >&2
+            echo "release: a release tag must be pushed from a commit on main; retag main's commit" >&2
+            exit 1
+          fi
+          echo "release: ${RELEASE_TAG} names a commit on main"
+      # All eight packages ship one version, and that version is the tag. A mismatch here would
+      # publish some packages at one version and another at a different version, and the registry
+      # accepts the mistake permanently. The script also refuses a publish order that puts a
+      # workspace dependency after its dependant, a changelog with no heading for the version, and
+      # any uncommitted file.
+      - name: preflight — the tag is the version all eight packages publish
+        run: pnpm exec tsx tools/release-preflight.ts "${RELEASE_TAG}"
+      - name: stylesheets
+        run: pnpm packages:styles
+      - name: typecheck
+        run: pnpm typecheck
+      - name: lint
+        run: pnpm lint
+      # The shipped-bytes budget, measured by `size-limit` from the built `dist` and stylesheets
+      # emitted above. It is the consumer's number (bundled, minified, gzipped), while
+      # `test/packaging/size-budget.test.ts` keeps the module-graph architecture checks.
+      - name: shipped-bytes budget
+        run: pnpm size:check
+      # The licence-policy tests execute Trivy itself and fail closed when the binary is absent,
+      # so the release lane installs the pinned scanner before pnpm test.
+      - name: install Trivy for the licence-policy tests
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: true
+      - name: test
+        run: pnpm test
+      # The scale cliffs (three CPU-time ceilings and one process-memory ceiling) are isolated
+      # from the parallel suite (`vitest.performance.config.ts`: one worker, no coverage
+      # instrumentation) so the reading is about the code. A release candidate is measured here,
+      # before it can be tagged.
+      - name: performance cliffs
+        run: pnpm perf
+      # publint and attw run against the packed tarballs, so a surface that resolves in the
+      # workspace but not in the archive fails here rather than in a consumer's install.
+      - name: package surfaces
+        run: pnpm packages:check
+      # The tarballs are built here and published by another job, so the bytes the registry serves
+      # are the bytes this job proved. Nothing is rebuilt between the two.
+      - name: pack the eight tarballs
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for package in runtime compiler react builder web native form-builder axiom; do
+            mkdir -p "dist/${package}"
+            (cd "packages/${package}" && pnpm pack > /dev/null)
+            mv "packages/${package}"/*.tgz "dist/${package}/"
+          done
+          cp "$RUNNER_TEMP/already-published.txt" dist/already-published.txt
+          find dist -name '*.tgz' | sort
+      # The SBOM records the dependency graph the eight tarballs were built from (the lockfile the
+      # install above resolved), so it is generated here, beside the bytes it describes, and travels
+      # in the same artefact. A CycloneDX document that is empty or silent about a published package
+      # is not an SBOM, so both are refusals rather than a warning: the release would otherwise
+      # attach a file that readers assume answers a question it never answered.
+      - name: SBOM — generate the CycloneDX inventory from the lockfile
+        run: pnpm sbom:gen
+      - name: SBOM — refuse an empty document or one that omits a published package
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+
+          const bom = JSON.parse(readFileSync("dist/sbom.cdx.json", "utf8"));
+          const required = [
+            "@azx-pbc/axiom-runtime",
+            "@azx-pbc/axiom-compiler",
+            "@azx-pbc/axiom-react",
+            "@azx-pbc/axiom-builder",
+            "@azx-pbc/axiom-web",
+            "@azx-pbc/axiom-native",
+            "@azx-pbc/axiom-form-builder",
+            "@azx-pbc/axiom",
+          ];
+
+          // Walk both inventories cdxgen writes: the root dependency list and the workspace
+          // projects nested under `metadata.component`.
+          const seen = new Set();
+          const names = new Set();
+          const stack = [bom.metadata?.component, ...(bom.components ?? [])].filter(Boolean);
+          while (stack.length > 0) {
+            const component = stack.pop();
+            const reference = component["bom-ref"] ?? component.purl ?? component.name;
+            if (seen.has(reference)) continue;
+            seen.add(reference);
+            if (typeof component.name === "string") {
+              names.add(component.group ? `${component.group}/${component.name}` : component.name);
+            }
+            for (const child of component.components ?? []) stack.push(child);
+          }
+
+          if (seen.size === 0) {
+            console.error("release: the generated SBOM has no components");
+            process.exit(1);
+          }
+          const missing = required.filter((name) => !names.has(name));
+          if (missing.length > 0) {
+            console.error(`release: the SBOM omits ${missing.join(", ")}`);
+            process.exit(1);
+          }
+          console.log(`release: the SBOM lists ${seen.size} components, including all eight published packages`);
+          NODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tarballs
+          path: dist
+          # A missing tarball is a broken release, not an empty upload.
+          if-no-files-found: error
+
+  attach-sbom:
+    # The SBOM is attached to the GitHub release the tag created. This is the only job that holds
+    # `contents: write`, and it runs no repository code: it downloads the artefact the build job
+    # proved and hands one file to `gh`. The publish job stays free of repository write access, and
+    # this job stays free of the registry credential.
+    name: attach the SBOM to the release
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tarballs
+          path: dist
+      # `--clobber` makes a re-run finish a release whose attachment step failed, without a second
+      # tag: the SBOM is derived from the same commit, so replacing it is idempotent.
+      - name: upload dist/sbom.cdx.json to the release
+        run: gh release upload "${RELEASE_TAG}" dist/sbom.cdx.json --clobber
+
+  publish:
+    # This is the only job that holds `id-token: write`, so it is the only job that can mint a
+    # publish credential: it downloads the tarballs the build job proved and uploads them. It runs
+    # no repository code, restores no cache, installs nothing and calls no third-party action —
+    # anything that executed here would do so beside a token the registry will exchange.
+    name: publish the built tarballs
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # The human gate before an irreversible upload. Required reviewers are a repository setting —
+    # Settings → Environments → `npm` → "Required reviewers" — not YAML, so the environment
+    # has to exist with them before the first tag: GitHub creates an environment a workflow names
+    # on first use *without* protection rules, and an unprotected environment publishes without the
+    # approval this line exists to require.
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@azx-pbc/axiom-runtime
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tarballs
+          path: dist
+      # `registry-url` is what points the CLI at the public registry rather than at whatever npmrc
+      # the runner image carries. `package-manager-cache: false` because this manifest declares
+      # `packageManager`, which turns setup-node's automatic cache on by default — and a cache
+      # written by other runs has no business in the job that mints the attestation.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+      # One of two authentication paths, decided by the preflight in the build job. With a token,
+      # it is written to the runner's active user-level npmrc (`${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}`),
+      # never into a checkout, and the placeholder is npm's rather than the shell's: npm substitutes
+      # it when it reads the file at publish time, so the literal `${NODE_AUTH_TOKEN}` is the
+      # correct text on disk and useless without the value in the environment of the step that
+      # publishes, which is why that step names the secret too. Without a token, `actions/setup-node`
+      # (with `registry-url`) wrote a temporary npmrc pointed to by `NPM_CONFIG_USERCONFIG`;
+      # removing both `"${NPM_CONFIG_USERCONFIG:-}"` and `"$HOME/.npmrc"` clears any placeholder
+      # file so the publish authenticates over OIDC with no secret and no stale `_authToken` line
+      # to expand.
+      - name: authenticate to the registry
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
+            # shellcheck disable=SC2016
+            printf '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n' > "${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
+            echo "release: authenticated with the bootstrap token"
+          else
+            rm -f "${NPM_CONFIG_USERCONFIG:-}" "$HOME/.npmrc"
+            echo "release: no token written; the publish authenticates over OIDC"
+          fi
+      # Dependency order, one package at a time: compiler and React import the runtime, and the
+      # builder imports both, so a tarball whose dependency is not on the registry yet would install
+      # a range that resolves to nothing. `npm publish` owns the OIDC exchange — it is the CLI that
+      # implements trusted publishing, and `--ignore-scripts` keeps any lifecycle hook from running
+      # beside the token (the stylesheet packages declare `prepack`, and the tarballs are already packed).
+      #
+      # The bootstrap token is scoped to this step alone. `~/.npmrc` carries the placeholder, not
+      # the value, so the publish is authenticated only here, where `NODE_AUTH_TOKEN` holds the
+      # secret for npm to expand; without it npm sends the literal text `${NODE_AUTH_TOKEN}` as the
+      # bearer and the registry refuses the upload. The download, `setup-node` and read-back steps
+      # need no credential, so none of them carries one.
+      #
+      # Each upload is read back against the file this run packed. A version resolving proves a
+      # document landed, not that the bytes did: a truncated attachment, a proxy that rewrote the
+      # archive or a registry that stored something other than what was sent would all leave the
+      # version resolvable. The integrity the registry records is computed from the bytes it holds,
+      # so comparing it with the local digest is the only check that answers "did the bytes I
+      # proved land?".
+      - name: publish in dependency order
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          # The digest a registry publishes as `dist.integrity`: sha512 of the tarball, base64.
+          integrity_of() {
+            # shellcheck disable=SC2016 # the template literal is expanded by node, not by the shell
+            node -e '
+              const { createHash } = require("node:crypto");
+              const { readFileSync } = require("node:fs");
+              const bytes = readFileSync(process.argv[1]);
+              process.stdout.write(`sha512-${createHash("sha512").update(bytes).digest("base64")}`);
+            ' "$1"
+          }
+          for package in runtime compiler react builder web native form-builder axiom; do
+            if [ "${package}" = "axiom" ]; then
+              name="@azx-pbc/axiom"
+              published="axiom"
+            else
+              name="@azx-pbc/axiom-${package}"
+              published="axiom-${package}"
+            fi
+            if grep -qx "${published}" dist/already-published.txt 2>/dev/null; then
+              echo "release: ${published} is already on the registry; skipped"
+              continue
+            fi
+            tarball="$(find "dist/${package}" -name '*.tgz' -print -quit)"
+            if [ -z "${tarball}" ]; then
+              echo "release: no tarball for packages/${package}" >&2
+              exit 1
+            fi
+            local_integrity="$(integrity_of "${tarball}")"
+            echo "release: publish ${tarball} (${local_integrity})"
+            npm publish "${tarball}" --provenance --access public --ignore-scripts
+            # Bounded wait: the registry that answered the publish may not have the packument
+            # caught up yet, so a mismatch is retried before it is called a mismatch.
+            recorded=""
+            matched=""
+            for _attempt in 1 2 3 4 5; do
+              recorded="$(npm view "${name}@${version}" dist.integrity --json 2>/dev/null || true)"
+              if [ -n "${recorded}" ] && node -e '
+                const recorded = JSON.parse(process.argv[1]);
+                if (typeof recorded !== "string") process.exit(1);
+                if (recorded !== process.argv[2]) process.exit(1);
+              ' "$recorded" "$local_integrity"; then
+                matched=yes
+                break
+              fi
+              sleep 10
+            done
+            if [ -z "${matched}" ]; then
+              echo "release: ${name}@${version} is published, but the registry records ${recorded:-no digest} and this run packed ${local_integrity}; the uploaded bytes are not the bytes this run proved" >&2
+              exit 1
+            fi
+            echo "release: ${name}@${version} records the integrity this run packed, ${local_integrity}"
+          done
+      # The registry is the only place the release became true, so it is read back rather than
+      # assumed: eight publishes that exited 0 have not landed until eight manifests resolve at the
+      # tag's version.
+      - name: registry — all eight versions resolve
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          for name in axiom-runtime axiom-compiler axiom-react axiom-builder axiom-web axiom-native axiom-form-builder axiom; do
+            package="@azx-pbc/$name"
+            resolved="$(npm view "$package@$version" version --json 2>/dev/null)" || {
+              echo "release: $package@$version does not resolve after the publish" >&2
+              exit 1
+            }
+            node -e '
+              if (JSON.parse(process.argv[1]) !== process.argv[2]) process.exit(1);
+            ' "$resolved" "$version" || {
+              echo "release: $package resolves as $resolved, not $version" >&2
+              exit 1
+            }
+          done
+          echo "release: $version resolves for all eight packages"
+      # A version resolving proves an upload landed and nothing more: attestation generation can be
+      # skipped — a private source, an inherited `NPM_CONFIG_PROVENANCE`, a client that never
+      # contacts the OIDC endpoint — and the run would still be green. The published document is
+      # the only place that answer exists, so it is read back, with a bounded wait for a registry
+      # that has not caught up with an upload this run just made.
+      - name: registry — every package carries its provenance attestation
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          for name in axiom-runtime axiom-compiler axiom-react axiom-builder axiom-web axiom-native axiom-form-builder axiom; do
+            package="@azx-pbc/$name"
+            attested=""
+            for _attempt in 1 2 3 4 5; do
+              listing="$(npm view "$package@$version" dist.attestations --json 2>/dev/null || true)"
+              if [ -n "$listing" ] && node -e '
+                const listed = JSON.parse(process.argv[1]);
+                const provenance = listed === null ? undefined : listed.provenance;
+                if (provenance === undefined || provenance === null) process.exit(1);
+                if (typeof provenance.predicateType !== "string") process.exit(1);
+                if (!provenance.predicateType.includes("slsa")) process.exit(1);
+              ' "$listing" 2>/dev/null; then
+                attested=yes
+                break
+              fi
+              sleep 10
+            done
+            if [ -z "$attested" ]; then
+              echo "release: $package@$version resolves but carries no SLSA provenance; the upload was accepted unsigned" >&2
+              exit 1
+            fi
+            echo "release: $package@$version carries provenance"
+          done
+          echo "release: $version is attested for all eight packages"

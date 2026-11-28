@@ -1,0 +1,86 @@
+{
+  "tables": [
+    {
+      "tableId": "t_measure_cost",
+      "tableVersion": 1,
+      "binding": "behavior",
+      "kind": "lookup",
+      "columns": [
+        {
+          "columnId": "code",
+          "primitive": "string",
+          "role": "key"
+        },
+        {
+          "columnId": "unit",
+          "primitive": "string",
+          "role": "output"
+        },
+        {
+          "columnId": "unit_cost",
+          "primitive": "money",
+          "role": "output"
+        }
+      ],
+      "rows": [
+        {
+          "rowId": "row_attic_insulation",
+          "key": [
+            "attic_insulation"
+          ],
+          "output": {
+            "unit": "sqm",
+            "unit_cost": {
+              "minor": "1250",
+              "currency": "USD",
+              "scale": 2
+            }
+          }
+        },
+        {
+          "rowId": "row_air_sealing",
+          "key": [
+            "air_sealing"
+          ],
+          "output": {
+            "unit": "lm",
+            "unit_cost": {
+              "minor": "800",
+              "currency": "USD",
+              "scale": 2
+            }
+          }
+        },
+        {
+          "rowId": "row_heating",
+          "key": [
+            "heating"
+          ],
+          "output": {
+            "unit": "each",
+            "unit_cost": {
+              "minor": "35000",
+              "currency": "USD",
+              "scale": 2
+            }
+          }
+        },
+        {
+          "rowId": "row_lighting",
+          "key": [
+            "lighting"
+          ],
+          "output": {
+            "unit": "each",
+            "unit_cost": {
+              "minor": "4500",
+              "currency": "USD",
+              "scale": 2
+            }
+          }
+        }
+      ],
+      "hitPolicy": "UNIQUE"
+    }
+  ]
+}

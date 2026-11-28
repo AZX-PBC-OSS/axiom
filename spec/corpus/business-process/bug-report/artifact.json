@@ -1,0 +1,1380 @@
+{
+  "schemaId": "s_bug_report",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_title",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.title"
+    },
+    {
+      "fieldId": "f_severity",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.severity",
+      "options": [
+        {
+          "code": "blocker",
+          "labelKey": "option.severity.blocker"
+        },
+        {
+          "code": "critical",
+          "labelKey": "option.severity.critical"
+        },
+        {
+          "code": "major",
+          "labelKey": "option.severity.major"
+        },
+        {
+          "code": "minor",
+          "labelKey": "option.severity.minor"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_environment",
+      "primitive": "array",
+      "control": "multiselect",
+      "labelKey": "field.environment",
+      "options": [
+        {
+          "code": "web",
+          "labelKey": "option.environment.web"
+        },
+        {
+          "code": "ios",
+          "labelKey": "option.environment.ios"
+        },
+        {
+          "code": "android",
+          "labelKey": "option.environment.android"
+        },
+        {
+          "code": "server",
+          "labelKey": "option.environment.server"
+        }
+      ],
+      "items": {
+        "primitive": "string"
+      },
+      "minItems": 1
+    },
+    {
+      "fieldId": "f_version",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.version"
+    },
+    {
+      "fieldId": "f_steps",
+      "primitive": "array",
+      "labelKey": "field.steps",
+      "fields": [
+        {
+          "fieldId": "f_step_ref",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.step_ref"
+        },
+        {
+          "fieldId": "f_action",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.action"
+        },
+        {
+          "fieldId": "f_expected",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.expected"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_step_ref"
+      },
+      "minItems": 1,
+      "maxItems": 10
+    },
+    {
+      "fieldId": "f_actual",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.actual"
+    },
+    {
+      "fieldId": "f_attachment",
+      "primitive": "media_ref",
+      "control": "media_capture",
+      "labelKey": "field.attachment",
+      "descriptionKey": "field.attachment.help",
+      "accept": [
+        "image/*",
+        "video/*"
+      ],
+      "maxBytes": 10000000
+    },
+    {
+      "fieldId": "f_reporter_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "field.reporter_email"
+    },
+    {
+      "fieldId": "f_affected_users",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.affected_users",
+      "minimum": 0
+    },
+    {
+      "fieldId": "f_reproduce_rate",
+      "primitive": "integer",
+      "control": "percentage",
+      "labelKey": "field.reproduce_rate",
+      "minimum": 0,
+      "maximum": 100
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_report",
+          "titleKey": "layout.step.report",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "section",
+              "titleKey": "layout.report",
+              "columns": 2,
+              "children": [
+                {
+                  "kind": "field",
+                  "fieldId": "f_title",
+                  "colSpan": 2
+                },
+                {
+                  "kind": "field",
+                  "fieldId": "f_severity",
+                  "colSpan": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_environment",
+          "titleKey": "layout.step.environment",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "section",
+              "titleKey": "layout.environment",
+              "columns": 2,
+              "children": [
+                {
+                  "kind": "field",
+                  "fieldId": "f_environment",
+                  "colSpan": 1
+                },
+                {
+                  "kind": "field",
+                  "fieldId": "f_version",
+                  "colSpan": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_reproduction",
+          "titleKey": "layout.step.reproduction",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "section",
+              "titleKey": "layout.reproduction",
+              "columns": 2,
+              "children": [
+                {
+                  "kind": "field",
+                  "fieldId": "f_steps",
+                  "colSpan": 2
+                },
+                {
+                  "kind": "field",
+                  "fieldId": "f_actual",
+                  "colSpan": 2
+                },
+                {
+                  "kind": "field",
+                  "fieldId": "f_attachment",
+                  "colSpan": 2
+                },
+                {
+                  "kind": "field",
+                  "fieldId": "f_reporter_email",
+                  "colSpan": 1
+                },
+                {
+                  "kind": "field",
+                  "fieldId": "f_affected_users",
+                  "colSpan": 1
+                },
+                {
+                  "kind": "field",
+                  "fieldId": "f_reproduce_rate",
+                  "colSpan": 1
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_version_shape",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_version"
+              }
+            ]
+          },
+          {
+            "kind": "call",
+            "op": "ascii_match",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_version"
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_version",
+      "messageKey": "validate.version_shape"
+    },
+    {
+      "ruleId": "r_reporter_email_shape",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_reporter_email"
+              }
+            ]
+          },
+          {
+            "kind": "call",
+            "op": "is_email",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_reporter_email"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_reporter_email",
+      "messageKey": "validate.reporter_email_shape"
+    },
+    {
+      "ruleId": "r_blocker_impact",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "!=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_severity"
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "blocker"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "len",
+                "args": [
+                  {
+                    "kind": "coalesce",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_actual"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": ""
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 40
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "validate.blocker_impact",
+      "suggests": [
+        {
+          "labelKey": "suggest.severity_major",
+          "operations": [
+            {
+              "kind": "value",
+              "ref": {
+                "fieldId": "f_severity"
+              },
+              "value": {
+                "kind": "literal",
+                "domain": "string",
+                "value": "major"
+              }
+            }
+          ]
+        },
+        {
+          "labelKey": "suggest.actual_impact",
+          "operations": [
+            {
+              "kind": "value",
+              "ref": {
+                "fieldId": "f_actual"
+              },
+              "value": {
+                "kind": "call",
+                "op": "concat",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_actual"
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": " It stops every signed-in user on the affected platform from finishing checkout."
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ruleId": "r_f_title_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_title",
+      "messageKey": "validate.title_required"
+    },
+    {
+      "ruleId": "r_f_title_min_length",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "absent",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_title"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_title"
+              },
+              {
+                "kind": "literal",
+                "domain": "null",
+                "value": null
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "len",
+                "args": [
+                  {
+                    "kind": "coalesce",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_title"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": ""
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 10
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_title",
+      "messageKey": "validate.title_min_length"
+    },
+    {
+      "ruleId": "r_f_severity_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_severity",
+      "messageKey": "validate.severity_required"
+    },
+    {
+      "ruleId": "r_f_environment_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_environment",
+      "messageKey": "validate.environment_required"
+    },
+    {
+      "ruleId": "r_f_version_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_version",
+      "messageKey": "validate.version_required"
+    },
+    {
+      "ruleId": "r_f_steps_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_steps",
+      "messageKey": "validate.steps_required"
+    },
+    {
+      "ruleId": "r_f_action_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_steps",
+      "targetFieldId": "f_action",
+      "messageKey": "validate.action_required"
+    },
+    {
+      "ruleId": "r_f_expected_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_steps",
+      "targetFieldId": "f_expected",
+      "messageKey": "validate.expected_required"
+    },
+    {
+      "ruleId": "r_f_actual_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_actual",
+      "messageKey": "validate.actual_required"
+    },
+    {
+      "ruleId": "r_f_actual_min_length",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "absent",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_actual"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_actual"
+              },
+              {
+                "kind": "literal",
+                "domain": "null",
+                "value": null
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "len",
+                "args": [
+                  {
+                    "kind": "coalesce",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_actual"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": ""
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 20
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_actual",
+      "messageKey": "validate.actual_min_length"
+    },
+    {
+      "ruleId": "r_f_reporter_email_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_reporter_email",
+      "messageKey": "validate.reporter_email_required"
+    },
+    {
+      "ruleId": "r_f_affected_users_minimum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_affected_users"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_affected_users"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_affected_users",
+      "messageKey": "validate.affected_users_minimum"
+    },
+    {
+      "ruleId": "r_f_reproduce_rate_minimum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_reproduce_rate"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_reproduce_rate"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_reproduce_rate",
+      "messageKey": "validate.reproduce_rate_minimum"
+    },
+    {
+      "ruleId": "r_f_reproduce_rate_maximum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_reproduce_rate"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_reproduce_rate"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 100
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_reproduce_rate",
+      "messageKey": "validate.reproduce_rate_maximum"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Report a bug",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Report a bug"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.step.report": {
+      "en": {
+        "source": "Report",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Report"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.step.environment": {
+      "en": {
+        "source": "Where",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Where"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.step.reproduction": {
+      "en": {
+        "source": "Reproduction",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reproduction"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.report": {
+      "en": {
+        "source": "The report",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The report"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.environment": {
+      "en": {
+        "source": "Where it happens",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Where it happens"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.reproduction": {
+      "en": {
+        "source": "Reproduction",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reproduction"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.title": {
+      "en": {
+        "source": "Summary",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Summary"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.severity": {
+      "en": {
+        "source": "Severity",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Severity"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.environment": {
+      "en": {
+        "source": "Platforms affected",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Platforms affected"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.version": {
+      "en": {
+        "source": "Version",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Version"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.steps": {
+      "en": {
+        "source": "Steps to reproduce",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Steps to reproduce"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.step_ref": {
+      "en": {
+        "source": "Step",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Step"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.action": {
+      "en": {
+        "source": "Action",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Action"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.expected": {
+      "en": {
+        "source": "Expected result",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Expected result"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.actual": {
+      "en": {
+        "source": "Actual result",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Actual result"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.attachment": {
+      "en": {
+        "source": "Screenshot or recording",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Screenshot or recording"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.attachment.help": {
+      "en": {
+        "source": "An image or a short recording that shows the problem.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "An image or a short recording that shows the problem."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.reporter_email": {
+      "en": {
+        "source": "Your email",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your email"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.affected_users": {
+      "en": {
+        "source": "Affected users",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Affected users"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.reproduce_rate": {
+      "en": {
+        "source": "Reproduction rate",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reproduction rate"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.severity.blocker": {
+      "en": {
+        "source": "Blocker",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Blocker"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.severity.critical": {
+      "en": {
+        "source": "Critical",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Critical"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.severity.major": {
+      "en": {
+        "source": "Major",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Major"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.severity.minor": {
+      "en": {
+        "source": "Minor",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Minor"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.environment.web": {
+      "en": {
+        "source": "Web",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Web"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.environment.ios": {
+      "en": {
+        "source": "iOS",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "iOS"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.environment.android": {
+      "en": {
+        "source": "Android",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Android"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.environment.server": {
+      "en": {
+        "source": "Server",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Server"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.title_required": {
+      "en": {
+        "source": "A summary is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A summary is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.title_min_length": {
+      "en": {
+        "source": "Give the summary at least 10 characters.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Give the summary at least 10 characters."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.severity_required": {
+      "en": {
+        "source": "Choose a severity.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose a severity."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.environment_required": {
+      "en": {
+        "source": "Choose at least one platform.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose at least one platform."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.version_required": {
+      "en": {
+        "source": "A version is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A version is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.steps_required": {
+      "en": {
+        "source": "Describe at least one step.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Describe at least one step."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.action_required": {
+      "en": {
+        "source": "Every step needs an action.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every step needs an action."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.expected_required": {
+      "en": {
+        "source": "Every step needs an expected result.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every step needs an expected result."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.actual_required": {
+      "en": {
+        "source": "Describe what actually happened.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Describe what actually happened."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.actual_min_length": {
+      "en": {
+        "source": "Describe the actual result in at least 20 characters.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Describe the actual result in at least 20 characters."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.reporter_email_required": {
+      "en": {
+        "source": "Your email is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your email is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.affected_users_minimum": {
+      "en": {
+        "source": "Affected users cannot be negative.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Affected users cannot be negative."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.reproduce_rate_minimum": {
+      "en": {
+        "source": "The reproduction rate cannot be below 0 percent.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The reproduction rate cannot be below 0 percent."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.reproduce_rate_maximum": {
+      "en": {
+        "source": "The reproduction rate cannot be above 100 percent.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The reproduction rate cannot be above 100 percent."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.version_shape": {
+      "en": {
+        "source": "Use a version like 3.4.1.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Use a version like 3.4.1."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.reporter_email_shape": {
+      "en": {
+        "source": "Enter an email address like name@example.com.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Enter an email address like name@example.com."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.blocker_impact": {
+      "en": {
+        "source": "A blocker must state who is affected and what they cannot do.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A blocker must state who is affected and what they cannot do."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "suggest.severity_major": {
+      "en": {
+        "source": "Lower the severity to major",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Lower the severity to major"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "suggest.actual_impact": {
+      "en": {
+        "source": "Add the user impact to the actual result",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Add the user impact to the actual result"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "schemaId": "expr_gate_inactive",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_count",
+      "primitive": "integer",
+      "control": "integer"
+    },
+    {
+      "fieldId": "f_waived",
+      "primitive": "boolean",
+      "control": "switch"
+    }
+  ],
+  "primaryGateId": "r_gate",
+  "rules": [
+    {
+      "ruleId": "r_gate",
+      "kind": "gate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.gate",
+      "expr": "f_count > 0",
+      "gate": {
+        "hard": true,
+        "activeWhen": "not f_waived",
+        "items": [
+          {
+            "itemId": "i_ten",
+            "messageKey": "m.item",
+            "expr": "f_count > 10"
+          }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "m.gate": {
+      "en": "Message for m.gate."
+    },
+    "m.item": {
+      "en": "Message for m.item."
+    }
+  }
+}

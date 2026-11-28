@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.index_of.found",
+  "description": "index_of answers the code-point index of the first occurrence",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "banana"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_index_of_found",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "04caf870f180f35ea2498d025bea7b6a29f632874a16714992ef25bcdf8e05d8",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "d3948ed489c435aa677be86bfb6efe86cd3f3f6c9ba47246a458ca2bf15af2e5",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "96f844043189af00345b46d7437ddc819d548cad1da1d7a8c99c4d2f0700a054"
+  }
+}

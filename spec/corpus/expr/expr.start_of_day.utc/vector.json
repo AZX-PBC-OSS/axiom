@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.start_of_day.utc",
+  "description": "start_of_day truncates an instant to UTC midnight",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_at": "2026-03-01T13:45:12.345Z"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_start_of_day_utc",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "f293189b8557861a064f675d8dd187be84d27fed8149a32d7359df18a585a145",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_at",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "977025f31dcf94123cbaef6c649dfaa867ffb7babc58b6fb4f2f580c65b2c198",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_at"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "0b38a8d6c7e952e54b19c125fabeb26e4a25f2d8ed98017e619d9742cf793d5e"
+  }
+}

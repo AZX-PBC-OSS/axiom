@@ -1,0 +1,57 @@
+{
+  "vectorId": "expr.gate.section-fold-block",
+  "description": "rule_ok_in folds a section whose rule fails, so the gate blocks",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": "x"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_section_fold_block",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "c161f53b699d93dc5bb1c99528811af3bc4aa1cf396fad1e9cb674f98538e50d",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [],
+    "rules": [
+      {
+        "ruleId": "r_a",
+        "ruleHash": "2abab1b6d96ff5017617a24eff120c25f26ba827fd5324893357cb0d4ff4cecc",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.a"
+      },
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "8e7889bccf2f4d34b5dbb4ed49ebbbf93421aab5d45f8ab421fb7079e2d75892",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.gate"
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "g_review",
+            "status": "FAIL",
+            "messageKey": "m.item"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "58c0a1430b9836a7d80b87f16ef400f8336671a7b288917c2b5296d48f7b8d67"
+  }
+}

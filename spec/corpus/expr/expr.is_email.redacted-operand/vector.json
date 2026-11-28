@@ -1,0 +1,50 @@
+{
+  "vectorId": "expr.is_email.redacted-operand",
+  "description": "is_email propagates a redacted operand as DEFERRED",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "user@example.com"
+    },
+    "redacted": [
+      {
+        "fieldId": "f_text"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_is_email_redacted_operand",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "7dcd3f58aa3b4063c329b458603cb676a82b4d2230425e8e39dd103fe67100c1",
+    "status": "DEFERRED",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "a28a8021fb3b0afc0783aa7d546f0fb48a0088f0c02ca3bbda4beeaad9a2beaf",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "DEFERRED",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "d3f3d54906c1d34a51aac350b04277b2f6dbd80da11c76e5f2fbe8efda8d6edf"
+  }
+}

@@ -1,0 +1,532 @@
+/**
+ * A signature pad with three keyboard-reachable ways to sign.
+ *
+ * A pointer-drawn canvas alone is not accessible: a keyboard or screen-reader user cannot make a
+ * stroke, and a canvas exposed as an interactive control would tell them to do something they
+ * cannot do. The pad therefore offers the drawn path *and* two alternatives that produce the same
+ * PNG — type a name rendered into the canvas, or upload an image of a signature. The canvas is
+ * hidden from assistive technology and a live status states whether anything has been drawn.
+ *
+ * `signature_pad` owns the pointer maths, velocity smoothing and high-DPI redrawing. Undo is the
+ * library's own data model through `toData`/`fromData`, and the minimum-stroke threshold is this
+ * component's: a tap is not a signature, and the reader is told so in a sentence.
+ */
+import SignaturePad from 'signature_pad';
+import type { PointGroup } from 'signature_pad';
+import type { WireRecord } from '@azx-pbc/axiom-runtime';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ChangeEvent, PointerEvent as ReactPointerEvent, ReactElement } from 'react';
+import { useLocale } from '../host.js';
+import { captureMessages } from './copy.js';
+import type { CaptureMessages } from './copy.js';
+
+/** The drawing modes, one radio group. */
+export type SignatureMode = 'draw' | 'type' | 'upload';
+
+/** The props a signature panel paints from. */
+export interface SignatureCaptureProps {
+  /** The field's label: the group's accessible name. */
+  readonly name: string;
+  /** A sentence describing what is being signed; it is the group's description. */
+  readonly description?: string;
+  /** The canvas width in CSS pixels. */
+  readonly width?: number;
+  /** The canvas height in CSS pixels. */
+  readonly height?: number;
+  /** The shortest drawn path, in CSS pixels, that counts as a signature. */
+  readonly minimumStrokePixels?: number;
+  readonly required?: boolean;
+  /** A host or declaration refusal to paint beside the pad. */
+  readonly error?: string;
+  readonly disabled?: boolean;
+  readonly messages?: Partial<CaptureMessages>;
+  /** Writes the PNG and answers the closed `media_ref`; storage is never the panel's. */
+  readonly store: (image: Blob) => Promise<WireRecord | undefined>;
+  /** Called after the host stored the image, with the reference it wrote. */
+  readonly onCaptured?: (reference: WireRecord) => void;
+  readonly onCancel?: () => void;
+}
+
+type ContentKind = 'empty' | 'draw' | 'type' | 'upload';
+
+/** A refusal: a whole catalogue sentence, and the host's reason kept out of it. */
+interface Refusal {
+  readonly sentence: string;
+  readonly detail?: string;
+}
+
+/** A PNG of the canvas, or `undefined` when the platform cannot encode one. */
+function canvasBlob(canvas: HTMLCanvasElement): Promise<Blob | undefined> {
+  return new Promise((resolve) => {
+    if (typeof canvas.toBlob !== 'function') {
+      resolve(undefined);
+      return;
+    }
+    canvas.toBlob((blob) => resolve(blob ?? undefined), 'image/png');
+  });
+}
+
+/** The accent colour the theme declares, with a neutral ink when no stylesheet is present. */
+function accentColour(canvas: HTMLCanvasElement): string {
+  const declared = getComputedStyle(canvas).getPropertyValue('--ax-accent').trim();
+  return declared === '' ? '#111113' : declared;
+}
+
+/** The host's stated reason for an error-shaped value, when it carried one. */
+function detailOf(error: unknown): string | undefined {
+  if (error instanceof Error && error.message !== '') return error.message;
+  return undefined;
+}
+
+/** One signature pad. */
+export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
+  const {
+    name,
+    description,
+    width = 480,
+    height = 180,
+    minimumStrokePixels = 12,
+    required = false,
+    error,
+    disabled = false,
+    messages: overrides,
+    store,
+    onCaptured,
+    onCancel,
+  } = props;
+  const locale = useLocale();
+  const messages = captureMessages(locale, overrides);
+  const baseId = useId();
+  const descriptionId = `${baseId}-description`;
+  const modeId = `${baseId}-mode`;
+  const typedId = `${baseId}-typed`;
+  const uploadId = `${baseId}-upload`;
+  const statusId = `${baseId}-status`;
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const padRef = useRef<SignaturePad | null>(null);
+  const inkRef = useRef<string>('#111113');
+  const lastPointRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  const distanceRef = useRef<number>(0);
+  const mountedRef = useRef(true);
+  const uploadUrlRef = useRef<string | undefined>(undefined);
+
+  const [mode, setMode] = useState<SignatureMode>('draw');
+  const [typedName, setTypedName] = useState('');
+  const [content, setContent] = useState<ContentKind>('empty');
+  const [refusal, setRefusal] = useState<Refusal | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
+  const [captured, setCaptured] = useState<WireRecord | undefined>(undefined);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (uploadUrlRef.current !== undefined) {
+        URL.revokeObjectURL(uploadUrlRef.current);
+        uploadUrlRef.current = undefined;
+      }
+    };
+  }, []);
+
+  // One canvas, one pad. The backing store is scaled by the device ratio while the context is
+  // scaled back to CSS pixels, so a stroke is smooth at any zoom and the PNG is not a blurry
+  // half-size copy of the box.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (canvas === null) return;
+    const ratio = Math.max(window.devicePixelRatio || 1, 1);
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    canvas.style.width = `${String(width)}px`;
+    canvas.style.height = `${String(height)}px`;
+    const context = canvas.getContext('2d');
+    if (context === null) return;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    inkRef.current = accentColour(canvas);
+    const pad = new SignaturePad(canvas, {
+      backgroundColor: '#ffffff',
+      penColor: inkRef.current,
+      minWidth: 0.6,
+      maxWidth: 2.4,
+      throttle: 8,
+      minDistance: 3,
+    });
+    padRef.current = pad;
+    distanceRef.current = 0;
+    return () => {
+      pad.off();
+      padRef.current = null;
+    };
+  }, [width, height]);
+
+  // A typed name is rendered into the same canvas, so it becomes the same PNG rather than a
+  // second kind of value. The effect runs after the pad exists, and only in the typed mode.
+  useEffect(() => {
+    if (mode !== 'type') return;
+    const pad = padRef.current;
+    const canvas = canvasRef.current;
+    if (pad === null || canvas === null) return;
+    pad.clear();
+    const trimmed = typedName.trim();
+    if (trimmed === '') {
+      distanceRef.current = 0;
+      return;
+    }
+    const context = canvas.getContext('2d');
+    if (context === null) return;
+    const size = Math.max(20, Math.min(height * 0.36, 64));
+    context.fillStyle = inkRef.current;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.font = `italic ${String(Math.round(size))}px "Segoe Script", "Bradley Hand", cursive`;
+    context.fillText(trimmed, width / 2, height / 2, width - 32);
+    distanceRef.current = minimumStrokePixels;
+  }, [mode, typedName, width, height, minimumStrokePixels]);
+
+  // Typed content is derived from the field rather than stored again: the effect above only
+  // paints it, and a keystroke is the state that changed.
+  const effectiveContent: ContentKind =
+    mode === 'type' ? (typedName.trim() === '' ? 'empty' : 'type') : content;
+
+  const clearAll = (): void => {
+    if (uploadUrlRef.current !== undefined) {
+      URL.revokeObjectURL(uploadUrlRef.current);
+      uploadUrlRef.current = undefined;
+    }
+    padRef.current?.clear();
+    distanceRef.current = 0;
+    lastPointRef.current = null;
+    setTypedName('');
+    setContent('empty');
+    setRefusal(undefined);
+    // A cleared pad is ready for another signature, even after the host stored the last one.
+    setCaptured(undefined);
+  };
+
+  const chooseMode = (next: SignatureMode): void => {
+    if (next === mode) return;
+    clearAll();
+    setMode(next);
+  };
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+    if (mode !== 'draw' || disabled) return;
+    lastPointRef.current = { x: event.clientX, y: event.clientY };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // A synthetic pointer in a review story has no active pointer to capture; the stroke
+      // still draws because the move listener is on the window.
+    }
+  };
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+    if (mode !== 'draw') return;
+    const last = lastPointRef.current;
+    if (last === null) return;
+    distanceRef.current += Math.hypot(event.clientX - last.x, event.clientY - last.y);
+    lastPointRef.current = { x: event.clientX, y: event.clientY };
+  };
+
+  const onPointerEnd = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+    if (mode !== 'draw') return;
+    lastPointRef.current = null;
+    if (
+      typeof event.currentTarget.hasPointerCapture === 'function' &&
+      event.currentTarget.hasPointerCapture(event.pointerId)
+    ) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    const pad = padRef.current;
+    if (pad !== null && !pad.isEmpty()) setContent('draw');
+  };
+
+  const undo = (): void => {
+    const pad = padRef.current;
+    if (pad === null) return;
+    if (mode === 'draw') {
+      const data: PointGroup[] = pad.toData();
+      data.pop();
+      pad.clear();
+      if (data.length > 0) pad.fromData(data);
+      // The threshold is a path length, which the pad's data does not keep; a surviving stroke
+      // is enough to allow the signature, and an empty pad falls back to the typed guidance.
+      distanceRef.current = data.length > 0 ? minimumStrokePixels : 0;
+      setContent(data.length > 0 ? 'draw' : 'empty');
+      return;
+    }
+    clearAll();
+  };
+
+  const chooseImage = (event: ChangeEvent<HTMLInputElement>): void => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    if (file === undefined) return;
+    if (!file.type.startsWith('image/')) {
+      setRefusal({ sentence: messages.signatureNotAnImage(file.name) });
+      return;
+    }
+    const pad = padRef.current;
+    const canvas = canvasRef.current;
+    if (pad === null || canvas === null) {
+      setRefusal({ sentence: messages.signatureCanvasUnavailable });
+      return;
+    }
+    const context = canvas.getContext('2d');
+    if (context === null) {
+      setRefusal({ sentence: messages.signatureCanvasUnavailable });
+      return;
+    }
+    if (uploadUrlRef.current !== undefined) {
+      URL.revokeObjectURL(uploadUrlRef.current);
+      uploadUrlRef.current = undefined;
+    }
+    const url = URL.createObjectURL(file);
+    uploadUrlRef.current = url;
+    const image = new Image();
+    image.onload = () => {
+      URL.revokeObjectURL(url);
+      if (!mountedRef.current || uploadUrlRef.current !== url) return;
+      uploadUrlRef.current = undefined;
+      pad.clear();
+      const inset = 12;
+      const scale = Math.min(
+        (width - inset * 2) / Math.max(1, image.naturalWidth),
+        (height - inset * 2) / Math.max(1, image.naturalHeight),
+      );
+      const drawWidth = Math.max(1, image.naturalWidth * scale);
+      const drawHeight = Math.max(1, image.naturalHeight * scale);
+      context.drawImage(
+        image,
+        (width - drawWidth) / 2,
+        (height - drawHeight) / 2,
+        drawWidth,
+        drawHeight,
+      );
+      distanceRef.current = minimumStrokePixels;
+      setContent('upload');
+      setRefusal(undefined);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      if (!mountedRef.current || uploadUrlRef.current !== url) return;
+      uploadUrlRef.current = undefined;
+      setRefusal({ sentence: messages.signatureUploadRefused() });
+    };
+    image.src = url;
+  };
+
+  const confirm = async (): Promise<void> => {
+    setRefusal(undefined);
+    if (captured !== undefined) return;
+    if (mode === 'draw') {
+      const pad = padRef.current;
+      if (pad === null || pad.isEmpty() || distanceRef.current < minimumStrokePixels) {
+        setRefusal({ sentence: messages.signatureStrokeTooShort });
+        return;
+      }
+    } else if (mode === 'type') {
+      if (typedName.trim() === '') {
+        setRefusal({ sentence: messages.signatureTypedRequired });
+        return;
+      }
+    } else if (effectiveContent !== 'upload') {
+      setRefusal({ sentence: messages.signatureImageRequired });
+      return;
+    }
+    const canvas = canvasRef.current;
+    if (canvas === null) {
+      setRefusal({ sentence: messages.signatureCanvasUnavailable });
+      return;
+    }
+    const blob = await canvasBlob(canvas);
+    if (!mountedRef.current) return;
+    if (blob === undefined) {
+      setRefusal({ sentence: messages.signatureCanvasUnavailable });
+      return;
+    }
+    setSaving(true);
+    try {
+      const reference = await store(blob);
+      if (!mountedRef.current) return;
+      if (reference === undefined) {
+        setRefusal({ sentence: messages.signatureStoreFailed() });
+        return;
+      }
+      setCaptured(reference);
+      onCaptured?.(reference);
+    } catch (caught) {
+      if (!mountedRef.current) return;
+      const detail = detailOf(caught);
+      setRefusal({
+        sentence: messages.signatureStoreFailed(),
+        ...(detail === undefined ? {} : { detail }),
+      });
+    } finally {
+      if (mountedRef.current) setSaving(false);
+    }
+  };
+
+  const status =
+    captured !== undefined
+      ? messages.signatureStored
+      : effectiveContent === 'empty'
+        ? messages.signatureEmpty
+        : messages.signatureDrawn;
+
+  return (
+    <fieldset
+      className="ax-signature"
+      disabled={disabled}
+      aria-describedby={`${descriptionId} ${statusId}`}
+      data-signature-mode={mode}
+    >
+      <legend className="ax-signature__legend">
+        {name}
+        {required ? (
+          <>
+            {' '}
+            <span className="ax-capture__required">{messages.requiredMarker}</span>
+          </>
+        ) : null}
+      </legend>
+      <p className="ax-hint" id={descriptionId}>
+        {description ?? messages.signatureDrawHelp}
+      </p>
+      {error === undefined ? null : (
+        <p className="ax-error" role="alert">
+          {error}
+        </p>
+      )}
+      {required ? <p className="ax-hint">{messages.signatureRequired}</p> : null}
+
+      <fieldset className="ax-signature__modes">
+        <legend className="ax-label">{messages.signatureModeLegend}</legend>
+        <label className="ax-choice" htmlFor={`${modeId}-draw`}>
+          <input
+            id={`${modeId}-draw`}
+            type="radio"
+            name={modeId}
+            value="draw"
+            checked={mode === 'draw'}
+            onChange={() => chooseMode('draw')}
+          />
+          <span>{messages.signatureModeDraw}</span>
+        </label>
+        <label className="ax-choice" htmlFor={`${modeId}-type`}>
+          <input
+            id={`${modeId}-type`}
+            type="radio"
+            name={modeId}
+            value="type"
+            checked={mode === 'type'}
+            onChange={() => chooseMode('type')}
+          />
+          <span>{messages.signatureModeType}</span>
+        </label>
+        <label className="ax-choice" htmlFor={`${modeId}-upload`}>
+          <input
+            id={`${modeId}-upload`}
+            type="radio"
+            name={modeId}
+            value="upload"
+            checked={mode === 'upload'}
+            onChange={() => chooseMode('upload')}
+          />
+          <span>{messages.signatureModeUpload}</span>
+        </label>
+      </fieldset>
+
+      <canvas
+        ref={canvasRef}
+        className="ax-signature__pad"
+        aria-hidden="true"
+        data-signature-canvas=""
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+        style={{
+          inlineSize: `${String(width)}px`,
+          blockSize: `${String(height)}px`,
+          pointerEvents: mode === 'draw' ? 'auto' : 'none',
+          touchAction: 'none',
+        }}
+      />
+
+      {mode === 'type' ? (
+        <div className="ax-signature__field">
+          <label className="ax-label" htmlFor={typedId}>
+            {messages.signatureTypedLabel}
+          </label>
+          <input
+            id={typedId}
+            className="ax-control ax-signature__typed"
+            type="text"
+            autoComplete="name"
+            value={typedName}
+            placeholder={messages.signatureTypedPlaceholder}
+            onChange={(event) => setTypedName(event.target.value)}
+          />
+        </div>
+      ) : null}
+
+      {mode === 'upload' ? (
+        <div className="ax-signature__field">
+          <label className="ax-label" htmlFor={uploadId}>
+            {messages.signatureUploadLabel}
+          </label>
+          <input
+            id={uploadId}
+            className="ax-control ax-signature__upload"
+            type="file"
+            accept="image/*"
+            onChange={chooseImage}
+          />
+        </div>
+      ) : null}
+
+      <p className="ax-hint" role="status" id={statusId}>
+        {status}
+      </p>
+      {refusal === undefined ? null : (
+        <div className="ax-error" role="alert">
+          <p>{refusal.sentence}</p>
+          {refusal.detail === undefined ? null : <p className="ax-hint">{refusal.detail}</p>}
+        </div>
+      )}
+
+      <div className="ax-actions ax-signature__actions">
+        <button
+          type="button"
+          className="ax-button ax-button--secondary"
+          onClick={undo}
+          disabled={effectiveContent === 'empty' || saving}
+        >
+          {messages.signatureUndo}
+        </button>
+        <button
+          type="button"
+          className="ax-button ax-button--secondary"
+          onClick={clearAll}
+          disabled={effectiveContent === 'empty' || saving}
+        >
+          {messages.signatureClear}
+        </button>
+        <button
+          type="button"
+          className="ax-button ax-button--secondary"
+          onClick={() => void confirm()}
+          disabled={saving || captured !== undefined}
+        >
+          {saving ? messages.signatureSaving : messages.signatureUse}
+        </button>
+        <button type="button" className="ax-button ax-button--secondary" onClick={onCancel}>
+          {messages.cancel}
+        </button>
+      </div>
+    </fieldset>
+  );
+}

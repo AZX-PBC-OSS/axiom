@@ -1,0 +1,22 @@
+{
+  "name": "@azx-pbc/example-engine-node",
+  "version": "0.0.1",
+  "private": true,
+  "description": "A Node consumer: compile the corpus fixtures through the CLI, evaluate them, and print the canonical reports.",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "e2e": "tsx src/e2e.ts",
+    "fixtures": "tsx src/build-fixtures.ts",
+    "vectors": "tsx src/build-vectors.ts"
+  },
+  "dependencies": {
+    "@azx-pbc/axiom-compiler": "workspace:*",
+    "@azx-pbc/axiom-runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "tsx": "catalog:",
+    "vitest": "catalog:"
+  }
+}

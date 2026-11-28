@@ -1,0 +1,26 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [
+    { "path": "../../packages/runtime" },
+    { "path": "../../packages/compiler" },
+    { "path": "../../packages/react" },
+    { "path": "../../packages/builder" },
+    { "path": "../../packages/form-builder" },
+    { "path": "../../packages/web" }
+  ],
+  "compilerOptions": {
+    // A browser application is bundled by Vite, never emitted by `tsc`; the tool-owned module
+    // settings are the ones the bundler actually resolves.
+    "composite": true,
+    "noEmit": true,
+    "isolatedDeclarations": false,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    // A browser application has no ambient host types, so a Node global in client source is a
+    // compile error here rather than a runtime failure in the browser.
+    "types": []
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"]
+}

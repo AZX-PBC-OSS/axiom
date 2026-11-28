@@ -1,0 +1,209 @@
+{
+  "schemaId": "example_localisation",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_count",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.count"
+    }
+  ],
+  "locales": [
+    "en",
+    "es"
+  ],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.count",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_count",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_count_limit",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "<=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_count"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 1
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_count",
+      "messageKey": "count.rows",
+      "params": {
+        "count": {
+          "kind": "path",
+          "path": "f_count"
+        }
+      }
+    },
+    {
+      "ruleId": "r_f_count_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_count",
+      "messageKey": "validate.count_required"
+    }
+  ],
+  "messages": {
+    "field.count": {
+      "en": {
+        "source": "Rows",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rows"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Filas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Filas"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.count": {
+      "en": {
+        "source": "Rows",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rows"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Filas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Filas"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.count_required": {
+      "en": {
+        "source": "A count is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A count is required."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Se requiere un recuento.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Se requiere un recuento."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "count.rows": {
+      "en": {
+        "source": "{count, plural, one {# row exceeds the limit} other {# rows exceed the limit}}",
+        "nodes": [
+          {
+            "kind": "plural",
+            "name": "count",
+            "offset": 0,
+            "cases": {
+              "one": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " row exceeds the limit"
+                }
+              ],
+              "other": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " rows exceed the limit"
+                }
+              ]
+            }
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "{count, plural, one {# fila supera el límite} other {# filas superan el límite}}",
+        "nodes": [
+          {
+            "kind": "plural",
+            "name": "count",
+            "offset": 0,
+            "cases": {
+              "one": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " fila supera el límite"
+                }
+              ],
+              "other": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " filas superan el límite"
+                }
+              ]
+            }
+          }
+        ],
+        "locale": "es"
+      }
+    }
+  }
+}

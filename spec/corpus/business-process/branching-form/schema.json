@@ -1,0 +1,189 @@
+{
+  "schemaId": "s_branching_form",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_request",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "onHide": "exclude",
+  "fields": [
+    {
+      "fieldId": "f_request_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.request_ref",
+      "required": true,
+      "requiredMessageKey": "validate.request_ref_required"
+    },
+    {
+      "fieldId": "f_follow_up_requested",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.follow_up_requested"
+    },
+    {
+      "fieldId": "f_follow_up",
+      "primitive": "record",
+      "labelKey": "field.follow_up",
+      "visibleWhen": "f_follow_up_requested == true",
+      "fields": [
+        {
+          "fieldId": "f_follow_up_contact",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.follow_up_contact",
+          "requiredWhen": "f_follow_up_requested == true",
+          "requiredMessageKey": "validate.follow_up_contact_required"
+        },
+        {
+          "fieldId": "f_follow_up_notes",
+          "primitive": "string",
+          "control": "textarea",
+          "labelKey": "field.follow_up_notes",
+          "requiredWhen": "f_follow_up_requested == true",
+          "requiredMessageKey": "validate.follow_up_notes_required"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_gate_request",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.request",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_main\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_main",
+          "titleKey": "layout.main",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_request_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_follow_up_requested",
+              "colSpan": 1
+            },
+            {
+              "kind": "section",
+              "titleKey": "layout.follow_up",
+              "hideWhenEmpty": true,
+              "children": [
+                {
+                  "kind": "field",
+                  "fieldId": "f_follow_up_contact",
+                  "colSpan": 1
+                },
+                {
+                  "kind": "field",
+                  "fieldId": "f_follow_up_notes",
+                  "colSpan": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_follow_up",
+          "titleKey": "layout.follow_up_page",
+          "visibleWhen": "f_follow_up_requested == true",
+          "children": [
+            {
+              "kind": "callout",
+              "tone": "info",
+              "titleKey": "layout.follow_up_page.callout",
+              "textKey": "layout.follow_up_page.callout.text"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Branching form"
+    },
+    "layout.heading": {
+      "en": "Request"
+    },
+    "layout.heading.text": {
+      "en": "The follow-up section and its page appear only when the switch makes them relevant."
+    },
+    "layout.main": {
+      "en": "Request"
+    },
+    "layout.follow_up": {
+      "en": "Follow-up"
+    },
+    "layout.follow_up_page": {
+      "en": "Follow-up page"
+    },
+    "layout.follow_up_page.callout": {
+      "en": "The branch is open"
+    },
+    "layout.follow_up_page.callout.text": {
+      "en": "This page is declared with visibleWhen, so it is presentation chrome that appears with the branch and never holds data."
+    },
+    "field.request_ref": {
+      "en": "Request reference"
+    },
+    "field.follow_up_requested": {
+      "en": "Does this need a follow-up?"
+    },
+    "field.follow_up": {
+      "en": "Follow-up details"
+    },
+    "field.follow_up_contact": {
+      "en": "Who should we contact?"
+    },
+    "field.follow_up_notes": {
+      "en": "Follow-up notes"
+    },
+    "validate.request_ref_required": {
+      "en": "The request reference is required."
+    },
+    "validate.follow_up_contact_required": {
+      "en": "A follow-up needs a contact."
+    },
+    "validate.follow_up_notes_required": {
+      "en": "A follow-up needs notes."
+    },
+    "gate.request": {
+      "en": "The request is not ready."
+    },
+    "gate.item.required": {
+      "en": "A required answer is missing."
+    }
+  }
+}

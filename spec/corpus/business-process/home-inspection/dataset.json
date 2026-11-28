@@ -1,0 +1,68 @@
+{
+  "tables": [
+    {
+      "tableId": "t_jurisdiction_codes",
+      "tableVersion": 1,
+      "binding": "data",
+      "kind": "set",
+      "values": [
+        "metro",
+        "regional"
+      ],
+      "effectiveFrom": "2026-01-01",
+      "effectiveTo": "2027-01-01"
+    },
+    {
+      "tableId": "t_severity",
+      "tableVersion": 1,
+      "binding": "behavior",
+      "kind": "decision_table",
+      "columns": [
+        {
+          "columnId": "code",
+          "primitive": "string",
+          "role": "key"
+        },
+        {
+          "columnId": "max_days",
+          "primitive": "integer",
+          "role": "output"
+        }
+      ],
+      "rows": [
+        {
+          "rowId": "row_clear",
+          "key": [
+            "clear"
+          ],
+          "outcome": "PASS",
+          "output": {
+            "max_days": 365
+          }
+        },
+        {
+          "rowId": "row_monitor",
+          "key": [
+            "monitor"
+          ],
+          "outcome": "PASS",
+          "output": {
+            "max_days": 90
+          }
+        },
+        {
+          "rowId": "row_urgent",
+          "key": [
+            "urgent"
+          ],
+          "outcome": "PASS",
+          "output": {
+            "max_days": 7
+          }
+        }
+      ],
+      "hitPolicy": "COLLECT",
+      "collectLimit": 10
+    }
+  ]
+}

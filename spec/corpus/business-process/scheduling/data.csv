@@ -1,0 +1,4 @@
+rowId,service,floor_minor,outcome
+row_repair,repair,8900,PASS
+row_install,install,24500,PASS
+row_survey,survey,4500,PASS

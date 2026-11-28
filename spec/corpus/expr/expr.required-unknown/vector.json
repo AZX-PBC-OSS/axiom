@@ -1,0 +1,59 @@
+{
+  "vectorId": "expr.required-unknown",
+  "description": "a required rule whose read is masked cannot read its input, so the requirement is undetermined and the report records REQUIRED_UNKNOWN",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": null
+    },
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "masked"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_required_unknown",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "3e2ab89f7ca7ebe11a447ce10dcc8b5fce40dae81c6ef4684ffe37444c2b8b89",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_flag",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "07ad8a050d97186d7e7c06aec88c87337cc26077eb203e11ff7275755b1f57d5",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_flag"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "REQUIRED_UNKNOWN",
+        "severity": "warn",
+        "messageKey": "runtime.required_unknown",
+        "ruleId": "r_check",
+        "fieldId": "f_text"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "e209b2c0864b9005c1f2e10f761cd55223a1012549a5b25f5c69e44642103a8c"
+  }
+}

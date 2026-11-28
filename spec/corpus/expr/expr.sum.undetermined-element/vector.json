@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.sum.undetermined-element",
+  "description": "a null element makes the whole sum undetermined",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": "1",
+      "f_b": null
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_sum_undetermined_element",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "2211de31393f42e17bbc586b9dea77c0e661a5ef3510be15062edd0770a64dfd",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_b",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "21721c3d9c81c8bfe8ad1387e09779d6e6b9c863ba6aa2a0d0885106488120a8",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "fcb4e952994f03c939fdfe7841b6e5899d5c6611762024c48a3011981c2df0b7"
+  }
+}

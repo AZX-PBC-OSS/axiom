@@ -1,0 +1,93 @@
+{
+  "vectorId": "example.quantity-measures",
+  "description": "A measure table whose amount is a quantity: the total sums only the square-metre rows, and the other units stay in the record. Bound to spec/corpus/business-process/quantity-measures.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_measure_ref": "QM-1",
+      "f_measures": [
+        {
+          "f_measure_code": "sqm",
+          "f_amount": {
+            "value": "12",
+            "unit": "sqm"
+          }
+        },
+        {
+          "f_measure_code": "lm",
+          "f_amount": {
+            "value": "3",
+            "unit": "lm"
+          }
+        },
+        {
+          "f_measure_code": "each",
+          "f_amount": {
+            "value": "1",
+            "unit": "each"
+          }
+        }
+      ]
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_quantity_measures",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "2b2b64a62f43d9dc911c2b396cc0ac66349f569aa4aba38540efd058a11032df",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_measures",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_total_sqm",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_measure_ref_required",
+        "ruleHash": "b4ebd9434fdb471c35920bb1e6738fe2e22df0b7ad9df51d587a19b95a3b01f6",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.measure_ref_required"
+      },
+      {
+        "ruleId": "r_total_sqm",
+        "ruleHash": "5bbba4e0d93ac554fa9a7541e932fcb40c3b659bfde1274165508ba3585f7878",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          },
+          {
+            "fieldId": "f_measures"
+          },
+          {
+            "fieldId": "unit"
+          }
+        ],
+        "value": {
+          "value": "12",
+          "unit": "sqm"
+        }
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "1453e90f9e499957b1a663bf41dad82a52a7aa2a1fb5704483be99b7f7991535"
+  }
+}

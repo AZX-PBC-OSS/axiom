@@ -1,0 +1,15 @@
+{
+  "name": "home-inspection",
+  "artifactSha256": "b60181de98f4693ff4db1c629d829b0380bb2b9c42f6510523e3e0f76880f636",
+  "artifactCanonicalSha256": "1c69b70309effa65344d6e617e44268f72b05104851d8655cdc6d4273eeb7932",
+  "datasets": [
+    { "file": "jurisdictions.v1.json" },
+    { "file": "data.csv", "declaration": "declaration.json" }
+  ],
+  "successor": {
+    "source": "schema.v2.json",
+    "artifact": "artifact.v2.json",
+    "artifactSha256": "557ff1c7bdbe3ad63aabeacf8514b9b420ce92c08d516d22a5ae79cf37d62dab",
+    "artifactCanonicalSha256": "e18842b025a7201c1ec94eb54b15eb3c84abf01832526b090d5590f41f84464c"
+  }
+}

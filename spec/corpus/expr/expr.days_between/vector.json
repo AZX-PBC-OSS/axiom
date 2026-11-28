@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.days_between",
+  "description": "days_between is signed whole days",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_from": "2024-02-01",
+      "f_to": "2024-03-01"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_days_between",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "dc7b61753b6dac6263cb126a0e8b10c2d3539332ae0867ca0541d41eb82d1cc5",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_from",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_to",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "8ecd4c68a8501fa67658a7016d42dec6985dfb120a3de5717588fef7e941c65d",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_from"
+          },
+          {
+            "fieldId": "f_to"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "574bd9c0d5b1675b351d047be07394b6b46e6db96a814fd1f593f1ddefcce338"
+  }
+}

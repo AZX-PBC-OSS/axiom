@@ -1,0 +1,46 @@
+{
+  "schemaId": "expr_join_fields",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_first",
+      "primitive": "string",
+      "control": "text"
+    },
+    {
+      "fieldId": "f_last",
+      "primitive": "string",
+      "control": "text"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": "join([f_first, f_last], \" \") == \"Ada Lovelace\"",
+      "severity": "block",
+      "messageKey": "m.check"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

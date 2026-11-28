@@ -1,0 +1,128 @@
+{
+  "schemaId": "example_context",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_reference",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.reference"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "context": {
+    "roots": [
+      {
+        "path": "region",
+        "primitive": "string",
+        "nullability": "required"
+      }
+    ]
+  },
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.reference",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_reference",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_region_north",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "context.region"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "north"
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "validate.region_north"
+    },
+    {
+      "ruleId": "r_f_reference_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_reference",
+      "messageKey": "validate.reference_required"
+    }
+  ],
+  "messages": {
+    "field.reference": {
+      "en": {
+        "source": "Reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.reference": {
+      "en": {
+        "source": "Reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.reference_required": {
+      "en": {
+        "source": "A reference is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A reference is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.region_north": {
+      "en": {
+        "source": "This service is only available in the north region.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "This service is only available in the north region."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

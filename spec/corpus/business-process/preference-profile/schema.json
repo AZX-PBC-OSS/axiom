@@ -1,0 +1,569 @@
+{
+  "schemaId": "s_preference_profile",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_profile",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_display_name",
+      "primitive": "string",
+      "control": "combobox",
+      "labelKey": "field.display_name",
+      "options": [
+        {
+          "code": "plain",
+          "labelKey": "option.display_name.plain"
+        },
+        {
+          "code": "rich",
+          "labelKey": "option.display_name.rich"
+        }
+      ],
+      "annotations": {
+        "pii": true,
+        "sectionId": "s_identity"
+      },
+      "required": true,
+      "requiredMessageKey": "validate.display_name_required",
+      "minLength": 2,
+      "maxLength": 60,
+      "minLengthMessageKey": "validate.display_name_short",
+      "maxLengthMessageKey": "validate.display_name_long"
+    },
+    {
+      "fieldId": "f_bio",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.bio",
+      "descriptionKey": "field.bio.help",
+      "annotations": {
+        "pii": true,
+        "mergeClass": "PERSON",
+        "retentionClass": "LONG"
+      },
+      "minLength": 20,
+      "maxLength": 400,
+      "minLengthMessageKey": "validate.bio_short",
+      "maxLengthMessageKey": "validate.bio_long",
+      "placeholderKey": "field.bio.placeholder"
+    },
+    {
+      "fieldId": "f_acknowledge",
+      "primitive": "string",
+      "control": "checkbox",
+      "labelKey": "field.acknowledge",
+      "annotations": {
+        "searchable": true
+      },
+      "required": true,
+      "requiredMessageKey": "validate.acknowledge_required"
+    },
+    {
+      "fieldId": "f_notify",
+      "primitive": "boolean",
+      "control": "radio",
+      "labelKey": "field.notify",
+      "options": [
+        {
+          "code": "true",
+          "labelKey": "option.notify.on"
+        },
+        {
+          "code": "false",
+          "labelKey": "option.notify.off"
+        }
+      ],
+      "annotations": {
+        "searchable": true
+      },
+      "required": true,
+      "requiredMessageKey": "validate.notify_required"
+    },
+    {
+      "fieldId": "f_digest",
+      "primitive": "boolean",
+      "control": "select",
+      "labelKey": "field.digest",
+      "options": [
+        {
+          "code": "true",
+          "labelKey": "option.digest.on"
+        },
+        {
+          "code": "false",
+          "labelKey": "option.digest.off"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_priority",
+      "primitive": "integer",
+      "control": "select",
+      "labelKey": "field.priority",
+      "options": [
+        {
+          "code": 1,
+          "labelKey": "option.priority.low"
+        },
+        {
+          "code": 2,
+          "labelKey": "option.priority.normal"
+        },
+        {
+          "code": 3,
+          "labelKey": "option.priority.high"
+        }
+      ],
+      "required": true,
+      "requiredMessageKey": "validate.priority_required"
+    },
+    {
+      "fieldId": "f_band",
+      "primitive": "integer",
+      "control": "radio",
+      "labelKey": "field.band",
+      "options": [
+        {
+          "code": 1,
+          "labelKey": "option.band.one"
+        },
+        {
+          "code": 2,
+          "labelKey": "option.band.two"
+        },
+        {
+          "code": 3,
+          "labelKey": "option.band.three"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_threshold",
+      "primitive": "integer",
+      "control": "combobox",
+      "labelKey": "field.threshold",
+      "options": [
+        {
+          "code": 10,
+          "labelKey": "option.threshold.ten"
+        },
+        {
+          "code": 20,
+          "labelKey": "option.threshold.twenty"
+        },
+        {
+          "code": 30,
+          "labelKey": "option.threshold.thirty"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_completion",
+      "primitive": "integer",
+      "control": "percentage",
+      "labelKey": "field.completion",
+      "minimum": 0,
+      "maximum": 100,
+      "minimumMessageKey": "validate.completion_low",
+      "maximumMessageKey": "validate.completion_high"
+    },
+    {
+      "fieldId": "f_weight",
+      "primitive": "decimal",
+      "control": "percentage",
+      "labelKey": "field.weight",
+      "minimum": "0",
+      "maximum": "1",
+      "minimumMessageKey": "validate.weight_low",
+      "maximumMessageKey": "validate.weight_high"
+    },
+    {
+      "fieldId": "f_scores",
+      "primitive": "array",
+      "control": "tags",
+      "items": {
+        "primitive": "integer"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "minItems": 1,
+      "maxItems": 10,
+      "labelKey": "field.scores"
+    },
+    {
+      "fieldId": "f_weights",
+      "primitive": "array",
+      "control": "tags",
+      "items": {
+        "primitive": "decimal"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "labelKey": "field.weights"
+    },
+    {
+      "fieldId": "f_milestones",
+      "primitive": "array",
+      "control": "tags",
+      "items": {
+        "primitive": "date"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "labelKey": "field.milestones"
+    },
+    {
+      "fieldId": "f_fee",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "field.fee",
+      "annotations": {
+        "promote": true
+      }
+    },
+    {
+      "fieldId": "f_legacy_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.legacy_ref",
+      "annotations": {
+        "deprecated": true,
+        "retentionClass": "SHORT"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_fee_positive",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_fee",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.fee_positive",
+      "expr": "f_fee >= money \"0.00\" \"AUD\""
+    },
+    {
+      "ruleId": "r_legacy_hint",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_legacy_ref",
+      "severity": "info",
+      "evaluateOn": "client",
+      "messageKey": "validate.legacy_hint",
+      "expr": "absent(f_legacy_ref)"
+    },
+    {
+      "ruleId": "r_gate_profile",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.profile",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_identity\")"
+          },
+          {
+            "itemId": "g_fee",
+            "messageKey": "gate.item.fee",
+            "expr": "rule_ok(\"r_fee_positive\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_identity",
+          "titleKey": "layout.identity",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_display_name",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_bio",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_acknowledge",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_choices",
+          "titleKey": "layout.choices",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_notify",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_digest",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_priority",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_band",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_threshold",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_completion",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_weight",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_fee",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_lists",
+          "titleKey": "layout.lists",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_scores",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_weights",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_milestones",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_legacy_ref",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Preference profile"
+    },
+    "layout.heading": {
+      "en": "Choose how this record is presented"
+    },
+    "layout.heading.text": {
+      "en": "Every control hint a primitive admits appears in this short profile."
+    },
+    "layout.identity": {
+      "en": "Identity"
+    },
+    "layout.choices": {
+      "en": "Choices and ranges"
+    },
+    "layout.lists": {
+      "en": "Typed lists"
+    },
+    "field.display_name": {
+      "en": "Display name"
+    },
+    "field.bio": {
+      "en": "Short biography"
+    },
+    "field.bio.help": {
+      "en": "Between 20 and 400 characters."
+    },
+    "field.notify": {
+      "en": "Send notifications"
+    },
+    "field.digest": {
+      "en": "Include a digest"
+    },
+    "field.priority": {
+      "en": "Priority"
+    },
+    "field.band": {
+      "en": "Band"
+    },
+    "field.threshold": {
+      "en": "Threshold"
+    },
+    "field.completion": {
+      "en": "Completion"
+    },
+    "field.weight": {
+      "en": "Weight"
+    },
+    "field.scores": {
+      "en": "Scores"
+    },
+    "field.weights": {
+      "en": "Weights"
+    },
+    "field.milestones": {
+      "en": "Milestones"
+    },
+    "field.fee": {
+      "en": "Fee (AUD)"
+    },
+    "field.legacy_ref": {
+      "en": "Legacy reference"
+    },
+    "option.display_name.plain": {
+      "en": "Plain"
+    },
+    "option.display_name.rich": {
+      "en": "Rich"
+    },
+    "option.notify.on": {
+      "en": "On"
+    },
+    "option.notify.off": {
+      "en": "Off"
+    },
+    "option.digest.on": {
+      "en": "On"
+    },
+    "option.digest.off": {
+      "en": "Off"
+    },
+    "option.priority.low": {
+      "en": "Low"
+    },
+    "option.priority.normal": {
+      "en": "Normal"
+    },
+    "option.priority.high": {
+      "en": "High"
+    },
+    "option.band.one": {
+      "en": "One"
+    },
+    "option.band.two": {
+      "en": "Two"
+    },
+    "option.band.three": {
+      "en": "Three"
+    },
+    "option.threshold.ten": {
+      "en": "Ten"
+    },
+    "option.threshold.twenty": {
+      "en": "Twenty"
+    },
+    "option.threshold.thirty": {
+      "en": "Thirty"
+    },
+    "validate.display_name_required": {
+      "en": "A display name is required."
+    },
+    "validate.display_name_short": {
+      "en": "The display name is too short."
+    },
+    "validate.display_name_long": {
+      "en": "The display name is too long."
+    },
+    "validate.bio_short": {
+      "en": "The biography is too short."
+    },
+    "validate.bio_long": {
+      "en": "The biography is too long."
+    },
+    "validate.notify_required": {
+      "en": "Choose whether notifications are sent."
+    },
+    "validate.priority_required": {
+      "en": "Choose a priority."
+    },
+    "validate.completion_low": {
+      "en": "Completion cannot be below zero."
+    },
+    "validate.completion_high": {
+      "en": "Completion cannot exceed one hundred."
+    },
+    "validate.weight_low": {
+      "en": "Weight cannot be below zero."
+    },
+    "validate.weight_high": {
+      "en": "Weight cannot exceed one."
+    },
+    "validate.fee_positive": {
+      "en": "The fee cannot be negative."
+    },
+    "validate.legacy_hint": {
+      "en": "A legacy reference is still unset."
+    },
+    "gate.profile": {
+      "en": "The profile is not ready."
+    },
+    "gate.item.required": {
+      "en": "A required value is missing."
+    },
+    "gate.item.fee": {
+      "en": "The fee is not valid."
+    },
+    "field.acknowledge": {
+      "en": "Acknowledge the profile"
+    },
+    "validate.acknowledge_required": {
+      "en": "Acknowledge the profile to continue."
+    },
+    "field.bio.placeholder": {
+      "en": "A few sentences about you."
+    }
+  }
+}

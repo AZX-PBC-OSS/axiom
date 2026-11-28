@@ -1,0 +1,49 @@
+{
+  "schemaId": "example_multi_locale",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en", "es", "pt", "fr"],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "messages": {
+    "form.title": {
+      "en": "Item request",
+      "es": "Solicitud de artículo",
+      "pt": "Pedido de item",
+      "fr": "Demande d'article"
+    },
+    "field.count.label": {
+      "en": "How many",
+      "es": "Cuántos",
+      "pt": "Quantos",
+      "fr": "Combien"
+    },
+    "rule.count.message": {
+      "en": "{count, plural, one {# item selected} other {# items selected}}",
+      "es": "{count, plural, one {# artículo seleccionado} other {# artículos seleccionados}}",
+      "pt": "{count, plural, one {# item selecionado} other {# itens selecionados}}",
+      "fr": "{count, plural, one {# article sélectionné} other {# articles sélectionnés}}"
+    }
+  },
+  "fields": [
+    {
+      "fieldId": "f_count",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.count.label"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_count",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_count",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "rule.count.message",
+      "params": { "count": "f_count" },
+      "expr": "f_count > 0"
+    }
+  ]
+}

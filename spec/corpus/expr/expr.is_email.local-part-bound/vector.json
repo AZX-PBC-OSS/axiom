@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.is_email.local-part-bound",
+  "description": "a local part longer than 64 characters is refused",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_is_email_local_part_bound",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "c6124b42ba5ea22729305e34226cd906bcbc6ef124e8f50d7f821909dd9fc9e7",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "a28a8021fb3b0afc0783aa7d546f0fb48a0088f0c02ca3bbda4beeaad9a2beaf",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "fe2c58c720eaa23d1af2269d38756e59235500f88acb4c06fa39b2f91fb10397"
+  }
+}

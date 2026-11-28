@@ -1,0 +1,49 @@
+{
+  "vectorId": "expr.money_literal.over",
+  "description": "a money literal one minor unit over the threshold fails",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_budget": {
+        "minor": "500001",
+        "currency": "AUD",
+        "scale": 2
+      }
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_money_literal_over",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "85707fef6c0d4b94552ada183c01a1996b08f6000a7fbec709ec6d1ce80c61b9",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_budget",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "9be358b799a9819b41674276a468aef0aaea46bc6c26e445977ae217ed7ca094",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_budget"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "8630fb658af9e7995f8de6367409574b6cad274a7846b9892cd00da70fbefe46"
+  }
+}

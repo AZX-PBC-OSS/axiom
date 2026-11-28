@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.parse_instant.miss",
+  "description": "parse_instant answers null for a calendar day that does not exist",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "2026-02-30T00:00:00.000Z"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_parse_instant_miss",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "b0f647a78a494c8eeb8fc8f7560d99debe50fcb1fc03dd5f6a6d99e01b9d1bb6",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "e4c596771761a7049013ab37769a2b69f5d509c987b23e12da59cd2a45e15771",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "b38676260adcece3e66f9ed8a4908f5091990a1e01857bd43936aae9f7f6206f"
+  }
+}

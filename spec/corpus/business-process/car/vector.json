@@ -1,0 +1,151 @@
+{
+  "vectorId": "form.car.wheels-without-sport",
+  "description": "A car order holding the 21 inch wheels with the Base trim: the wheels rule fails and carries its three alternatives, evaluated to the wire values a host applies. The dealer alternative selects the 19 inch wheels it asks the dealer to fit, so every alternative clears the failure. The price is the Base trim plus the wheel option. Bound to spec/corpus/business-process/car.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_trim": "base",
+      "f_wheels": "w21"
+    },
+    "overlay": {
+      "accessVersion": 1,
+      "defaultAccess": "read_write",
+      "rules": []
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_car_configurator",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "778a3d790013b896b8757620e55a59c2a2e5230639162b915e93618fab060f96",
+    "status": "FAIL",
+    "accessVersion": 1,
+    "access": [
+      {
+        "fieldId": "f_price",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_trim",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_wheels",
+        "access": "read_write"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_trim_required",
+        "ruleHash": "5235caaf6aa94f7ca7bd6725c66b55e6e168f48b8e1b6521e75b21c33bdcea79",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.trim_required"
+      },
+      {
+        "ruleId": "r_f_wheels_required",
+        "ruleHash": "96c5a69ed86c99e37f7c83d6f52407a15057d870d1df818d5e9609b8b66e345d",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.wheels_required"
+      },
+      {
+        "ruleId": "r_price",
+        "ruleHash": "1f55df048ea16714741b962735cd07c627dc8714414aa2d16f967d62a84c2b77",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_trim"
+          },
+          {
+            "fieldId": "f_wheels"
+          }
+        ],
+        "value": {
+          "minor": "3850000",
+          "currency": "USD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_wheels_need_sport",
+        "ruleHash": "749ffb3180ae3f42250c81e0d84b26e7443c54c6cc4c82b26c5526e6e097fec7",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.wheels_need_sport",
+        "fields": [
+          {
+            "fieldId": "f_trim"
+          },
+          {
+            "fieldId": "f_wheels"
+          }
+        ],
+        "suggestions": [
+          {
+            "labelKey": "suggest.trim_sport",
+            "operations": [
+              {
+                "kind": "value",
+                "ref": {
+                  "fieldId": "f_trim"
+                },
+                "value": "sport"
+              }
+            ]
+          },
+          {
+            "labelKey": "suggest.wheels_19",
+            "operations": [
+              {
+                "kind": "value",
+                "ref": {
+                  "fieldId": "f_wheels"
+                },
+                "value": "w19"
+              }
+            ]
+          },
+          {
+            "labelKey": "suggest.dealer_fits_wheels",
+            "operations": [
+              {
+                "kind": "value",
+                "ref": {
+                  "fieldId": "f_wheels"
+                },
+                "value": "w19"
+              },
+              {
+                "kind": "value",
+                "ref": {
+                  "fieldId": "f_delivery_note"
+                },
+                "value": "Please fit 19 inch wheels before delivery."
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "e0c1d071a7c00418355500e416fd3afe2a954b3157f812a2117086646f4925c4"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.ascii_match.class",
+  "description": "ascii_match applies the bounded subset to the whole subject",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "abc"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_ascii_match_class",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "ecd72fbb56b33b0055f6bfc901e756b25784b80c0a9c697cd67d15755301e68c",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "866eaba10dfb51737375024476a3c750aa6728f5375e46c1d15e52a5106acc19",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "61c12d9b1bcb9f71709d93a64a2e476f46832d26019a159c9ad9061a68b46d95"
+  }
+}

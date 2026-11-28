@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.money_currency",
+  "description": "money_currency reads the currency code of a money value",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_currency": "NZD"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_money_currency",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "c7496caae6f81ce09fb6253d554b0c1b4be09826bbadd1b8ab13db8112a02cc0",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_currency",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "9080e27054b735a14cd9575daf329ce5050518884ff68997ce225d44eae153f0",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_currency"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "5cfb5b1ca7c5cc476618db145008eb56b2a5fa65a4de42ec9a87c5d1d4acbfa8"
+  }
+}

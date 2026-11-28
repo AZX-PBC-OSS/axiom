@@ -1,0 +1,47 @@
+{
+  "vectorId": "expr.visible.cascade",
+  "description": "a visible rule targets several fields through fieldIds",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_show": true,
+      "f_a": "x",
+      "f_b": "y"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_visible_cascade",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "26abd04ad45d6404aa3a560518285ffd94f4f824f78a6c6062a5a9f5910248b2",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_show",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_visible",
+        "ruleHash": "7c597c97f39aa0223948c972699a5373d406768524743a4ce7f2ed771b3fc8bd",
+        "kind": "visible",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_show"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "3f09d7f8a682585c19bb04b9293db7c7239a072e14878191e5b9959741e69b57"
+  }
+}

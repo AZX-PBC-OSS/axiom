@@ -1,0 +1,308 @@
+{
+  "schemaId": "s_book_visit",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_scheduled",
+  "locales": ["en", "es"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_request_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.request_ref"
+    },
+    {
+      "fieldId": "f_visit_window_start",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.visit_window_start"
+    },
+    {
+      "fieldId": "f_visit_window_end",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.visit_window_end"
+    },
+    {
+      "fieldId": "f_slot",
+      "primitive": "timeslot",
+      "control": "timeslot",
+      "labelKey": "field.slot",
+      "optionSource": {
+        "kind": "host",
+        "sourceId": "s_installer_availability",
+        "dependsOn": ["f_visit_window_start", "f_visit_window_end"]
+      }
+    },
+    {
+      "fieldId": "f_installer_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.installer_ref",
+      "descriptionKey": "field.installer_ref.help"
+    },
+    {
+      "fieldId": "f_days_until_visit",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.days_until_visit",
+      "descriptionKey": "field.days_until_visit.help"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_request_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_request_ref",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_window_start_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_visit_window_start",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_window_end_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_visit_window_end",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_slot_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_slot",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_window_ordered",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_visit_window_end",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.window_ordered",
+      "params": { "start": "f_visit_window_start", "end": "f_visit_window_end" },
+      "expr": "f_visit_window_start <= f_visit_window_end"
+    },
+    {
+      "ruleId": "r_slot_in_window",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_slot",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.slot_in_window",
+      "expr": "f_visit_window_start <= f_slot.localDate and f_slot.localDate <= f_visit_window_end"
+    },
+    {
+      "ruleId": "r_installer_visible",
+      "kind": "visible",
+      "scope": "field",
+      "fieldId": "f_installer_ref",
+      "evaluateOn": "client",
+      "expr": "has_cap(\"dispatch\")"
+    },
+    {
+      "ruleId": "r_installer_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_installer_ref",
+      "evaluateOn": "client",
+      "expr": "has_cap(\"dispatch\")"
+    },
+    {
+      "ruleId": "r_days_until_visit",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_days_until_visit",
+      "evaluateOn": "client",
+      "expr": "days_between(context.record_date, f_slot.localDate)"
+    },
+    {
+      "ruleId": "r_lead_time",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_days_until_visit",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.lead_time",
+      "params": { "days": "f_days_until_visit" },
+      "expr": "f_days_until_visit >= 2"
+    },
+    {
+      "ruleId": "r_gate_scheduled",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.scheduled",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_request",
+            "messageKey": "gate.item.request",
+            "expr": "required_in(\"step_request\")"
+          },
+          {
+            "itemId": "g_window",
+            "messageKey": "gate.item.window",
+            "expr": "rule_ok(\"r_window_ordered\")"
+          },
+          {
+            "itemId": "g_slot_present",
+            "messageKey": "gate.item.slot_present",
+            "expr": "required_in(\"step_slot\")"
+          },
+          {
+            "itemId": "g_slot",
+            "messageKey": "gate.item.slot",
+            "expr": "rule_ok(\"r_slot_in_window\")"
+          },
+          {
+            "itemId": "g_lead_time",
+            "messageKey": "gate.item.lead_time",
+            "expr": "rule_ok(\"r_lead_time\")"
+          },
+          {
+            "itemId": "g_dispatch",
+            "messageKey": "gate.item.dispatch",
+            "expr": "required_in(\"step_dispatch\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    { "kind": "heading", "titleKey": "layout.heading", "textKey": "layout.heading.text" },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_request",
+          "titleKey": "layout.request",
+          "children": [
+            { "kind": "field", "fieldId": "f_request_ref", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_visit_window_start", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_visit_window_end", "colSpan": 1 }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_slot",
+          "titleKey": "layout.slot",
+          "children": [
+            {
+              "kind": "callout",
+              "tone": "warning",
+              "titleKey": "layout.slot.callout",
+              "textKey": "layout.slot.callout.text"
+            },
+            { "kind": "field", "fieldId": "f_slot", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_days_until_visit", "colSpan": 1 }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_dispatch",
+          "titleKey": "layout.dispatch",
+          "children": [
+            { "kind": "field", "fieldId": "f_installer_ref", "colSpan": 1 }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary",
+      "readouts": [
+        { "labelKey": "layout.summary.days", "value": "f_days_until_visit" },
+        { "labelKey": "layout.summary.slot", "value": "f_slot" }
+      ],
+      "fields": ["f_slot"]
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Schedule the visit", "es": "Programar la visita" },
+    "layout.heading": { "en": "Choose a visit window", "es": "Elija una franja de visita" },
+    "layout.heading.text": {
+      "en": "Slots are offered from the availability the office published for the window you request.",
+      "es": "Las franjas se ofrecen según la disponibilidad que la oficina publicó para el intervalo solicitado."
+    },
+    "layout.request": { "en": "Request and window", "es": "Solicitud e intervalo" },
+    "layout.slot": { "en": "Visit slot", "es": "Franja de visita" },
+    "layout.slot.callout": { "en": "Lead time", "es": "Antelación" },
+    "layout.slot.callout.text": {
+      "en": "A visit must be at least two days after the record date.",
+      "es": "La visita debe realizarse al menos dos días después de la fecha del registro."
+    },
+    "layout.dispatch": { "en": "Dispatch", "es": "Asignación" },
+    "layout.summary": { "en": "Summary", "es": "Resumen" },
+    "layout.summary.days": { "en": "Days until the visit", "es": "Días hasta la visita" },
+    "layout.summary.slot": { "en": "Chosen slot", "es": "Franja elegida" },
+    "field.request_ref": { "en": "Assessment request", "es": "Solicitud de evaluación" },
+    "field.visit_window_start": { "en": "Earliest date", "es": "Fecha más temprana" },
+    "field.visit_window_end": { "en": "Latest date", "es": "Fecha más tardía" },
+    "field.slot": { "en": "Visit slot", "es": "Franja de visita" },
+    "field.installer_ref": { "en": "Installer reference", "es": "Referencia del instalador" },
+    "field.installer_ref.help": {
+      "en": "Shown only to a device granted the dispatch capability.",
+      "es": "Solo se muestra a un dispositivo con la capacidad de asignación."
+    },
+    "field.days_until_visit": { "en": "Days until the visit", "es": "Días hasta la visita" },
+    "field.days_until_visit.help": {
+      "en": "Computed from the record date and the chosen slot.",
+      "es": "Calculado a partir de la fecha del registro y la franja elegida."
+    },
+    "validate.window_ordered": {
+      "en": "The latest date {end} is before the earliest date {start}.",
+      "es": "La fecha más tardía {end} es anterior a la más temprana {start}."
+    },
+    "validate.slot_in_window": {
+      "en": "The chosen slot is outside the requested window.",
+      "es": "La franja elegida está fuera del intervalo solicitado."
+    },
+    "validate.lead_time": {
+      "en": "The visit is in {days} days; at least 2 are required.",
+      "es": "La visita es dentro de {days} días; se requieren al menos 2."
+    },
+    "gate.scheduled": { "en": "The visit is not ready to book.", "es": "La visita no está lista para reservar." },
+    "gate.item.request": {
+      "en": "A required request or window field is empty.",
+      "es": "Falta un campo obligatorio de la solicitud o del intervalo."
+    },
+    "gate.item.window": {
+      "en": "The requested window is out of order.",
+      "es": "El intervalo solicitado está invertido."
+    },
+    "gate.item.slot": {
+      "en": "The visit slot is outside the requested window.",
+      "es": "La franja de visita está fuera del intervalo solicitado."
+    },
+    "gate.item.slot_present": {
+      "en": "No visit slot is chosen.",
+      "es": "No se ha elegido una franja de visita."
+    },
+    "gate.item.lead_time": {
+      "en": "The visit is too soon.",
+      "es": "La visita es demasiado pronto."
+    },
+    "gate.item.dispatch": {
+      "en": "A dispatch field is empty.",
+      "es": "Falta un dato de asignación."
+    }
+  }
+}

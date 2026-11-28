@@ -1,0 +1,25 @@
+{
+  // The device-store parity suite runs `examples/mobile-rn-expo/src/offline/store.ts` against real
+  // `node:sqlite` files. `tsconfig.tools.json` cannot own it because importing an example's source
+  // across composite projects is refused and the native example is a CommonJS package, so this
+  // project mirrors `test/a11y/tsconfig.copy-parity.json` and owns exactly the parity test, its
+  // Node SQLite adapter, and the device store module.
+  "extends": "../../tsconfig.base.json",
+  "references": [{ "path": "../../packages/runtime" }],
+  "compilerOptions": {
+    "composite": true,
+    // Non-emitting test project: no external `.d.ts` surface is emitted.
+    "noEmit": true,
+    "isolatedDeclarations": false,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "lib": ["es2024"],
+    "types": ["node"],
+    "tsBuildInfoFile": "../../node_modules/.cache/tsconfig.device-store/tsconfig.tsbuildinfo"
+  },
+  "include": [
+    "device-sqlite-adapter.ts",
+    "device-store-parity.test.ts",
+    "../../examples/mobile-rn-expo/src/offline/store.ts"
+  ]
+}

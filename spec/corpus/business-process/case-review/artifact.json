@@ -1,0 +1,654 @@
+{
+  "schemaId": "s_case_review",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_case_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.case_ref"
+    },
+    {
+      "fieldId": "f_visit_date",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.visit_date"
+    },
+    {
+      "fieldId": "f_visit_summary",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.visit_summary"
+    },
+    {
+      "fieldId": "f_supervisor_decision",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.supervisor_decision",
+      "options": [
+        {
+          "code": "approve",
+          "labelKey": "option.supervisor_decision.approve"
+        },
+        {
+          "code": "return",
+          "labelKey": "option.supervisor_decision.return"
+        }
+      ],
+      "annotations": {
+        "sectionId": "sec_supervisor"
+      }
+    },
+    {
+      "fieldId": "f_supervisor_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.supervisor_note",
+      "annotations": {
+        "sectionId": "sec_supervisor"
+      }
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_case",
+  "titleKey": "form.title",
+  "context": {
+    "roots": [
+      {
+        "path": "role",
+        "primitive": "string",
+        "nullability": "optional"
+      }
+    ]
+  },
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_case",
+          "titleKey": "layout.case",
+          "gateId": "r_gate_case",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_case_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_visit_date",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_visit_summary",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_review",
+          "titleKey": "layout.review",
+          "gateId": "r_gate_review",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_supervisor_decision",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_supervisor_note",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_gate_case",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.case",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_case"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_summary",
+            "messageKey": "gate.item.summary",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_f_visit_summary_min_length"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_gate_review",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.review",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_review_required",
+            "messageKey": "gate.item.review_required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_review"
+                }
+              ]
+            }
+          }
+        ],
+        "activeWhen": {
+          "kind": "compare",
+          "op": "==",
+          "args": [
+            {
+              "kind": "path",
+              "path": "context.role"
+            },
+            {
+              "kind": "literal",
+              "domain": "string",
+              "value": "SUPERVISOR"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "ruleId": "r_f_case_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_case_ref",
+      "messageKey": "validate.case_ref_required"
+    },
+    {
+      "ruleId": "r_f_visit_date_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_visit_date",
+      "messageKey": "validate.visit_date_required"
+    },
+    {
+      "ruleId": "r_f_visit_summary_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_visit_summary",
+      "messageKey": "validate.visit_summary_required"
+    },
+    {
+      "ruleId": "r_f_visit_summary_min_length",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "absent",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_visit_summary"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_visit_summary"
+              },
+              {
+                "kind": "literal",
+                "domain": "null",
+                "value": null
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "len",
+                "args": [
+                  {
+                    "kind": "coalesce",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_visit_summary"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": ""
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 20
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_visit_summary",
+      "messageKey": "validate.visit_summary_min_length"
+    },
+    {
+      "ruleId": "r_f_supervisor_decision_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "context.role"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "SUPERVISOR"
+          }
+        ]
+      },
+      "fieldId": "f_supervisor_decision",
+      "messageKey": "validate.supervisor_decision_required"
+    },
+    {
+      "ruleId": "r_f_supervisor_note_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "context.role"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "SUPERVISOR"
+          }
+        ]
+      },
+      "fieldId": "f_supervisor_note",
+      "messageKey": "validate.supervisor_note_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Case review",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Case review"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Close out the visit",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Close out the visit"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "Two pages. The review page is part of the record only for a supervisor.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Two pages. The review page is part of the record only for a supervisor."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.case": {
+      "en": {
+        "source": "Visit",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visit"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.review": {
+      "en": {
+        "source": "Supervisor review",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Supervisor review"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.case_ref": {
+      "en": {
+        "source": "Case reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Case reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.visit_date": {
+      "en": {
+        "source": "Visit date",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visit date"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.visit_summary": {
+      "en": {
+        "source": "Visit summary",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visit summary"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.supervisor_decision": {
+      "en": {
+        "source": "Decision",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Decision"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.supervisor_note": {
+      "en": {
+        "source": "Review note",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Review note"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.supervisor_decision.approve": {
+      "en": {
+        "source": "Approve",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Approve"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.supervisor_decision.return": {
+      "en": {
+        "source": "Return to the visit",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Return to the visit"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.case_ref_required": {
+      "en": {
+        "source": "The case reference is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The case reference is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.visit_date_required": {
+      "en": {
+        "source": "The visit date is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The visit date is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.visit_summary_required": {
+      "en": {
+        "source": "A visit summary is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A visit summary is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.visit_summary_min_length": {
+      "en": {
+        "source": "Describe the visit in at least 20 characters.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Describe the visit in at least 20 characters."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.supervisor_decision_required": {
+      "en": {
+        "source": "A supervisor must record a decision.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A supervisor must record a decision."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.supervisor_note_required": {
+      "en": {
+        "source": "A supervisor must record a review note.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A supervisor must record a review note."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.case": {
+      "en": {
+        "source": "The visit page is not ready.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The visit page is not ready."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.review": {
+      "en": {
+        "source": "The review page is not ready.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The review page is not ready."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required answer is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required answer is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.summary": {
+      "en": {
+        "source": "The summary is too short.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The summary is too short."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.review_required": {
+      "en": {
+        "source": "A required review answer is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required review answer is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

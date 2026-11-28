@@ -1,0 +1,49 @@
+{
+  "vectorId": "expr.money_literal.within",
+  "description": "a money literal at the boundary passes: the amount equals the stated threshold",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_budget": {
+        "minor": "500000",
+        "currency": "AUD",
+        "scale": 2
+      }
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_money_literal_within",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "4a286f08d9bbd3eb06a65e4d417a1712a6ce72c15620e4958b7930d827676f69",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_budget",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "9be358b799a9819b41674276a468aef0aaea46bc6c26e445977ae217ed7ca094",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_budget"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "9faf940bde8316b8d154922c1730849be220087d558c368c7eebe2c5ca403ee1"
+  }
+}

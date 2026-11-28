@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.sum.mixed-domains",
+  "description": "an integer element and a decimal element sum as decimals",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_int": 1
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_sum_mixed_domains",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "5a1f4c77237933fca52fd5784522765c67cc510d25c121e7ced2b0981cde5660",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_int",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "537467b8e074f86d1a2b9007c96a686ebcbc3d5be166546705ac7146bb7ecd3e",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_int"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "9cd397b6e980a52ad0d6ee9733f3bde69ad82261b13cd1462a8587f33acc72f4"
+  }
+}

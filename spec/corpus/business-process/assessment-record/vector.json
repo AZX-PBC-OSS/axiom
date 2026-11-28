@@ -1,0 +1,902 @@
+{
+  "vectorId": "workflow.assessment-record",
+  "description": "A completed multi-step assessment form: intake identity, an arrival window, a measure table with unit and money columns resolved from a host lookup, a bounded safety section, a pressure pair, a declared photo minimum, a signature that binds the stored total and stage, and a close-out gate. Bound to spec/corpus/business-process/assessment-record.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_case_ref": "CASE-2026-0101",
+      "f_occupant_name": "Jordan Lee",
+      "f_contact_email": "jordan.lee@example.com",
+      "f_contact_phone": "+1 617 555 0142",
+      "f_visit_date": "2026-05-12",
+      "f_arrival_window": {
+        "slotId": "slot_12",
+        "localDate": "2026-05-12",
+        "start": "2026-05-12T09:00:00.000Z",
+        "end": "2026-05-12T11:00:00.000Z"
+      },
+      "f_measures": [
+        {
+          "f_measure_code": "attic_insulation",
+          "f_quantity": 40
+        },
+        {
+          "f_measure_code": "air_sealing",
+          "f_quantity": 25
+        }
+      ],
+      "f_has_readings": true,
+      "f_readings": {
+        "f_pressure_before": "52.5",
+        "f_pressure_after": "41.2"
+      },
+      "f_safety": {
+        "f_safety_checked": true,
+        "f_source_reading": "12.5",
+        "f_vent_reading": "8"
+      },
+      "f_photos": [
+        {
+          "id": "m1",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "mime": "image/jpeg",
+          "byteSize": 2048,
+          "capturedAt": "2026-05-12T09:15:00.000Z",
+          "tags": [
+            "evidence"
+          ],
+          "status": "CAPTURED"
+        }
+      ],
+      "f_stage": "closed",
+      "f_certify": true,
+      "f_measure_total": {
+        "minor": "70000",
+        "currency": "USD",
+        "scale": 2
+      },
+      "f_signature": {
+        "id": "sig_1",
+        "mediaRefId": "m2",
+        "signerRole": "OCCUPANT",
+        "signedAt": "2026-05-12T11:00:00.000Z",
+        "schemaVersion": 1,
+        "coveredTargets": [
+          {
+            "fieldId": "f_occupant_name"
+          },
+          {
+            "fieldId": "f_measure_total"
+          },
+          {
+            "fieldId": "f_stage"
+          }
+        ],
+        "dataHash": "2b8288250c713e08c6afc37a5db4fadd1008659c276362744da92d395cbe2883",
+        "status": "SIGNED"
+      }
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_assessment_record",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "fc9d763c6d427569e4b991e1ba2c6b78199104541606d209085aafa458243a45",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_arrival_window",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_case_ref",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_contact_email",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_contact_phone",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_has_readings",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_line_total",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_measure_total",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_measures",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_occupant_name",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_photos",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_pressure_after",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_pressure_before",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_pressure_change",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_readings",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_safety",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_signature",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_source_reading",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_stage",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_unit",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_unit_cost",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_vent_reading",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_visit_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_arrival_window_required",
+        "ruleHash": "7e0c6cbb12db1db8af239b2bc9c228eced04a5c954ac82fe3fe116c2b3d5a95a",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.arrival_window_required"
+      },
+      {
+        "ruleId": "r_f_case_ref_required",
+        "ruleHash": "db7de5f4187444a4204a0534a6cc49fa50361e724dc1c20fac84bb1e7920de92",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.case_ref_required"
+      },
+      {
+        "ruleId": "r_f_certify_required",
+        "ruleHash": "4acd8115cf63878f0a4605d63ee7fb542f03168a567d2c441afdd00d9f3aa024",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.certify_required",
+        "fields": [
+          {
+            "fieldId": "f_stage"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_contact_email_required",
+        "ruleHash": "7fd3058f8a69f6db47179dde72800db4d0bfca28dd658d723ee3c511a3c579e5",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.contact_email_required"
+      },
+      {
+        "ruleId": "r_f_contact_phone_required",
+        "ruleHash": "a07c6ead90657d79e1e9b568344c96a742b31eda46c28bb252f046c4411b6831",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.contact_phone_required"
+      },
+      {
+        "ruleId": "r_f_occupant_name_required",
+        "ruleHash": "fcd764514902dae5c24d08a36b6d8ef244dd757f0ea70355b47d61c575426032",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.occupant_name_required"
+      },
+      {
+        "ruleId": "r_f_pressure_after_maximum",
+        "ruleHash": "42042945640932805e665f5b1a698807389e791e49fe5aa205ba201ff9a88ed6",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.pressure_high",
+        "fields": [
+          {
+            "fieldId": "f_pressure_after"
+          },
+          {
+            "fieldId": "f_readings"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_pressure_after_minimum",
+        "ruleHash": "8ac955229dded97f0d52ddc132e377554b269ca453e6bbd6fa39f5c16c441847",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.pressure_low",
+        "fields": [
+          {
+            "fieldId": "f_pressure_after"
+          },
+          {
+            "fieldId": "f_readings"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_pressure_after_required",
+        "ruleHash": "c82fd5e16bd877f553eb0995461e6ffa6fd83e3328419f2e634c390d33719f8f",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.pressure_after_required",
+        "fields": [
+          {
+            "fieldId": "f_has_readings"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_pressure_before_maximum",
+        "ruleHash": "4b71f36d14965bd18474b0805037a82c3c813497ca83d6ff8572a69c013f7317",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.pressure_high",
+        "fields": [
+          {
+            "fieldId": "f_pressure_before"
+          },
+          {
+            "fieldId": "f_readings"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_pressure_before_minimum",
+        "ruleHash": "17c2f46cbb6c98eca4ab30041be87483d7344e70cfa3a3d5170816701a3657b2",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.pressure_low",
+        "fields": [
+          {
+            "fieldId": "f_pressure_before"
+          },
+          {
+            "fieldId": "f_readings"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_pressure_before_required",
+        "ruleHash": "2e058abbcb27f918211ff86d6ef4529f5c99b902da523fe030c8b7cd1ea981b5",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.pressure_before_required",
+        "fields": [
+          {
+            "fieldId": "f_has_readings"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "ce0813741210b18c40ce6b3decaa347dc28acd09e5f16ef22f4ebbe0b19a2574",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_min",
+        "rowKey": "attic_insulation",
+        "fields": [
+          {
+            "fieldId": "f_measures"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "attic_insulation"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "ce0813741210b18c40ce6b3decaa347dc28acd09e5f16ef22f4ebbe0b19a2574",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_min",
+        "rowKey": "air_sealing",
+        "fields": [
+          {
+            "fieldId": "f_measures"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "air_sealing"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_readings_visible",
+        "ruleHash": "e2b131fe15fd716489cc44c5a9cbdc8c6ff41f165039e404f726644ed64c1bb8",
+        "kind": "visible",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_has_readings"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_safety_checked_required",
+        "ruleHash": "507464990513eefa82d7183eabcdcfd22187c6fc87dfa272455f547b83bacf3c",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.safety_checked_required"
+      },
+      {
+        "ruleId": "r_f_source_reading_maximum",
+        "ruleHash": "6c4f62433b1b64752eb0d28f6d24c4cbb71375fd4477bc74a812d74b1c52fd41",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.reading_high",
+        "fields": [
+          {
+            "fieldId": "f_safety"
+          },
+          {
+            "fieldId": "f_source_reading"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_source_reading_minimum",
+        "ruleHash": "f9e383c18dac4c28f02f29d243c5af50bbd5c66c8f1df31b38b3aedca3fe1bd5",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.reading_low",
+        "fields": [
+          {
+            "fieldId": "f_safety"
+          },
+          {
+            "fieldId": "f_source_reading"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_stage_required",
+        "ruleHash": "be30a54de84eec0486d5aa7aadfa1fad4c27010346057138cf295b72e7b1a520",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.stage_required"
+      },
+      {
+        "ruleId": "r_f_vent_reading_maximum",
+        "ruleHash": "e565a6955dddd950a623796fab6d6af3a6007c997c2395abcd3301267638fa0c",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.reading_high",
+        "fields": [
+          {
+            "fieldId": "f_safety"
+          },
+          {
+            "fieldId": "f_vent_reading"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_vent_reading_minimum",
+        "ruleHash": "a3cf2f59919dfbe623dd5f04307a582c6dbdba25aaef03383f90862ff84e5dfd",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.reading_low",
+        "fields": [
+          {
+            "fieldId": "f_safety"
+          },
+          {
+            "fieldId": "f_vent_reading"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_visit_date_required",
+        "ruleHash": "d686a75ce8281230d37effb5eea8efad283b7abb29cad795a83adfbc1f31daff",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.visit_date_required"
+      },
+      {
+        "ruleId": "r_gate_closeout",
+        "ruleHash": "6315b00af454c3d24a9c924490839465eec320338337e3cd4234cacd6242bac9",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.closeout",
+        "fields": [
+          {
+            "fieldId": "f_measure_total"
+          },
+          {
+            "fieldId": "f_stage"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_line_total",
+        "ruleHash": "ebad393761d3ffc2c08abe3ff6bb02246f9798e46335be708ea1d78a96d1636c",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "attic_insulation",
+        "fields": [
+          {
+            "fieldId": "f_measures"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "attic_insulation"
+          },
+          {
+            "fieldId": "f_unit_cost",
+            "rowKey": "attic_insulation"
+          }
+        ],
+        "value": {
+          "minor": "50000",
+          "currency": "USD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_line_total",
+        "ruleHash": "ebad393761d3ffc2c08abe3ff6bb02246f9798e46335be708ea1d78a96d1636c",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "air_sealing",
+        "fields": [
+          {
+            "fieldId": "f_measures"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "air_sealing"
+          },
+          {
+            "fieldId": "f_unit_cost",
+            "rowKey": "air_sealing"
+          }
+        ],
+        "value": {
+          "minor": "20000",
+          "currency": "USD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_measure_total",
+        "ruleHash": "dc28527d9cc5ac2802196ef1e30e5fd68d00f5b5307c7d7379ed1a2ea8b6d2a6",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_line_total"
+          },
+          {
+            "fieldId": "f_measures"
+          }
+        ],
+        "value": {
+          "minor": "70000",
+          "currency": "USD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_photo_min",
+        "ruleHash": "4914552e872932b7254269e62f8ae7dea57ab7095b1c9a4dbfdf4297def10b2d",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.photo_min",
+        "fields": [
+          {
+            "fieldId": "f_photos"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_pressure_change",
+        "ruleHash": "a8ec634ac0c7c6fb47ada3c5aa45421e83ff86e9f46521d1cfedae4fc4161d74",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_pressure_after"
+          },
+          {
+            "fieldId": "f_pressure_before"
+          },
+          {
+            "fieldId": "f_readings"
+          }
+        ],
+        "value": "11.3"
+      },
+      {
+        "ruleId": "r_pressure_direction",
+        "ruleHash": "3160c962c18f9a626da97f4aac55b87ddcd1266b5bac27f28b00d5ceabaf0bd8",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.pressure_direction",
+        "fields": [
+          {
+            "fieldId": "f_has_readings"
+          },
+          {
+            "fieldId": "f_pressure_change"
+          },
+          {
+            "fieldId": "f_readings"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_reading_bounded",
+        "ruleHash": "2ef5468fcd4fced857a43915e02144369984381afc279506d9a04e96b83f2639",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.reading_bounded",
+        "fields": [
+          {
+            "fieldId": "f_safety"
+          },
+          {
+            "fieldId": "f_source_reading"
+          },
+          {
+            "fieldId": "f_vent_reading"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_signature_valid",
+        "ruleHash": "b55636243fb846de9bb18e736440558f4ab3aacfcd05fc0e90eca7db3dc2f8f8",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.signature_valid",
+        "fields": [
+          {
+            "fieldId": "dataHash"
+          },
+          {
+            "fieldId": "f_measure_total"
+          },
+          {
+            "fieldId": "f_occupant_name"
+          },
+          {
+            "fieldId": "f_signature"
+          },
+          {
+            "fieldId": "f_stage"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_total_matches",
+        "ruleHash": "1e3eb5800e0cc17757b4ee5cdc919cdc976afe451ea8e00f9f1f289ab7cb2440",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.total_matches",
+        "fields": [
+          {
+            "fieldId": "f_line_total"
+          },
+          {
+            "fieldId": "f_measure_total"
+          },
+          {
+            "fieldId": "f_measures"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_unit",
+        "ruleHash": "89efe6de03d3dd0ea18a8b19e31954bd23a750ee3c801d61c32052cc44e48542",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "attic_insulation",
+        "fields": [
+          {
+            "fieldId": "f_measure_code",
+            "rowKey": "attic_insulation"
+          },
+          {
+            "fieldId": "f_measures"
+          }
+        ],
+        "value": "sqm"
+      },
+      {
+        "ruleId": "r_unit",
+        "ruleHash": "89efe6de03d3dd0ea18a8b19e31954bd23a750ee3c801d61c32052cc44e48542",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "air_sealing",
+        "fields": [
+          {
+            "fieldId": "f_measure_code",
+            "rowKey": "air_sealing"
+          },
+          {
+            "fieldId": "f_measures"
+          }
+        ],
+        "value": "lm"
+      },
+      {
+        "ruleId": "r_unit_cost",
+        "ruleHash": "4da8994570a5e508b000db0bef2550807e29db6d3ef74e65067573070ebf5b91",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "attic_insulation",
+        "fields": [
+          {
+            "fieldId": "f_measure_code",
+            "rowKey": "attic_insulation"
+          },
+          {
+            "fieldId": "f_measures"
+          }
+        ],
+        "value": {
+          "minor": "1250",
+          "currency": "USD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_unit_cost",
+        "ruleHash": "4da8994570a5e508b000db0bef2550807e29db6d3ef74e65067573070ebf5b91",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "air_sealing",
+        "fields": [
+          {
+            "fieldId": "f_measure_code",
+            "rowKey": "air_sealing"
+          },
+          {
+            "fieldId": "f_measures"
+          }
+        ],
+        "value": {
+          "minor": "800",
+          "currency": "USD",
+          "scale": 2
+        }
+      }
+    ],
+    "gates": {
+      "r_gate_closeout": {
+        "items": [
+          {
+            "itemId": "g_identity",
+            "status": "PASS",
+            "messageKey": "gate.item.identity"
+          },
+          {
+            "itemId": "g_measures",
+            "status": "PASS",
+            "messageKey": "gate.item.measures"
+          },
+          {
+            "itemId": "g_safety",
+            "status": "PASS",
+            "messageKey": "gate.item.safety"
+          },
+          {
+            "itemId": "g_evidence",
+            "ruleId": "r_photo_min",
+            "status": "PASS",
+            "messageKey": "gate.item.evidence"
+          },
+          {
+            "itemId": "g_signature",
+            "ruleId": "r_signature_valid",
+            "status": "PASS",
+            "messageKey": "gate.item.signature"
+          },
+          {
+            "itemId": "g_total",
+            "ruleId": "r_total_matches",
+            "status": "PASS",
+            "messageKey": "gate.item.total",
+            "params": {
+              "total": {
+                "minor": "70000",
+                "currency": "USD",
+                "scale": 2
+              }
+            },
+            "fields": [
+              {
+                "fieldId": "f_measure_total"
+              }
+            ]
+          },
+          {
+            "itemId": "g_stage",
+            "status": "PASS",
+            "messageKey": "gate.item.stage",
+            "fields": [
+              {
+                "fieldId": "f_stage"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_closeout",
+    "diagnostics": [],
+    "lookups": [
+      {
+        "tableId": "t_measure_cost",
+        "tableVersion": 1,
+        "tableSha256": "152103892541bb496709a7db5bfbd24b2717c0cf9d2a4a4382a7e1534f984d76",
+        "key": [
+          "air_sealing"
+        ],
+        "hit": true,
+        "matchedRowId": "row_air_sealing"
+      },
+      {
+        "tableId": "t_measure_cost",
+        "tableVersion": 1,
+        "tableSha256": "152103892541bb496709a7db5bfbd24b2717c0cf9d2a4a4382a7e1534f984d76",
+        "key": [
+          "attic_insulation"
+        ],
+        "hit": true,
+        "matchedRowId": "row_attic_insulation"
+      }
+    ],
+    "reportHash": "2bac786459e7b878296919ed2b420bb4b041a3d4dba81231428fd74fe5374845"
+  }
+}

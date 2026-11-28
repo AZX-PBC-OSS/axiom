@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.is_phone",
+  "description": "is_phone accepts only strict E.164",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "+61412345678"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_is_phone",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "84f89505d228448d25cda1b6d90867d4db697488a639229b8fa85833f893d6e1",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "b82ec4cd8780e16e32e638073b985ff745a8be276220ec7ad9438a52cff904be",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "23e27de0f89a74ab3ca7cbf45a928b7f340769842f95e8f409994739f5654a87"
+  }
+}

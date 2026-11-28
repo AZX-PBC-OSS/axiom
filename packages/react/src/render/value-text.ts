@@ -1,0 +1,136 @@
+import type { CompiledField, Primitive, WireValue } from '@azx-pbc/axiom-runtime';
+import { isDurationUnit, isRecord, moneyAmountText } from '@azx-pbc/axiom-runtime';
+import type { FieldProps } from '../field-props.js';
+
+/**
+ * The text a submitter reads for a value no control edits.
+ *
+ * A read-only binding, a summary readout and a summary card's field list all show a wire value
+ * as text, and the wire spelling of a money amount or a timeslot is not that text. This is a
+ * plain renderer's answer, not a locale service: it never reads a platform `Intl`, so the same
+ * record reads the same on a browser and on Hermes.
+ *
+ * A value whose text is a word — a boolean — or a list whose separator is a locale fact has no
+ * neutral spelling. The library therefore ships none: `valueDisplay` is the host's port for
+ * those, and without it they render as empty text rather than as English.
+ */
+
+/**
+ * The host's display formatter for one value a control shows but does not edit.
+ *
+ * It returns the text the value reads as in the host's locale, or `undefined` for a value it does
+ * not format. A value this port does not answer falls back to the canonical text below; a boolean
+ * and a list have no fallback because `true`/`false` and `, ` are English conventions. When a
+ * binding's declared `primitive` is known, it is passed so a numeric-looking `string` such as a
+ * year or reference number is never re-grouped as a decimal.
+ */
+export type ValueDisplay = (
+  value: Exclude<WireValue, null>,
+  primitive?: Primitive,
+  itemPrimitive?: Primitive,
+) => string | undefined;
+
+/** A timeslot's date and window, when the value carries them. */
+function slotText(value: Readonly<Record<string, unknown>>): string | undefined {
+  const localDate = value['localDate'];
+  const start = value['start'];
+  const end = value['end'];
+  if (typeof localDate !== 'string') return undefined;
+  const window = typeof start === 'string' && typeof end === 'string' ? ` ${start}–${end}` : '';
+  return `${localDate}${window}`;
+}
+
+/**
+ * One wire value as text, in the canonical vocabulary each primitive states.
+ *
+ * `display` is asked first, so a host can format a money amount as currency or a date as prose.
+ * Without an answer, a scalar's canonical spelling is shown; a boolean and an array render as
+ * empty text, because their display text is a locale decision the library must not make.
+ */
+export function renderValueText(
+  value: WireValue | undefined,
+  display?: ValueDisplay,
+  primitive?: Primitive,
+  itemPrimitive?: Primitive,
+): string {
+  if (value === undefined || value === null) return '';
+  const shown = display?.(value, primitive, itemPrimitive);
+  if (shown !== undefined) return shown;
+  if (typeof value === 'string' || typeof value === 'number') return String(value);
+  if (typeof value === 'boolean') return '';
+  if (Array.isArray(value)) return '';
+  if (!isRecord(value)) return '';
+  const minor = value['minor'];
+  const scale = value['scale'];
+  if (typeof minor === 'string' && typeof scale === 'number') {
+    const text = moneyAmountText(minor, scale);
+    if (text !== undefined) return text;
+  }
+  const slot = slotText(value);
+  if (slot !== undefined) return slot;
+  // A quantity carries its own unit, `MODEL-2.1.21`. The unit code is the declaration's
+  // vocabulary, not display prose, but stating it beside the amount is the canonical spelling a
+  // reader can act on: `24 sqm` is the measurement, where `24` alone names no measure.
+  const amount = value['value'];
+  const unit = value['unit'];
+  if (typeof amount === 'string' && typeof unit === 'string') return `${amount} ${unit}`;
+  // A duration carries a whole amount and a declared unit, `MODEL-2.1.24`. Returning the canonical
+  // pair when no host display formatter answered keeps a decided duration from painting as the
+  // undecided dash.
+  const durationAmount = value['amount'];
+  if (
+    typeof durationAmount === 'number' &&
+    Number.isFinite(durationAmount) &&
+    isDurationUnit(unit)
+  ) {
+    return `${String(durationAmount)} ${unit}`;
+  }
+  const name = value['name'];
+  if (typeof name === 'string') return name;
+  const id = value['id'];
+  if (typeof id === 'string') return id;
+  return '';
+}
+
+/**
+ * The placeholder shown when a read-only binding or summary readout has no decided text.
+ *
+ * A blank cell reads as "this value does not exist"; the dash (U+2014) says the value is
+ * undecided without leaving an empty cell. Owned here so DOM and native adapters render the same
+ * placeholder.
+ */
+export const UNDECIDED_VALUE_TEXT = '—';
+
+/**
+ * Projects rendered display text for a read-only control or summary cell.
+ *
+ * A non-empty value renders as-is. An empty value that is withheld renders blank so the
+ * accompanying deferral or withholding note stands alone; any other empty value renders
+ * `UNDECIDED_VALUE_TEXT`.
+ */
+export function renderDisplayText(text: string, withheld?: boolean): string {
+  if (text !== '') return text;
+  return withheld === true ? '' : UNDECIDED_VALUE_TEXT;
+}
+
+/**
+ * The text a binding shows, wherever its value lives.
+ *
+ * A computed value is not the record's value: the writer owns it, so the binding reports it under
+ * `computation` and leaves `value` absent. A host that printed `value` alone would render every
+ * computed total as empty, so the one place that decides a binding's display text reads both.
+ */
+export function renderFieldText(
+  field: Pick<FieldProps, 'value' | 'maskedText' | 'computation'> & {
+    readonly descriptor?: Pick<CompiledField, 'primitive' | 'items'>;
+  },
+  display?: ValueDisplay,
+): string {
+  if (field.maskedText !== undefined) return field.maskedText;
+  const primitive = field.descriptor?.primitive;
+  const itemPrimitive = field.descriptor?.items?.primitive;
+  if (field.computation.kind === 'value') {
+    return renderValueText(field.computation.value, display, primitive, itemPrimitive);
+  }
+  return renderValueText(field.value, display, primitive, itemPrimitive);
+}

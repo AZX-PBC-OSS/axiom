@@ -1,0 +1,21 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [{ "path": "../runtime" }, { "path": "../builder" }],
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    // Incremental state lives outside `dist/`, so the packed tarball (`files: ["dist"]`)
+    // cannot ship it.
+    "tsBuildInfoFile": ".tsbuildinfo",
+    "jsx": "react-jsx",
+    // The authoring UI renders DOM elements, so it declares the DOM library. It still declares no
+    // host *types*: a Node global reaching the panels is a compile error, not a lint finding.
+    "types": [],
+    // The DOM target the panels render into, over the same ECMAScript floor as the packages they
+    // compose.
+    "lib": ["es2023", "dom", "dom.iterable"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  // Tests and their fixtures are typechecked by the tools project, never emitted into `dist`.
+  "exclude": ["src/__tests__/**"]
+}

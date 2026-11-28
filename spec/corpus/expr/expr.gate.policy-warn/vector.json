@@ -1,0 +1,75 @@
+{
+  "vectorId": "expr.gate.policy-warn",
+  "description": "A warn policy on a non-hard gate reports the refusal without blocking the gate.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_secret": "y"
+    },
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_policy_warn",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "3feecad2554c9b3d8ef280f871ee3bc5a67b2e5e78073fcdc425b04c304f12e9",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "f27eaa6f82072eaff2b5e039e39e18f4a201cae86e37c836a74d00cca256497f",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.gate",
+        "fields": [
+          {
+            "fieldId": "f_secret"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_secret",
+            "status": "UNKNOWN",
+            "messageKey": "m.item",
+            "fields": [
+              {
+                "fieldId": "f_secret"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [
+      {
+        "code": "ACCESS_DENIED",
+        "severity": "warn",
+        "messageKey": "runtime.access_denied",
+        "fieldId": "f_secret"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "a4fab8ae68d7a7aed4994c82c788c2a57936adcecdf63a6215a02e6d35f3bdaa"
+  }
+}

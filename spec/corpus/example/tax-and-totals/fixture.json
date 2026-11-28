@@ -1,0 +1,33 @@
+{
+  "name": "tax-and-totals",
+  "artifactSha256": "ca8ee7af1349a96165d3c1c07c711a3678a5acce3ba9ac40bc3e38d3d7d12fdd",
+  "artifactCanonicalSha256": "b6b5a56b3faf3ecb774d6c6b3cb6a522739118462f20fa91e6b509b49e766409",
+  "datasets": [
+    {
+      "file": "tax-rates.v1.json",
+      "tables": [
+        {
+          "tableId": "t_tax_rates",
+          "tableVersion": 1,
+          "sha256": "47991355ab8c6e9ff7da5252a729a8b5fc4b037c137132df298993c7aa33477d"
+        }
+      ]
+    },
+    {
+      "file": "tax-rates.v2.json",
+      "tables": [
+        {
+          "tableId": "t_tax_rates",
+          "tableVersion": 2,
+          "sha256": "bc241e9d10c2664896710fa2448dd77da2a690b4a54e3f30601d144678654471"
+        }
+      ]
+    }
+  ],
+  "successor": {
+    "source": "schema.v2.json",
+    "artifact": "artifact.v2.json",
+    "artifactSha256": "759c4487a2bccff003803910c5934dd88d8dc9aa730e8f1b396b8de51c51301d",
+    "artifactCanonicalSha256": "00b0b8ff868af95becf4808ec00c541a44032dd55b80ea3414c85225e7d5ade0"
+  }
+}

@@ -1,0 +1,269 @@
+{
+  "schemaId": "s_home_upgrade",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_heating",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.heating",
+      "required": true,
+      "requiredMessageKey": "validate.heating_required",
+      "options": [
+        { "code": "gas_boiler", "labelKey": "option.heating.gas_boiler" },
+        { "code": "heat_pump", "labelKey": "option.heating.heat_pump" },
+        { "code": "electric", "labelKey": "option.heating.electric" }
+      ]
+    },
+    {
+      "fieldId": "f_income_band",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.income_band",
+      "descriptionKey": "field.income_band.help",
+      "required": true,
+      "requiredMessageKey": "validate.income_band_required",
+      "options": [
+        { "code": "low", "labelKey": "option.band.low" },
+        { "code": "middle", "labelKey": "option.band.middle" },
+        { "code": "high", "labelKey": "option.band.high" }
+      ]
+    },
+    {
+      "fieldId": "f_subsidy",
+      "primitive": "boolean",
+      "control": "radio",
+      "labelKey": "field.subsidy",
+      "descriptionKey": "field.subsidy.help",
+      "options": [
+        {
+          "code": "true",
+          "labelKey": "option.subsidy.claim",
+          "availableWhen": "f_heating == \"heat_pump\" and not (f_income_band in [\"high\"])",
+          "unavailableMessageKey": "option.subsidy.reason",
+          "suggests": [
+            {
+              "labelKey": "suggest.drop_grant",
+              "operations": [
+                {
+                  "kind": "value",
+                  "ref": { "fieldId": "f_subsidy" },
+                  "value": "false"
+                }
+              ]
+            }
+          ]
+        },
+        { "code": "false", "labelKey": "option.subsidy.decline" }
+      ]
+    },
+    {
+      "fieldId": "f_grant",
+      "primitive": "money",
+      "control": "money",
+      "currency": "GBP",
+      "scale": 2,
+      "labelKey": "field.grant"
+    },
+    {
+      "fieldId": "f_works",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_work_code"
+      },
+      "labelKey": "field.works",
+      "minItems": 1,
+      "maxItems": 5,
+      "fields": [
+        {
+          "fieldId": "f_work_code",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "field.work_code",
+          "options": [
+            { "code": "heat_pump_install", "labelKey": "option.work.heat_pump_install" },
+            { "code": "solar_thermal", "labelKey": "option.work.solar_thermal" },
+            { "code": "loft_insulation", "labelKey": "option.work.loft_insulation" }
+          ]
+        },
+        {
+          "fieldId": "f_work_cost",
+          "primitive": "money",
+          "control": "money",
+          "currency": "GBP",
+          "scale": 2,
+          "labelKey": "field.work_cost",
+          "required": true,
+          "requiredMessageKey": "validate.work_cost_required"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_grant",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_grant",
+      "evaluateOn": "client",
+      "expr": "if(f_subsidy == true, money \"6000.00\" \"GBP\", money \"0.00\" \"GBP\")"
+    },
+    {
+      "ruleId": "r_grant_eligibility",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_subsidy",
+      "severity": "block",
+      "evaluateOn": "server",
+      "messageKey": "validate.grant_eligibility",
+      "expr": "f_subsidy != true or not (f_income_band in [\"high\"])"
+    },
+    {
+      "ruleId": "r_grant_needs_heat_pump",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_subsidy",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.grant_needs_heat_pump",
+      "expr": "f_subsidy != true or f_heating == \"heat_pump\" or f_income_band in [\"high\"]",
+      "suggests": [
+        {
+          "labelKey": "suggest.heating_heat_pump",
+          "operations": [
+            {
+              "kind": "value",
+              "ref": { "fieldId": "f_heating" },
+              "value": "\"heat_pump\""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ruleId": "r_work_cap",
+      "kind": "validate",
+      "scope": "item",
+      "fieldId": "f_works",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.work_over_cap",
+      "expr": "f_subsidy != true or money_minor($it.f_work_cost) <= 600000",
+      "suggests": [
+        {
+          "labelKey": "suggest.remove_work",
+          "operations": [
+            {
+              "kind": "removeRow",
+              "fieldId": "f_works",
+              "rowKey": "current"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ruleId": "r_heat_pump_quoted",
+      "kind": "validate",
+      "scope": "array",
+      "fieldId": "f_works",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.heat_pump_quoted",
+      "expr": "f_subsidy != true or any(w in f_works: w.f_work_code == \"heat_pump_install\")",
+      "suggests": [
+        {
+          "labelKey": "suggest.add_heat_pump",
+          "operations": [
+            {
+              "kind": "append",
+              "fieldId": "f_works",
+              "row": {
+                "f_work_code": "\"heat_pump_install\"",
+                "f_work_cost": "money \"6000.00\" \"GBP\""
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.home",
+      "columns": 2,
+      "children": [
+        { "kind": "field", "fieldId": "f_heating", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_income_band", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_subsidy", "colSpan": 2 },
+        { "kind": "field", "fieldId": "f_grant", "colSpan": 2 },
+        { "kind": "field", "fieldId": "f_works", "colSpan": 2 }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Apply for the home upgrade grant" },
+    "layout.heading": { "en": "Upgrade your home heating" },
+    "layout.heading.text": {
+      "en": "The heat pump grant is offered only for a home heated by a heat pump, in a household below the high income band. A server check confirms the band."
+    },
+    "layout.home": { "en": "Your home" },
+    "field.heating": { "en": "Heating" },
+    "field.income_band": { "en": "Household income band" },
+    "field.income_band.help": {
+      "en": "The band the household falls in. A high band is not eligible for the grant."
+    },
+    "field.subsidy": { "en": "Grant" },
+    "field.subsidy.help": {
+      "en": "Claim the 6000 pound grant towards a heat pump installation."
+    },
+    "field.grant": { "en": "Grant amount" },
+    "field.works": { "en": "Quoted works" },
+    "field.work_code": { "en": "Work" },
+    "field.work_cost": { "en": "Quoted cost" },
+    "option.heating.gas_boiler": { "en": "Gas boiler" },
+    "option.heating.heat_pump": { "en": "Heat pump" },
+    "option.heating.electric": { "en": "Electric heating" },
+    "option.band.low": { "en": "Low" },
+    "option.band.middle": { "en": "Middle" },
+    "option.band.high": { "en": "High" },
+    "option.subsidy.claim": { "en": "Claim the grant" },
+    "option.subsidy.decline": { "en": "Do not claim" },
+    "option.subsidy.reason": {
+      "en": "The grant is offered only for a heat pump, in a household below the high income band."
+    },
+    "option.work.heat_pump_install": { "en": "Heat pump installation" },
+    "option.work.solar_thermal": { "en": "Solar thermal" },
+    "option.work.loft_insulation": { "en": "Loft insulation" },
+    "suggest.heating_heat_pump": { "en": "Switch the heating to a heat pump" },
+    "suggest.drop_grant": { "en": "Do not claim the grant" },
+    "suggest.remove_work": { "en": "Remove this quoted work" },
+    "suggest.add_heat_pump": { "en": "Add the heat pump installation to the quoted works" },
+    "validate.heating_required": { "en": "Choose how the home is heated." },
+    "validate.income_band_required": { "en": "Choose the household income band." },
+    "validate.work_cost_required": { "en": "Every quoted work needs a cost." },
+    "validate.work_over_cap": {
+      "en": "One quoted work costs more than the grant covers."
+    },
+    "validate.heat_pump_quoted": {
+      "en": "The quoted works do not include the heat pump installation the grant pays for."
+    },
+    "validate.grant_eligibility": {
+      "en": "The grant is not available to a household in the high income band."
+    },
+    "validate.grant_needs_heat_pump": {
+      "en": "The grant pays for a heat pump installation."
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "vectorId": "expr.access.hidden-read",
+  "description": "a hidden field is unreadable, so its read is UNKNOWN with a diagnostic",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_secret": "x"
+    },
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "hidden"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_access_hidden_read",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "32a4b56de3679b021be689a36aaefca2513381b8a08ea33bab460f3b21663c73",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "hidden"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "0a296bbd99d117e44272ad5c5955da313ecf8374550635f02f6177c75c2b7252",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_secret"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "ACCESS_DENIED",
+        "severity": "warn",
+        "messageKey": "runtime.access_denied",
+        "fieldId": "f_secret"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "30760cca00b9dc8da40430a7a80c42f761f32371d315386a263849f2932784e7"
+  }
+}

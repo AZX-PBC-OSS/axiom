@@ -1,0 +1,129 @@
+{
+  "vectorId": "example.branching.shown",
+  "description": "Branching shown: the same switch is on, so the section and its page are relevant and both answers are present. Bound to spec/corpus/business-process/branching-form.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_request_ref": "REQ-7",
+      "f_follow_up_requested": true,
+      "f_follow_up": {
+        "f_follow_up_contact": "Ana",
+        "f_follow_up_notes": "Call after five."
+      }
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_branching_form",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "8d50c332ade5eb118225545cb207a7f959bf5cfeafb400812071c29b5a88d6aa",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_follow_up",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_follow_up_contact",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_follow_up_notes",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_follow_up_requested",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_request_ref",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_follow_up_contact_required",
+        "ruleHash": "33eb4d92d5dc20c89343a46a3a35ede2c74950219d12fff8dfba83cd07c54da5",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.follow_up_contact_required",
+        "fields": [
+          {
+            "fieldId": "f_follow_up_requested"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_follow_up_notes_required",
+        "ruleHash": "46afd28ba8c5f698928d9f4fdda4a69f6ee8eb99e25fbdd70e5bcc1b4e0fa8f7",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.follow_up_notes_required",
+        "fields": [
+          {
+            "fieldId": "f_follow_up_requested"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_follow_up_visible",
+        "ruleHash": "a928a2776e0cf17c20e393e228136eb9494e7080a9788b095a9320601ae29096",
+        "kind": "visible",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_follow_up_requested"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_request_ref_required",
+        "ruleHash": "e102f6e6a298af97e4c6fd2a781015ecae756c89dd60c4163c68e55bbee054b4",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.request_ref_required"
+      },
+      {
+        "ruleId": "r_gate_request",
+        "ruleHash": "a3a2ea623af2b25a095b7c897b94f5759aa1569c281dc294b1b6dadc8c6ae628",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.request"
+      }
+    ],
+    "gates": {
+      "r_gate_request": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_request",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "28dd023716b47c690b96f114ed0e4735a8d9d950be55fa67280fd041edf00c13"
+  }
+}

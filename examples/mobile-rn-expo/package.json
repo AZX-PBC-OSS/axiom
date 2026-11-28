@@ -1,0 +1,35 @@
+{
+  "name": "@azx-pbc/example-mobile-rn-expo",
+  "version": "0.0.1",
+  "private": true,
+  "description": "An Expo 58 / React Native 0.88 consumer of the runtime and the headless React bindings.",
+  "main": "index.js",
+  "scripts": {
+    "start": "expo start",
+    "export": "expo export --platform ios --platform android",
+    "export:verify": "expo export --platform ios --platform android --source-maps external",
+    "bench": "tsx bench/harness.ts",
+    "verify-bundle": "tsx ../../tools/verify-client-bundle.ts dist s_signup s_scheduling s_home_inspection s_request_info s_laptop_configurator s_car_configurator s_home_upgrade s_access_handover --expect ios --expect android --require-map",
+    "test:native": "tsc -p tsconfig.native.json && vitest run --config vitest.config.mts"
+  },
+  "dependencies": {
+    "@azx-pbc/axiom-native": "workspace:*",
+    "@azx-pbc/axiom-react": "workspace:*",
+    "@azx-pbc/axiom-runtime": "workspace:*",
+    "expo": "catalog:",
+    "expo-sqlite": "catalog:",
+    "react": "catalog:",
+    "react-native": "catalog:"
+  },
+  "devDependencies": {
+    "react-dom": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "babel-plugin-react-compiler": "catalog:",
+    "jsdom": "catalog:",
+    "react-native-web": "catalog:",
+    "tsx": "catalog:",
+    "vitest": "catalog:",
+    "@testing-library/react": "catalog:"
+  }
+}

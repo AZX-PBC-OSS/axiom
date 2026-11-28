@@ -1,0 +1,130 @@
+{
+  "schemaId": "story_heading_and_divider",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "target": "client",
+  "fields": [
+    {
+      "fieldId": "f_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "layout.name"
+    },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "layout.notes"
+    }
+  ],
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading.title",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.primary",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_name",
+          "colSpan": 1
+        }
+      ]
+    },
+    {
+      "kind": "divider"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.secondary",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_notes",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "layout.heading.title": {
+      "en": {
+        "source": "Site inspection intake",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Site inspection intake"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "Complete both parts before handing the form to the assessor.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Complete both parts before handing the form to the assessor."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.primary": {
+      "en": {
+        "source": "Primary contact",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Primary contact"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.secondary": {
+      "en": {
+        "source": "Additional details",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Additional details"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.name": {
+      "en": {
+        "source": "Full name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Full name"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.notes": {
+      "en": {
+        "source": "Site notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Site notes"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

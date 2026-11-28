@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.decimal-domain-equality",
+  "description": "a canonical integer text is compared as the integer it spells",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_dec": "7",
+      "f_int": 7
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_decimal_domain_equality",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "e020a4dacdd62e8182123bba59e804c16db02e424915333a61049d440ea180b8",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_dec",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_int",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "5199c6400628a92bf222c66796c92ff8f1c280879da54412670bd33a0d7b568b",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_dec"
+          },
+          {
+            "fieldId": "f_int"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "1671a9a9753ce61306a91daada6974c7082848e528ff343b6f0fcc6a1c3685e4"
+  }
+}

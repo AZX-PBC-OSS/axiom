@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [{ "path": "../runtime" }, { "path": "../react" }],
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    // Incremental state lives outside `dist/`, so the packed tarball (`files: ["dist"]`)
+    // cannot ship it.
+    "tsBuildInfoFile": ".tsbuildinfo",
+    "jsx": "react-jsx",
+    // The native renderer targets React Native / Hermes, so it declares no ambient host types:
+    // a DOM or Node global reaching the renderer is a compile error, not a lint finding.
+    "types": [],
+    // The same ECMAScript floor as the runtime and headless bindings: Hermes V1.
+    "lib": ["es2023"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  // Tests are typechecked by the tools project, never emitted into `dist`.
+  "exclude": ["src/__tests__/**"]
+}

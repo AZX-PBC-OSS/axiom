@@ -1,0 +1,41 @@
+{
+  "schemaId": "expr_last_interior_absent",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_rate",
+      "primitive": "decimal",
+      "control": "decimal"
+    }
+  ],
+  "context": {
+    "roots": [
+      {
+        "path": "rate",
+        "primitive": "decimal",
+        "nullability": "required"
+      }
+    ]
+  },
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "last([decimal \"1\", context.rate, decimal \"2\"]) == decimal \"2\""
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

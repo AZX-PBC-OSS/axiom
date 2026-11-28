@@ -1,0 +1,56 @@
+{
+  "vectorId": "expr.matches.invalid-pattern",
+  "description": "a computed pattern that does not parse is a named runtime refusal",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "abc",
+      "f_pattern": "("
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_matches_invalid_pattern",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "53b8bd2bd3e55104ed33538b8996cfeb9d11457c5408609fb4aa7cb9e112297d",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_pattern",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "836871478d69ea413cfd71be27cf578272050c05c28ba57afbbb3891b5cadef4",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check"
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "ENGINE_ERROR",
+        "severity": "block",
+        "messageKey": "runtime.engine_error",
+        "ruleId": "r_check",
+        "params": {
+          "detail": "matches: the pattern is not a valid regular expression (Invalid regular expression: /(/u: Unterminated group)",
+          "operation": "validate"
+        }
+      }
+    ],
+    "lookups": [],
+    "reportHash": "fde6bdd87aa5ae62ab27cfa3cb5f5c05182445d11335de0ccd2d97f82e0f8090"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.split.segments",
+  "description": "split cuts at every literal separator",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "a,b,c"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_split_segments",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "b00ef84dbd0786b07231942757a88bfc68f87c585a1fd9a22e618a1602845ba0",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "18b707f100f2b4398a2b12bc60414e840d3654e07586250651256b6153e7ee72",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "0c7b21ed94dd9aea095b7399694b5321db6ebfecae7369a55b2948c2edbb5dd8"
+  }
+}

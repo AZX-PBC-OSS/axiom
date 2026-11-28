@@ -1,0 +1,99 @@
+{
+  "vectorId": "example.time-window",
+  "description": "A local time of day with a declared bound and a whole-minute difference: `minutes_between` answers the interval between the two captured clock readings. Bound to spec/corpus/business-process/time-window.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_open": "09:00",
+      "f_close": "17:30"
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_time_window",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "9ce65b17c287ad1da01bdace1b703df3d6fb96065dd19c8bbb318ef8c8b45391",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_close",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_open",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_span",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_open_maximum",
+        "ruleHash": "3e056c08c6070f395fd54aa7aa163e85ab7c4f1f177fb4e3d6ab3836059d06b3",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.open_max",
+        "fields": [
+          {
+            "fieldId": "f_open"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_open_minimum",
+        "ruleHash": "b7ec3daf889d6fb5189a9940e79cf8c06c0ae20896f2e20374f18d3b566ebe5b",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.open_min",
+        "fields": [
+          {
+            "fieldId": "f_open"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_open_required",
+        "ruleHash": "0d5d3050099c7f0aa0c4a3c17f5c2cd652fef2db916ac5f7750ab5f16809a1b7",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.open_required"
+      },
+      {
+        "ruleId": "r_span",
+        "ruleHash": "38236d22d554100450d763480c7cd229ed6b4cde5ce9eb2cb7fd0812c1e40d6f",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_close"
+          },
+          {
+            "fieldId": "f_open"
+          }
+        ],
+        "value": 510
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "b272d744c6b58c25abef29d194e24a297f28d3f1d64412bf598c8da2d89cf75f"
+  }
+}

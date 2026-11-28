@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.division-rounded.negative",
+  "description": "rounding a negative quotient at a stated number of places",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": -10,
+      "f_b": 3
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_division_rounded_negative",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "e63d2b0832173624f662e1e420b736cccc31bd7d787a449f29334f59b54491bc",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_b",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "bdc8cdf326c40b064a1803df9ca07e015841f97ad52e3d294e6f6a7634e2b79d",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "a6412dee0e733d59fbdea9e802d75af8d418e20befb06f6c7764ea1b7f5e7b93"
+  }
+}

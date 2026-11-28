@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.civil_date.utc",
+  "description": "civil_date reads the UTC civil date of an instant",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_at": "2026-03-01T13:45:12.345Z"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_civil_date_utc",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "321779e34a2c020d57eef9702e2cdec32d05c2120791b974cd22bc9a6b808051",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_at",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "5aac0400cf38cc3168415aec7081adb6cee44dba09779a6fb2b8871a4b7fb6bc",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_at"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "93fde65efb23cda36b28c043321eea59a1dbb507520dc101ca92a4e340657bdf"
+  }
+}

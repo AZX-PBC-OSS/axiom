@@ -1,0 +1,74 @@
+{
+  "vectorId": "example.branching",
+  "description": "The capability document at spec/corpus/example/branching.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_request_ref": "REQ-1",
+      "f_needs_follow_up": true
+    },
+    "access": [
+      {
+        "fieldId": "f_request_ref",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_needs_follow_up",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_follow_up_owner",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_follow_up_note",
+        "access": "read_write"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "example_branching",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "747aecb4a1fbe4ad68e5976815cea9932befeec34b7b3ecccc45bd1fb9d98178",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_request_ref",
+        "access": "read_write"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_request_ref_required",
+        "ruleHash": "e102f6e6a298af97e4c6fd2a781015ecae756c89dd60c4163c68e55bbee054b4",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.request_ref_required"
+      },
+      {
+        "ruleId": "r_request_ref_allowed",
+        "ruleHash": "ba194a3aa0616e7f38b1119b2d8bad18d15505605d1465d40257bf392675128f",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.request_ref_allowed",
+        "fields": [
+          {
+            "fieldId": "f_request_ref"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "52824d5816e3feb15b80ba64a61a3f0e69d1d5c53944445666b30ba424f218bf"
+  }
+}

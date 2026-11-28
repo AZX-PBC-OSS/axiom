@@ -1,0 +1,101 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+/**
+ * The rail at 200 percent, measured rather than inspected.
+ *
+ * A browser at 200 percent gives the page half the CSS pixels, which is the same viewport a
+ * 1280-pixel window has at 640. The identity line used to be one `nowrap` line ending in an
+ * ellipsis, and then a two-line clamp, so the row an author had just selected was the one fact
+ * the rail hid; the write row kept three columns in a rail too narrow to hold them. This measures
+ * the title's own scroll against its client box and the write row's resolved tracks in both the
+ * wide and the 640px rail, so a stylesheet that clips again or an unconditional fallback fails
+ * here rather than in a screenshot nobody reads.
+ */
+
+const LONG_NAME =
+  'The name of the site as it appears on the register and on every notice sent to its occupant, including the full legal description the register holds for the parcel, its access easements and the emergency plan for the site, together with the names of every registered easement holder and the exact wording the site’s occupier asked to have printed beneath it on the notice';
+
+/** Opens the site audit and selects the question whose name can be made long. */
+async function openSiteName(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.locator('[data-fixture="site_audit"]').click();
+  await page.locator('[data-question-row="f_site_name"] .studio-row__label').click();
+  await expect(page.locator('[data-region="rail"]')).toBeVisible();
+}
+
+/** Opens the risk question's first choice and gives it an alternative to write. */
+async function openWriteRow(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.locator('[data-fixture="site_audit"]').click();
+  await page.locator('[data-question-row="f_risk_level"] .studio-row__label').click();
+  await expect(page.locator('[data-region="rail"]')).toBeVisible();
+
+  // A choice's availability opens the alternatives editor, where a write has its kind, its
+  // answer and a remove control.
+  const availability = page.locator('[data-availability="low"]');
+  await availability.locator(':scope > summary').click();
+  // The comparison is a developer surface; open it before writing the condition that makes an
+  // alternative available.
+  await availability.getByText('Write when this choice can be picked').click();
+  await availability.getByLabel('Picked only when').fill('f_staff_on_site > 0');
+  await availability.getByLabel('Picked only when').press('Enter');
+  await availability.getByRole('button', { name: 'Add an alternative' }).click();
+}
+
+/** The number of columns one write row resolves to. */
+async function writeTracks(page: Page): Promise<number> {
+  const tracks = await page.evaluate(() => {
+    const row = document.querySelector('.studio-suggestion__row');
+    if (!(row instanceof HTMLElement)) return null;
+    const columns = window.getComputedStyle(row).gridTemplateColumns;
+    return columns.split(/\s+/u).filter((track) => track !== '').length;
+  });
+  if (tracks === null) throw new Error('the rail has no write row');
+  return tracks;
+}
+
+test('the rail identity line takes every line at 200 percent', async ({ page }) => {
+  // 200 percent of 1280 by 800 is a 640 by 400 CSS viewport. The media queries and the rail's
+  // container both see that width, which is what an enlarged page really gives them.
+  await page.setViewportSize({ width: 640, height: 400 });
+  await openSiteName(page);
+
+  const question = page.getByLabel('Question', { exact: true });
+  await question.fill(LONG_NAME);
+  await question.press('Enter');
+  await expect(page.locator('.studio-rail__title')).toHaveText(LONG_NAME);
+
+  const title = await page.evaluate(() => {
+    const element = document.querySelector('.studio-rail__title');
+    if (!(element instanceof HTMLElement)) return null;
+    return {
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+      scrollHeight: element.scrollHeight,
+      clientHeight: element.clientHeight,
+      lineHeight: Number.parseFloat(window.getComputedStyle(element).lineHeight),
+    };
+  });
+  expect(title).not.toBeNull();
+  if (title === null) throw new Error('the rail has no identity line');
+  // The name is the author's own and needs more than three lines, so a two-line clamp or a fixed
+  // block size would leave content taller than the box. Wrapping keeps both measurements equal.
+  expect(title.scrollHeight).toBeGreaterThan(title.lineHeight * 3);
+  expect(title.scrollHeight).toBeLessThanOrEqual(title.clientHeight);
+  expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+});
+
+test('a write row keeps its three columns in a wide rail', async ({ page }) => {
+  // Between 641 and 900 CSS pixels the rail is a full-width sheet, so its container query sees a
+  // wide measure and the row keeps kind, answer and remove side by side.
+  await page.setViewportSize({ width: 820, height: 800 });
+  await openWriteRow(page);
+  expect(await writeTracks(page)).toBe(3);
+});
+
+test('a write row falls back to one column in a narrow rail', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 400 });
+  await openWriteRow(page);
+  expect(await writeTracks(page)).toBe(1);
+});

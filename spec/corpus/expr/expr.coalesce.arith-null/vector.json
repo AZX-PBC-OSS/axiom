@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.coalesce.arith-null",
+  "description": "an arithmetic result over null is UNKNOWN, which the fallback replaces",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_reading": null
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_coalesce_arith_null",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "580ae72a5ddcf236b7d08a52000268f6101985d0cddcf0d172cc6bab68852655",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_reading",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "c7169ace8053f63802ceacf390d66df3d1318057f33c5ed16b7e4f98201598c6",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_reading"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "412c9dd3977abe4d33017e50dfd8cee921e8534dc24cc06603c81e091b512e10"
+  }
+}

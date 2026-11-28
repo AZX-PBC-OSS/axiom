@@ -1,0 +1,50 @@
+{
+  "tableId": "t_measure_policy",
+  "tableVersion": 1,
+  "binding": "behavior",
+  "kind": "decision_table",
+  "columns": [
+    { "columnId": "measure_type", "primitive": "string", "role": "key" },
+    { "columnId": "condition", "primitive": "string", "role": "key" },
+    { "columnId": "max_quantity", "primitive": "integer", "role": "output" }
+  ],
+  "rows": [
+    {
+      "rowId": "row_insulation_good",
+      "key": ["insulation", "good"],
+      "outcome": "PASS",
+      "output": { "max_quantity": 60 }
+    },
+    {
+      "rowId": "row_insulation_fair",
+      "key": ["insulation", "fair"],
+      "outcome": "PASS",
+      "output": { "max_quantity": 40 }
+    },
+    {
+      "rowId": "row_insulation_poor",
+      "key": ["insulation", "poor"],
+      "outcome": "PASS",
+      "output": { "max_quantity": 20 }
+    },
+    {
+      "rowId": "row_air_sealing_good",
+      "key": ["air_sealing", "good"],
+      "outcome": "PASS",
+      "output": { "max_quantity": 10 }
+    },
+    {
+      "rowId": "row_air_sealing_fair",
+      "key": ["air_sealing", "fair"],
+      "outcome": "PASS",
+      "output": { "max_quantity": 6 }
+    },
+    {
+      "rowId": "row_heat_pump_good",
+      "key": ["heat_pump", "good"],
+      "outcome": "PASS",
+      "output": { "max_quantity": 2 }
+    }
+  ],
+  "hitPolicy": "FIRST"
+}

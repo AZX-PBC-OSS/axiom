@@ -1,0 +1,153 @@
+{
+  "schemaId": "s_address_capture",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_home",
+      "primitive": "address",
+      "control": "address",
+      "labelKey": "field.home"
+    },
+    {
+      "fieldId": "f_country",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.country"
+    },
+    {
+      "fieldId": "f_same",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.same"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "rules": [
+    {
+      "ruleId": "r_country",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "path",
+        "path": "f_home.country"
+      },
+      "fieldId": "f_country"
+    },
+    {
+      "ruleId": "r_same",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_home"
+          },
+          {
+            "kind": "path",
+            "path": "f_home"
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_same",
+      "messageKey": "validate.same"
+    },
+    {
+      "ruleId": "r_f_home_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_home",
+      "messageKey": "validate.home_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Address capture",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Address capture"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.home": {
+      "en": {
+        "source": "Home address",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Home address"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.country": {
+      "en": {
+        "source": "Country",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Country"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.same": {
+      "en": {
+        "source": "Address confirmed",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Address confirmed"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.home_required": {
+      "en": {
+        "source": "A home address is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A home address is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.same": {
+      "en": {
+        "source": "The address could not be compared with itself.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The address could not be compared with itself."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

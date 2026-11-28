@@ -1,0 +1,33 @@
+{
+  "schemaId": "story_collapsible_closed",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "messages": {
+    "layout.details": { "en": "Additional contacts" },
+    "layout.collapsible.closed": {
+      "en": "Collapsed by default. Expand this section to enter backup contact details."
+    },
+    "layout.name": { "en": "Backup contact name" },
+    "layout.phone": { "en": "Backup phone number" }
+  },
+  "fields": [
+    { "fieldId": "f_name", "primitive": "string", "control": "text", "labelKey": "layout.name" },
+    { "fieldId": "f_phone", "primitive": "string", "control": "phone", "labelKey": "layout.phone" }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.details",
+      "descriptionKey": "layout.collapsible.closed",
+      "columns": 1,
+      "collapsible": true,
+      "defaultExpanded": false,
+      "children": [
+        { "kind": "field", "fieldId": "f_name", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_phone", "colSpan": 1 }
+      ]
+    }
+  ]
+}

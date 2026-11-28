@@ -1,0 +1,78 @@
+{
+  "schemaId": "expr_in_computed_list_domain",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_int",
+      "primitive": "integer",
+      "control": "integer"
+    },
+    {
+      "fieldId": "f_flag",
+      "primitive": "boolean",
+      "control": "switch"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "in",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_int"
+          },
+          {
+            "kind": "if",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_flag"
+              },
+              {
+                "kind": "list",
+                "items": [
+                  {
+                    "kind": "literal",
+                    "domain": "decimal",
+                    "value": "1"
+                  }
+                ]
+              },
+              {
+                "kind": "list",
+                "items": []
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "warn",
+      "messageKey": "m.check"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

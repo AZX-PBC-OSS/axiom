@@ -1,0 +1,49 @@
+{
+  "vectorId": "expr.mode.tie",
+  "description": "mode breaks a tie by the smallest value under the canonical order",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_nums": [
+        "1",
+        "2",
+        "2"
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_mode_tie",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "1d908a57183dd370ed43b7e2c28d6b9a60506c4a182c328167d7fdcdc18e41bb",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "4501b40f34808853c669c13acbda3f173e0126cea656bcdea37b7d84ede39244",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "3b8e7ab4a3f347e111432c7c93f03188a6767d789a98e6a65d6cac18b8ff60db"
+  }
+}

@@ -1,0 +1,127 @@
+{
+  "vectorId": "workflow.site-evidence.empty",
+  "description": "The same evidence set with no supporting attachment: the declared minItems bound is a belowMin readiness blocker, and the gate-visible count rule fails the report. Bound to spec/corpus/business-process/site-evidence.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_site_ref": "SITE-88",
+      "f_captured_at": "2026-11-20T09:15:00.000Z",
+      "f_cover_photo": {
+        "id": "cover",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaea",
+        "mime": "image/jpeg",
+        "byteSize": 2048,
+        "tags": [],
+        "status": "CAPTURED"
+      },
+      "f_photos": []
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_site_evidence",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "75bdd1f2de204519bdd6ff9dbc8f373b8a21f38a0e1734b9a83b7fd96edce676",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_captured_at",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_cover_photo",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_photos",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_site_ref",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_captured_at_required",
+        "ruleHash": "56ab7e043f59ac3f87247471a938171b6fedf18653fbc2ce45ab692f66ce5be4",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.captured_at_required"
+      },
+      {
+        "ruleId": "r_f_cover_photo_required",
+        "ruleHash": "3527753ee7742f347f3ea7ebc17cda27347a69ecd1bcb6fb609768f24b8b60b6",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.cover_photo_required"
+      },
+      {
+        "ruleId": "r_f_site_ref_required",
+        "ruleHash": "50249ac22e9df9892de0ef9de075a7b58d061c0e0f2f3b1f4d3a077704ad3bdf",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.site_ref_required"
+      },
+      {
+        "ruleId": "r_gate_evidence",
+        "ruleHash": "24c6c3f22ceabfe47001398cff731bdfed6697754f0cc73c85ed777a8e02b027",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "gate.evidence"
+      },
+      {
+        "ruleId": "r_photos_count",
+        "ruleHash": "4ab89cea381732410de8d7327d82d333e1c4d11359fa4855cf3e73415170e09d",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.photos_count",
+        "fields": [
+          {
+            "fieldId": "f_photos"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_evidence": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_photos",
+            "ruleId": "r_photos_count",
+            "status": "FAIL",
+            "messageKey": "gate.item.photos"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_evidence",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "4b51198c2074f393f8422aa8e0f479f7b89d80545d0e9e7938269d325a0903e3"
+  }
+}

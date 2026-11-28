@@ -1,0 +1,341 @@
+{
+  "vectorId": "example.pet-enrolment.names-mismatch",
+  "description": "Two names with three rows: readiness states the rowCount mismatch.",
+  "schema": "artifact.names.json",
+  "input": {
+    "values": {
+      "f_pet_names": [
+        "Ada",
+        "Bo"
+      ],
+      "f_pets": [
+        {
+          "f_name": "Ada",
+          "f_age": 3,
+          "f_kind": "cat"
+        },
+        {
+          "f_name": "Bo",
+          "f_age": 5,
+          "f_kind": "dog"
+        },
+        {
+          "f_name": "Cy",
+          "f_age": 1,
+          "f_kind": "bird"
+        }
+      ]
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_pet_enrolment_names",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "13476756964fa8fd9325484a345095668339b772f32cc99bbe1d670621a602d6",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_pets",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_age_maximum",
+        "ruleHash": "e4790e727e10dedd4217678ac32c62ae60c7de5c41eb2b51e4b7392096c27310",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.age_max",
+        "rowKey": "Ada",
+        "fields": [
+          {
+            "fieldId": "f_age",
+            "rowKey": "Ada"
+          },
+          {
+            "fieldId": "f_pets"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_age_maximum",
+        "ruleHash": "e4790e727e10dedd4217678ac32c62ae60c7de5c41eb2b51e4b7392096c27310",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.age_max",
+        "rowKey": "Bo",
+        "fields": [
+          {
+            "fieldId": "f_age",
+            "rowKey": "Bo"
+          },
+          {
+            "fieldId": "f_pets"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_age_maximum",
+        "ruleHash": "e4790e727e10dedd4217678ac32c62ae60c7de5c41eb2b51e4b7392096c27310",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.age_max",
+        "rowKey": "Cy",
+        "fields": [
+          {
+            "fieldId": "f_age",
+            "rowKey": "Cy"
+          },
+          {
+            "fieldId": "f_pets"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_age_minimum",
+        "ruleHash": "4e9dbbc734337e1c0b045beddd2c92fc07fa5492b2f5a4c8934147d1bedc906a",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.age_min",
+        "rowKey": "Ada",
+        "fields": [
+          {
+            "fieldId": "f_age",
+            "rowKey": "Ada"
+          },
+          {
+            "fieldId": "f_pets"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_age_minimum",
+        "ruleHash": "4e9dbbc734337e1c0b045beddd2c92fc07fa5492b2f5a4c8934147d1bedc906a",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.age_min",
+        "rowKey": "Bo",
+        "fields": [
+          {
+            "fieldId": "f_age",
+            "rowKey": "Bo"
+          },
+          {
+            "fieldId": "f_pets"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_age_minimum",
+        "ruleHash": "4e9dbbc734337e1c0b045beddd2c92fc07fa5492b2f5a4c8934147d1bedc906a",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.age_min",
+        "rowKey": "Cy",
+        "fields": [
+          {
+            "fieldId": "f_age",
+            "rowKey": "Cy"
+          },
+          {
+            "fieldId": "f_pets"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_age_required",
+        "ruleHash": "19d56ef35d6603ac9f2a267eb1da351bf97ab97d4dc1e2bda89499f7908147ac",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.age_required",
+        "rowKey": "Ada"
+      },
+      {
+        "ruleId": "r_f_age_required",
+        "ruleHash": "19d56ef35d6603ac9f2a267eb1da351bf97ab97d4dc1e2bda89499f7908147ac",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.age_required",
+        "rowKey": "Bo"
+      },
+      {
+        "ruleId": "r_f_age_required",
+        "ruleHash": "19d56ef35d6603ac9f2a267eb1da351bf97ab97d4dc1e2bda89499f7908147ac",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.age_required",
+        "rowKey": "Cy"
+      },
+      {
+        "ruleId": "r_f_kind_other_required",
+        "ruleHash": "f3f39c45ec0f40f2ff8ac7ccbed014dab54531f878147ba279cf367b244f3e3b",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.kind_other_required",
+        "rowKey": "Ada",
+        "fields": [
+          {
+            "fieldId": "f_kind",
+            "rowKey": "Ada"
+          },
+          {
+            "fieldId": "f_pets"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_kind_other_required",
+        "ruleHash": "f3f39c45ec0f40f2ff8ac7ccbed014dab54531f878147ba279cf367b244f3e3b",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.kind_other_required",
+        "rowKey": "Bo",
+        "fields": [
+          {
+            "fieldId": "f_kind",
+            "rowKey": "Bo"
+          },
+          {
+            "fieldId": "f_pets"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_kind_other_required",
+        "ruleHash": "f3f39c45ec0f40f2ff8ac7ccbed014dab54531f878147ba279cf367b244f3e3b",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.kind_other_required",
+        "rowKey": "Cy",
+        "fields": [
+          {
+            "fieldId": "f_kind",
+            "rowKey": "Cy"
+          },
+          {
+            "fieldId": "f_pets"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_kind_required",
+        "ruleHash": "d94ade2429cea8fd54241940e45c121ef9e53d8fd6044cb6b876ae8329188a76",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.kind_required",
+        "rowKey": "Ada"
+      },
+      {
+        "ruleId": "r_f_kind_required",
+        "ruleHash": "d94ade2429cea8fd54241940e45c121ef9e53d8fd6044cb6b876ae8329188a76",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.kind_required",
+        "rowKey": "Bo"
+      },
+      {
+        "ruleId": "r_f_kind_required",
+        "ruleHash": "d94ade2429cea8fd54241940e45c121ef9e53d8fd6044cb6b876ae8329188a76",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.kind_required",
+        "rowKey": "Cy"
+      },
+      {
+        "ruleId": "r_gate_pets",
+        "ruleHash": "229e77f317005264515423450c4f9aec1f76cc93430a269e572884ec4c36e4f8",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.pets"
+      },
+      {
+        "ruleId": "r_other_filled",
+        "ruleHash": "d52d7957fdf934046478ea467e9605060328935e3b1a66ad044cc32af9f4e8d5",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.other_filled",
+        "fields": [
+          {
+            "fieldId": "f_kind"
+          },
+          {
+            "fieldId": "f_kind_other"
+          },
+          {
+            "fieldId": "f_pets"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_pets": {
+        "items": [
+          {
+            "itemId": "g_step",
+            "status": "PASS",
+            "messageKey": "gate.item.step"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_pets",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "fefa050c2fec6a247c2a659f474159792734aaeb71486deef55825e94437615f"
+  }
+}

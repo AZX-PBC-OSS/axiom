@@ -1,0 +1,82 @@
+{
+  "schemaId": "expr_gate_policy_undeclared_blocks",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_secret",
+      "primitive": "string",
+      "control": "text"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate",
+  "rules": [
+    {
+      "ruleId": "r_gate",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "warn",
+      "messageKey": "m.gate",
+      "gate": {
+        "hard": false,
+        "items": [
+          {
+            "itemId": "i_secret",
+            "messageKey": "m.item",
+            "expr": {
+              "kind": "compare",
+              "op": "==",
+              "args": [
+                {
+                  "kind": "path",
+                  "path": "f_secret"
+                },
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "x"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "m.gate": {
+      "en": {
+        "source": "Gate.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Gate."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "m.item": {
+      "en": {
+        "source": "Item.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Item."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

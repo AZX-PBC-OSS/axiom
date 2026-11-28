@@ -1,0 +1,516 @@
+{
+  "schemaId": "s_retained_v1",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "producerVersion": "0.0.1",
+  "fields": [
+    {
+      "fieldId": "f_category",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.category",
+      "options": [
+        {
+          "code": "standard",
+          "labelKey": "option.standard"
+        },
+        {
+          "code": "reduced",
+          "labelKey": "option.reduced"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_quantity",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.quantity"
+    },
+    {
+      "fieldId": "f_rows",
+      "primitive": "array",
+      "labelKey": "field.rows",
+      "fields": [
+        {
+          "fieldId": "f_row_label",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.row_label"
+        },
+        {
+          "fieldId": "f_row_value",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.row_value"
+        },
+        {
+          "fieldId": "f_row_ok",
+          "primitive": "boolean",
+          "control": "switch",
+          "labelKey": "field.row_ok"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_row_label"
+      }
+    },
+    {
+      "fieldId": "f_total",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.total"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate",
+  "rules": [
+    {
+      "ruleId": "r_row_ok",
+      "kind": "compute",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "$it.f_row_value"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 1
+          }
+        ]
+      },
+      "fieldId": "f_rows",
+      "targetFieldId": "f_row_ok"
+    },
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "*",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_quantity"
+          },
+          {
+            "kind": "call",
+            "op": "member",
+            "args": [
+              {
+                "kind": "call",
+                "op": "decide_keys",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "t_rate"
+                  },
+                  {
+                    "kind": "list",
+                    "items": [
+                      {
+                        "kind": "path",
+                        "path": "f_category"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "rate"
+              }
+            ]
+          }
+        ]
+      },
+      "fieldId": "f_total"
+    },
+    {
+      "ruleId": "r_quantity_positive",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_quantity"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 1
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_quantity",
+      "messageKey": "validate.quantity_positive",
+      "params": {
+        "quantity": {
+          "kind": "path",
+          "path": "f_quantity"
+        }
+      }
+    },
+    {
+      "ruleId": "r_rows_present",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">",
+        "args": [
+          {
+            "kind": "call",
+            "op": "len",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_rows"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 0
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_rows",
+      "messageKey": "validate.rows_present"
+    },
+    {
+      "ruleId": "r_total_positive",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_total"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 1
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_total",
+      "messageKey": "validate.total_positive",
+      "params": {
+        "total": {
+          "kind": "path",
+          "path": "f_total"
+        }
+      }
+    },
+    {
+      "ruleId": "r_gate",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.retained",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_rows",
+            "messageKey": "gate.item.rows",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_rows_present"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_rows_ok",
+            "messageKey": "gate.item.rows_ok",
+            "expr": {
+              "kind": "call",
+              "op": "all",
+              "args": [
+                {
+                  "kind": "comprehension",
+                  "binder": {
+                    "name": "r"
+                  },
+                  "source": {
+                    "kind": "path",
+                    "path": "f_rows"
+                  },
+                  "predicate": {
+                    "kind": "compare",
+                    "op": "==",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "r.f_row_ok"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "boolean",
+                        "value": true
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_total",
+            "messageKey": "gate.item.total",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_total_positive"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "field.category": {
+      "en": {
+        "source": "Rate category",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rate category"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.standard": {
+      "en": {
+        "source": "Standard",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Standard"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.reduced": {
+      "en": {
+        "source": "Reduced",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reduced"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.quantity": {
+      "en": {
+        "source": "Quantity",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Quantity"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.rows": {
+      "en": {
+        "source": "Rows",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rows"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.row_label": {
+      "en": {
+        "source": "Row label",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Row label"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.row_value": {
+      "en": {
+        "source": "Row value",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Row value"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.row_ok": {
+      "en": {
+        "source": "Row is positive",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Row is positive"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.total": {
+      "en": {
+        "source": "Total",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Total"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.quantity_positive": {
+      "en": {
+        "source": "The quantity must be at least 1.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The quantity must be at least 1."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.rows_present": {
+      "en": {
+        "source": "At least one row is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "At least one row is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.total_positive": {
+      "en": {
+        "source": "The computed total must be at least 1.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The computed total must be at least 1."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.retained": {
+      "en": {
+        "source": "The retained record is not ready to submit.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The retained record is not ready to submit."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.rows": {
+      "en": {
+        "source": "The row list is empty.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The row list is empty."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.rows_ok": {
+      "en": {
+        "source": "A row's value is not positive.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A row's value is not positive."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.total": {
+      "en": {
+        "source": "The computed total is not positive.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The computed total is not positive."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  },
+  "datasets": [
+    {
+      "tableId": "t_rate",
+      "tableVersion": 1,
+      "sha256": "bb8bf4009c70b78c396f9b4a43024b98aec20967ac4781064cbe74ee103219ad"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "vectorId": "expr.sum_money.redacted-operand",
+  "description": "`sum` propagates a redacted money list operand as DEFERRED",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_nums": [
+        {
+          "minor": "1000",
+          "currency": "AUD",
+          "scale": 2
+        },
+        {
+          "minor": "500",
+          "currency": "AUD",
+          "scale": 2
+        }
+      ]
+    },
+    "redacted": [
+      {
+        "fieldId": "f_nums"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_sum_money_redacted_operand",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "530967f96fd49db22afe79daacd139e97e8141a245e1ea18d13a202adc9f0830",
+    "status": "DEFERRED",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "85ed37e10eec31e6b1ca3f62879c0f097e9d927846bee0a111b2a7b9c98b7bbf",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "DEFERRED",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "c3a254365294aecb0526f659d01ebb3a5f171add2571c2ac5d471a5cd7d7948b"
+  }
+}

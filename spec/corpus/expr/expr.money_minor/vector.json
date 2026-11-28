@@ -1,0 +1,49 @@
+{
+  "vectorId": "expr.money_minor",
+  "description": "money_minor reads the canonical integer minor units",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_money": {
+        "minor": "1250",
+        "currency": "AUD",
+        "scale": 2
+      }
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_money_minor",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "5572eb2251efb7d64e6a46428b5d0dd0c24c3e65ed67ee69565861883a10f080",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_money",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "5bdc680793d4fb2b6c789043b818dbf92ea8e59aacd3f6388c2f97a69be1449a",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_money"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "af69ff51d8d051e141943a324e430a061ada6a3064e8bace214527b11403bf9e"
+  }
+}

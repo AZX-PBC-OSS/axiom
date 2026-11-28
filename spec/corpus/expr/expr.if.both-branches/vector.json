@@ -1,0 +1,57 @@
+{
+  "vectorId": "expr.if.both-branches",
+  "description": "if chooses the branch the condition decides",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_bool": true,
+      "f_a": "a",
+      "f_b": "b"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_if_both_branches",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "67afe624d08afa331ccce5a580c525291b1c3e23bdcd338a1fe84756c2b89e77",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_bool",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "68799a5dede2a95c292ae310788237091ecf4b76fb467edddd6981cfaded480a",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          },
+          {
+            "fieldId": "f_bool"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "dffec2c53d4e37569131a14903a6e14429de581fa57deb0f51577678854bce17"
+  }
+}

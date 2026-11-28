@@ -1,0 +1,12 @@
+{
+  "tableId": "t_severity",
+  "tableVersion": 1,
+  "binding": "behavior",
+  "kind": "decision_table",
+  "hitPolicy": "COLLECT",
+  "collectLimit": 10,
+  "columns": [
+    { "columnId": "code", "primitive": "string", "role": "key" },
+    { "columnId": "max_days", "primitive": "integer", "role": "output" }
+  ]
+}

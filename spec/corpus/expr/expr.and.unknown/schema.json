@@ -1,0 +1,37 @@
+{
+  "schemaId": "expr_and_unknown",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_a",
+      "primitive": "integer",
+      "control": "integer"
+    },
+    {
+      "fieldId": "f_b",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "f_a > 3 and f_b > 3"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

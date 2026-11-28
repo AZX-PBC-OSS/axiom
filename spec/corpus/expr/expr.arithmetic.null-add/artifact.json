@@ -1,0 +1,66 @@
+{
+  "schemaId": "expr_arithmetic_null_add",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_a",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">",
+        "args": [
+          {
+            "kind": "call",
+            "op": "+",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_a"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 5
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.check"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

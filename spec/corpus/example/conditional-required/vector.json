@@ -1,0 +1,81 @@
+{
+  "vectorId": "example.conditional-required",
+  "description": "The capability document at spec/corpus/example/conditional-required.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_needs_badge": true
+    },
+    "access": [
+      {
+        "fieldId": "f_needs_badge",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_badge_id",
+        "access": "read_write"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "example_conditional_required",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "3d114bb8833b74ac0ddd6d3e1126285aec331043364004c1f38621806b064f28",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_badge_id",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_needs_badge",
+        "access": "read_write"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_badge_id_required",
+        "ruleHash": "684c60e67aa07c291f5309b65ca1ae21f70cd1550c18933bed258da93f339fe6",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.badge_required",
+        "fields": [
+          {
+            "fieldId": "f_needs_badge"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_gate_badge",
+        "ruleHash": "4cd606f2c4766bace71c556cd5259532b8836c9f53bdf9de0edeb0ed1c7f2912",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "gate.badge"
+      }
+    ],
+    "gates": {
+      "r_gate_badge": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "FAIL",
+            "messageKey": "gate.item.required"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_badge",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "e64c9651dfc497b914db1a9e63812caf2a96215f2e04a759f0f6d25b0c6573cd"
+  }
+}

@@ -1,0 +1,140 @@
+{
+  "schemaId": "example_conditional_field",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_include_notes",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.include_notes"
+    },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.notes"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.notes",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_include_notes",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_notes",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_notes_open",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "!=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_notes"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "blocked"
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_notes",
+      "messageKey": "validate.notes_open"
+    },
+    {
+      "ruleId": "r_f_notes_visible",
+      "kind": "visible",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_include_notes"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldId": "f_notes"
+    }
+  ],
+  "messages": {
+    "field.include_notes": {
+      "en": {
+        "source": "Include notes?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Include notes?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.notes": {
+      "en": {
+        "source": "Notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Notes"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.notes": {
+      "en": {
+        "source": "Notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Notes"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.notes_open": {
+      "en": {
+        "source": "This note is not allowed.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "This note is not allowed."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

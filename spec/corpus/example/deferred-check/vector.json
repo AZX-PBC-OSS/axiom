@@ -1,0 +1,66 @@
+{
+  "vectorId": "example.deferred-check",
+  "description": "The capability document at spec/corpus/example/deferred-check.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_amount": 150
+    },
+    "access": [
+      {
+        "fieldId": "f_amount",
+        "access": "read_write"
+      }
+    ]
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "example_deferred_check",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "6ce95c297ccf4e3ef6a5806b4b689f3edf43d5edfabf79a290dcfa102472d60e",
+    "status": "DEFERRED",
+    "accessVersion": 0,
+    "access": [],
+    "rules": [
+      {
+        "ruleId": "r_f_amount_required",
+        "ruleHash": "2d077cc3623e1aad3f15d118dab71e10f505daf90866694a21b86306b6d9397b",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.amount_required"
+      },
+      {
+        "ruleId": "r_server_limit",
+        "ruleHash": "736505311ef6f54173fc2916abab4d186dc8be74095656a36f240d6cbb1f0765",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "server",
+        "status": "DEFERRED",
+        "messageKey": "validate.server_limit",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "DEFERRED_SERVER_CHECK",
+        "severity": "info",
+        "messageKey": "runtime.deferred_server_check",
+        "ruleId": "r_server_limit",
+        "fieldId": "f_amount"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "f2f80e7fb9ef15d3437858a00605e4807fe6a6af18f02bcef3acd459ecedf0bc"
+  }
+}

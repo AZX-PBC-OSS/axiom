@@ -1,0 +1,55 @@
+{
+  "vectorId": "expr.screen.reason-missing-params",
+  "description": "A reason whose argument this device does not hold states no parameters.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {}
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_screen_reason_missing_params",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "3e238bd6eec41025b427f5738f72206d517269f77f6c5d89b2ff3b5ac42274cc",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_missing",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_screen",
+        "ruleHash": "f48a754f80f44a97e274f616b1910cc3bfc2950858d54fe1ed2c9009811bfde3",
+        "kind": "screen",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.screen",
+        "fields": [
+          {
+            "fieldId": "f_missing"
+          }
+        ]
+      }
+    ],
+    "screens": {
+      "r_screen": {
+        "outcome": "SCREEN_PASS",
+        "reasons": [
+          {
+            "code": "NEEDS_REVIEW",
+            "messageKey": "m.reason"
+          }
+        ]
+      }
+    },
+    "primaryScreenId": "r_screen",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "2ec2b85ef9ee9b725c42fa557b9d78904382ce1b57b25c7d451ec8d7f7d3c1e9"
+  }
+}

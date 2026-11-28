@@ -1,0 +1,168 @@
+{
+  "schemaId": "s_row_checks",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_items",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_list_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.list_ref",
+      "required": true,
+      "requiredMessageKey": "validate.list_ref_required"
+    },
+    {
+      "fieldId": "f_items",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_item_code"
+      },
+      "labelKey": "field.items",
+      "minItems": 2,
+      "fields": [
+        {
+          "fieldId": "f_item_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.item_code"
+        },
+        {
+          "fieldId": "f_item_ready",
+          "primitive": "boolean",
+          "control": "switch",
+          "labelKey": "field.item_ready"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_all_ready",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.all_ready",
+      "expr": "all(i in f_items: i.f_item_ready == true)"
+    },
+    {
+      "ruleId": "r_gate_items",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.items",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_reference",
+            "messageKey": "gate.item.reference",
+            "expr": "required_in(\"step_reference\")"
+          },
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_items\")"
+          },
+          {
+            "itemId": "g_ready",
+            "messageKey": "gate.item.ready",
+            "expr": "rule_ok(\"r_all_ready\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_reference",
+          "titleKey": "layout.reference",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_list_ref",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_items",
+          "titleKey": "layout.items",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_items",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Row checks"
+    },
+    "layout.heading": {
+      "en": "Check every row"
+    },
+    "layout.heading.text": {
+      "en": "One condition is tested against every row, and the gate reads the answer."
+    },
+    "layout.reference": {
+      "en": "Reference"
+    },
+    "layout.items": {
+      "en": "Items"
+    },
+    "field.list_ref": {
+      "en": "List reference"
+    },
+    "field.items": {
+      "en": "Items"
+    },
+    "field.item_code": {
+      "en": "Item code"
+    },
+    "field.item_ready": {
+      "en": "Ready"
+    },
+    "validate.list_ref_required": {
+      "en": "The list reference is required."
+    },
+    "validate.all_ready": {
+      "en": "Every item must be ready."
+    },
+    "gate.items": {
+      "en": "The list is not ready."
+    },
+    "gate.item.reference": {
+      "en": "The list reference is missing."
+    },
+    "gate.item.required": {
+      "en": "A required row value is missing."
+    },
+    "gate.item.ready": {
+      "en": "At least one item is not ready."
+    }
+  }
+}

@@ -1,0 +1,149 @@
+{
+  "vectorId": "example.rate-table",
+  "description": "A decision table: decide_keys resolves a rate from the band and region key pair, and the report records the table version, digest and matched row. Bound to spec/corpus/business-process/rate-table.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_request_ref": "REQ-31",
+      "f_band": "priority",
+      "f_region": "metro"
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_rate_table",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "dfcc43412220b2ac10045f3e3dca1d9dedf580ccab86dd5d37bfd5dd4e0b0683",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_band",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_rate",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_region",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_request_ref",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_band_required",
+        "ruleHash": "788e0aee14d963f2594e1198dfef8398604409d1501a2e1fb623d6f61c3adfdc",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.band_required"
+      },
+      {
+        "ruleId": "r_f_region_required",
+        "ruleHash": "2d55c875cb4fa33f8e38677e16db188904ff797cb3d5a50a16897cf7bb4a0491",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.region_required"
+      },
+      {
+        "ruleId": "r_f_request_ref_required",
+        "ruleHash": "e102f6e6a298af97e4c6fd2a781015ecae756c89dd60c4163c68e55bbee054b4",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.request_ref_required"
+      },
+      {
+        "ruleId": "r_gate_rate",
+        "ruleHash": "f480a46108c7e494d77401a0a9c32c793787d27e322f36fef5de55921e8727a4",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.rate"
+      },
+      {
+        "ruleId": "r_rate",
+        "ruleHash": "58af55d10275891f6ef2e8be64542164c9463fc0f4dea31ecfce519d9e2146fd",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_band"
+          },
+          {
+            "fieldId": "f_region"
+          }
+        ],
+        "value": "0.18"
+      },
+      {
+        "ruleId": "r_rate_in_range",
+        "ruleHash": "7e0048bfa362df44900c1e3c729cb2486e6a2951421bb93d3ddd137524ef1af3",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.rate_in_range",
+        "fields": [
+          {
+            "fieldId": "f_rate"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_rate": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_rate",
+            "ruleId": "r_rate_in_range",
+            "status": "PASS",
+            "messageKey": "gate.item.rate"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_rate",
+    "diagnostics": [],
+    "lookups": [
+      {
+        "tableId": "t_rate_card",
+        "tableVersion": 1,
+        "tableSha256": "4fb37d7dcc11cb36b1fcfecf6c08edec9238826b2b1aee244ce253dcb40929ef",
+        "key": [
+          "priority",
+          "metro"
+        ],
+        "hit": true,
+        "matchedRowId": "row_priority_metro"
+      }
+    ],
+    "reportHash": "06aedead35290ff6de31efa3e0f17ec713a7f30e855f5cd977f6778dec40882e"
+  }
+}

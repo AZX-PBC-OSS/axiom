@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Axiom client fixtures",
+    "slug": "axiom-client-fixtures",
+    "version": "0.0.1",
+    "orientation": "portrait",
+    "platforms": ["ios", "android"],
+    "newArchEnabled": true,
+    "ios": {
+      "bundleIdentifier": "dev.azxpbc.axiom.clientfixtures"
+    },
+    "android": {
+      "package": "dev.azxpbc.axiom.clientfixtures",
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "updates": {
+      "enabled": false
+    },
+    "experiments": {
+      "reactCompiler": true
+    }
+  }
+}

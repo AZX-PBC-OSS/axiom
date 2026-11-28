@@ -1,0 +1,33 @@
+{
+  "schemaId": "expr_screen_server_tier",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_count",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "primaryScreenId": "r_screen",
+  "rules": [
+    {
+      "ruleId": "r_screen",
+      "kind": "screen",
+      "scope": "record",
+      "severity": "warn",
+      "evaluateOn": "server",
+      "messageKey": "m.screen",
+      "expr": "f_count > 10"
+    }
+  ],
+  "messages": {
+    "m.screen": {
+      "en": "Message for m.screen."
+    }
+  }
+}

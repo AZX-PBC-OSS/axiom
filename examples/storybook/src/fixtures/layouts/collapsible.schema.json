@@ -1,0 +1,41 @@
+{
+  "schemaId": "story_collapsible",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "messages": {
+    "layout.details": { "en": "Contact details" },
+    "layout.collapsible": {
+      "en": "Optional information. Collapse or expand to review these fields."
+    },
+    "layout.name": { "en": "Full name" },
+    "layout.email": { "en": "Email address" },
+    "layout.notes": { "en": "Notes" }
+  },
+  "fields": [
+    { "fieldId": "f_name", "primitive": "string", "control": "text", "labelKey": "layout.name" },
+    { "fieldId": "f_email", "primitive": "string", "control": "email", "labelKey": "layout.email" },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "layout.notes"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.details",
+      "descriptionKey": "layout.collapsible",
+      "columns": 1,
+      "collapsible": true,
+      "defaultExpanded": true,
+      "children": [
+        { "kind": "field", "fieldId": "f_name", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_email", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_notes", "colSpan": 1 }
+      ]
+    }
+  ]
+}

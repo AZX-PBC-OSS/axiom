@@ -1,0 +1,172 @@
+{
+  "schemaId": "s_pet_branch",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_pet",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_has_pet",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.has_pet"
+    },
+    {
+      "fieldId": "f_pet_kinds",
+      "primitive": "array",
+      "control": "multiselect",
+      "items": {
+        "primitive": "string"
+      },
+      "labelKey": "field.pet_kinds",
+      "options": [
+        {
+          "code": "dog",
+          "labelKey": "option.pet.dog"
+        },
+        {
+          "code": "cat",
+          "labelKey": "option.pet.cat"
+        },
+        {
+          "code": "lizard",
+          "labelKey": "option.pet.lizard"
+        },
+        {
+          "code": "bird",
+          "labelKey": "option.pet.bird"
+        },
+        {
+          "code": "other",
+          "labelKey": "option.pet.other"
+        }
+      ],
+      "visibleWhen": "f_has_pet == true",
+      "requiredWhen": "f_has_pet == true",
+      "requiredMessageKey": "m.pet_kinds_required"
+    },
+    {
+      "fieldId": "f_pet_other",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.pet_other",
+      "descriptionKey": "field.pet_other.help",
+      "onHide": "exclude",
+      "visibleWhen": "f_has_pet == true and \"other\" in f_pet_kinds",
+      "requiredWhen": "f_has_pet == true and \"other\" in f_pet_kinds",
+      "requiredMessageKey": "m.pet_other_required"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_gate_pet",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.pet",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_pet\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_pet",
+          "titleKey": "layout.pet",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_has_pet",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_pet_kinds",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_pet_other",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Pets on the property"
+    },
+    "layout.heading": {
+      "en": "Do you have a pet?"
+    },
+    "layout.heading.text": {
+      "en": "A pet is welcome. Tell us what lives with you so the visit is planned for it."
+    },
+    "layout.pet": {
+      "en": "Your pet"
+    },
+    "field.has_pet": {
+      "en": "Do you have a pet?"
+    },
+    "field.pet_kinds": {
+      "en": "What kind of pet?"
+    },
+    "field.pet_other": {
+      "en": "Which other kind?"
+    },
+    "field.pet_other.help": {
+      "en": "Tell us in your own words; this answer is kept beside the declared choices."
+    },
+    "option.pet.dog": {
+      "en": "Dog"
+    },
+    "option.pet.cat": {
+      "en": "Cat"
+    },
+    "option.pet.lizard": {
+      "en": "Lizard"
+    },
+    "option.pet.bird": {
+      "en": "Bird"
+    },
+    "option.pet.other": {
+      "en": "Other"
+    },
+    "gate.pet": {
+      "en": "The pet answer is not complete."
+    },
+    "gate.item.required": {
+      "en": "Choose at least one kind and name the other one."
+    },
+    "m.pet_kinds_required": {
+      "en": "Choose at least one kind."
+    },
+    "m.pet_other_required": {
+      "en": "Name the other kind of pet."
+    }
+  }
+}

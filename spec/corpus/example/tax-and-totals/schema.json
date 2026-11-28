@@ -1,0 +1,302 @@
+{
+  "schemaId": "example_tax_and_totals",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "datasets": [
+    {
+      "tableId": "t_tax_rates",
+      "tableVersion": 1
+    }
+  ],
+  "fields": [
+    {
+      "fieldId": "f_invoice_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.reference",
+      "required": true,
+      "requiredMessageKey": "validate.invoice_ref_required"
+    },
+    {
+      "fieldId": "f_postal_code",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.postal_code",
+      "descriptionKey": "field.postal_code.help",
+      "required": true,
+      "requiredMessageKey": "validate.postal_code_required"
+    },
+    {
+      "fieldId": "f_line_items",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_item_code"
+      },
+      "labelKey": "field.line_items",
+      "fields": [
+        {
+          "fieldId": "f_item_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.item_code"
+        },
+        {
+          "fieldId": "f_description",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.description",
+          "required": true,
+          "requiredMessageKey": "validate.description_required"
+        },
+        {
+          "fieldId": "f_quantity",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.quantity",
+          "minimum": 1,
+          "minimumMessageKey": "validate.quantity_minimum",
+          "required": true,
+          "requiredMessageKey": "validate.quantity_required"
+        },
+        {
+          "fieldId": "f_unit_price",
+          "primitive": "money",
+          "control": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "labelKey": "field.unit_price",
+          "required": true,
+          "requiredMessageKey": "validate.unit_price_required"
+        },
+        {
+          "fieldId": "f_line_total",
+          "primitive": "money",
+          "control": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "labelKey": "field.line_total"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_subtotal",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "field.subtotal"
+    },
+    {
+      "fieldId": "f_tax_rate",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.tax_rate"
+    },
+    {
+      "fieldId": "f_tax_source",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.tax_source"
+    },
+    {
+      "fieldId": "f_tax",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "field.tax"
+    },
+    {
+      "fieldId": "f_total",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "field.total"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_line_total",
+      "kind": "compute",
+      "scope": "item",
+      "fieldId": "f_line_items",
+      "targetFieldId": "f_line_total",
+      "evaluateOn": "client",
+      "expr": "money_from_minor(to_decimal($it.f_quantity) * money_minor($it.f_unit_price), \"AUD\", 2, \"half_up\")"
+    },
+    {
+      "ruleId": "r_subtotal",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_subtotal",
+      "evaluateOn": "client",
+      "expr": "sum(l in f_line_items: l.f_line_total)"
+    },
+    {
+      "ruleId": "r_tax_rate",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_tax_rate",
+      "evaluateOn": "client",
+      "expr": "lookup(t_tax_rates, [f_postal_code], context.record_date).rate"
+    },
+    {
+      "ruleId": "r_tax_source",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_tax_source",
+      "evaluateOn": "client",
+      "expr": "if(f_tax_rate > decimal \"0\", \"t_tax_rates as of \" + to_string(context.record_date), null)"
+    },
+    {
+      "ruleId": "r_tax",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_tax",
+      "evaluateOn": "client",
+      "expr": "money_from_minor(money_minor(f_subtotal) * f_tax_rate, \"AUD\", 2, \"half_up\")"
+    },
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total",
+      "evaluateOn": "client",
+      "expr": "f_subtotal + f_tax"
+    },
+    {
+      "ruleId": "r_tax_known",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_tax_rate",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.tax_known",
+      "params": {
+        "postalCode": "f_postal_code"
+      },
+      "expr": "f_tax_rate > decimal \"0\""
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.details",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_invoice_ref",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_postal_code",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_line_items",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_subtotal",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_tax_rate",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_tax_source",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_tax",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_total",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "field.reference": {
+      "en": "Reference"
+    },
+    "field.postal_code": {
+      "en": "Postal code (ZIP)"
+    },
+    "field.postal_code.help": {
+      "en": "The tax rate is resolved from this code and the record date."
+    },
+    "field.line_items": {
+      "en": "Line items"
+    },
+    "field.item_code": {
+      "en": "Item code"
+    },
+    "field.description": {
+      "en": "Description"
+    },
+    "field.quantity": {
+      "en": "Quantity"
+    },
+    "field.unit_price": {
+      "en": "Unit price"
+    },
+    "field.line_total": {
+      "en": "Line total"
+    },
+    "field.subtotal": {
+      "en": "Subtotal"
+    },
+    "field.tax_rate": {
+      "en": "Tax rate"
+    },
+    "field.tax_source": {
+      "en": "Tax rate source"
+    },
+    "field.tax": {
+      "en": "Tax"
+    },
+    "field.total": {
+      "en": "Total"
+    },
+    "layout.details": {
+      "en": "Details"
+    },
+    "validate.invoice_ref_required": {
+      "en": "A reference is required."
+    },
+    "validate.postal_code_required": {
+      "en": "A postal code is required."
+    },
+    "validate.description_required": {
+      "en": "A description is required."
+    },
+    "validate.quantity_required": {
+      "en": "A quantity is required."
+    },
+    "validate.unit_price_required": {
+      "en": "A unit price is required."
+    },
+    "validate.quantity_minimum": {
+      "en": "The quantity must be at least one."
+    },
+    "validate.tax_known": {
+      "en": "We do not have a tax rate for postal code {postalCode}. Check the postal code, or contact support with the reference."
+    }
+  }
+}

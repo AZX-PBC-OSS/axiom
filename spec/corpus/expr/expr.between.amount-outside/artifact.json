@@ -1,0 +1,68 @@
+{
+  "schemaId": "expr_between_amount_outside",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_amount",
+      "primitive": "decimal",
+      "control": "decimal"
+    },
+    {
+      "fieldId": "f_low",
+      "primitive": "decimal",
+      "control": "decimal"
+    },
+    {
+      "fieldId": "f_high",
+      "primitive": "decimal",
+      "control": "decimal"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "between",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_amount"
+          },
+          {
+            "kind": "path",
+            "path": "f_low"
+          },
+          {
+            "kind": "path",
+            "path": "f_high"
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.check"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

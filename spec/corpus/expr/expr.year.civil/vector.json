@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.year.civil",
+  "description": "year reads the civil year from the date the value names, not from the device clock",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_date": "1999-12-31"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_year_civil",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "f22d678876a196bfa0897fae6759155887cdfaaea08407e6c5d3f16a009c10d2",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "6c6942f17108c5c99f8caa66ca820841a5e8062ead101055dcb3b5002d36b735",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_date"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "4ec34df5731c800d3a7b50922c1af9f15690a7c8cb558806bc2ac05e09c79fc2"
+  }
+}

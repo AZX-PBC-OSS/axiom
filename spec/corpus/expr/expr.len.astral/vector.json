@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.len.astral",
+  "description": "a surrogate pair is one character",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "🙂"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_len_astral",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "0474b679562317eb67078d7f3e8fa7a96ad1769494d2dd88b4825293d62de353",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "cf4be1b56bf17adf1d28678517749d5f67ea5a73782c91fc40b82c21dac19e47",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "58b2773251592594ecaaac2f466039d83305d8d434ac0c0879b19826e92d708f"
+  }
+}

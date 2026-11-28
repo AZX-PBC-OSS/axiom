@@ -1,0 +1,170 @@
+import type { CompiledField, DurationUnit, WireValue } from '../model/types.js';
+import { sameWireValue } from '../model/values.js';
+
+/**
+ * One value a domain offers, and nothing else.
+ *
+ * Eligibility compares values, so a derivation that reads a `field` source's recorded array
+ * needs only this much of an option: the array holds values, and the labels live on the field
+ * that declared the items. A page's `OptionItem` is one of these with its label key.
+ */
+export interface OptionValue<V extends WireValue = WireValue> {
+  readonly value: V;
+}
+
+/**
+ * The wire value one declared option code names on its field, `[MODEL-3.1.5]`.
+ *
+ * A boolean field's option codes are the strings `true` and `false`, "which its control maps to the
+ * boolean values": the record holds the boolean, not its spelling. A duration field's codes are
+ * amounts in the field's declared unit, so the record holds the duration value. A scalar array's
+ * item declaration supplies the primitive and, for durations, the unit. Every other primitive's
+ * codes are its values.
+ *
+ * The domain a field offers and the code a record holds are the same answer asked twice, so one
+ * mapping answers both: a code a control paints and a code readiness blocks can never disagree
+ * about which option the record selected.
+ */
+export function optionCodeValue(field: CompiledField, code: string | number): WireValue {
+  const item = field.primitive === 'array' ? field.items : undefined;
+  const primitive = item?.primitive ?? field.primitive;
+  if (primitive === 'boolean') return booleanCodeValue(code);
+  if (primitive === 'duration') {
+    return durationCodeValue(code, item === undefined ? field.unit : item.unit);
+  }
+  return code;
+}
+
+/**
+ * The duration an amount code names in the field's unit, or the code where it is not an amount.
+ *
+ * The compiler admits only safe-integer amounts on a duration option, so an artifact that states
+ * text cannot describe a value any record holds: keeping the code refuses every selection rather
+ * than guessing one, exactly as the boolean fallback below does.
+ */
+function durationCodeValue(code: string | number, unit: DurationUnit | undefined): WireValue {
+  return typeof code === 'number' ? { amount: code, unit: unit ?? 'minutes' } : code;
+}
+
+/**
+ * The boolean a code spells, or the code itself where an artifact states neither spelling.
+ *
+ * The compiler admits only the two spellings on a boolean field, so a third is an artifact no
+ * value can satisfy: keeping it refuses every selection rather than guessing one.
+ */
+function booleanCodeValue(code: string | number): WireValue {
+  if (code === 'true') return true;
+  if (code === 'false') return false;
+  return code;
+}
+
+/**
+ * A field's option domain when the document does not declare it, `[MODEL-3.1.8]`.
+ *
+ * One `OptionItem` is one selectable value and the key that names its label. The value is a
+ * wire value rather than a code, so a scalar option, a money amount and a `timeslot` compare by
+ * the wire contract's own equality instead of by an `===` that a record-shaped value can never
+ * satisfy.
+ */
+export interface OptionItem<V extends WireValue = WireValue> extends OptionValue<V> {
+  /** The message key naming this option's label, resolved through the artifact's catalogue. */
+  readonly labelKey: string;
+  /** Whether the domain still offers the option but no new selection may choose it. */
+  readonly deprecated?: boolean;
+  /**
+   * Whether the host's own answer says this option may be chosen, `RULES-7.1.5`.
+   *
+   * A host-loaded page answers for the codes it holds, because their availability lives in the
+   * host's data rather than in the document. Absent means available; `false` is taken as given
+   * and never re-decided, so the engine states the host's answer rather than a second opinion.
+   */
+  readonly available?: boolean;
+  /** The message key of the sentence an item the host marks unavailable states. */
+  readonly unavailableMessageKey?: string;
+  /** The message arguments of `unavailableMessageKey`, as the host states them. */
+  readonly unavailableParams?: Readonly<Record<string, WireValue>>;
+}
+
+/**
+ * One bounded page of a host-provided domain, `[DATA-5.1.2]`.
+ *
+ * `nextCursor` is the request that asks for the following page and is `null` on the last one.
+ * It is opaque to the caller: a host may use an offset, a primary key or an encoded tuple.
+ */
+export interface OptionPage<V extends WireValue = WireValue> {
+  readonly items: readonly OptionItem<V>[];
+  readonly nextCursor: string | null;
+}
+
+/**
+ * The option value a selection, or one member of a multi-select selection, no longer matches.
+ *
+ * A selection is eligible when the domain offers a value the wire contract calls equal. That
+ * is `sameWireValue` rather than `===`, so `1` and `"1"` stay distinct while a `timeslot` or a
+ * money amount compares by its members. An authored `null` — the empty value of every domain —
+ * is always eligible. A multi-select reports the first member the domain refuses, mirroring
+ * `invalidValue` on a field. A domain that has not answered yet is the caller's to omit; this
+ * function judges only the values it is given.
+ */
+export function ineligibleOptionValue(
+  selected: WireValue | undefined,
+  items: readonly OptionValue[],
+): WireValue | undefined {
+  return ineligibleAmong(selected, items, (item) => item.value);
+}
+
+/**
+ * The same comparison over raw values: the domain a `field` source reads from a recorded array.
+ *
+ * It is the one comparison body rather than a second rule, and it exists so a derivation over a
+ * source array that may hold thousands of values does not allocate a wrapper per value on every
+ * pass.
+ */
+export function ineligibleWireValue(
+  selected: WireValue | undefined,
+  values: readonly WireValue[],
+): WireValue | undefined {
+  return ineligibleAmong(selected, values, (value) => value);
+}
+
+function ineligibleAmong<T>(
+  selected: WireValue | undefined,
+  items: readonly T[],
+  valueOf: (item: T) => WireValue,
+): WireValue | undefined {
+  if (selected === undefined || selected === null) return undefined;
+  if (Array.isArray(selected)) {
+    // The array arm is the multi-select selection: every member must be offered.
+    for (const member of selected) {
+      if (ineligibleAmong(member, items, valueOf) !== undefined) return member;
+    }
+    return undefined;
+  }
+  return items.some((item) => sameWireValue(valueOf(item), selected)) ? undefined : selected;
+}
+
+/** Whether a domain offers every value a selection names, by the wire contract's equality. */
+export function optionEligibility(
+  selected: WireValue | undefined,
+  items: readonly OptionValue[],
+): boolean {
+  return ineligibleOptionValue(selected, items) === undefined;
+}
+
+/**
+ * The refusal code a selection an option domain no longer offers is reported under,
+ * `[DATA-5.1.3]`.
+ *
+ * The runtime states it as the field's `invalidValue`, never as a diagnostic code: the
+ * metaschema and the report vocabulary stay closed, and the selected value is not wiped.
+ */
+export const OPTION_NO_LONGER_ELIGIBLE = 'OPTION_NO_LONGER_ELIGIBLE';
+
+/**
+ * The loaded domain of each binding, keyed by the runtime's own `fieldKey`.
+ *
+ * A host that loads a page hands the derivation this map, so eligibility is decided once
+ * inside `deriveFormState` and no caller recomputes it. The engine stores no option state of
+ * its own: this is a derivation input, like the record and the access answer.
+ */
+export type OptionDomains = ReadonlyMap<string, readonly OptionItem[]>;

@@ -1,0 +1,43 @@
+{
+  "schemaId": "story_error_summary",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "messages": {
+    "layout.details": { "en": "Contact details" },
+    "layout.name": { "en": "Full name" },
+    "layout.email": { "en": "Email address" },
+    "validate.name": { "en": "Enter your full name." },
+    "validate.email": { "en": "Enter an email address so we can reply." }
+  },
+  "fields": [
+    {
+      "fieldId": "f_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "layout.name",
+      "required": true,
+      "requiredMessageKey": "validate.name"
+    },
+    {
+      "fieldId": "f_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "layout.email",
+      "required": true,
+      "requiredMessageKey": "validate.email"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.details",
+      "columns": 1,
+      "children": [
+        { "kind": "field", "fieldId": "f_name", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_email", "colSpan": 1 }
+      ]
+    }
+  ]
+}

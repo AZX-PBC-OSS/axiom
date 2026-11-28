@@ -1,0 +1,48 @@
+{
+  "vectorId": "expr.len.list",
+  "description": "len of a list counts its elements",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_tags": [
+        "a",
+        "b"
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_len_list",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "7aa7c6fd1ee069a363b699132e70fd3c7520be79d8266ed7259c53763f40de90",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_tags",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "9ae71e10f98a7d3ca8a8750b09929915c725514ec635253b1a7ed73f60b7b480",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_tags"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "f3beedbcaae012b3a40d91d8d6b0d12225ddcf285f28520390318abf7857fc1d"
+  }
+}

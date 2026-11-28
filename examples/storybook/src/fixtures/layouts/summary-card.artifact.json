@@ -1,0 +1,149 @@
+{
+  "schemaId": "story_summary_card",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "target": "client",
+  "fields": [
+    {
+      "fieldId": "f_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "layout.name"
+    },
+    {
+      "fieldId": "f_units",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "layout.units"
+    }
+  ],
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.section",
+      "columns": 2,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_name",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_units",
+          "colSpan": 1
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary.title",
+      "textKey": "layout.summary.text",
+      "readouts": [
+        {
+          "labelKey": "layout.summary.customer",
+          "value": {
+            "kind": "path",
+            "path": "f_name"
+          }
+        },
+        {
+          "labelKey": "layout.summary.units",
+          "value": {
+            "kind": "path",
+            "path": "f_units"
+          }
+        }
+      ],
+      "fields": ["f_name"]
+    }
+  ],
+  "messages": {
+    "layout.section": {
+      "en": {
+        "source": "Estimate inputs",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Estimate inputs"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.name": {
+      "en": {
+        "source": "Customer name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Customer name"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.units": {
+      "en": {
+        "source": "Unit count",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Unit count"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.summary.title": {
+      "en": {
+        "source": "Order summary",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Order summary"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.summary.text": {
+      "en": {
+        "source": "Readouts update live; unanswered inputs stay undecided until entered.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Readouts update live; unanswered inputs stay undecided until entered."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.summary.customer": {
+      "en": {
+        "source": "Customer",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Customer"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.summary.units": {
+      "en": {
+        "source": "Units (undecided until entered)",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Units (undecided until entered)"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

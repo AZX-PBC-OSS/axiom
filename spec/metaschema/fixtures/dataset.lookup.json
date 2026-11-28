@@ -1,0 +1,26 @@
+{
+  "tableId": "t_price_lookup",
+  "tableVersion": 2,
+  "binding": "data",
+  "kind": "lookup",
+  "effectiveFrom": "2026-01-01",
+  "effectiveTo": "2027-01-01",
+  "columns": [
+    { "columnId": "region", "primitive": "string", "role": "key" },
+    { "columnId": "grade", "primitive": "string", "role": "key" },
+    { "columnId": "unit_rate", "primitive": "money", "role": "output" }
+  ],
+  "hitPolicy": "UNIQUE",
+  "rows": [
+    {
+      "rowId": "row_metro_a",
+      "key": ["METRO", "A"],
+      "output": { "unit_rate": { "minor": "1250", "currency": "AUD", "scale": 2 } }
+    },
+    {
+      "rowId": "row_metro_b",
+      "key": ["METRO", "B"],
+      "output": { "unit_rate": { "minor": "980", "currency": "AUD", "scale": 2 } }
+    }
+  ]
+}

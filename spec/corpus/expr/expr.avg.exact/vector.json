@@ -1,0 +1,49 @@
+{
+  "vectorId": "expr.avg.exact",
+  "description": "avg answers an exact decimal mean, and a mean with no finite spelling is UNKNOWN",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_nums": [
+        "1",
+        "2",
+        "3"
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_avg_exact",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "f15ad690a6a8592c17bb2034f3aaf5c9f513ea809a27c0d5ca4808ddeec22ced",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "3f7db414459d3cb43eab10579ce05d347f864a01bcab7b275655e274c4b01ab6",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "2863a02e922a233346bdcd300bacee1a60168700193df4ccdb92cc3226605510"
+  }
+}

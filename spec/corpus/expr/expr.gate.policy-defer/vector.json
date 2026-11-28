@@ -1,0 +1,75 @@
+{
+  "vectorId": "expr.gate.policy-defer",
+  "description": "A defer policy on a non-hard gate defers the decision the refusal limited.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_secret": "x"
+    },
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_policy_defer",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "f093d423940c77cc06295311a969f802655cec0decfdf2f425d5ed21dfebfbfe",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "d39f2efbdeea0415d5d44cb3776b749a72247e32d87e22dfcfb9f35e14c25ac7",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "DEFERRED",
+        "messageKey": "m.gate",
+        "fields": [
+          {
+            "fieldId": "f_secret"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_secret",
+            "status": "UNKNOWN",
+            "messageKey": "m.item",
+            "fields": [
+              {
+                "fieldId": "f_secret"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [
+      {
+        "code": "ACCESS_DENIED",
+        "severity": "warn",
+        "messageKey": "runtime.access_denied",
+        "fieldId": "f_secret"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "232fcbf6710a7b72a0d32a9fbad78a0c1fb205e11d3d976aa562a4a6420f9605"
+  }
+}

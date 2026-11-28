@@ -1,0 +1,57 @@
+{
+  "schemaId": "example_deferred_check",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_amount",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.amount",
+      "required": true,
+      "requiredMessageKey": "validate.amount_required"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_server_limit",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_amount",
+      "severity": "block",
+      "evaluateOn": "server",
+      "messageKey": "validate.server_limit",
+      "expr": "f_amount <= 100"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.amount",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_amount",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "field.amount": {
+      "en": "Amount"
+    },
+    "layout.amount": {
+      "en": "Amount"
+    },
+    "validate.amount_required": {
+      "en": "An amount is required."
+    },
+    "validate.server_limit": {
+      "en": "The server records amounts up to 100."
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "name": "@azx-pbc/axiom-react",
+  "version": "0.0.1",
+  "description": "Headless React 19 bindings over @azx-pbc/axiom-runtime: a form provider and the field, watch, form-state and submit hooks, with no DOM, CSS or UI dependency.",
+  "license": "MIT",
+  "author": "AZX, PBC",
+  "homepage": "https://github.com/AZX-PBC-OSS/axiom",
+  "bugs": {
+    "url": "https://github.com/AZX-PBC-OSS/axiom/issues"
+  },
+  "keywords": [
+    "axiom",
+    "react",
+    "react-hooks",
+    "headless",
+    "forms",
+    "validation"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AZX-PBC-OSS/axiom.git",
+    "directory": "packages/react"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "react-native": "./dist/index.js",
+      "browser": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "dependencies": {
+    "@azx-pbc/axiom-runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@babel/core": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "babel-plugin-react-compiler": "catalog:",
+    "jsdom": "catalog:",
+    "react-dom": "catalog:",
+    "vitest": "catalog:"
+  },
+  "scripts": {
+    "check:publish": "publint && attw --pack . --profile esm-only"
+  }
+}

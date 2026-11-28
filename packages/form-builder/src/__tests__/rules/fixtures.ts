@@ -1,0 +1,151 @@
+import type { RuleContext, RuleField, RuleSection, RuleTable } from '../../rules/types.js';
+
+export const FIELDS: readonly RuleField[] = [
+  {
+    fieldId: 'f_name',
+    label: 'Name',
+    primitive: 'string',
+    pageId: 'p_details',
+    pageLabel: 'Details',
+    sectionId: 's_identity',
+    sectionLabel: 'Identity',
+  },
+  {
+    fieldId: 'f_notes',
+    label: 'Notes',
+    primitive: 'string',
+    pageId: 'p_details',
+    pageLabel: 'Details',
+    sectionId: 's_identity',
+    sectionLabel: 'Identity',
+  },
+  {
+    fieldId: 'f_amount',
+    label: 'Amount',
+    primitive: 'decimal',
+    pageId: 'p_details',
+    pageLabel: 'Details',
+    sectionId: 's_money',
+    sectionLabel: 'Money',
+  },
+  {
+    fieldId: 'f_count',
+    label: 'Quantity',
+    primitive: 'integer',
+    pageId: 'p_details',
+    pageLabel: 'Details',
+    sectionId: 's_money',
+    sectionLabel: 'Money',
+  },
+  {
+    fieldId: 'f_flag',
+    label: 'Approved',
+    primitive: 'boolean',
+    pageId: 'p_details',
+    pageLabel: 'Details',
+    sectionId: 's_money',
+    sectionLabel: 'Money',
+  },
+  {
+    fieldId: 'f_total',
+    label: 'Total',
+    primitive: 'money',
+    currency: 'AUD',
+    scale: 2,
+    pageId: 'p_details',
+    pageLabel: 'Details',
+    sectionId: 's_money',
+    sectionLabel: 'Money',
+  },
+  {
+    fieldId: 'f_due',
+    label: 'Due',
+    primitive: 'date',
+    pageId: 'p_dates',
+    pageLabel: 'Dates',
+    sectionId: 's_window',
+    sectionLabel: 'Window',
+  },
+  {
+    fieldId: 'f_at',
+    label: 'At',
+    primitive: 'instant',
+    pageId: 'p_dates',
+    pageLabel: 'Dates',
+    sectionId: 's_window',
+    sectionLabel: 'Window',
+  },
+  {
+    fieldId: 'f_tags',
+    label: 'Tags',
+    primitive: 'array',
+    itemPrimitive: 'string',
+    pageId: 'p_lists',
+    pageLabel: 'Lists',
+  },
+  {
+    fieldId: 'f_items',
+    label: 'Items',
+    primitive: 'array',
+    pageId: 'p_lists',
+    pageLabel: 'Lists',
+    sectionId: 's_rows',
+    sectionLabel: 'Rows',
+    columns: [
+      { fieldId: 'f_code', label: 'Code', primitive: 'string' },
+      { fieldId: 'f_line_total', label: 'Line total', primitive: 'decimal' },
+      { fieldId: 'f_qty', label: 'Qty', primitive: 'integer' },
+      { fieldId: 'f_ok', label: 'Ok', primitive: 'boolean' },
+      { fieldId: 'f_due', label: 'Due', primitive: 'date' },
+    ],
+  },
+  {
+    fieldId: 'f_min_area',
+    label: 'Minimum area',
+    primitive: 'decimal',
+    pageId: 'p_details',
+    pageLabel: 'Details',
+    sectionId: 's_money',
+    sectionLabel: 'Money',
+  },
+  {
+    fieldId: 'f_total_area_sqm',
+    label: 'Total area',
+    primitive: 'decimal',
+    pageId: 'p_details',
+    pageLabel: 'Details',
+    sectionId: 's_money',
+    sectionLabel: 'Money',
+  },
+];
+
+const TABLES: readonly RuleTable[] = [
+  {
+    tableId: 't_set',
+    label: 'Allowed names',
+    kind: 'set',
+    binding: 'behavior',
+  },
+  {
+    tableId: 't_rates',
+    label: 'Rates',
+    kind: 'decision_table',
+    binding: 'data',
+    hitPolicy: 'UNIQUE',
+    columns: [
+      { columnId: 'f_count', label: 'Quantity', primitive: 'integer', role: 'key' },
+      { columnId: 'f_rate', label: 'Rate', primitive: 'decimal', role: 'output' },
+    ],
+  },
+];
+
+const SECTIONS: readonly RuleSection[] = [
+  { sectionId: 's_money', label: 'Money', fieldIds: ['f_amount', 'f_count'] },
+  { sectionId: 's_identity', label: 'Identity', fieldIds: ['f_name', 'f_notes'] },
+];
+
+export const CONTEXT: RuleContext = {
+  fields: FIELDS,
+  tables: TABLES,
+  sections: SECTIONS,
+};

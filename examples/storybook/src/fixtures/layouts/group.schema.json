@@ -1,0 +1,65 @@
+{
+  "schemaId": "story_group",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "messages": {
+    "layout.booking": { "en": "Visit schedule" },
+    "layout.window": { "en": "Preferred date window" },
+    "layout.window.description": {
+      "en": "Choose the earliest and latest dates for the site visit."
+    },
+    "layout.access": { "en": "Access notes" },
+    "layout.start_date": { "en": "Start date" },
+    "layout.end_date": { "en": "End date" },
+    "layout.notes": { "en": "Entry instructions" }
+  },
+  "fields": [
+    {
+      "fieldId": "f_start_date",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "layout.start_date"
+    },
+    {
+      "fieldId": "f_end_date",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "layout.end_date"
+    },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "layout.notes"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.booking",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "group",
+          "titleKey": "layout.window",
+          "descriptionKey": "layout.window.description",
+          "columns": 2,
+          "children": [
+            { "kind": "field", "fieldId": "f_start_date", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_end_date", "colSpan": 1 }
+          ]
+        },
+        {
+          "kind": "group",
+          "titleKey": "layout.access",
+          "columns": 1,
+          "collapsible": true,
+          "defaultExpanded": true,
+          "children": [{ "kind": "field", "fieldId": "f_notes", "colSpan": 1 }]
+        }
+      ]
+    }
+  ]
+}

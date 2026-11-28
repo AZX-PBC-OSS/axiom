@@ -1,0 +1,43 @@
+{
+  "vectorId": "expr.trim.unknown-operand",
+  "description": "trim propagates an absent operand as UNKNOWN",
+  "schema": "artifact.json",
+  "input": {
+    "values": {}
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_trim_unknown_operand",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "3000f858074180fd4c4face1530df80f55f243c25aa4cb0f47ceb056191fa24e",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "781ab42eb22182a1849bfc83d3c8cff52570d47dea414116f11c6cc0e5794963",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "48acf38617f5fe62a1066fc02e7830f8cb9ebdde574816b128c4f5fc8932a5e0"
+  }
+}

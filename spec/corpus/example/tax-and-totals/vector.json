@@ -1,0 +1,450 @@
+{
+  "vectorId": "example.tax-and-totals",
+  "description": "The capability document at spec/corpus/example/tax-and-totals.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_invoice_ref": "REF-2026-0007",
+      "f_postal_code": "02110",
+      "f_line_items": [
+        {
+          "f_item_code": "L1",
+          "f_description": "Design work",
+          "f_quantity": 2,
+          "f_unit_price": {
+            "minor": "1250",
+            "currency": "AUD",
+            "scale": 2
+          }
+        },
+        {
+          "f_item_code": "L2",
+          "f_description": "Hosting",
+          "f_quantity": 1,
+          "f_unit_price": {
+            "minor": "1000",
+            "currency": "AUD",
+            "scale": 2
+          }
+        }
+      ]
+    },
+    "access": [
+      {
+        "fieldId": "f_invoice_ref",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_postal_code",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_line_items",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_item_code",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_description",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_quantity",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_unit_price",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_line_total",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_subtotal",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_tax_rate",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_tax_source",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_tax",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_total",
+        "access": "read_write"
+      }
+    ]
+  },
+  "env": {
+    "tier": "client",
+    "recordDate": "2026-03-15",
+    "accessVersion": 1
+  },
+  "expectedReport": {
+    "schemaId": "example_tax_and_totals",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "bf3b18f515971dd4e97b4b27c326bb882d0f8f186a5773d89ef7deaa02f59170",
+    "status": "PASS",
+    "accessVersion": 1,
+    "access": [
+      {
+        "fieldId": "f_line_items",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_line_total",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_postal_code",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_subtotal",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_tax",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_tax_rate",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_tax_source",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_total",
+        "access": "read_write"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_description_required",
+        "ruleHash": "5bc77f319751c849643787695e533468d1adbcd90e6364fec461dd99505d3b8d",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.description_required",
+        "rowKey": "L1"
+      },
+      {
+        "ruleId": "r_f_description_required",
+        "ruleHash": "5bc77f319751c849643787695e533468d1adbcd90e6364fec461dd99505d3b8d",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.description_required",
+        "rowKey": "L2"
+      },
+      {
+        "ruleId": "r_f_invoice_ref_required",
+        "ruleHash": "1beda08aa4506a33ae65092351444d1633b05654efa5791ad07af1e6b0a8dfa9",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.invoice_ref_required"
+      },
+      {
+        "ruleId": "r_f_postal_code_required",
+        "ruleHash": "a437f9a0ea1ddbb1a78c65baddf0075cc031b4a9de27311a77dcc4ae649412c0",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.postal_code_required"
+      },
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "2f40ce3443d2c6748a0b3f1db9c8a01280d4a7fe4914ce6ae2fb0a458e3d2980",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_minimum",
+        "rowKey": "L1",
+        "fields": [
+          {
+            "fieldId": "f_line_items"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "L1"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "2f40ce3443d2c6748a0b3f1db9c8a01280d4a7fe4914ce6ae2fb0a458e3d2980",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_minimum",
+        "rowKey": "L2",
+        "fields": [
+          {
+            "fieldId": "f_line_items"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "L2"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_required",
+        "ruleHash": "778edf56965d4af263e3afdd9c0148782fd2954956bf2e89fa212735a70ead42",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_required",
+        "rowKey": "L1"
+      },
+      {
+        "ruleId": "r_f_quantity_required",
+        "ruleHash": "778edf56965d4af263e3afdd9c0148782fd2954956bf2e89fa212735a70ead42",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_required",
+        "rowKey": "L2"
+      },
+      {
+        "ruleId": "r_f_unit_price_required",
+        "ruleHash": "8e3dfedc8864c53fe024d82667f4d2fb7be25a34630c9b94191ab89caaaa28b0",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.unit_price_required",
+        "rowKey": "L1"
+      },
+      {
+        "ruleId": "r_f_unit_price_required",
+        "ruleHash": "8e3dfedc8864c53fe024d82667f4d2fb7be25a34630c9b94191ab89caaaa28b0",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.unit_price_required",
+        "rowKey": "L2"
+      },
+      {
+        "ruleId": "r_line_total",
+        "ruleHash": "8c478c88137dca8b1b4791fa101f11eed732020c97b540e007835a9ab5730c84",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "L1",
+        "fields": [
+          {
+            "fieldId": "f_line_items"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "L1"
+          },
+          {
+            "fieldId": "f_unit_price",
+            "rowKey": "L1"
+          }
+        ],
+        "value": {
+          "minor": "2500",
+          "currency": "AUD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_line_total",
+        "ruleHash": "8c478c88137dca8b1b4791fa101f11eed732020c97b540e007835a9ab5730c84",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "L2",
+        "fields": [
+          {
+            "fieldId": "f_line_items"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "L2"
+          },
+          {
+            "fieldId": "f_unit_price",
+            "rowKey": "L2"
+          }
+        ],
+        "value": {
+          "minor": "1000",
+          "currency": "AUD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_subtotal",
+        "ruleHash": "52a4628ac43744708e1b78b92335cc66f895ebc464445cbc85d9d68adff2a2ce",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_line_items"
+          },
+          {
+            "fieldId": "f_line_total"
+          }
+        ],
+        "value": {
+          "minor": "3500",
+          "currency": "AUD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_tax",
+        "ruleHash": "c48924f2bce5e36470e9a8d57d524ba2526fb86d77a87880df97db23986e997c",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_subtotal"
+          },
+          {
+            "fieldId": "f_tax_rate"
+          }
+        ],
+        "value": {
+          "minor": "280",
+          "currency": "AUD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_tax_known",
+        "ruleHash": "2a09c02773d5247ca5466f53d01386fc676dfd739cf30345f09098da14a1608d",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.tax_known",
+        "params": {
+          "postalCode": "02110"
+        },
+        "fields": [
+          {
+            "fieldId": "f_postal_code"
+          },
+          {
+            "fieldId": "f_tax_rate"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_tax_rate",
+        "ruleHash": "cc1ea51a219167d8a7f217a783635266a06850c0e861b5ad811c046d9f62d6c5",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_postal_code"
+          }
+        ],
+        "value": "0.08"
+      },
+      {
+        "ruleId": "r_tax_source",
+        "ruleHash": "76c536e68c7322d1d3343a9c7996d8f6f4791cf8a4deb4eab01112360ba1ad47",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_tax_rate"
+          }
+        ],
+        "value": "t_tax_rates as of 2026-03-15"
+      },
+      {
+        "ruleId": "r_total",
+        "ruleHash": "c2cfe43efa371f0de86b6d33d1a9ed43dac5dfe0473bb3386458fbd10fc85544",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_subtotal"
+          },
+          {
+            "fieldId": "f_tax"
+          }
+        ],
+        "value": {
+          "minor": "3780",
+          "currency": "AUD",
+          "scale": 2
+        }
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [
+      {
+        "tableId": "t_tax_rates",
+        "tableVersion": 1,
+        "tableSha256": "47991355ab8c6e9ff7da5252a729a8b5fc4b037c137132df298993c7aa33477d",
+        "asOfDate": "2026-03-15",
+        "key": [
+          "02110"
+        ],
+        "hit": true,
+        "matchedRowId": "row_02110"
+      }
+    ],
+    "reportHash": "c9fcc3f83ecd7435b96e63a565c7067413a477c096deea07597c0dd3ddcaaf76"
+  }
+}

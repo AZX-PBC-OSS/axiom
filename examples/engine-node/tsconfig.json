@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [{ "path": "../../packages/runtime" }, { "path": "../../packages/compiler" }],
+  "compilerOptions": {
+    // A harness is checked, never emitted: `pnpm start` runs the source through tsx, so
+    // there is no build output to keep in step with it.
+    "composite": true,
+    "noEmit": true,
+    "rootDir": "src",
+    "types": ["node"],
+    "lib": ["es2024"]
+  },
+  "include": ["src/**/*.ts"]
+}

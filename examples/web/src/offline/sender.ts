@@ -1,0 +1,164 @@
+import { openBearerSession } from '../demo-session';
+import type { QueuedSubmission, SendOutcome } from './types';
+
+/**
+ * One queued submission's trip to the server.
+ *
+ * The body states only what the device holds: the client id (the idempotency key), the fixture,
+ * the artifact version and the values. The server still makes every decision about them. The
+ * classification is a pure function so the rule the queue depends on — a refusal is terminal,
+ * a server fault is transient — is testable without a network.
+ *
+ * A record carrying a signature needs one more step. A signature belongs to the signer, and the
+ * signer is the server, so a record sealed with no network cannot arrive with a signature the
+ * server never took. The flush asks for one over the record the server holds immediately before
+ * presenting the record; a covered value that moved is refused rather than signed.
+ *
+ * The flush carries its own session, issued for the entry's principal. It must never inherit the
+ * tab's ambient cookie: by the time the connection returns, another tab (or another action in
+ * this one) may have established a different principal, and the queued record belongs to the
+ * principal it was queued under.
+ */
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The refusal's words, as a sentence a person can read.
+ *
+ * The status number, the server's reason code and the field id are the engine's vocabulary for
+ * the refusal, not the reader's. The queue stores this sentence and paints it in a live region,
+ * so the code stays out of it; the raw response is still available to whoever logs it.
+ */
+export function refusalText(_status: number, _body: unknown): string {
+  return 'The server refused this submission. One of the answers was not accepted.';
+}
+
+/**
+ * What one server answer means to the queue.
+ *
+ * Transient for a server fault, a timeout or a throttled request: the same bytes may succeed
+ * later. Terminal for a 4xx and for a 2xx that carries no report: asking again cannot repair
+ * either, and the reader deserves the reason rather than an endless spinner.
+ */
+export function outcomeFromResponse(status: number, body: unknown): SendOutcome {
+  if (status >= 200 && status < 300) {
+    const report = isRecord(body) ? body['report'] : undefined;
+    if (typeof report === 'string') return { kind: 'accepted', report };
+    return { kind: 'refused', reason: 'The server answered without a sealed report.' };
+  }
+  if (status >= 500 || status === 408 || status === 429) {
+    return {
+      kind: 'retry',
+      reason: 'The server is busy or unavailable. The submission will be retried.',
+    };
+  }
+  return { kind: 'refused', reason: refusalText(status, body) };
+}
+
+/** The REST path one submission is posted to, under the served API root. */
+export function queuePath(apiBase: string): string {
+  const base = apiBase.endsWith('/') ? apiBase.slice(0, -1) : apiBase;
+  return `${base}/queue/submissions`;
+}
+
+/** A request's own deadline; the queue's claim lease is longer than this on purpose. */
+function requestTimeout(): AbortSignal {
+  return AbortSignal.timeout(15_000);
+}
+
+type CaptureOutcome =
+  | { readonly kind: 'captured'; readonly signature: Readonly<Record<string, unknown>> }
+  | { readonly kind: 'retry'; readonly reason: string }
+  | { readonly kind: 'refused'; readonly reason: string };
+
+async function captureForSignature(
+  apiBase: string,
+  entry: QueuedSubmission,
+  authorization: string,
+): Promise<CaptureOutcome> {
+  const base = apiBase.endsWith('/') ? apiBase.slice(0, -1) : apiBase;
+  let response: Response;
+  try {
+    response = await fetch(`${base}/fixtures/${encodeURIComponent(entry.fixture)}/signature`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        authorization,
+      },
+      body: JSON.stringify({ values: entry.values }),
+      signal: requestTimeout(),
+    });
+  } catch {
+    return { kind: 'retry', reason: 'The signer did not answer. The submission will be retried.' };
+  }
+  const body: unknown = await response.json().catch(() => undefined);
+  if (response.ok && isRecord(body) && isRecord(body['signature'])) {
+    return { kind: 'captured', signature: body['signature'] };
+  }
+  if (response.status >= 500 || response.status === 408 || response.status === 429) {
+    return {
+      kind: 'retry',
+      reason: 'The signer is busy or unavailable. The submission will be retried.',
+    };
+  }
+  if (response.ok) {
+    return {
+      kind: 'refused',
+      reason: 'The signer answered without a signature. The submission was not sent.',
+    };
+  }
+  return { kind: 'refused', reason: refusalText(response.status, body) };
+}
+
+/** Posts one record and classifies the answer without throwing. */
+export async function sendQueuedSubmission(
+  apiBase: string,
+  entry: QueuedSubmission,
+): Promise<SendOutcome> {
+  let token: string;
+  try {
+    // One request-scoped session for the record's own principal; the browser's cookie is not
+    // read and not changed by this flush.
+    ({ token } = await openBearerSession(entry.principal, apiBase));
+  } catch {
+    return {
+      kind: 'retry',
+      reason: 'The server could not be reached. The submission will be retried.',
+    };
+  }
+  const authorization = `Bearer ${token}`;
+  let values = entry.values;
+  if (entry.signatureFieldId !== null) {
+    const capture = await captureForSignature(apiBase, entry, authorization);
+    if (capture.kind !== 'captured') return capture;
+    values = { ...values, [entry.signatureFieldId]: capture.signature };
+  }
+  let response: Response;
+  try {
+    response = await fetch(queuePath(apiBase), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        authorization,
+      },
+      body: JSON.stringify({
+        clientId: entry.clientId,
+        fixture: entry.fixture,
+        artifactVersion: entry.artifactVersion,
+        values,
+      }),
+      signal: requestTimeout(),
+    });
+  } catch {
+    return {
+      kind: 'retry',
+      reason: 'The submission did not reach the server. It will be retried.',
+    };
+  }
+  const body: unknown = await response.json().catch(() => undefined);
+  return outcomeFromResponse(response.status, body);
+}

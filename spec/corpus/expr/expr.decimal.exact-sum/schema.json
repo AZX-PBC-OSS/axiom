@@ -1,0 +1,37 @@
+{
+  "schemaId": "expr_decimal_exact_sum",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_a",
+      "primitive": "decimal",
+      "control": "decimal"
+    },
+    {
+      "fieldId": "f_b",
+      "primitive": "decimal",
+      "control": "decimal"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "f_a + f_b == decimal \"0.3\""
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

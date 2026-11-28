@@ -1,0 +1,56 @@
+{
+  "schemaId": "expr_screen_server_tier",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_count",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryScreenId": "r_screen",
+  "rules": [
+    {
+      "ruleId": "r_screen",
+      "kind": "screen",
+      "scope": "record",
+      "evaluateOn": "server",
+      "expr": {
+        "kind": "compare",
+        "op": ">",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_count"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 10
+          }
+        ]
+      },
+      "severity": "warn",
+      "messageKey": "m.screen"
+    }
+  ],
+  "messages": {
+    "m.screen": {
+      "en": {
+        "source": "Message for m.screen.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.screen."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

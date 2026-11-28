@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.ascii_match.quantifier",
+  "description": "a bounded quantifier repeats an atom",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "aaab"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_ascii_match_quantifier",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "d26300cc205ce6088e34b04fc94de5647de2fc4cc860638fbd4742fcf8c6a752",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "dd278cda3406fbddd124baf4a4ef17c500d5d96735170c0323130f56604158d4",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "126e6c0925cec80ad4b5e85510bc5c336d99ec3d45de05114b2c0ab847938767"
+  }
+}

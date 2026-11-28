@@ -1,0 +1,67 @@
+{
+  "schemaId": "example_conditional_field",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_include_notes",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.include_notes"
+    },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.notes",
+      "visibleWhen": "f_include_notes == true"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_notes_open",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_notes",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.notes_open",
+      "expr": "f_notes != \"blocked\""
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.notes",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_include_notes",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_notes",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "field.include_notes": {
+      "en": "Include notes?"
+    },
+    "field.notes": {
+      "en": "Notes"
+    },
+    "layout.notes": {
+      "en": "Notes"
+    },
+    "validate.notes_open": {
+      "en": "This note is not allowed."
+    }
+  }
+}

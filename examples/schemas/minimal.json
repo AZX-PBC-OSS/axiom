@@ -1,0 +1,31 @@
+{
+  "schemaId": "example_minimal",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "messages": {
+    "form.title": { "en": "Expense claim" },
+    "field.amount.label": { "en": "Amount" },
+    "rule.amount.message": { "en": "Enter an amount greater than zero" }
+  },
+  "fields": [
+    {
+      "fieldId": "f_amount",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.amount.label"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_amount",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_amount",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "rule.amount.message",
+      "expr": "f_amount > 0"
+    }
+  ]
+}

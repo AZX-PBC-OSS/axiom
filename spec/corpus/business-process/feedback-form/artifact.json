@@ -1,0 +1,826 @@
+{
+  "schemaId": "s_feedback_form",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_rating",
+      "primitive": "integer",
+      "control": "rating",
+      "labelKey": "field.rating",
+      "options": [
+        {
+          "code": 1,
+          "labelKey": "option.rating.one"
+        },
+        {
+          "code": 2,
+          "labelKey": "option.rating.two"
+        },
+        {
+          "code": 3,
+          "labelKey": "option.rating.three"
+        },
+        {
+          "code": 4,
+          "labelKey": "option.rating.four"
+        },
+        {
+          "code": 5,
+          "labelKey": "option.rating.five"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_topics",
+      "primitive": "array",
+      "control": "multiselect",
+      "labelKey": "field.topics",
+      "options": [
+        {
+          "code": "cleanliness",
+          "labelKey": "option.topic.cleanliness"
+        },
+        {
+          "code": "punctuality",
+          "labelKey": "option.topic.punctuality"
+        },
+        {
+          "code": "communication",
+          "labelKey": "option.topic.communication"
+        },
+        {
+          "code": "value",
+          "labelKey": "option.topic.value"
+        }
+      ],
+      "items": {
+        "primitive": "string"
+      }
+    },
+    {
+      "fieldId": "f_comment",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.comment"
+    },
+    {
+      "fieldId": "f_may_contact",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.may_contact"
+    },
+    {
+      "fieldId": "f_contact_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "field.contact_email",
+      "onHide": "exclude"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_feedback",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_feedback",
+          "titleKey": "layout.feedback",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_rating",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_topics",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_comment",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_may_contact",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_contact_email",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_rating_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_rating"
+    },
+    {
+      "ruleId": "r_rating_range",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "between",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_rating"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 1
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 5
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_rating",
+      "messageKey": "validate.rating_range"
+    },
+    {
+      "ruleId": "r_topics_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_topics"
+    },
+    {
+      "ruleId": "r_comment_length",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "<=",
+        "args": [
+          {
+            "kind": "call",
+            "op": "len",
+            "args": [
+              {
+                "kind": "coalesce",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_comment"
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": ""
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 500
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_comment",
+      "messageKey": "validate.comment_length"
+    },
+    {
+      "ruleId": "r_low_rating_comment",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_rating"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "kind": "and",
+            "args": [
+              {
+                "kind": "compare",
+                "op": "<=",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_rating"
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "integer",
+                    "value": 2
+                  }
+                ]
+              },
+              {
+                "kind": "compare",
+                "op": ">",
+                "args": [
+                  {
+                    "kind": "call",
+                    "op": "len",
+                    "args": [
+                      {
+                        "kind": "coalesce",
+                        "args": [
+                          {
+                            "kind": "path",
+                            "path": "f_comment"
+                          },
+                          {
+                            "kind": "literal",
+                            "domain": "string",
+                            "value": ""
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "integer",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "validate.low_rating_comment"
+    },
+    {
+      "ruleId": "r_contact_visible",
+      "kind": "visible",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_may_contact"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldIds": [
+        "f_contact_email"
+      ]
+    },
+    {
+      "ruleId": "r_contact_email_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_may_contact"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldId": "f_contact_email"
+    },
+    {
+      "ruleId": "r_contact_email_shape",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "not",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_may_contact"
+              }
+            ]
+          },
+          {
+            "kind": "call",
+            "op": "is_email",
+            "args": [
+              {
+                "kind": "coalesce",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_contact_email"
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": ""
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_contact_email",
+      "messageKey": "validate.contact_email_shape"
+    },
+    {
+      "ruleId": "r_gate_feedback",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.feedback",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_feedback"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_rating",
+            "messageKey": "gate.item.rating",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_rating_range"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_comment",
+            "messageKey": "gate.item.comment",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_comment_length"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_low_rating",
+            "messageKey": "gate.item.low_rating",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_low_rating_comment"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_contact_email",
+            "messageKey": "gate.item.contact_email",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_contact_email_shape"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "How did we do?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "How did we do?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Tell us about the visit",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tell us about the visit"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "Two minutes now helps the next visit go better.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Two minutes now helps the next visit go better."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.feedback": {
+      "en": {
+        "source": "Your feedback",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your feedback"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.rating": {
+      "en": {
+        "source": "Overall rating",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Overall rating"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.topics": {
+      "en": {
+        "source": "What should we look at?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "What should we look at?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.comment": {
+      "en": {
+        "source": "Your comment",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your comment"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.may_contact": {
+      "en": {
+        "source": "May we contact you about this?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "May we contact you about this?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.contact_email": {
+      "en": {
+        "source": "Contact email",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Contact email"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.rating.one": {
+      "en": {
+        "source": "1 star",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "1 star"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.rating.two": {
+      "en": {
+        "source": "2 stars",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "2 stars"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.rating.three": {
+      "en": {
+        "source": "3 stars",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "3 stars"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.rating.four": {
+      "en": {
+        "source": "4 stars",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "4 stars"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.rating.five": {
+      "en": {
+        "source": "5 stars",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "5 stars"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.topic.cleanliness": {
+      "en": {
+        "source": "Cleanliness",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cleanliness"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.topic.punctuality": {
+      "en": {
+        "source": "Punctuality",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Punctuality"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.topic.communication": {
+      "en": {
+        "source": "Communication",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Communication"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.topic.value": {
+      "en": {
+        "source": "Value for money",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Value for money"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.rating_range": {
+      "en": {
+        "source": "Choose a rating from one to five.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose a rating from one to five."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.comment_length": {
+      "en": {
+        "source": "Keep the comment to 500 characters or fewer.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Keep the comment to 500 characters or fewer."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.low_rating_comment": {
+      "en": {
+        "source": "A one- or two-star rating needs a comment.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A one- or two-star rating needs a comment."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.contact_email_shape": {
+      "en": {
+        "source": "Enter a valid contact email address.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Enter a valid contact email address."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.feedback": {
+      "en": {
+        "source": "The feedback is not ready to send.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The feedback is not ready to send."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required answer is empty.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required answer is empty."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.rating": {
+      "en": {
+        "source": "The rating is outside the scale.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The rating is outside the scale."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.comment": {
+      "en": {
+        "source": "The comment is too long.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The comment is too long."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.low_rating": {
+      "en": {
+        "source": "A low rating needs a comment.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A low rating needs a comment."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.contact_email": {
+      "en": {
+        "source": "The contact email is not valid.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The contact email is not valid."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

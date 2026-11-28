@@ -1,0 +1,14 @@
+{
+  "name": "pet-enrolment",
+  "artifactSha256": "97bb8d28e19eb048ae737fb2e0441c7e0f0853249406d62c2be3e8b6d7851d27",
+  "artifactCanonicalSha256": "43c4c532090b283a9a79250e51d21b6e84e8c787a2af3717207bfc6572032367",
+  "datasets": [],
+  "sources": [
+    {
+      "file": "schema.names.json",
+      "artifact": "artifact.names.json",
+      "artifactSha256": "8c44a1d286fc9c6db8609efdbe5c168769c401bcc0459e1c5cb1fe09598f3bdb",
+      "artifactCanonicalSha256": "9853bb868342072147711539b960d71aca43484e262348eae37f13dc6689f2bd"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.or.unknown",
+  "description": "or propagates UNKNOWN rather than failing open",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": null,
+      "f_b": 1
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_or_unknown",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "83f8d11c2dc583a98c58f4691ebd0f1988f4b38f7a8313b4e03086345c68c8a5",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_b",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "38760a6a1bf976b9d9ad48ff3f65bc8eadd09f1057679ace390cb79c461a58f0",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "2a8f33c316dff56de49e3622c0eb2514009d06ed9e312ae500a4bcedee9db39b"
+  }
+}

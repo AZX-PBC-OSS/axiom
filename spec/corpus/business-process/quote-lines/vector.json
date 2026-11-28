@@ -1,0 +1,343 @@
+{
+  "vectorId": "workflow.quote-lines",
+  "description": "A quote as a repeating table: a per-row computed money total, a row-level uniqueness constraint on the line code, and a computed quote total that must equal the lines. Bound to spec/corpus/business-process/quote-lines.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_quote_ref": "Q-1042",
+      "f_lines": [
+        {
+          "f_line_code": "L1",
+          "f_line_description": "Survey",
+          "f_quantity": 2,
+          "f_unit_price": {
+            "minor": "12500",
+            "currency": "AUD",
+            "scale": 2
+          }
+        },
+        {
+          "f_line_code": "L2",
+          "f_line_description": "Fitting",
+          "f_quantity": 1,
+          "f_unit_price": {
+            "minor": "6000",
+            "currency": "AUD",
+            "scale": 2
+          }
+        }
+      ],
+      "f_total": {
+        "minor": "31000",
+        "currency": "AUD",
+        "scale": 2
+      }
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_quote_lines",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "d1791bfa9611a78891272630aef9cbf45e8134838a87e3ba899a2ed947f1e890",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_line_total",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_lines",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_quote_ref",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_total",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_line_description_required",
+        "ruleHash": "c5b7598220c1cd87e8760da2be52e89ef5838887708f378d1298ff48ba37eaf0",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.line_description_required",
+        "rowKey": "L1"
+      },
+      {
+        "ruleId": "r_f_line_description_required",
+        "ruleHash": "c5b7598220c1cd87e8760da2be52e89ef5838887708f378d1298ff48ba37eaf0",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.line_description_required",
+        "rowKey": "L2"
+      },
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "a9963f996f050c57d9e3ceff43345aa15d6061c8852382adbcb47681a4ee67a7",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_positive",
+        "rowKey": "L1",
+        "fields": [
+          {
+            "fieldId": "f_lines"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "L1"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "a9963f996f050c57d9e3ceff43345aa15d6061c8852382adbcb47681a4ee67a7",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_positive",
+        "rowKey": "L2",
+        "fields": [
+          {
+            "fieldId": "f_lines"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "L2"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_required",
+        "ruleHash": "7911f6f93e210fe15fd62a887c5c3c1f4414d23988fda7c5fcf4fe264f152e05",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_required",
+        "rowKey": "L1"
+      },
+      {
+        "ruleId": "r_f_quantity_required",
+        "ruleHash": "7911f6f93e210fe15fd62a887c5c3c1f4414d23988fda7c5fcf4fe264f152e05",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_required",
+        "rowKey": "L2"
+      },
+      {
+        "ruleId": "r_f_quote_ref_required",
+        "ruleHash": "a8cfc5d6110f7498b2d2d7fcfbe8366a1d17aafaae52fb55b93f2ea892a083d5",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quote_ref_required"
+      },
+      {
+        "ruleId": "r_f_unit_price_required",
+        "ruleHash": "6a615c952d8f4ab8bdbf833e8ee9a86c3ea7c738c89d8b2e43d53185c53303de",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.unit_price_required",
+        "rowKey": "L1"
+      },
+      {
+        "ruleId": "r_f_unit_price_required",
+        "ruleHash": "6a615c952d8f4ab8bdbf833e8ee9a86c3ea7c738c89d8b2e43d53185c53303de",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.unit_price_required",
+        "rowKey": "L2"
+      },
+      {
+        "ruleId": "r_gate_quote",
+        "ruleHash": "2a06812e4f9f9f53b20b72e66acec641ba496713be25c23314e29153fbeba28d",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.quote"
+      },
+      {
+        "ruleId": "r_line_codes_unique",
+        "ruleHash": "a89431ece9babd857b41be424243dcfc1054233bcb69303fb7d3678f8e4223cc",
+        "kind": "validate",
+        "scope": "array",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.line_codes_unique",
+        "fields": [
+          {
+            "fieldId": "f_line_code"
+          },
+          {
+            "fieldId": "f_lines"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_line_total",
+        "ruleHash": "ff57f943e62df2327af1556df2fae05aec9ae74d920e6081543e6d444badc80d",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "L1",
+        "fields": [
+          {
+            "fieldId": "f_lines"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "L1"
+          },
+          {
+            "fieldId": "f_unit_price",
+            "rowKey": "L1"
+          }
+        ],
+        "value": {
+          "minor": "25000",
+          "currency": "AUD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_line_total",
+        "ruleHash": "ff57f943e62df2327af1556df2fae05aec9ae74d920e6081543e6d444badc80d",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "L2",
+        "fields": [
+          {
+            "fieldId": "f_lines"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "L2"
+          },
+          {
+            "fieldId": "f_unit_price",
+            "rowKey": "L2"
+          }
+        ],
+        "value": {
+          "minor": "6000",
+          "currency": "AUD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_total",
+        "ruleHash": "bf50439749bc77399c673cbbc899cee81266a8c0ea414bdaab112ccada48b118",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_line_total"
+          },
+          {
+            "fieldId": "f_lines"
+          }
+        ],
+        "value": {
+          "minor": "31000",
+          "currency": "AUD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_total_matches",
+        "ruleHash": "31296c1c4b6dd31b916783a18d1f8d2c867d41c2fa4b9e137241ca2794fc4ef3",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.total_matches",
+        "fields": [
+          {
+            "fieldId": "f_line_total"
+          },
+          {
+            "fieldId": "f_lines"
+          },
+          {
+            "fieldId": "f_total"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_quote": {
+        "items": [
+          {
+            "itemId": "g_reference",
+            "status": "PASS",
+            "messageKey": "gate.item.reference"
+          },
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_unique",
+            "ruleId": "r_line_codes_unique",
+            "status": "PASS",
+            "messageKey": "gate.item.unique"
+          },
+          {
+            "itemId": "g_total",
+            "ruleId": "r_total_matches",
+            "status": "PASS",
+            "messageKey": "gate.item.total"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_quote",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "b9f1493a55677d36332d8d2221f1a5ce196e983a3b11e91e27dbf3fae523e28f"
+  }
+}

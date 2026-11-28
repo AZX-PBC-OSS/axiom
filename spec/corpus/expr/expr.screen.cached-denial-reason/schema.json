@@ -1,0 +1,45 @@
+{
+  "schemaId": "expr_screen_cached_denial_reason",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_secret",
+      "primitive": "string",
+      "control": "text"
+    }
+  ],
+  "primaryScreenId": "r_screen",
+  "rules": [
+    {
+      "ruleId": "r_early",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "f_secret == \"x\""
+    },
+    {
+      "ruleId": "r_screen",
+      "kind": "screen",
+      "scope": "record",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "m.screen",
+      "expr": "f_secret == \"x\""
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    },
+    "m.screen": {
+      "en": "Message for m.screen."
+    }
+  }
+}

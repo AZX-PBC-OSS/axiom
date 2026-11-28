@@ -1,0 +1,535 @@
+{
+  "schemaId": "s_row_totals",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_table_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.table_ref"
+    },
+    {
+      "fieldId": "f_rows",
+      "primitive": "array",
+      "labelKey": "field.rows",
+      "fields": [
+        {
+          "fieldId": "f_row_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.row_code"
+        },
+        {
+          "fieldId": "f_amount",
+          "primitive": "decimal",
+          "control": "decimal",
+          "labelKey": "field.amount"
+        },
+        {
+          "fieldId": "f_approved",
+          "primitive": "boolean",
+          "control": "switch",
+          "labelKey": "field.approved"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_row_code"
+      },
+      "minItems": 1
+    },
+    {
+      "fieldId": "f_amount_total",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.amount_total"
+    },
+    {
+      "fieldId": "f_approved_rows",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.approved_rows"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_rows",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_reference",
+          "titleKey": "layout.reference",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_table_ref",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_rows",
+          "titleKey": "layout.rows",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_rows",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_amount_total",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_approved_rows",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_amount_total",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "sum",
+        "args": [
+          {
+            "kind": "comprehension",
+            "binder": {
+              "name": "r"
+            },
+            "source": {
+              "kind": "path",
+              "path": "f_rows"
+            },
+            "valueExpr": {
+              "kind": "path",
+              "path": "r.f_amount"
+            }
+          }
+        ]
+      },
+      "fieldId": "f_amount_total"
+    },
+    {
+      "ruleId": "r_approved_rows",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "count_where",
+        "args": [
+          {
+            "kind": "comprehension",
+            "binder": {
+              "name": "r"
+            },
+            "source": {
+              "kind": "path",
+              "path": "f_rows"
+            },
+            "predicate": {
+              "kind": "compare",
+              "op": "==",
+              "args": [
+                {
+                  "kind": "path",
+                  "path": "r.f_approved"
+                },
+                {
+                  "kind": "literal",
+                  "domain": "boolean",
+                  "value": true
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "fieldId": "f_approved_rows"
+    },
+    {
+      "ruleId": "r_total_reconciles",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_amount_total"
+          },
+          {
+            "kind": "call",
+            "op": "sum",
+            "args": [
+              {
+                "kind": "comprehension",
+                "binder": {
+                  "name": "r"
+                },
+                "source": {
+                  "kind": "path",
+                  "path": "f_rows"
+                },
+                "valueExpr": {
+                  "kind": "path",
+                  "path": "r.f_amount"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_amount_total",
+      "messageKey": "validate.total_reconciles"
+    },
+    {
+      "ruleId": "r_gate_rows",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.rows",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_reference",
+            "messageKey": "gate.item.reference",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_reference"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_rows"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_total",
+            "messageKey": "gate.item.total",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_total_reconciles"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_table_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_table_ref",
+      "messageKey": "validate.table_ref_required"
+    },
+    {
+      "ruleId": "r_f_amount_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_rows",
+      "targetFieldId": "f_amount",
+      "messageKey": "validate.amount_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Row totals",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Row totals"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Record the rows",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Record the rows"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "A table with numeric columns; the totals are computed from the rows, not typed in.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A table with numeric columns; the totals are computed from the rows, not typed in."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.reference": {
+      "en": {
+        "source": "Reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.rows": {
+      "en": {
+        "source": "Rows",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rows"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.table_ref": {
+      "en": {
+        "source": "Table reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Table reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.rows": {
+      "en": {
+        "source": "Rows",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rows"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.row_code": {
+      "en": {
+        "source": "Row code",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Row code"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.amount": {
+      "en": {
+        "source": "Amount",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Amount"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.approved": {
+      "en": {
+        "source": "Approved",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Approved"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.amount_total": {
+      "en": {
+        "source": "Total amount",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Total amount"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.approved_rows": {
+      "en": {
+        "source": "Approved rows",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Approved rows"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.table_ref_required": {
+      "en": {
+        "source": "The table reference is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The table reference is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.amount_required": {
+      "en": {
+        "source": "Every row needs an amount.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every row needs an amount."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.total_reconciles": {
+      "en": {
+        "source": "The total does not equal the row amounts.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The total does not equal the row amounts."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.rows": {
+      "en": {
+        "source": "The row table is not ready.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The row table is not ready."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.reference": {
+      "en": {
+        "source": "The table reference is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The table reference is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required row value is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required row value is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.total": {
+      "en": {
+        "source": "The total does not equal the row amounts.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The total does not equal the row amounts."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "vectorId": "expr.duration.control",
+  "description": "a duration field with the duration control answers its whole minutes",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_wait": {
+        "amount": 90,
+        "unit": "minutes"
+      }
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_duration_control",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "fac09efca29aaf2b994b764ccac276f7f5ba30285d3eeb36c12c1b2f3fbbff65",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_wait",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "3b7ab28f677822c2cffb23fe0ab1ff7993e81e57994582c351f5aec4d3e2eb26",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_wait"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "8ae8cd7adc3afb9ada48de0b6176935f244c290e7ab5134d82f121aae10c0273"
+  }
+}

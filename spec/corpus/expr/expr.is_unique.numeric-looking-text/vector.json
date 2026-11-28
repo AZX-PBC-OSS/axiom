@@ -1,0 +1,49 @@
+{
+  "vectorId": "expr.is_unique.numeric-looking-text",
+  "description": "Text that spells a digit is compared as text, which is what a string list declares.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_tags": [
+        "1",
+        "2",
+        "1"
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_is_unique_numeric_looking_text",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "2b5962d0f410f2f34c94082a2bab360d753ef81c7081418248e112b9e482eca0",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_tags",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "7b12fc96e3f4db855909e1ea89230ececf996c15493ec31449b34d73dd273983",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_tags"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "642f5ec886e8834dcd38c0c5aeb41e68d413e3ca62513eceff3ed9eee54457f2"
+  }
+}

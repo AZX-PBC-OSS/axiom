@@ -1,0 +1,189 @@
+/**
+ * Axiom's reference web renderer, as one door.
+ *
+ * It paints the host-neutral `RenderNode` tree `@azx-pbc/axiom-react` produces: every layout
+ * container, every control in `CONTROLS`, the error summary and the records row bindings. The
+ * package owns no rules and compiles nothing; a host supplies the compiled artifact through
+ * `FormProvider`, its copy through `FormCopy`, and the capabilities the device cannot perform
+ * (a signature service, a media picker, a position reading) through `HostActions`.
+ *
+ * The two seams replace different scopes, which is why both exist. `ControlComponents` replaces one
+ * control and keeps the adapter's label, hint, error and wrapper; `LayoutComponents` replaces one
+ * container and keeps the children the adapter already rendered. A host that wants both replaces
+ * both, and a host with its own design system imports neither: it takes the bindings and paints the
+ * tree itself.
+ *
+ * The stylesheets are separate doors so a host can ship its own:
+ *
+ *   import '@azx-pbc/axiom-web/tokens.css';
+ *   import '@azx-pbc/axiom-web/styles.css';
+ */
+export { Control, ControlComponentsContext } from './controls.js';
+export type {
+  ControlComponent,
+  ControlComponentProps,
+  ControlComponents,
+  ControlConstraints,
+} from './controls.js';
+
+export { LayoutComponentsContext } from './render/layout.js';
+export type {
+  ContainerKind,
+  LayoutComponent,
+  LayoutComponents,
+  LayoutSlotProps,
+} from './render/layout.js';
+
+export {
+  ErrorSummary,
+  ERROR_SUMMARY_SUFFIX,
+  LayoutTree,
+  RenderedForm,
+  useIssueList,
+} from './render/dom.js';
+export { WizardCheckpoints } from './wizard-checkpoints.js';
+export type { IssueList } from './render/dom.js';
+export type { FormWidth } from './render/dom.js';
+
+export {
+  FORM_COPY_LOCALES,
+  FormCopyContext,
+  formCopy,
+  useFormCopy,
+  useHostCopy,
+} from './copy.js';
+export type { FormCopy, HostCopy } from './copy.js';
+
+export {
+  HostActionsContext,
+  useHostActions,
+} from './host.js';
+export type {
+  HostActions,
+  HostPositionResult,
+  MediaCaptureRequest,
+  SignatureCaptureRequest,
+} from './host.js';
+
+export {
+  CaptureRefusedError,
+  CAPTURE_COPY_LOCALES,
+  DEFAULT_CAPTURE_MESSAGES,
+  MediaCapture,
+  SignatureCapture,
+  browserCapturePlatform,
+  cameraCount,
+  captureKinds,
+  captureMessages,
+  classifyCaptureError,
+  constraintsFor,
+  elapsedText,
+  fileAccept,
+  forgetCaptureOutcome,
+  hasLiveSource,
+  kindNoun,
+  rememberCaptureOutcome,
+  rememberedCaptureOutcome,
+  requestDevice,
+  stopStream,
+} from './capture/index.js';
+export type {
+  CapturedMedia,
+  CaptureDevice,
+  CaptureMediaKind,
+  CaptureMessages,
+  CapturePermission,
+  CapturePermissionKind,
+  CapturePlatform,
+  CaptureRecorder,
+  MediaCaptureProps,
+  SignatureCaptureProps,
+  SignatureMode,
+} from './capture/index.js';
+
+export { LocaleContext, useLocale } from './host.js';
+
+/**
+ * The browser's timer, as the wait a host hands `FormProvider` for a searched option source.
+ *
+ * The bindings read no clock, so a search that waits for the reader to stop typing borrows the
+ * one this package's target has. A browser host passes this and gets the documented wait; a
+ * search without a timer is refused before a loader is called.
+ */
+export function browserDefer(callback: () => void, delayMs: number): () => void {
+  const handle = window.setTimeout(callback, delayMs);
+  return (): void => {
+    window.clearTimeout(handle);
+  };
+}
+
+export { DatePicker } from './pickers/DatePicker.js';
+export type { DatePickerProps } from './pickers/DatePicker.js';
+export { TimeSegments } from './pickers/TimeSegments.js';
+export type { TimeSegmentsProps } from './pickers/TimeSegments.js';
+export { ScheduleField, SchedulePicker } from './schedule/SchedulePicker.js';
+export type { SchedulePickerControlProps, SchedulePickerProps } from './schedule/SchedulePicker.js';
+export {
+  civilDate,
+  civilKey,
+  clockMinutes,
+  durationLabel,
+  isTimeslotValue,
+  rangeLabel,
+  scheduleText,
+  slotOf,
+  timeLabel,
+} from './schedule/timeslot.js';
+export type { ScheduleText, TimeslotSlot } from './schedule/timeslot.js';
+
+export {
+  THEME_ATTRIBUTES,
+  THEME_DENSITIES,
+  THEME_SCHEMES,
+  applyBrandAccent,
+  applyTheme,
+} from './theme/index.js';
+export type {
+  AccentBrand,
+  ApplyBrandResult,
+  ThemeDensity,
+  ThemeOptions,
+  ThemeScheme,
+} from './theme/index.js';
+
+export {
+  MEDIA_BYTE_BASE,
+  friendlyMediaType,
+  humanSize,
+  isImageMedia,
+  mediaBytes,
+  mediaDisplayLine,
+  mediaId,
+  mediaLine,
+  mediaMime,
+  mediaName,
+  truncateMiddle,
+} from './media.js';
+
+export {
+  DEFAULT_DIGIT_POLICY,
+  DIGIT_POLICIES,
+  LOCALES,
+  formatCivilDate,
+  formatDecimal,
+  formatMoney,
+  isCanonicalMoneyText,
+  isCivilDateString,
+  isCurrencyCode,
+  isDecimalString,
+  resolveLocale,
+  toArabicIndicDigits,
+} from './format/index.js';
+export type {
+  CanonicalMoneyText,
+  CivilDateString,
+  CurrencyCode,
+  DigitPolicy,
+  Locale,
+  MoneyDisplay,
+} from './format/index.js';

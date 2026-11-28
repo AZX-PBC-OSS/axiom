@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.money_from_minor.up",
+  "description": "money_from_minor rounds away from zero under up",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_minor": "2.4"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_money_from_minor_up",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "74d083b94a43f5c1099761b1fc84014f861458a27c99ce84a81308c367ed3180",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_minor",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "9c33baf337a47a11953f0fccd806712a24bf7a25a3b28b83e2609e2bb454ff5b",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_minor"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "e35610e7980bae02ba86274eebe3052d66b2f7e4c77f7178cddf689a5e394f2d"
+  }
+}

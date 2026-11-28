@@ -1,0 +1,395 @@
+{
+  "schemaId": "s_laptop_configurator",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "datasets": [
+    {
+      "tableId": "t_zip_tax_rates",
+      "tableVersion": 1
+    }
+  ],
+  "fields": [
+    {
+      "fieldId": "f_chassis",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.chassis",
+      "required": true,
+      "requiredMessageKey": "validate.chassis_required",
+      "options": [
+        { "code": "chassis_13", "labelKey": "option.chassis.inch_13" },
+        { "code": "chassis_15", "labelKey": "option.chassis.inch_15" }
+      ]
+    },
+    {
+      "fieldId": "f_cpu",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.cpu",
+      "required": true,
+      "requiredMessageKey": "validate.cpu_required",
+      "options": [
+        { "code": "core_8", "labelKey": "option.cpu.core_8" },
+        { "code": "core_24", "labelKey": "option.cpu.core_24" },
+        { "code": "core_40", "labelKey": "option.cpu.core_40" }
+      ]
+    },
+    {
+      "fieldId": "f_ram",
+      "primitive": "integer",
+      "control": "select",
+      "labelKey": "field.ram",
+      "required": true,
+      "requiredMessageKey": "validate.ram_required",
+      "options": [
+        { "code": 16, "labelKey": "option.ram.gb_16" },
+        { "code": 64, "labelKey": "option.ram.gb_64" },
+        {
+          "code": 128,
+          "labelKey": "option.ram.gb_128",
+          "availableWhen": "f_cpu == \"core_40\"",
+          "unavailableMessageKey": "option.ram.gb_128_reason",
+          "suggests": [
+            {
+              "labelKey": "suggest.cpu_40",
+              "operations": [
+                {
+                  "kind": "value",
+                  "ref": { "fieldId": "f_cpu" },
+                  "value": "\"core_40\""
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "fieldId": "f_storage",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.storage",
+      "required": true,
+      "requiredMessageKey": "validate.storage_required",
+      "options": [
+        { "code": "storage_512", "labelKey": "option.storage.tb_512" },
+        { "code": "storage_1t", "labelKey": "option.storage.tb_1" },
+        { "code": "storage_2t", "labelKey": "option.storage.tb_2" }
+      ]
+    },
+    {
+      "fieldId": "f_state",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.state",
+      "descriptionKey": "field.state.help",
+      "required": true,
+      "requiredMessageKey": "validate.state_required",
+      "optionSource": {
+        "kind": "host",
+        "sourceId": "us_states"
+      }
+    },
+    {
+      "fieldId": "f_zip",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.zip",
+      "descriptionKey": "field.zip.help",
+      "required": true,
+      "requiredMessageKey": "validate.zip_required",
+      "minLength": 5,
+      "minLengthMessageKey": "validate.zip_length",
+      "maxLength": 5,
+      "maxLengthMessageKey": "validate.zip_length"
+    },
+    {
+      "fieldId": "f_shipping",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.shipping",
+      "required": true,
+      "requiredMessageKey": "validate.shipping_required",
+      "options": [
+        {
+          "code": "standard",
+          "labelKey": "option.shipping.standard",
+          "availableWhen": "not (f_state in [\"HI\", \"AK\"])",
+          "unavailableMessageKey": "option.shipping.standard.reason",
+          "suggests": [
+            {
+              "labelKey": "suggest.pickup",
+              "operations": [
+                {
+                  "kind": "value",
+                  "ref": { "fieldId": "f_shipping" },
+                  "value": "\"pickup\""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "expedited",
+          "labelKey": "option.shipping.expedited",
+          "availableWhen": "not (f_state in [\"HI\", \"AK\"])",
+          "unavailableMessageKey": "option.shipping.expedited.reason",
+          "suggests": [
+            {
+              "labelKey": "suggest.pickup",
+              "operations": [
+                {
+                  "kind": "value",
+                  "ref": { "fieldId": "f_shipping" },
+                  "value": "\"pickup\""
+                }
+              ]
+            }
+          ]
+        },
+        { "code": "pickup", "labelKey": "option.shipping.pickup" }
+      ]
+    },
+    {
+      "fieldId": "f_subtotal",
+      "primitive": "money",
+      "control": "money",
+      "currency": "USD",
+      "scale": 2,
+      "labelKey": "field.subtotal"
+    },
+    {
+      "fieldId": "f_shipping_cost",
+      "primitive": "money",
+      "control": "money",
+      "currency": "USD",
+      "scale": 2,
+      "labelKey": "field.shipping_cost"
+    },
+    {
+      "fieldId": "f_tax_rate",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.tax_rate"
+    },
+    {
+      "fieldId": "f_tax",
+      "primitive": "money",
+      "control": "money",
+      "currency": "USD",
+      "scale": 2,
+      "labelKey": "field.tax"
+    },
+    {
+      "fieldId": "f_total",
+      "primitive": "money",
+      "control": "money",
+      "currency": "USD",
+      "scale": 2,
+      "labelKey": "field.total"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_subtotal",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_subtotal",
+      "evaluateOn": "client",
+      "expr": "if(f_chassis == \"chassis_13\", money \"1200.00\" \"USD\", money \"1500.00\" \"USD\") + if(f_cpu == \"core_8\", money \"0.00\" \"USD\", if(f_cpu == \"core_24\", money \"200.00\" \"USD\", money \"620.00\" \"USD\")) + to_decimal(f_ram) * money \"3.00\" \"USD\" + if(f_storage == \"storage_512\", money \"0.00\" \"USD\", if(f_storage == \"storage_1t\", money \"100.00\" \"USD\", money \"400.00\" \"USD\"))"
+    },
+    {
+      "ruleId": "r_shipping_cost",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_shipping_cost",
+      "evaluateOn": "client",
+      "expr": "if(f_shipping == \"expedited\", money \"25.00\" \"USD\", money \"0.00\" \"USD\")"
+    },
+    {
+      "ruleId": "r_tax_rate",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_tax_rate",
+      "evaluateOn": "client",
+      "expr": "lookup(t_zip_tax_rates, [substring(f_zip, 0, 3)], context.record_date).rate"
+    },
+    {
+      "ruleId": "r_tax",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_tax",
+      "evaluateOn": "client",
+      "expr": "money_from_minor(round(money_minor(f_subtotal) * f_tax_rate, 2), \"USD\", 2, \"half_up\")"
+    },
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total",
+      "evaluateOn": "client",
+      "expr": "f_subtotal + f_shipping_cost + f_tax"
+    },
+    {
+      "ruleId": "r_zip_five_digits",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_zip",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.zip_length",
+      "expr": "absent(f_zip) or f_zip == null or len(f_zip) != 5 or ascii_match(f_zip, \"^[0-9]{5}$\")"
+    },
+    {
+      "ruleId": "r_zip_in_table",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_zip",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.zip_not_in_table",
+      "params": {
+        "zip": "f_zip"
+      },
+      "expr": "absent(f_zip) or f_zip == null or empty(f_zip) or present(f_tax_rate)"
+    },
+    {
+      "ruleId": "r_shipping_serves_state",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_shipping",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.shipping_unavailable",
+      "expr": "absent(f_shipping) or f_shipping == null or f_shipping == \"pickup\" or not (f_state in [\"HI\", \"AK\"])",
+      "suggests": [
+        {
+          "labelKey": "suggest.pickup",
+          "operations": [
+            {
+              "kind": "value",
+              "ref": { "fieldId": "f_shipping" },
+              "value": "\"pickup\""
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_machine",
+          "titleKey": "layout.machine",
+          "columns": 2,
+          "children": [
+            { "kind": "field", "fieldId": "f_chassis", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_cpu", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_ram", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_storage", "colSpan": 1 }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_delivery",
+          "titleKey": "layout.delivery",
+          "columns": 2,
+          "children": [
+            { "kind": "field", "fieldId": "f_state", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_zip", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_shipping", "colSpan": 2 }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary",
+      "readouts": [
+        { "labelKey": "layout.summary.tax_rate", "value": "f_tax_rate" },
+        { "labelKey": "layout.summary.tax", "value": "f_tax" }
+      ],
+      "fields": ["f_subtotal", "f_shipping_cost", "f_tax", "f_total"]
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Configure a laptop" },
+    "layout.heading": { "en": "Build your laptop" },
+    "layout.heading.text": {
+      "en": "The price is computed from the parts you choose. Sales tax is illustrative: it is resolved from the first three digits of your ZIP code against a demonstration table, and it is charged on the subtotal only."
+    },
+    "layout.machine": { "en": "The machine" },
+    "layout.delivery": { "en": "Delivery" },
+    "layout.summary": { "en": "Your price" },
+    "layout.summary.tax_rate": { "en": "Illustrative tax rate" },
+    "layout.summary.tax": { "en": "Tax on the subtotal" },
+    "field.chassis": { "en": "Chassis" },
+    "field.cpu": { "en": "Processor" },
+    "field.ram": { "en": "Memory" },
+    "field.storage": { "en": "Storage" },
+    "field.state": { "en": "State" },
+    "field.state.help": {
+      "en": "The states we deliver to. The list is loaded by the host, so it is not part of this document."
+    },
+    "field.zip": { "en": "ZIP code" },
+    "field.zip.help": {
+      "en": "Five digits. The demonstration tax table is keyed by the first three."
+    },
+    "field.shipping": { "en": "Shipping" },
+    "field.subtotal": { "en": "Subtotal" },
+    "field.shipping_cost": { "en": "Shipping cost" },
+    "field.tax_rate": { "en": "Tax rate" },
+    "field.tax": { "en": "Tax" },
+    "field.total": { "en": "Total" },
+    "option.chassis.inch_13": { "en": "13 inch" },
+    "option.chassis.inch_15": { "en": "15 inch" },
+    "option.cpu.core_8": { "en": "8 core" },
+    "option.cpu.core_24": { "en": "24 core" },
+    "option.cpu.core_40": { "en": "40 core" },
+    "option.ram.gb_16": { "en": "16 GB" },
+    "option.ram.gb_64": { "en": "64 GB" },
+    "option.ram.gb_128": { "en": "128 GB" },
+    "option.ram.gb_128_reason": {
+      "en": "128 GB is fitted only with the 40 core processor."
+    },
+    "option.storage.tb_512": { "en": "512 GB" },
+    "option.storage.tb_1": { "en": "1 TB" },
+    "option.storage.tb_2": { "en": "2 TB" },
+    "option.shipping.standard": { "en": "Standard" },
+    "option.shipping.expedited": { "en": "Expedited" },
+    "option.shipping.pickup": { "en": "Pick up in store" },
+    "option.shipping.standard.reason": {
+      "en": "We do not ship this configuration to Hawaii or Alaska. Choose pickup instead."
+    },
+    "option.shipping.expedited.reason": {
+      "en": "Expedited freight does not serve Hawaii or Alaska. Choose pickup instead."
+    },
+    "suggest.cpu_40": { "en": "Switch to the 40 core processor" },
+    "suggest.pickup": { "en": "Pick up in store instead" },
+    "validate.chassis_required": { "en": "Choose a chassis." },
+    "validate.cpu_required": { "en": "Choose a processor." },
+    "validate.ram_required": { "en": "Choose the memory." },
+    "validate.storage_required": { "en": "Choose the storage." },
+    "validate.state_required": { "en": "Choose the state this is delivered to." },
+    "validate.zip_required": { "en": "A ZIP code is required." },
+    "validate.zip_length": { "en": "A ZIP code is five digits." },
+    "validate.shipping_required": { "en": "Choose how this is delivered." },
+    "validate.zip_not_in_table": {
+      "en": "The demonstration tax table has no row for ZIP code {zip}, so the tax and the total cannot be computed. Check the ZIP code."
+    },
+    "validate.shipping_unavailable": {
+      "en": "A carrier method is held for a state we do not ship to. Choose pickup."
+    }
+  }
+}

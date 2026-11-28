@@ -1,0 +1,52 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "tools/*.ts",
+        "test/**/*.test.{ts,tsx}",
+        "test/performance/**/*.bench.ts",
+        "test/packed-e2e/playwright.config.ts"
+      ],
+      "project": ["tools/**/*.ts", "test/**/*.{ts,tsx}"],
+      // Root `node_modules/@azx-pbc/axiom` is resolved at runtime by the adoption-ladder build
+      // (`test/packaging/ladder.test.ts`, which compiles L4 from `docs/architecture/adoption-ladder.md`),
+      // by `test/docs/prose-claims.test.ts` (which typechecks `docs/architecture/layers.md` blocks),
+      // and by the consumer fixture template in `tools/packed-e2e.ts`. None of those is a static
+      // TypeScript import in root source, so knip cannot observe the consumer link.
+      "ignoreDependencies": ["@azx-pbc/axiom"]
+    },
+    "packages/*": {
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "packages/react": {
+      "project": ["src/**/*.{ts,tsx}"],
+      // `useForm` is a deliberate public convenience alias for `useFormHandle`
+      // (`export const useForm: typeof useFormHandle = useFormHandle`).
+      "ignoreIssues": {
+        "src/useForm.ts": ["duplicates"]
+      }
+    },
+    "examples/*": {
+      "entry": ["src/**/*.{ts,tsx}"],
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "examples/mobile-rn-expo": {
+      "entry": ["src/**/*.{ts,tsx}", "App.tsx"],
+      "project": ["src/**/*.{ts,tsx}", "*.js"],
+      // Expo loads `babel-plugin-react-compiler` dynamically via `app.json`
+      // (`experiments.reactCompiler: true`) with no static import in source.
+      "ignoreDependencies": ["babel-plugin-react-compiler"]
+    },
+    "examples/storybook": {
+      "entry": ["src/**/*.{ts,tsx,mdx}", ".storybook/*.{ts,tsx}", "e2e/**/*.ts"],
+      "project": ["src/**/*.{ts,tsx,mdx}", ".storybook/**/*.{ts,tsx}", "e2e/**/*.ts"]
+    }
+  },
+  // - `build`: knip's GitHub Actions parser misreads `AXIOM_SOURCEMAP=1 pnpm --dir examples/web build`
+  //   in `.github/workflows/ci.yml` as invoking a standalone binary named `build`.
+  // - `trivy`: external Aqua Security Trivy CLI binary (v0.76.2) spawned by `test/licence-policy.test.ts`;
+  //   it is not an npm package. CI and release lanes provision it via `aquasecurity/setup-trivy`
+  //   pinned at `v0.76.2`, and `test/licence-policy.test.ts` fails explicitly if it is absent.
+  "ignoreBinaries": ["build", "trivy"]
+}

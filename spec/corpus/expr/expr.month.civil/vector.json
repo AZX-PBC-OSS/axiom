@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.month.civil",
+  "description": "month reads the civil month: 1 for January through 12 for December",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_date": "2024-02-29"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_month_civil",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "bf547647067c71d4616eebff42618c81ab59cbf1ba143123a5e45cf902435a2f",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "559a0ce861c1d7da6ef19fb432bff5b0350991e5a7b09bc2b40925c9c38e7bac",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_date"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "70624b5c3ffbc17de9550b8464c3021cf9ef939a6e093dc8a16a57ba3ee108d0"
+  }
+}

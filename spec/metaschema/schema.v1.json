@@ -1,0 +1,4398 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:axiom:metaschema:schema:v1",
+  "title": "Axiom schema document v1",
+  "description": "Closed wire contract for a schema document. A document is valid in either authored form (expression and message text are source strings) or compiled form (the same slots hold closed ASTs produced by the compiler). Every object is closed: an unknown keyword anywhere fails validation. Semantic rules that no JSON Schema keyword can express (identifier uniqueness, reader/writer cycles, list-key uniqueness, expression typing) belong to the compiler and are specified in spec/semantics/.",
+  "type": "object",
+  "required": [
+    "schemaId",
+    "schemaVersion",
+    "exprVersion",
+    "fields"
+  ],
+  "properties": {
+    "schemaId": {
+      "$ref": "#/$defs/identifier"
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "exprVersion": {
+      "const": 1
+    },
+    "producerVersion": {
+      "description": "The Axiom release whose compiler emitted this artifact. A runtime refuses an artifact produced by a newer release than itself rather than reading only the members it recognises. The compiler stamps the release it was built as, and `axiom-cli compile` stamps through it; the fixture builder opts out so committed fixture bytes stay reproducible. Never authored: a document an author writes supplies none. The member is optional because an artifact that predates the stamp, or one built to be version-independent, carries none.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+    },
+    "titleKey": {
+      "$ref": "#/$defs/messageKey"
+    },
+    "context": {
+      "type": "object",
+      "required": [
+        "roots"
+      ],
+      "properties": {
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/contextRoot"
+          },
+          "uniqueItems": true
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "fields": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/field"
+      }
+    },
+    "layout": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/layoutNode"
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/rule"
+      }
+    },
+    "primaryGateId": {
+      "description": "The gate a caller acts on when it names none (RULES-2.1.13). A gate's identity is its rule's `ruleId`, so this names a gate rule and nothing else. A document that declares at least one gate MUST designate exactly one; a missing designation and one naming no declared gate are compile errors at this path, and there is no declaration-order fallback.",
+      "$ref": "#/$defs/identifier"
+    },
+    "primaryScreenId": {
+      "description": "The screen a caller acts on when it names none (RULES-2.1.13). A screen's identity is its rule's `ruleId`, so this names a screen rule and nothing else. A document that declares at least one screen MUST designate exactly one; a missing designation and one naming no declared screen are compile errors at this path.",
+      "$ref": "#/$defs/identifier"
+    },
+    "messages": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/messageEntry"
+      }
+    },
+    "locales": {
+      "description": "The locales this catalogue must be complete in (MODEL-1.1.6). The author's commitment: every message entry states exactly these locales, and a missing or undeclared one is a compile error. Optional only as the pair with `defaultLocale`, for a single-locale document.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/localeCode"
+      }
+    },
+    "defaultLocale": {
+      "description": "The locale a renderer shows when the host states none (MODEL-1.1.6). Required once `locales` is declared and must be one of them.",
+      "$ref": "#/$defs/localeCode"
+    },
+    "datasets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/datasetRef"
+      },
+      "uniqueItems": true
+    },
+    "onHide": {
+      "description": "Document-level hiding policy (RULES-2.1.10): `preserve` keeps a hidden field's captured value in live drafts and in the submission projection, `exclude` drops the hidden value from the submission projection while a live draft keeps it. The default is `preserve`; a field MAY override it.",
+      "enum": [
+        "preserve",
+        "exclude"
+      ]
+    }
+  },
+  "dependentRequired": {
+    "locales": [
+      "defaultLocale"
+    ],
+    "defaultLocale": [
+      "locales"
+    ]
+  },
+  "unevaluatedProperties": false,
+  "$defs": {
+    "identifier": {
+      "description": "Stable opaque identifier. Prefix conventions (f_ fields, sec_ sections, r_ rules, t_ tables) are author guidance, not grammar.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "dottedName": {
+      "description": "Identifier path used for declared context roots.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+    },
+    "messageKey": {
+      "description": "Dotted key into the document's `messages` catalogue. Its own definition keeps a message key distinguishable from a context-root path, so the compiler's slot table and this contract can be held to each other.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+    },
+    "exprIdentifier": {
+      "description": "Identifier as the expression grammar defines it (EXPR-2.1.2): a leading letter or underscore, then letters, digits and underscores, case-sensitive, with no length of its own. Wider than a document identifier, which is lower case.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "exprPath": {
+      "description": "Path as the expression grammar defines it (EXPR-3.1.1): the optional `$` sigil of an implicit comprehension binder, then dot-separated identifiers.",
+      "type": "string",
+      "pattern": "^\\$?[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "integerString": {
+      "description": "Canonical base-10 integer text: no exponent, no fraction, no leading zeros, never -0.",
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)$",
+      "not": {
+        "const": "-0"
+      }
+    },
+    "decimalString": {
+      "description": "Canonical fixed-point decimal text: no exponent, no leading zeros, no trailing fractional zeros, never -0. The pattern bounds the spelling only: the 34-significant-digit precision is an arithmetic rule in spec/semantics/expr-v1.md, not a limit on the text of a stored value.",
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
+      "not": {
+        "const": "-0"
+      }
+    },
+    "instant": {
+      "description": "Instant in the single canonical spelling: fixed-millisecond UTC with a trailing Z. The pattern bounds the field widths and ranges; the calendar and clock are validated by the implementation, because a pattern cannot express February's length.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{3}Z$"
+    },
+    "plainDate": {
+      "description": "Civil date spelling, EXPR-5.1.5. The pattern bounds the shape; an impossible date such as 2026-02-30 is refused by the implementation (EXPR-13.1.7).",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+    },
+    "literalDomain": {
+      "description": "The domains a literal node may declare (EXPR-5.1.11): the seventeen wire primitives plus the empty value null.",
+      "enum": [
+        "string",
+        "boolean",
+        "integer",
+        "decimal",
+        "money",
+        "date",
+        "instant",
+        "time",
+        "media_ref",
+        "signature_ref",
+        "timeslot",
+        "quantity",
+        "duration",
+        "address",
+        "coordinate",
+        "record",
+        "array",
+        "null"
+      ]
+    },
+    "compareOperator": {
+      "description": "The comparison operators, the only names a compare node may carry (EXPR-7.1.2). `in` is infix-only and is therefore a comparison operator, never a callable built-in (EXPR-7.1.3).",
+      "enum": [
+        "==",
+        "!=",
+        "<",
+        "<=",
+        ">",
+        ">=",
+        "in"
+      ]
+    },
+    "callOperator": {
+      "description": "The callable built-in and arithmetic names a call node may carry (EXPR-7.1.1, EXPR-7.1.3). Comparison operators are absent: a comparison is its own node.",
+      "enum": [
+        "+",
+        "-",
+        "*",
+        "/",
+        "%",
+        "//",
+        "len",
+        "lower",
+        "upper",
+        "trim",
+        "starts_with",
+        "ends_with",
+        "contains",
+        "between",
+        "ascii_match",
+        "is_email",
+        "is_phone",
+        "is_url",
+        "is_unique",
+        "all",
+        "any",
+        "present",
+        "absent",
+        "empty",
+        "is_relevant",
+        "sum",
+        "count_where",
+        "count_distinct",
+        "min",
+        "max",
+        "to_decimal",
+        "to_string",
+        "parse_integer",
+        "parse_decimal",
+        "round",
+        "round_up",
+        "round_down",
+        "round_even",
+        "pow",
+        "money_minor",
+        "money_from_minor",
+        "money_currency",
+        "money_scale",
+        "add_days",
+        "add_months",
+        "add_minutes",
+        "days_between",
+        "months_between",
+        "minutes_between",
+        "duration_minutes",
+        "duration_seconds",
+        "in_set",
+        "lookup",
+        "decide_keys",
+        "digest",
+        "member",
+        "keys",
+        "values",
+        "has_cap",
+        "rule_ok",
+        "no_blocking",
+        "rule_ok_in",
+        "no_blocking_in",
+        "required_in",
+        "abs",
+        "ceil",
+        "floor",
+        "avg",
+        "median",
+        "first",
+        "last",
+        "replace",
+        "split",
+        "join",
+        "substring",
+        "index_of",
+        "add_years",
+        "start_of_day",
+        "civil_date",
+        "matches",
+        "map",
+        "filter",
+        "mode",
+        "concat",
+        "year",
+        "month",
+        "day",
+        "weekday",
+        "parse_date",
+        "parse_instant",
+        "sort",
+        "slice",
+        "distinct",
+        "reverse"
+      ]
+    },
+    "currencyCode": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "unitCode": {
+      "description": "A lower-case unit code, MODEL-2.1.21: identifier-like so a unit is one token, never free text.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,15}$"
+    },
+    "code": {
+      "description": "Host-owned vocabulary code (media status, signature status, merge class, retention class). Axiom closes the shape, never the vocabulary.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+    },
+    "outcome": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "UNKNOWN",
+        "DEFERRED"
+      ]
+    },
+    "primitive": {
+      "enum": [
+        "string",
+        "boolean",
+        "integer",
+        "decimal",
+        "money",
+        "date",
+        "instant",
+        "time",
+        "media_ref",
+        "signature_ref",
+        "record",
+        "array",
+        "timeslot",
+        "quantity",
+        "duration",
+        "address",
+        "coordinate"
+      ]
+    },
+    "fieldRef": {
+      "type": "object",
+      "required": [
+        "fieldId"
+      ],
+      "properties": {
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "rowKey": {
+          "$ref": "#/$defs/rowKeyValue"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "coveredTarget": {
+      "description": "Immutable reference to a signed/covered value: a fieldId plus, inside an array item, its rowKey. The rowKey is the natural key's canonical wire value (identifier or safe integer) or the host-assigned id.",
+      "type": "object",
+      "required": [
+        "fieldId"
+      ],
+      "properties": {
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "rowKey": {
+          "$ref": "#/$defs/rowKeyValue"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "money": {
+      "type": "object",
+      "required": [
+        "minor",
+        "currency",
+        "scale"
+      ],
+      "properties": {
+        "minor": {
+          "$ref": "#/$defs/integerString"
+        },
+        "currency": {
+          "$ref": "#/$defs/currencyCode"
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "quantity": {
+      "description": "MODEL-2.1.21 A measured quantity: canonical decimal text at the declaration's scale, carried with the unit it is measured in so a mixed-unit operation is a refusal rather than a conversion.",
+      "type": "object",
+      "required": [
+        "value",
+        "unit"
+      ],
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "unit": {
+          "$ref": "#/$defs/unitCode"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "geo": {
+      "description": "Coordinates as canonical decimal strings so no JSON float can enter a canonical hash.",
+      "type": "object",
+      "required": [
+        "lat",
+        "lon",
+        "accuracyM"
+      ],
+      "properties": {
+        "lat": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "lon": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "accuracyM": {
+          "$ref": "#/$defs/decimalString"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "mediaRef": {
+      "type": "object",
+      "required": [
+        "id",
+        "sha256",
+        "mime",
+        "byteSize",
+        "tags",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "mime": {
+          "type": "string",
+          "pattern": "^[a-z]+/[a-z0-9.+-]+$"
+        },
+        "byteSize": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "capturedAt": {
+          "$ref": "#/$defs/instant"
+        },
+        "geo": {
+          "$ref": "#/$defs/geo"
+        },
+        "source": {
+          "$ref": "#/$defs/code"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "status": {
+          "$ref": "#/$defs/code"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "signatureRef": {
+      "description": "Binds a signature to immutable fieldIds (plus optional rowKey) and a schemaVersion, never to mutable paths.",
+      "type": "object",
+      "required": [
+        "id",
+        "mediaRefId",
+        "signerRole",
+        "signedAt",
+        "schemaVersion",
+        "coveredTargets",
+        "dataHash",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "mediaRefId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "signerRole": {
+          "$ref": "#/$defs/code"
+        },
+        "signedAt": {
+          "$ref": "#/$defs/instant"
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "coveredTargets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/coveredTarget"
+          }
+        },
+        "dataHash": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "status": {
+          "$ref": "#/$defs/code"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "wireValue": {
+      "description": "Canonical wire value for any of the 17 primitives. A record's members are fieldIds and its member values are canonical wire values in turn, so no JSON float can hide at any depth. `null` is the explicitly authored empty value (EXPR-5.1.7), distinct from absent, UNKNOWN and DEFERRED. The object branches are structural: a value in an object slot is checked against the declared record by the compiler (an undeclared member or a malformed money/media/signature/timeslot shape is refused), not by this union.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "$ref": "#/$defs/money"
+        },
+        {
+          "$ref": "#/$defs/quantity"
+        },
+        {
+          "$ref": "#/$defs/mediaRef"
+        },
+        {
+          "$ref": "#/$defs/signatureRef"
+        },
+        {
+          "$ref": "#/$defs/timeslot"
+        },
+        {
+          "$ref": "#/$defs/duration"
+        },
+        {
+          "$ref": "#/$defs/address"
+        },
+        {
+          "$ref": "#/$defs/coordinate"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/wireValue"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/wireValue"
+          }
+        }
+      ]
+    },
+    "annotation": {
+      "description": "The per-field annotations a document may declare. An unknown annotation is rejected.",
+      "type": "object",
+      "properties": {
+        "pii": {
+          "type": "boolean"
+        },
+        "sectionId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "mergeClass": {
+          "$ref": "#/$defs/code"
+        },
+        "retentionClass": {
+          "$ref": "#/$defs/code"
+        },
+        "searchable": {
+          "type": "boolean"
+        },
+        "promote": {
+          "type": "boolean"
+        },
+        "deprecated": {
+          "type": "boolean"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "option": {
+      "type": "object",
+      "required": [
+        "code",
+        "labelKey"
+      ],
+      "properties": {
+        "code": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          ]
+        },
+        "labelKey": {
+          "$ref": "#/$defs/messageKey"
+        },
+        "deprecated": {
+          "type": "boolean"
+        },
+        "availableWhen": {
+          "description": "RULES-7.1.1 The condition under which this option may be chosen, in the scope of the field that declares it. A code whose condition decides false is unavailable and states `unavailableMessageKey`; one whose condition decides UNKNOWN or DEFERRED is undetermined, which is a separate answer a host reports rather than a refusal. Admitted only where the document declares the option: a host-loaded domain answers availability itself.",
+          "$ref": "#/$defs/expr"
+        },
+        "unavailableMessageKey": {
+          "description": "RULES-7.1.1 The sentence a reader sees beside an unavailable option.",
+          "$ref": "#/$defs/messageKey"
+        },
+        "unavailableParams": {
+          "description": "RULES-7.1.1 The message arguments of `unavailableMessageKey`, each an expression evaluated against the record.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/expr"
+          }
+        },
+        "suggests": {
+          "description": "RULES-7.1.4 The alternatives offered while the held code is unavailable, in the order the host offers them. They are evaluated only for the code the record holds and only while that code is unavailable.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/suggestion"
+          }
+        }
+      },
+      "dependentRequired": {
+        "unavailableMessageKey": [
+          "availableWhen"
+        ],
+        "unavailableParams": [
+          "availableWhen",
+          "unavailableMessageKey"
+        ],
+        "suggests": [
+          "availableWhen"
+        ]
+      },
+      "unevaluatedProperties": false
+    },
+    "suggestion": {
+      "description": "RULES-6.1.1 One alternative that clears a failing validate rule or an unavailable option: the message key naming it and the ordered operations applying it performs. A suggestion is data a host applies, never a change the engine makes.",
+      "type": "object",
+      "required": [
+        "labelKey",
+        "operations"
+      ],
+      "properties": {
+        "labelKey": {
+          "$ref": "#/$defs/messageKey"
+        },
+        "operations": {
+          "description": "RULES-6.1.1 The writes applying this alternative performs, in the order it performs them. An alternative states at least one: one that writes nothing offers nothing.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/suggestionOperation"
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "suggestionOperation": {
+      "description": "RULES-6.1.2 One write an alternative performs, named by its kind: `value` sets a binding to an expression's result, `null` sets it to JSON null, `remove` leaves it absent, `append` adds one row from a template of expressions, and `removeRow` removes one row.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "ref",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "value"
+            },
+            "ref": {
+              "$ref": "#/$defs/suggestedRef"
+            },
+            "value": {
+              "$ref": "#/$defs/expr"
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "properties": {
+            "kind": {
+              "const": "null"
+            },
+            "ref": {
+              "$ref": "#/$defs/suggestedRef"
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "properties": {
+            "kind": {
+              "const": "remove"
+            },
+            "ref": {
+              "$ref": "#/$defs/suggestedRef"
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "fieldId",
+            "row"
+          ],
+          "properties": {
+            "kind": {
+              "const": "append"
+            },
+            "fieldId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "row": {
+              "description": "RULES-6.1.2 The members of the row being added, each an expression evaluated against the record as it is. The template states the array's declared natural key.",
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": {
+                "$ref": "#/$defs/identifier"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/expr"
+              }
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "fieldId",
+            "rowKey"
+          ],
+          "properties": {
+            "kind": {
+              "const": "removeRow"
+            },
+            "fieldId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "rowKey": {
+              "description": "RULES-6.1.2 The row being removed: a literal key, or the symbolic `current` row the item-scoped rule judged.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/rowKeyValue"
+                },
+                {
+                  "const": "current"
+                }
+              ]
+            }
+          },
+          "unevaluatedProperties": false
+        }
+      ]
+    },
+    "suggestedRef": {
+      "description": "RULES-6.1.2 The binding an operation writes: a declared field, and inside an array the row it names. `current` is the row an item-scoped rule judged, which the engine resolves at evaluation.",
+      "type": "object",
+      "required": [
+        "fieldId"
+      ],
+      "properties": {
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "rowKey": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/rowKeyValue"
+            },
+            {
+              "const": "current"
+            }
+          ]
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "rowKeyDeclaration": {
+      "description": "Array items carry a mandatory identity: a natural key field declared by the item, or a host-assigned id from SessionIdentity.idFactory().",
+      "type": "object",
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "natural",
+            "assigned"
+          ]
+        },
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "natural"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "fieldId"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "assigned"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "fieldId"
+              ]
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "rowKeyValue": {
+      "description": "The key's canonical wire value: any non-empty string or safe integer, never an array index, and never the reserved symbol `current`. A natural key is the record's own data, so its spelling is the record's, not the identifier grammar's (IDENT-4.1.3). The symbolic `current` names the row an item-scoped owner judged (`RULES-6.1.2`), so a literal key spelled the same way is excluded here and admitted only by the one member that states the symbol.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "const": "current"
+          }
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      ]
+    },
+    "itemDeclaration": {
+      "description": "MODEL-2.1.14 The item declaration of a scalar or attachment array: one primitive for every element, so `media_ref[]` needs no wrapper record. A record or a list item is declared through `fields` instead, and the two shapes are mutually exclusive.",
+      "type": "object",
+      "required": [
+        "primitive"
+      ],
+      "properties": {
+        "primitive": {
+          "enum": [
+            "string",
+            "integer",
+            "decimal",
+            "money",
+            "date",
+            "media_ref",
+            "quantity",
+            "duration"
+          ]
+        },
+        "currency": {
+          "description": "The item's money domain, MODEL-2.1.15: the ISO 4217-shaped code every element of a `money` array is denominated in. Required with `scale` on a `money` item, because a list whose elements each guessed their own currency could not be summed.",
+          "$ref": "#/$defs/currencyCode"
+        },
+        "scale": {
+          "description": "The item's money domain, MODEL-2.1.15, or a quantity item's fraction limit, MODEL-2.1.21: the number of minor-unit or fractional digits. Required with `currency` on a `money` item; optional on a quantity item, where it defaults to 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "units": {
+          "description": "The item's unit domain, MODEL-2.1.21: a non-empty, duplicate-free, ordered list of lower-case unit codes. Required on a `quantity` item and admitted on no other.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/unitCode"
+          }
+        },
+        "unit": {
+          "description": "The duration item's unit, MODEL-2.1.24: `minutes`, `hours` or `seconds`, defaulting to `minutes`. Admitted on a `duration` item and no other.",
+          "$ref": "#/$defs/durationUnit"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "money"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "currency",
+              "scale"
+            ]
+          },
+          "else": {
+            "if": {
+              "properties": {
+                "primitive": {
+                  "const": "quantity"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "units"
+              ],
+              "properties": {
+                "currency": false,
+                "unit": false
+              }
+            },
+            "else": {
+              "if": {
+                "properties": {
+                  "primitive": {
+                    "const": "duration"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "currency": false,
+                  "scale": false,
+                  "units": false
+                }
+              },
+              "else": {
+                "properties": {
+                  "currency": false,
+                  "scale": false,
+                  "units": false,
+                  "unit": false
+                }
+              }
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "optionSource": {
+      "description": "Where a field's option domain comes from when the document does not declare `options` (MODEL-3.1.8). A `host` source names a loader the host resolves for `sourceId`, optionally keyed by the values of `dependsOn`; a `field` source derives the domain from another field's scalar array, so ranking a captured list stays a declaration. `options` and `optionSource` are mutually exclusive: they are two authorities for one value domain.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "sourceId"
+          ],
+          "properties": {
+            "kind": {
+              "const": "host"
+            },
+            "sourceId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "dependsOn": {
+              "description": "The fields whose current values key the host loader. Duplicate-free.",
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/identifier"
+              }
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "fieldId"
+          ],
+          "properties": {
+            "kind": {
+              "const": "field"
+            },
+            "fieldId": {
+              "$ref": "#/$defs/identifier"
+            }
+          },
+          "unevaluatedProperties": false
+        }
+      ]
+    },
+    "field": {
+      "type": "object",
+      "required": [
+        "fieldId",
+        "primitive"
+      ],
+      "properties": {
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "primitive": {
+          "$ref": "#/$defs/primitive"
+        },
+        "currency": {
+          "description": "The field's money domain, MODEL-2.1.15: the ISO 4217-shaped code a `money` value is denominated in. Required with `scale` on a `money` field, so the renderer and the wire reader parse and format it without a host-configured guess.",
+          "$ref": "#/$defs/currencyCode"
+        },
+        "scale": {
+          "description": "The field's money domain, MODEL-2.1.15, or a quantity field's fraction limit, MODEL-2.1.21: the number of minor-unit or fractional digits. Required with `currency` on a `money` field; optional on a quantity field, where it defaults to 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "units": {
+          "description": "The field's unit domain, MODEL-2.1.21: a non-empty, duplicate-free, ordered list of lower-case unit codes. Required on a `quantity` field and admitted on no other.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/unitCode"
+          }
+        },
+        "unit": {
+          "description": "The duration field's unit, MODEL-2.1.24: `minutes`, `hours` or `seconds`, defaulting to `minutes`. Every captured value must name it; admitted on a `duration` field and no other.",
+          "$ref": "#/$defs/durationUnit"
+        },
+        "control": {
+          "description": "A semantic affordance the compiler maps to a control, not a UI component. The closed vocabulary is this member's enum; which hints a primitive admits is the compiler's single control matrix, `CONTROLS_BY_PRIMITIVE` (MODEL-3.1.4).",
+          "enum": [
+            "text",
+            "textarea",
+            "email",
+            "phone",
+            "url",
+            "password",
+            "select",
+            "radio",
+            "checkbox",
+            "combobox",
+            "switch",
+            "integer",
+            "decimal",
+            "money",
+            "quantity",
+            "duration",
+            "date",
+            "datetime",
+            "time",
+            "slider",
+            "media_capture",
+            "signature_capture",
+            "multiselect",
+            "rank",
+            "tags",
+            "rating",
+            "likert",
+            "percentage",
+            "timeslot",
+            "address",
+            "map"
+          ]
+        },
+        "labelKey": {
+          "$ref": "#/$defs/messageKey"
+        },
+        "descriptionKey": {
+          "description": "The message key a renderer shows as the field's help text (MODEL-3.1.7). It is presentation metadata: it never changes what the field holds or how it validates.",
+          "$ref": "#/$defs/messageKey"
+        },
+        "placeholderKey": {
+          "description": "The message key a renderer shows as the field's empty-input placeholder (MODEL-3.1.7). Like `descriptionKey` it is presentation only.",
+          "$ref": "#/$defs/messageKey"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/option"
+          }
+        },
+        "optionSource": {
+          "$ref": "#/$defs/optionSource"
+        },
+        "rowKey": {
+          "$ref": "#/$defs/rowKeyDeclaration"
+        },
+        "items": {
+          "description": "A scalar or attachment array's item domain (MODEL-2.1.14). Mutually exclusive with `fields`.",
+          "$ref": "#/$defs/itemDeclaration"
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "annotations": {
+          "$ref": "#/$defs/annotation"
+        },
+        "onHide": {
+          "description": "Per-field override of the document's hiding policy (RULES-2.1.10). It decides this declaration's own value only: `exclude` drops it from the submission projection when a `visible` rule hides it, `preserve` keeps it. Absent means the document's policy; a compiled artifact states this member only where it differs from that inherited policy, so a field `preserve` under a document `exclude` travels while a member repeating the document's policy does not.",
+          "enum": [
+            "preserve",
+            "exclude"
+          ]
+        },
+        "covers": {
+          "description": "Required on every `signature_capture` field, and admitted on no other: the fieldIds this signature binds, in the order the signature declares them (CANON-4.1.1, IDENT-4.1.1, RULES-5.1.2). Duplicate-free and never empty, because a signature is only as strong as the coverage it declares: a signature with no target list binds nothing an author can name. The compiler refuses a target the record does not declare, the declaring field itself or an ancestor container, an array item member (declare the array container instead), and a list that differs from the target list or artifact version of the `digest(...)` that verifies the signature, so the declared coverage and the verified binding cannot disagree.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "required": {
+          "description": "Whether this field must hold a value, `MODEL-2.1.16`. Compiles to the hand-written `required` rule with `expr: true`: field scope, or item scope on a direct member of a top-level array. A conditional requirement still needs a rule.",
+          "type": "boolean"
+        },
+        "requiredMessageKey": {
+          "description": "The sentence a missing required value states, `MODEL-2.1.16`; admitted with `required: true` or `requiredWhen` and compiled to the rule's `messageKey`. Absent means the host writes the sentence.",
+          "$ref": "#/$defs/messageKey"
+        },
+        "visibleWhen": {
+          "description": "An expression that reveals this field exactly where it is true, `MODEL-2.1.18`. Compiles to the hand-written `visible` rule: the same scope, the same condition, the same `is_relevant` fold. Admitted on a field declaration, including a `record` container. A conditional section is declared on the layout `section` node instead; this member states a data-visibility rule that also decides what a submission carries. An empty or blank condition is refused (`SCHEMA_INVALID`) because it names nothing.",
+          "$ref": "#/$defs/expr"
+        },
+        "requiredWhen": {
+          "description": "An expression that requires this field exactly where it is true, `MODEL-2.1.18`. Compiles to the hand-written `required` rule with the same scope and condition. A field states `required: true` or `requiredWhen`, not both. An empty or blank condition is refused (`SCHEMA_INVALID`): name the condition, or use `required: true`.",
+          "$ref": "#/$defs/expr"
+        },
+        "minLength": {
+          "description": "The smallest number of Unicode code points this string may hold, `MODEL-2.1.19`. Compiles to `len(field ?? \"\") >= minLength`, so an absent value has length zero and fails. Admitted only on a `string` field; `minItems` counts list entries.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxLength": {
+          "description": "The largest number of Unicode code points this string may hold, `MODEL-2.1.19`. Compiles to `len(field ?? \"\") <= maxLength`, so an absent value has length zero and passes.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "minLengthMessageKey": {
+          "description": "The sentence a value shorter than `minLength` states, `MODEL-2.1.19`; required with `minLength`.",
+          "$ref": "#/$defs/messageKey"
+        },
+        "maxLengthMessageKey": {
+          "description": "The sentence a value longer than `maxLength` states, `MODEL-2.1.19`; required with `maxLength`.",
+          "$ref": "#/$defs/messageKey"
+        },
+        "minItems": {
+          "description": "The smallest number of entries this array may hold, `MODEL-2.1.17`. A count outside the range is a decided, blocking fact; an absent array counts as zero. Admitted only on an `array` field.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxItems": {
+          "description": "The largest number of entries this array may hold, `MODEL-2.1.17`; a pair outside `minItems <= maxItems` is refused at `minItems`. Admitted only on an `array` field.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "minimum": {
+          "description": "The smallest value this field may hold, inclusive, `MODEL-2.1.16`. Admitted on `integer`, `decimal`, `money` (minor units), `date` and `instant`; compiles to a hand-written `validate` rule. A `decimal` bound is canonical decimal text, because restricted JSON has no non-integer number. `minItems` is the list count, not this value bound.",
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/decimalString"
+            },
+            {
+              "$ref": "#/$defs/plainDate"
+            },
+            {
+              "$ref": "#/$defs/instant"
+            },
+            {
+              "$ref": "#/$defs/plainTime"
+            }
+          ]
+        },
+        "maximum": {
+          "description": "The largest value this field may hold, inclusive, `MODEL-2.1.16`; `minimum > maximum` is refused at `minimum`. A `decimal` bound is canonical decimal text.",
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/decimalString"
+            },
+            {
+              "$ref": "#/$defs/plainDate"
+            },
+            {
+              "$ref": "#/$defs/instant"
+            },
+            {
+              "$ref": "#/$defs/plainTime"
+            }
+          ]
+        },
+        "minimumMessageKey": {
+          "description": "The sentence a value below `minimum` states, `MODEL-2.1.16`; required with `minimum` and the message must bind no parameters.",
+          "$ref": "#/$defs/messageKey"
+        },
+        "maximumMessageKey": {
+          "description": "The sentence a value above `maximum` states, `MODEL-2.1.16`; required with `maximum` and the message must bind no parameters.",
+          "$ref": "#/$defs/messageKey"
+        },
+        "step": {
+          "description": "The increment a number control advances by, MODEL-2.1.16. Admitted on an `integer` or `decimal` field only, and positive: a safe integer on an `integer` field, canonical decimal text on a `decimal` field. A renderer feeds it to a range or number input as the `step` attribute; it never changes what a rule decides, and a slider without it uses the control's default.",
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/decimalString"
+            }
+          ]
+        },
+        "maxScale": {
+          "description": "The largest number of fractional digits a `decimal` value may carry, `MODEL-2.1.27`. It counts the fractional digits the canonical decimal text carries, so `1.25` has scale 2 and `1.5` has scale 1; a trailing fractional zero is not a second spelling, because canonical decimal text admits none. A value above the bound is a decided, blocking fact folded into readiness, not a `validate` rule. Admitted on a `decimal` field only: a `money` field and a `quantity` field state `scale`, and an `integer` carries no fractional part. The bound is at most the language's decimal precision, 34.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 34
+        },
+        "maxScaleMessageKey": {
+          "description": "The sentence a `decimal` value whose fractional scale exceeds `maxScale` states, `MODEL-2.1.27`; required with `maxScale` and the message must bind no parameters.",
+          "$ref": "#/$defs/messageKey"
+        },
+        "requiredTestCases": {
+          "description": "The evidence for the rule `required: true` or `requiredWhen` compiles, `RULES-3.1.1`. Admitted with one of those members and compiled onto `r_<fieldId>_required` as the rule's own `testCases`, so a declaration's evidence is the artifact's evidence and the author never names the synthesised id.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/testCase"
+          }
+        },
+        "visibleWhenTestCases": {
+          "description": "The evidence for the rule `visibleWhen` compiles, `RULES-3.1.1`; admitted with `visibleWhen` and compiled onto `r_<fieldId>_visible` as the rule's own `testCases`.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/testCase"
+          }
+        },
+        "minimumTestCases": {
+          "description": "The evidence for the rule `minimum` compiles, `RULES-3.1.1`; admitted with `minimum` and compiled onto `r_<fieldId>_minimum` as the rule's own `testCases`.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/testCase"
+          }
+        },
+        "maximumTestCases": {
+          "description": "The evidence for the rule `maximum` compiles, `RULES-3.1.1`; admitted with `maximum` and compiled onto `r_<fieldId>_maximum` as the rule's own `testCases`.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/testCase"
+          }
+        },
+        "minLengthTestCases": {
+          "description": "The evidence for the rule `minLength` compiles, `RULES-3.1.1`; admitted with `minLength` and compiled onto `r_<fieldId>_min_length` as the rule's own `testCases`.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/testCase"
+          }
+        },
+        "maxLengthTestCases": {
+          "description": "The evidence for the rule `maxLength` compiles, `RULES-3.1.1`; admitted with `maxLength` and compiled onto `r_<fieldId>_max_length` as the rule's own `testCases`.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/testCase"
+          }
+        },
+        "accept": {
+          "description": "The media types a capture field admits, `MODEL-2.1.20`: a non-empty list of media types (`image/*`, `application/pdf`, `image/png`) or leading-dot extensions (`.pdf`, `.jpg`). Admitted on a `media_ref` field or on an `array` whose `items.primitive` is `media_ref`; the compiler stores the lower-case spelling and refuses an empty, malformed or duplicate entry. A captured value matching no entry is a decided blocker.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z]+/(?:[A-Za-z0-9.+-]+|\\*)|\\.[A-Za-z0-9]+)$"
+          }
+        },
+        "minBytes": {
+          "description": "The smallest `byteSize` a captured `media_ref` may carry, `MODEL-2.1.20`. A positive safe integer; `minBytes > maxBytes` is refused at `minBytes`. Admitted on a `media_ref` field or on an `array` whose `items.primitive` is `media_ref`.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "maxBytes": {
+          "description": "The largest `byteSize` a captured `media_ref` may carry, `MODEL-2.1.20`. A positive safe integer. A captured value above it is a decided blocker naming the field, the limit and the captured size.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "rowsFrom": {
+          "description": "The Expr v1 integer expression whose value is this array's expected row count, `MODEL-2.1.22`. Admitted on an `array` field only, and typechecked to `integer` in the array's scope. A difference between that value and the array's length is a decided blocker naming both numbers and the authored source; the engine never creates a row.",
+          "$ref": "#/$defs/expr"
+        },
+        "rowsFromSource": {
+          "description": "The authored `rowsFrom` text, carried beside its compiled AST so a blocker states the expression the author wrote (`MODEL-2.1.22`). Presentation only: the AST decides the count.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "record"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "fields"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "record"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "items"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "record"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "rowKey"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "record"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "control"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "array"
+              }
+            }
+          },
+          "then": {
+            "oneOf": [
+              {
+                "required": [
+                  "fields"
+                ]
+              },
+              {
+                "required": [
+                  "items"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "enum": [
+                  "string",
+                  "boolean",
+                  "integer",
+                  "decimal",
+                  "money",
+                  "date",
+                  "instant",
+                  "time",
+                  "media_ref",
+                  "signature_ref",
+                  "timeslot",
+                  "quantity",
+                  "duration",
+                  "address",
+                  "coordinate"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "fields"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "enum": [
+                  "string",
+                  "boolean",
+                  "integer",
+                  "decimal",
+                  "money",
+                  "date",
+                  "instant",
+                  "time",
+                  "media_ref",
+                  "signature_ref",
+                  "timeslot",
+                  "quantity",
+                  "duration",
+                  "address",
+                  "coordinate"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "items"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "enum": [
+                  "string",
+                  "boolean",
+                  "integer",
+                  "decimal",
+                  "money",
+                  "date",
+                  "instant",
+                  "time",
+                  "media_ref",
+                  "signature_ref",
+                  "timeslot",
+                  "quantity",
+                  "duration",
+                  "address",
+                  "coordinate"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "rowKey"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "rowKey": {
+                "properties": {
+                  "mode": {
+                    "const": "natural"
+                  }
+                },
+                "required": [
+                  "mode"
+                ]
+              }
+            },
+            "required": [
+              "rowKey"
+            ]
+          },
+          "then": {
+            "required": [
+              "fields"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "array"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "options"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "optionSource"
+                  ]
+                }
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "rowKey"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "array"
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "options"
+                ]
+              },
+              {
+                "required": [
+                  "optionSource"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "rowKey"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "primitive": {
+                    "enum": [
+                      "string",
+                      "integer",
+                      "boolean",
+                      "duration"
+                    ]
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "primitive": {
+                    "const": "array"
+                  },
+                  "items": {
+                    "properties": {
+                      "primitive": {
+                        "enum": [
+                          "string",
+                          "integer",
+                          "duration"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "primitive"
+                    ]
+                  }
+                },
+                "required": [
+                  "items"
+                ]
+              }
+            ]
+          },
+          "then": {},
+          "else": {
+            "not": {
+              "required": [
+                "options"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "primitive": {
+                    "enum": [
+                      "string",
+                      "integer",
+                      "timeslot"
+                    ]
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "primitive": {
+                    "const": "array"
+                  },
+                  "items": {
+                    "properties": {
+                      "primitive": {
+                        "enum": [
+                          "string",
+                          "integer",
+                          "decimal",
+                          "money",
+                          "date",
+                          "media_ref"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "primitive"
+                    ]
+                  }
+                },
+                "required": [
+                  "items"
+                ]
+              }
+            ]
+          },
+          "then": {},
+          "else": {
+            "not": {
+              "required": [
+                "optionSource"
+              ]
+            }
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "options",
+              "optionSource"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "control": {
+                "const": "signature_capture"
+              }
+            },
+            "required": [
+              "control"
+            ]
+          },
+          "then": {
+            "required": [
+              "covers"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "covers"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "money"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "currency",
+              "scale"
+            ]
+          },
+          "else": {
+            "if": {
+              "properties": {
+                "primitive": {
+                  "const": "quantity"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "units"
+              ],
+              "properties": {
+                "currency": false
+              }
+            },
+            "else": {
+              "properties": {
+                "currency": false,
+                "scale": false,
+                "units": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "array"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "minItems": false,
+              "maxItems": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "enum": [
+                  "integer",
+                  "decimal",
+                  "money",
+                  "date",
+                  "instant",
+                  "time",
+                  "quantity"
+                ]
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "minimum": false,
+              "maximum": false,
+              "minimumMessageKey": false,
+              "maximumMessageKey": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "date"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "minimum": {
+                "$ref": "#/$defs/plainDate"
+              },
+              "maximum": {
+                "$ref": "#/$defs/plainDate"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "instant"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "minimum": {
+                "$ref": "#/$defs/instant"
+              },
+              "maximum": {
+                "$ref": "#/$defs/instant"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "time"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "minimum": {
+                "$ref": "#/$defs/plainTime"
+              },
+              "maximum": {
+                "$ref": "#/$defs/plainTime"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "enum": [
+                  "integer",
+                  "decimal",
+                  "money",
+                  "date",
+                  "instant",
+                  "time",
+                  "quantity"
+                ]
+              }
+            },
+            "required": [
+              "minimum"
+            ]
+          },
+          "then": {
+            "required": [
+              "minimumMessageKey"
+            ]
+          },
+          "else": {
+            "properties": {
+              "minimumMessageKey": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "enum": [
+                  "integer",
+                  "decimal",
+                  "money",
+                  "date",
+                  "instant",
+                  "time",
+                  "quantity"
+                ]
+              }
+            },
+            "required": [
+              "maximum"
+            ]
+          },
+          "then": {
+            "required": [
+              "maximumMessageKey"
+            ]
+          },
+          "else": {
+            "properties": {
+              "maximumMessageKey": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "string"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "minLength": false,
+              "maxLength": false,
+              "minLengthMessageKey": false,
+              "maxLengthMessageKey": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "string"
+              }
+            },
+            "required": [
+              "minLength"
+            ]
+          },
+          "then": {
+            "required": [
+              "minLengthMessageKey"
+            ]
+          },
+          "else": {
+            "properties": {
+              "minLengthMessageKey": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "string"
+              }
+            },
+            "required": [
+              "maxLength"
+            ]
+          },
+          "then": {
+            "required": [
+              "maxLengthMessageKey"
+            ]
+          },
+          "else": {
+            "properties": {
+              "maxLengthMessageKey": false
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "required": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "required"
+                ]
+              },
+              {
+                "required": [
+                  "requiredWhen"
+                ]
+              }
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "requiredTestCases": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "visibleWhen"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "visibleWhenTestCases": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "enum": [
+                  "integer",
+                  "decimal",
+                  "money",
+                  "date",
+                  "instant",
+                  "time",
+                  "quantity"
+                ]
+              }
+            },
+            "required": [
+              "minimum"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "minimumTestCases": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "enum": [
+                  "integer",
+                  "decimal",
+                  "money",
+                  "date",
+                  "instant",
+                  "time",
+                  "quantity"
+                ]
+              }
+            },
+            "required": [
+              "maximum"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "maximumTestCases": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "string"
+              }
+            },
+            "required": [
+              "minLength"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "minLengthTestCases": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "string"
+              }
+            },
+            "required": [
+              "maxLength"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "maxLengthTestCases": false
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "required": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "required"
+                ]
+              },
+              {
+                "required": [
+                  "requiredWhen"
+                ]
+              }
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "requiredMessageKey": false
+            }
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "required",
+              "requiredWhen"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "primitive": {
+                    "const": "media_ref"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "primitive": {
+                    "const": "array"
+                  },
+                  "items": {
+                    "properties": {
+                      "primitive": {
+                        "const": "media_ref"
+                      }
+                    },
+                    "required": [
+                      "primitive"
+                    ]
+                  }
+                },
+                "required": [
+                  "items"
+                ]
+              }
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "accept": false,
+              "minBytes": false,
+              "maxBytes": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "array"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "rowsFrom": false,
+              "rowsFromSource": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "duration"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "unit": false
+            }
+          }
+        },
+        {
+          "description": "`step` is a number control's increment (MODEL-2.1.16): it belongs to an `integer` or `decimal` field and nowhere else.",
+          "if": {
+            "properties": {
+              "primitive": {
+                "enum": [
+                  "integer",
+                  "decimal"
+                ]
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "step": false
+            }
+          }
+        },
+        {
+          "description": "`maxScale` is a decimal value's fractional-digit bound (MODEL-2.1.27): a `money` field and a `quantity` field state their own `scale`, an `integer` carries no fractional part, and no other primitive holds a decimal.",
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "decimal"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "maxScale": false,
+              "maxScaleMessageKey": false
+            }
+          }
+        },
+        {
+          "description": "`maxScaleMessageKey` names the sentence a `maxScale` failure states, so it is required with the bound and refused without it (MODEL-2.1.27).",
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "decimal"
+              }
+            },
+            "required": [
+              "maxScale"
+            ]
+          },
+          "then": {
+            "required": [
+              "maxScaleMessageKey"
+            ]
+          },
+          "else": {
+            "properties": {
+              "maxScaleMessageKey": false
+            }
+          }
+        },
+        {
+          "description": "On an `integer` field, `step` is a positive safe integer (MODEL-2.1.16).",
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "integer"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "step": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            }
+          }
+        },
+        {
+          "description": "On a `decimal` field, `step` is positive canonical decimal text (MODEL-2.1.16).",
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "decimal"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "step": {
+                "type": "string",
+                "pattern": "^(0\\.[0-9]*[1-9]|[1-9][0-9]*(\\.[0-9]*[1-9])?)$"
+              }
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "layoutNode": {
+      "description": "One declarative presentation node: a `field` node places a declared field, and every other kind is chrome. Layout never appears in values and never takes part in evaluation. Containment, `visibleWhen` placement (C11), interactive-field uniqueness, column span and anchor resolution are compiler checks (LAYOUT_STRUCTURE) specified in spec/semantics/model-v1.md section 3. A `section` admits `visibleWhen`: a hidden section is not painted, and its fields are not admission blockers, although their values and rule results are unchanged.",
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "section",
+            "group",
+            "wizard",
+            "step",
+            "field",
+            "heading",
+            "callout",
+            "divider",
+            "sop_block",
+            "summary_card"
+          ]
+        },
+        "sectionId": {
+          "description": "An optional presentation anchor on a `section`, `step`, `sop_block` or `summary_card`. It MUST resolve to a field's `annotations.sectionId`, an anchor that resolves to no declared field is a compile error, and an anchor is unique across layout `section` nodes. It is presentation only: it never grants, widens or withholds access to anything, and `annotations.sectionId` owns section access.",
+          "$ref": "#/$defs/identifier"
+        },
+        "titleKey": {
+          "$ref": "#/$defs/messageKey"
+        },
+        "descriptionKey": {
+          "$ref": "#/$defs/messageKey"
+        },
+        "textKey": {
+          "$ref": "#/$defs/messageKey"
+        },
+        "visibleWhen": {
+          "description": "A presentation predicate. Admitted on a `section`, `callout`, `sop_block`, `summary_card` and an instruction-only `step`; a group, wizard, field, heading, divider or data-bearing step is refused as `LAYOUT_STRUCTURE` (C11). Only a decided `false` hides. A hidden section's fields stay data: they evaluate and submit under their own policy, but the page does not paint them and readiness leaves their blockers out.",
+          "$ref": "#/$defs/expr"
+        },
+        "params": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/expr"
+          }
+        },
+        "readouts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/layoutReadout"
+          }
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/layoutNode"
+          }
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "collapsible": {
+          "type": "boolean"
+        },
+        "defaultExpanded": {
+          "type": "boolean"
+        },
+        "hideWhenEmpty": {
+          "type": "boolean"
+        },
+        "stepId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "gateId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "colSpan": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "tone": {
+          "enum": [
+            "info",
+            "warning",
+            "danger",
+            "success"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "section",
+                  "step",
+                  "heading",
+                  "sop_block",
+                  "summary_card"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "titleKey"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "callout"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "textKey"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "step"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "stepId"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "field"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "fieldId"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "section",
+                  "group",
+                  "wizard",
+                  "step"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "children"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "heading",
+                  "callout",
+                  "divider",
+                  "field",
+                  "sop_block",
+                  "summary_card"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "children"
+              ]
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "layoutReadout": {
+      "description": "One read-only value a summary card displays beside its message text. The label is presentation text; the value is a compiled expression evaluated in the presentation-only channel, so a readout never enters the report or its hash.",
+      "type": "object",
+      "required": [
+        "labelKey",
+        "value"
+      ],
+      "properties": {
+        "labelKey": {
+          "$ref": "#/$defs/messageKey"
+        },
+        "value": {
+          "$ref": "#/$defs/expr"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "contextRoot": {
+      "description": "Declared read-only evaluation root below context. Roots are flat: a nested member is declared by its own full dotted path. The reserved roots of CTX-1.2.1 are readable without a declaration and MUST NOT be declared.",
+      "type": "object",
+      "required": [
+        "path",
+        "primitive"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/dottedName"
+        },
+        "primitive": {
+          "$ref": "#/$defs/primitive"
+        },
+        "items": {
+          "description": "A scalar or attachment array context root declares its item domain, as a field does (MODEL-2.1.14).",
+          "$ref": "#/$defs/itemDeclaration"
+        },
+        "currency": {
+          "description": "A `money` context root's domain, MODEL-2.1.15: the ISO 4217-shaped code the host-supplied value is denominated in. Required with `scale` on a `money` root, because a value the reader could not check would be a claim the artifact cannot enforce.",
+          "$ref": "#/$defs/currencyCode"
+        },
+        "scale": {
+          "description": "A `money` context root's domain, MODEL-2.1.15, or a `quantity` root's fraction limit, MODEL-2.1.21. Required with `currency` on a `money` root; optional on a `quantity` root, where it defaults to 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "units": {
+          "description": "A `quantity` context root's unit domain, MODEL-2.1.21: a non-empty, duplicate-free, ordered list of lower-case unit codes. Required on a `quantity` root and admitted on no other.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/unitCode"
+          }
+        },
+        "unit": {
+          "description": "A `duration` context root's unit, MODEL-2.1.24: `minutes`, `hours` or `seconds`, defaulting to `minutes`. Admitted on a `duration` root and no other.",
+          "$ref": "#/$defs/durationUnit"
+        },
+        "nullability": {
+          "enum": [
+            "required",
+            "optional"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "array"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "not": {
+              "required": [
+                "items"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "money"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "currency",
+              "scale"
+            ]
+          },
+          "else": {
+            "if": {
+              "properties": {
+                "primitive": {
+                  "const": "quantity"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "units"
+              ],
+              "properties": {
+                "currency": false,
+                "unit": false
+              }
+            },
+            "else": {
+              "if": {
+                "properties": {
+                  "primitive": {
+                    "const": "duration"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "currency": false,
+                  "scale": false,
+                  "units": false
+                }
+              },
+              "else": {
+                "properties": {
+                  "currency": false,
+                  "scale": false,
+                  "units": false,
+                  "unit": false
+                }
+              }
+            }
+          }
+        }
+      ],
+      "not": {
+        "properties": {
+          "path": {
+            "enum": [
+              "record_date",
+              "schema_version",
+              "context.record_date",
+              "context.schema_version"
+            ]
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "unevaluatedProperties": false
+    },
+    "localeCode": {
+      "description": "A locale tag's shape: a two- or three-letter language, then an optional four-letter script and an optional two-letter or three-digit region (MODEL-1.1.6). The pattern checks the tag, not the world: membership in the CLDR registry is checked only where a message in that locale needs a plural rule, so a catalogue that only ever renders text may use a tag the registry does not carry (`tlh`). Case is accepted in any spelling here; the compiler refuses a non-canonical one and names the canonical form.",
+      "type": "string",
+      "pattern": "^[A-Za-z]{2,3}(-[A-Za-z]{4})?(-([A-Za-z]{2}|[0-9]{3}))?$"
+    },
+    "messageEntry": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/localeCode"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "description": "Authored ICU MessageFormat 1 subset source text.",
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "$ref": "#/$defs/messageAst"
+          }
+        ]
+      }
+    },
+    "messageAst": {
+      "description": "Compiled, data-only message AST. The source text is retained beside it for audit; the runtime evaluates nodes only and never parses.",
+      "type": "object",
+      "required": [
+        "source",
+        "nodes"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/messageNode"
+          }
+        },
+        "locale": {
+          "description": "The catalogue key this AST was compiled for (compiled state only). A renderer selects plural branches with it, so it cannot be confused with the host language.",
+          "type": "string",
+          "minLength": 2
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "pluralCases": {
+      "description": "Plural branch bodies keyed by a CLDR plural category or an exact =n match. ICU MF1 requires an other branch.",
+      "type": "object",
+      "required": [
+        "other"
+      ],
+      "propertyNames": {
+        "pattern": "^(=[0-9]+|zero|one|two|few|many|other)$"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/messageNode"
+        }
+      }
+    },
+    "selectCases": {
+      "description": "Select branch bodies keyed by a declared option code. ICU MF1 requires an other branch.",
+      "type": "object",
+      "required": [
+        "other"
+      ],
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/messageNode"
+        }
+      }
+    },
+    "messageNode": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "content",
+            "argument",
+            "select",
+            "plural",
+            "pound"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "content"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "argument"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "select"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "name",
+              "cases"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+              },
+              "cases": {
+                "$ref": "#/$defs/selectCases"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "plural"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "name",
+              "offset",
+              "cases"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cases": {
+                "$ref": "#/$defs/pluralCases"
+              }
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "expr": {
+      "description": "Authored expression source text, or the compiler's closed AST for the same expression. Size is bounded by the expression cost budget in spec/semantics/expr-v1.md rather than by character count, because a token-and-node budget is what the language states.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "$ref": "#/$defs/exprNode"
+        }
+      ]
+    },
+    "binder": {
+      "description": "Named loop binder. $it/$i/$prev/$next are implicit binders of a comprehension and are never declared here.",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/exprIdentifier"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "exprNode": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "literal",
+            "path",
+            "list",
+            "and",
+            "or",
+            "not",
+            "compare",
+            "if",
+            "coalesce",
+            "call",
+            "comprehension"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              }
+            }
+          },
+          "then": {
+            "description": "A literal declares its domain (EXPR-5.1.11), and the value is the canonical wire form of that domain. The tag is what tells the string \"1.5\" from the decimal 1.5, and it constrains the spelling so a decimal, date or instant literal cannot carry a non-canonical or impossible value.",
+            "required": [
+              "domain",
+              "value"
+            ],
+            "properties": {
+              "domain": {
+                "$ref": "#/$defs/literalDomain"
+              },
+              "value": {
+                "$ref": "#/$defs/wireValue"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "string"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "boolean"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "integer"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "decimal"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/decimalString"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "date"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/plainDate"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "instant"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/instant"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "money"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/money"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "quantity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/quantity"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "media_ref"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/mediaRef"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "signature_ref"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/signatureRef"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "timeslot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/timeslot"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "record"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "array"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "array"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "literal"
+              },
+              "domain": {
+                "const": "null"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "path"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "$ref": "#/$defs/exprPath"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "list"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/exprNode"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "and",
+                  "or"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "$ref": "#/$defs/exprNode"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "not"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1,
+                "items": {
+                  "$ref": "#/$defs/exprNode"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "compare"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "op",
+              "args"
+            ],
+            "properties": {
+              "op": {
+                "$ref": "#/$defs/compareOperator"
+              },
+              "args": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "$ref": "#/$defs/exprNode"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "if"
+              }
+            }
+          },
+          "then": {
+            "description": "Lazy conditional: only the selected branch is evaluated; UNKNOWN/DEFERRED propagate without evaluating either branch.",
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "$ref": "#/$defs/exprNode"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "coalesce"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "$ref": "#/$defs/exprNode"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "call"
+              }
+            }
+          },
+          "then": {
+            "description": "A call names a callable built-in and carries at least one argument. The per-name arity of EXPR-7.1.2 is a static-typing rule the compiler enforces (EXPR-6.1.11); the runtime refuses a mismatch with ENGINE_ERROR in the meantime.",
+            "required": [
+              "op",
+              "args"
+            ],
+            "properties": {
+              "op": {
+                "$ref": "#/$defs/callOperator"
+              },
+              "args": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/exprNode"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "comprehension"
+              }
+            }
+          },
+          "then": {
+            "description": "A comprehension produces a list. `predicate` is present for a filter, `valueExpr` for a projection; for all/any/count the single body is the predicate and no valueExpr is set.",
+            "required": [
+              "binder",
+              "source"
+            ],
+            "properties": {
+              "binder": {
+                "$ref": "#/$defs/binder"
+              },
+              "source": {
+                "$ref": "#/$defs/exprNode"
+              },
+              "valueExpr": {
+                "$ref": "#/$defs/exprNode"
+              },
+              "predicate": {
+                "$ref": "#/$defs/exprNode"
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "valueExpr"
+                ]
+              },
+              {
+                "required": [
+                  "predicate"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "operator": {
+      "description": "The closed union of every operator and built-in name Expr v1 defines. A node may only carry the subset its kind admits: `compareOperator` for a compare node and `callOperator` for a call node. Every name here has a normative clause and a typing rule in spec/semantics/expr-v1.md, which is the single source of truth for the set.",
+      "enum": [
+        "==",
+        "!=",
+        "<",
+        "<=",
+        ">",
+        ">=",
+        "+",
+        "-",
+        "*",
+        "/",
+        "%",
+        "//",
+        "len",
+        "lower",
+        "upper",
+        "trim",
+        "starts_with",
+        "ends_with",
+        "contains",
+        "between",
+        "ascii_match",
+        "is_email",
+        "is_phone",
+        "is_url",
+        "in",
+        "is_unique",
+        "all",
+        "any",
+        "present",
+        "absent",
+        "empty",
+        "is_relevant",
+        "sum",
+        "count_where",
+        "count_distinct",
+        "min",
+        "max",
+        "to_decimal",
+        "to_string",
+        "parse_integer",
+        "parse_decimal",
+        "round",
+        "round_up",
+        "round_down",
+        "round_even",
+        "pow",
+        "money_minor",
+        "money_from_minor",
+        "money_currency",
+        "money_scale",
+        "add_days",
+        "add_months",
+        "add_minutes",
+        "days_between",
+        "months_between",
+        "minutes_between",
+        "duration_minutes",
+        "duration_seconds",
+        "in_set",
+        "lookup",
+        "decide_keys",
+        "digest",
+        "member",
+        "keys",
+        "values",
+        "has_cap",
+        "rule_ok",
+        "no_blocking",
+        "rule_ok_in",
+        "no_blocking_in",
+        "required_in",
+        "abs",
+        "ceil",
+        "floor",
+        "avg",
+        "median",
+        "first",
+        "last",
+        "replace",
+        "split",
+        "join",
+        "substring",
+        "index_of",
+        "add_years",
+        "start_of_day",
+        "civil_date",
+        "matches",
+        "map",
+        "filter",
+        "mode",
+        "concat",
+        "year",
+        "month",
+        "day",
+        "weekday",
+        "parse_date",
+        "parse_instant",
+        "sort",
+        "slice",
+        "distinct",
+        "reverse"
+      ]
+    },
+    "testCase": {
+      "description": "Embedded vector. Publish requires at least one case on each branch the rule's expression can reach. A literal-boolean validate, visible, required or enabled rule leaves only one branch reachable; every other rule needs a firing and a non-firing case. A firing case for validate is expected FAIL, a non-firing case PASS.",
+      "type": "object",
+      "required": [
+        "caseId",
+        "expected"
+      ],
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "expected": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/outcome"
+            },
+            {
+              "$ref": "#/$defs/wireValue"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/recordInput"
+        },
+        {
+          "$ref": "#/$defs/environment"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "gateItem": {
+      "type": "object",
+      "required": [
+        "itemId",
+        "expr",
+        "messageKey"
+      ],
+      "properties": {
+        "itemId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "expr": {
+          "$ref": "#/$defs/expr"
+        },
+        "messageKey": {
+          "$ref": "#/$defs/messageKey"
+        },
+        "params": {
+          "description": "The message arguments this item binds (MODEL-6.1.2). An item's payload is its own: a gate reports one result per item, so the message it raises is rendered from the values this item states.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/expr"
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "screenReasonDeclaration": {
+      "description": "One reason a screen declares (RULES-2.1.3). The reason is reported when its `when` condition decides true, in the order the reasons are declared. `code` is the stable problem the reason states, `messageKey` resolves in the schema's own catalogue, and `params` binds that message's arguments the way a rule's `params` block does. The engine's own reasons are derived from the diagnostics it recorded, so an author declares only the causes the engine cannot state.",
+      "type": "object",
+      "required": [
+        "code",
+        "messageKey",
+        "when"
+      ],
+      "properties": {
+        "code": {
+          "description": "The stable problem the reason states. It is problem-shaped like a diagnostic code, because the report a screen produces states it there too.",
+          "$ref": "#/$defs/diagnosticCode"
+        },
+        "messageKey": {
+          "$ref": "#/$defs/messageKey"
+        },
+        "params": {
+          "description": "The message arguments this reason binds (MODEL-6.1.2). A reason's payload is its own: the text is rendered from the values this reason states.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/expr"
+          }
+        },
+        "when": {
+          "description": "The condition under which the screen states this reason. Only a definite true states it: an undecided condition claims nothing about why the record needs attention.",
+          "$ref": "#/$defs/expr"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "rule": {
+      "type": "object",
+      "required": [
+        "ruleId",
+        "kind",
+        "scope",
+        "evaluateOn",
+        "expr"
+      ],
+      "properties": {
+        "ruleId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "kind": {
+          "enum": [
+            "validate",
+            "visible",
+            "required",
+            "enabled",
+            "compute",
+            "defaultCompute",
+            "gate",
+            "screen"
+          ]
+        },
+        "scope": {
+          "enum": [
+            "field",
+            "record",
+            "array",
+            "item"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "block",
+            "warn",
+            "info"
+          ]
+        },
+        "evaluateOn": {
+          "enum": [
+            "client",
+            "server"
+          ]
+        },
+        "expr": {
+          "$ref": "#/$defs/expr"
+        },
+        "note": {
+          "description": "Author-facing documentation of why this rule exists: plain text, 1 to 500 characters after trimming. A note is never rendered, never translated and is no message key, so a respondent never sees it. It travels into the compiled artifact so a shipped document stays self-describing, and it is excluded from `behaviorHash` (`RULES-5.1.2`), so annotating a rule changes no decision, report or seal. A blank note is refused at the member because it documents nothing.",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "targetFieldId": {
+          "description": "The direct member of the row that an `item`-scope `compute`, `defaultCompute`, `required` or `enabled` rule writes or constrains, while `fieldId` names the array. Optional on `validate`, where its absence means the rule speaks about the whole row. The target MUST be a direct member of a top-level array. The requirement that an item writer, `required` or `enabled` rule declares it, the target's primitive check and the refusal of a nested-array target are semantic rules the compiler enforces (RULES-1.1.11), not clauses expressible here: the member stays optional so an item rule that omits it still parses and the compiler can name its refusal instead of a schema-shape error.",
+          "$ref": "#/$defs/identifier"
+        },
+        "fieldIds": {
+          "description": "The fields a `visible` or `enabled` rule decides, for a rule that names more than one (RULES-1.1.4). Duplicate-free; the compiler emits it in code-point order, so two documents that differ only in target order share one ruleHash. A rule declaring fieldIds is record-scoped, declares no fieldId, and its targets are the fields it hides or disables together with everything they declare.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "messageKey": {
+          "$ref": "#/$defs/messageKey"
+        },
+        "params": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/expr"
+          }
+        },
+        "referWhen": {
+          "description": "Screen rules only: when this expression holds, the screen outcome is SCREEN_REFER rather than binary PASS/FAIL.",
+          "$ref": "#/$defs/expr"
+        },
+        "reasons": {
+          "description": "Screen rules only: the reasons this screen can state (RULES-2.1.3), in the order the report lists them. An engine cause is never declared here: only the reasons the screen itself states are stored on the artifact, and the engine's own stay derived from the diagnostics it recorded.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/screenReasonDeclaration"
+          }
+        },
+        "overrideFieldId": {
+          "description": "The companion field that stores a user override record, on `defaultCompute` only.",
+          "$ref": "#/$defs/identifier"
+        },
+        "gate": {
+          "type": "object",
+          "required": [
+            "items",
+            "hard"
+          ],
+          "properties": {
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/gateItem"
+              }
+            },
+            "hard": {
+              "type": "boolean"
+            },
+            "activeWhen": {
+              "description": "Gate rules only: when this expression decides false, the gate is not in force (RULES-2.1.14). An inactive gate reports `active: false` with no item verdicts, its rule result is PASS so `rule_ok` opens on it, and nothing it would judge is read. Only a definite false deactivates: an undecided condition leaves the gate in force.",
+              "$ref": "#/$defs/expr"
+            },
+            "onReadOnlyError": {
+              "description": "A non-hard gate's policy for a read-only diagnostic (ACCESS-6.1.2): `defer` reports it and lets the gate pass on this device, `warn` reports it without blocking, `block` fails the gate. Absent means `block` (ACCESS-6.1.3). A hard gate declares no policy because it has no permissive setting.",
+              "enum": [
+                "defer",
+                "warn",
+                "block"
+              ]
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        "suggests": {
+          "description": "RULES-6.1.1 The alternatives this validate rule offers when it decides FAIL, in the order the host offers them. Admitted on `kind: validate` only: the other kinds state a branch rather than a verdict, so an alternative to one names nothing. Evaluation produces concrete wire values, so the report carries data a host applies rather than source text.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/suggestion"
+          }
+        },
+        "testCases": {
+          "description": "The vectors embedded in this rule, `spec/semantics/rules-v1.md` RULES-3.1.1. An embedded list states at least one case: an empty list claims nothing and is refused. Publishing requires executed evidence of a case on each branch the rule's expression can reach. A literal-boolean validate, visible, required or enabled rule can reach only one, so it needs only that branch; every other rule needs both. That evidence is the union of the embedded vectors and the external scenario suites executed against the artifact (RULES-3.1.2). A rule MAY omit `testCases` and be covered by scenario suites alone, but `compile()` executes nothing: it states `declaredEvidence`, whose gaps name the branches its embedded vectors leave, and has no readiness verdict.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/testCase"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "validate"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "severity",
+              "messageKey"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "gate"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "gate",
+              "messageKey"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "screen"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "messageKey"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "defaultCompute"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "overrideFieldId"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "screen"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "referWhen"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "screen"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "reasons"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "not": {
+                  "const": "defaultCompute"
+                }
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "overrideFieldId"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "not": {
+                  "const": "gate"
+                }
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "gate"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "scope": {
+                "not": {
+                  "const": "record"
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "fieldId"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": [
+                    "visible",
+                    "enabled"
+                  ]
+                }
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "fieldIds"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "fieldIds"
+            ]
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "const": "record"
+              }
+            },
+            "not": {
+              "required": [
+                "fieldId"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "visible",
+                  "enabled"
+                ]
+              }
+            }
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "fieldId"
+                ]
+              },
+              {
+                "required": [
+                  "fieldIds"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "validate"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "suggests": false
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "datasetRef": {
+      "description": "A table the schema names, with the version it was compiled against. Resolution refuses a store serving any other version, older or newer (DATA-4.1.4): an artifact never answers from data it was not checked with.",
+      "type": "object",
+      "required": [
+        "tableId",
+        "tableVersion"
+      ],
+      "properties": {
+        "tableId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "tableVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "timeslot": {
+      "description": "MODEL-2.1.13 A bookable slot: `slotId` is the option identity, `localDate` is the service-local civil date of `start`, and `start`/`end` are UTC instants. `start < end` is a clause no keyword can express, so the reader enforces it. Axiom carries no timezone database, so `localDate` is a host commitment it cannot verify.",
+      "type": "object",
+      "required": [
+        "slotId",
+        "localDate",
+        "start",
+        "end"
+      ],
+      "properties": {
+        "slotId": {
+          "description": "Host-owned slot identity, unique within its availability window.",
+          "type": "string",
+          "minLength": 1
+        },
+        "localDate": {
+          "$ref": "#/$defs/plainDate"
+        },
+        "start": {
+          "$ref": "#/$defs/instant"
+        },
+        "end": {
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "diagnosticCode": {
+      "description": "Upper-case problem-code grammar shared by runtime diagnostics and author-declared screen reasons. Runtime diagnostic codes are the closed registry catalogued in spec/semantics/expr-v1.md; an authored reason uses its own vocabulary. The metaschema checks the grammar, not registry membership.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{2,63}$"
+    },
+    "recordInput": {
+      "description": "One record's input: the submitted values keyed by fieldId, the declared context they are read against, the targets the server withheld, and the targets this session wrote.",
+      "type": "object",
+      "required": [
+        "values"
+      ],
+      "properties": {
+        "values": {
+          "description": "Value map keyed by fieldId, holding canonical wire values so no input can smuggle a float or a non-canonical decimal.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/wireValue"
+          }
+        },
+        "context": {
+          "$ref": "#/$defs/contextValues"
+        },
+        "redacted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldRef"
+          }
+        },
+        "sessionWrites": {
+          "description": "Targets written in the current session, which a `write_only` field may still read and export.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldRef"
+          }
+        },
+        "accessOverlay": {
+          "description": "The host-resolved overlay this record is read under. It decides what a control renders and what a rule may read; it is not authorisation.",
+          "$ref": "#/$defs/accessOverlay"
+        }
+      }
+    },
+    "environment": {
+      "description": "The evaluation environment: the context the record is read against, the record date, the capability set and the tier. None of it is authorisation.",
+      "type": "object",
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/contextValues"
+        },
+        "recordDate": {
+          "description": "The local record date a data-bound set table resolves an `in_set` membership against, and the date `context.record_date` reads. A civil date spelling, never a clock.",
+          "$ref": "#/$defs/plainDate"
+        },
+        "capabilities": {
+          "description": "Capability flags `has_cap` reports for this record. Absent means none.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "tier": {
+          "description": "The tier the record is evaluated on. A vector and a scenario both run on the server tier unless they state otherwise, because a client-tier pass reports every server-tier rule deferred.",
+          "enum": [
+            "client",
+            "server"
+          ]
+        }
+      }
+    },
+    "contextValues": {
+      "description": "Context values keyed by declared root with the leading `context.` segment omitted, so a nested root keeps its own dotted key (`subject.region`, not `subject`).",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/dottedName"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/wireValue"
+      }
+    },
+    "accessOverlay": {
+      "description": "The 5-state 4-level overlay a host resolves its roles into. It decides what a control renders and what a rule may read; it is not authorisation, because the client is untrusted.",
+      "type": "object",
+      "required": [
+        "accessVersion",
+        "rules"
+      ],
+      "properties": {
+        "accessVersion": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "defaultAccess": {
+          "$ref": "#/$defs/accessState"
+        },
+        "allowMaskedRead": {
+          "description": "Fields whose `masked` or `hidden` state is lifted for expression reads only.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/accessRule"
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "accessState": {
+      "description": "One of the five access states a host resolves an overlay into.",
+      "enum": [
+        "read_write",
+        "read_only",
+        "write_only",
+        "masked",
+        "hidden"
+      ]
+    },
+    "accessRule": {
+      "type": "object",
+      "required": [
+        "kind",
+        "match",
+        "access"
+      ],
+      "properties": {
+        "kind": {
+          "description": "The specificity level: an exact reference, a `fieldId@*` template, a record container or a section.",
+          "enum": [
+            "exact",
+            "template",
+            "container",
+            "section"
+          ]
+        },
+        "match": {
+          "type": "string",
+          "minLength": 1
+        },
+        "access": {
+          "$ref": "#/$defs/accessState"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "duration": {
+      "description": "MODEL-2.1.24 A length of time: a whole amount and the unit it is stated in. The unit travels with the value so a mixed-unit operation is a refusal rather than a conversion; v1 defines no conversion between units of time.",
+      "type": "object",
+      "required": [
+        "amount",
+        "unit"
+      ],
+      "properties": {
+        "amount": {
+          "description": "A whole number of units, at least zero.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "unit": {
+          "$ref": "#/$defs/durationUnit"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "address": {
+      "description": "MODEL-2.1.25 A postal address, checked structurally only: the required members are non-empty, the country is an upper-case ISO alpha-2 code, and no other member is admitted. Axiom validates no world postal format.",
+      "type": "object",
+      "required": [
+        "line1",
+        "city",
+        "postalCode",
+        "country"
+      ],
+      "properties": {
+        "line1": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line2": {
+          "type": "string",
+          "minLength": 1
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1
+        },
+        "postalCode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "country": {
+          "$ref": "#/$defs/countryCode"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "coordinate": {
+      "description": "MODEL-2.1.26 A geographic position: canonical decimal latitude and longitude with an optional accuracy in metres. Coordinates are decimal text so no JSON float enters a canonical hash; the ranges are checked by the implementation.",
+      "type": "object",
+      "required": [
+        "latitude",
+        "longitude"
+      ],
+      "properties": {
+        "latitude": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "longitude": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "accuracy": {
+          "$ref": "#/$defs/decimalString"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "plainTime": {
+      "description": "A local time of day, MODEL-2.1.23: 24-hour HH:MM with optional seconds, no zone. HH:MM is canonical exactly when the seconds are zero.",
+      "type": "string",
+      "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?$"
+    },
+    "countryCode": {
+      "description": "An upper-case ISO 3166-1 alpha-2 country code, as the address primitive states it. The vocabulary is the host's; v1 checks the shape only.",
+      "type": "string",
+      "pattern": "^[A-Z]{2}$"
+    },
+    "durationUnit": {
+      "description": "The three units a duration may state, MODEL-2.1.24. v1 defines no conversion, so the unit is part of the value.",
+      "type": "string",
+      "enum": [
+        "minutes",
+        "hours",
+        "seconds"
+      ]
+    }
+  }
+}

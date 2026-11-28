@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.coalesce.chain",
+  "description": "coalesce takes the first decided value in order",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": null,
+      "f_b": "b"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_coalesce_chain",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "46a186ee598c64fd3d499dea3b73e885d9bad00ea64fa6bc00cd6e1a6513cadd",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_b",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "10eabae111d8ab5c4afda9beac41d39979bfa7649aa1895f976cdc400c66b198",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "19c8a3768ab581f345536e126022f4c51cc4a64b368c8b4d7d20e3ed23419433"
+  }
+}

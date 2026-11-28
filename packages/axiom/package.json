@@ -1,0 +1,54 @@
+{
+  "name": "@azx-pbc/axiom",
+  "version": "0.0.1",
+  "description": "The headless React bindings and the runtime value contract under one import, so a host writes a schema and a submit handler.",
+  "license": "MIT",
+  "author": "AZX, PBC",
+  "homepage": "https://github.com/AZX-PBC-OSS/axiom",
+  "bugs": {
+    "url": "https://github.com/AZX-PBC-OSS/axiom/issues"
+  },
+  "keywords": [
+    "axiom",
+    "forms",
+    "react",
+    "schema"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AZX-PBC-OSS/axiom.git",
+    "directory": "packages/axiom"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "react-native": "./dist/index.js",
+      "browser": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "dependencies": {
+    "@azx-pbc/axiom-react": "workspace:*",
+    "@azx-pbc/axiom-runtime": "workspace:*"
+  },
+  "scripts": {
+    "check:publish": "publint && attw --pack . --profile esm-only"
+  }
+}

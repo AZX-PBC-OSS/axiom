@@ -1,0 +1,359 @@
+{
+  "schemaId": "s_lead_form",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_lead",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_full_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.full_name"
+    },
+    {
+      "fieldId": "f_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "field.email"
+    },
+    {
+      "fieldId": "f_phone",
+      "primitive": "string",
+      "control": "phone",
+      "labelKey": "field.phone"
+    },
+    {
+      "fieldId": "f_source",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.source",
+      "options": [
+        {
+          "code": "referral",
+          "labelKey": "option.source.referral"
+        },
+        {
+          "code": "search",
+          "labelKey": "option.source.search"
+        },
+        {
+          "code": "social",
+          "labelKey": "option.source.social"
+        },
+        {
+          "code": "event",
+          "labelKey": "option.source.event"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_referrer",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.referrer",
+      "onHide": "exclude"
+    },
+    {
+      "fieldId": "f_budget",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "field.budget"
+    },
+    {
+      "fieldId": "f_budget_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.budget_note",
+      "onHide": "exclude"
+    },
+    {
+      "fieldId": "f_consent",
+      "primitive": "boolean",
+      "control": "checkbox",
+      "labelKey": "field.consent"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_name_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_full_name",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_email_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_email",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_phone_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_phone",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_source_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_source",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_budget_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_budget",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_email_shape",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_email",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.email_shape",
+      "expr": "is_email(f_email ?? \"\")"
+    },
+    {
+      "ruleId": "r_phone_shape",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_phone",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "validate.phone_shape",
+      "expr": "is_phone(f_phone ?? \"\")"
+    },
+    {
+      "ruleId": "r_budget_range",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_budget",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.budget_range",
+      "expr": "not present(f_budget) or between(f_budget, money_from_minor(decimal \"100000\", \"AUD\", 2, \"half_up\"), money_from_minor(decimal \"10000000\", \"AUD\", 2, \"half_up\"))"
+    },
+    {
+      "ruleId": "r_referrer_visible",
+      "kind": "visible",
+      "scope": "field",
+      "fieldId": "f_referrer",
+      "evaluateOn": "client",
+      "expr": "f_source == \"referral\""
+    },
+    {
+      "ruleId": "r_referrer_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_referrer",
+      "evaluateOn": "client",
+      "expr": "f_source == \"referral\""
+    },
+    {
+      "ruleId": "r_budget_note_visible",
+      "kind": "visible",
+      "scope": "field",
+      "fieldId": "f_budget_note",
+      "evaluateOn": "client",
+      "expr": "present(f_budget) and f_budget < money_from_minor(decimal \"500000\", \"AUD\", 2, \"half_up\")"
+    },
+    {
+      "ruleId": "r_consent_true",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_consent",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.consent",
+      "expr": "f_consent == true"
+    },
+    {
+      "ruleId": "r_gate_lead",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.lead",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_lead\")"
+          },
+          {
+            "itemId": "g_email",
+            "messageKey": "gate.item.email",
+            "expr": "rule_ok(\"r_email_shape\")"
+          },
+          {
+            "itemId": "g_budget",
+            "messageKey": "gate.item.budget",
+            "expr": "rule_ok(\"r_budget_range\")"
+          },
+          {
+            "itemId": "g_consent",
+            "messageKey": "gate.item.consent",
+            "expr": "rule_ok(\"r_consent_true\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_lead",
+          "titleKey": "layout.lead",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_full_name",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_email",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_phone",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_source",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_referrer",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_budget",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_budget_note",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_consent",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Talk to us"
+    },
+    "layout.heading": {
+      "en": "Tell us who you are"
+    },
+    "layout.heading.text": {
+      "en": "A few details so the right person can call you back."
+    },
+    "layout.lead": {
+      "en": "Your details"
+    },
+    "field.full_name": {
+      "en": "Full name"
+    },
+    "field.email": {
+      "en": "Email"
+    },
+    "field.phone": {
+      "en": "Phone"
+    },
+    "field.source": {
+      "en": "How did you hear about us?"
+    },
+    "field.referrer": {
+      "en": "Who referred you?"
+    },
+    "field.budget": {
+      "en": "Budget (AUD)"
+    },
+    "field.budget_note": {
+      "en": "What would you like us to know about the budget?"
+    },
+    "field.consent": {
+      "en": "I agree to be contacted about this enquiry"
+    },
+    "option.source.referral": {
+      "en": "A referral"
+    },
+    "option.source.search": {
+      "en": "Search"
+    },
+    "option.source.social": {
+      "en": "Social media"
+    },
+    "option.source.event": {
+      "en": "An event"
+    },
+    "validate.email_shape": {
+      "en": "Enter a valid email address."
+    },
+    "validate.phone_shape": {
+      "en": "Enter a phone number we can dial."
+    },
+    "validate.budget_range": {
+      "en": "The budget is outside the range we quote."
+    },
+    "validate.consent": {
+      "en": "Consent is required before we can contact you."
+    },
+    "gate.lead": {
+      "en": "The enquiry is not ready to send."
+    },
+    "gate.item.required": {
+      "en": "A required contact field is empty."
+    },
+    "gate.item.email": {
+      "en": "The email address is not valid."
+    },
+    "gate.item.budget": {
+      "en": "The budget is outside the supported range."
+    },
+    "gate.item.consent": {
+      "en": "Consent has not been given."
+    }
+  }
+}

@@ -1,0 +1,637 @@
+{
+  "schemaId": "reference_intake",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "primaryGateId": "r_submission",
+  "datasets": [
+    { "tableId": "t_catalogue", "tableVersion": 1 },
+    { "tableId": "t_bands", "tableVersion": 1 }
+  ],
+  "fields": [
+    {
+      "fieldId": "f_applicant_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "applicant.name",
+      "required": true,
+      "requiredMessageKey": "v.required"
+    },
+    {
+      "fieldId": "f_applicant_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "applicant.email",
+      "required": true,
+      "requiredMessageKey": "v.required"
+    },
+    {
+      "fieldId": "f_applicant_phone",
+      "primitive": "string",
+      "control": "phone",
+      "labelKey": "applicant.phone",
+      "required": true,
+      "requiredMessageKey": "v.required"
+    },
+    {
+      "fieldId": "f_applicant_address",
+      "primitive": "record",
+      "labelKey": "applicant.address",
+      "fields": [
+        {
+          "fieldId": "f_street",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "applicant.address.street",
+          "required": true,
+          "requiredMessageKey": "v.required"
+        },
+        {
+          "fieldId": "f_unit",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "applicant.address.unit"
+        },
+        {
+          "fieldId": "f_postal_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "applicant.address.postal_code",
+          "required": true,
+          "requiredMessageKey": "v.required"
+        },
+        {
+          "fieldId": "f_region",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "applicant.address.region",
+          "required": true,
+          "requiredMessageKey": "v.required",
+          "options": [
+            { "code": "north", "labelKey": "region.north" },
+            { "code": "south", "labelKey": "region.south" }
+          ]
+        }
+      ]
+    },
+    {
+      "fieldId": "f_preferred_language",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "applicant.language",
+      "required": true,
+      "requiredMessageKey": "v.required",
+      "options": [
+        { "code": "en", "labelKey": "language.en" },
+        { "code": "es", "labelKey": "language.es" },
+        { "code": "ar", "labelKey": "language.ar" }
+      ]
+    },
+    {
+      "fieldId": "f_household_members",
+      "primitive": "array",
+      "labelKey": "household.members",
+      "rowKey": { "mode": "natural", "fieldId": "f_member_key" },
+      "minItems": 1,
+      "maxItems": 12,
+      "fields": [
+        {
+          "fieldId": "f_member_key",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "household.member_key"
+        },
+        {
+          "fieldId": "f_relationship",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "household.relationship",
+          "required": true,
+          "requiredMessageKey": "v.required",
+          "options": [
+            { "code": "self", "labelKey": "relationship.self" },
+            { "code": "spouse", "labelKey": "relationship.spouse" },
+            { "code": "child", "labelKey": "relationship.child" },
+            { "code": "other", "labelKey": "relationship.other" }
+          ]
+        },
+        {
+          "fieldId": "f_date_of_birth",
+          "primitive": "date",
+          "control": "date",
+          "labelKey": "household.date_of_birth",
+          "required": true,
+          "requiredMessageKey": "v.required"
+        },
+        {
+          "fieldId": "f_income",
+          "primitive": "money",
+          "control": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "labelKey": "household.income",
+          "required": true,
+          "requiredMessageKey": "v.required"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_household_total",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "household.total"
+    },
+    {
+      "fieldId": "f_household_size",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "household.size"
+    },
+    {
+      "fieldId": "f_income_band",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "household.band"
+    },
+    {
+      "fieldId": "f_band_ceiling",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "household.band_ceiling"
+    },
+    {
+      "fieldId": "f_dwelling_type",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "site.dwelling_type",
+      "required": true,
+      "requiredMessageKey": "v.required",
+      "options": [
+        { "code": "single", "labelKey": "dwelling.single" },
+        { "code": "multi", "labelKey": "dwelling.multi" },
+        { "code": "mobile", "labelKey": "dwelling.mobile" }
+      ]
+    },
+    {
+      "fieldId": "f_heating_fuel",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "site.heating_fuel",
+      "required": true,
+      "requiredMessageKey": "v.required",
+      "options": [
+        { "code": "gas", "labelKey": "fuel.gas" },
+        { "code": "electric", "labelKey": "fuel.electric" },
+        { "code": "oil", "labelKey": "fuel.oil" },
+        { "code": "propane", "labelKey": "fuel.propane" }
+      ]
+    },
+    {
+      "fieldId": "f_year_built",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "site.year_built",
+      "required": true,
+      "requiredMessageKey": "v.required",
+      "minimum": 1800,
+      "minimumMessageKey": "v.year_minimum",
+      "maximum": 2100,
+      "maximumMessageKey": "v.year_maximum"
+    },
+    {
+      "fieldId": "f_condition_reported",
+      "primitive": "boolean",
+      "control": "checkbox",
+      "labelKey": "site.condition_reported",
+      "required": true,
+      "requiredMessageKey": "v.required"
+    },
+    {
+      "fieldId": "f_condition_urgent",
+      "primitive": "boolean",
+      "control": "checkbox",
+      "labelKey": "site.condition_urgent",
+      "required": true,
+      "requiredMessageKey": "v.required"
+    },
+    {
+      "fieldId": "f_available_item_codes",
+      "primitive": "array",
+      "items": { "primitive": "string" },
+      "labelKey": "claimed.available_codes",
+      "rowKey": { "mode": "assigned" },
+      "control": "tags"
+    },
+    {
+      "fieldId": "f_claimed_items",
+      "primitive": "array",
+      "labelKey": "claimed.items",
+      "rowKey": { "mode": "natural", "fieldId": "f_row_key" },
+      "minItems": 1,
+      "maxItems": 12,
+      "fields": [
+        {
+          "fieldId": "f_row_key",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "claimed.row_key"
+        },
+        {
+          "fieldId": "f_item_code",
+          "primitive": "string",
+          "control": "combobox",
+          "labelKey": "claimed.item_code",
+          "required": true,
+          "requiredMessageKey": "v.required",
+          "optionSource": {
+            "kind": "field",
+            "fieldId": "f_available_item_codes"
+          }
+        },
+        {
+          "fieldId": "f_item_quantity",
+          "primitive": "quantity",
+          "control": "quantity",
+          "units": ["each", "sqm", "lm"],
+          "scale": 0,
+          "labelKey": "claimed.quantity",
+          "required": true,
+          "requiredMessageKey": "v.required"
+        },
+        {
+          "fieldId": "f_unit_cost",
+          "primitive": "money",
+          "control": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "labelKey": "claimed.unit_cost",
+          "required": true,
+          "requiredMessageKey": "v.required"
+        },
+        {
+          "fieldId": "f_line_total",
+          "primitive": "money",
+          "control": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "labelKey": "claimed.line_total"
+        },
+        {
+          "fieldId": "f_photo",
+          "primitive": "media_ref",
+          "control": "media_capture",
+          "labelKey": "claimed.photo",
+          "required": true,
+          "requiredMessageKey": "v.photo_required",
+          "accept": ["image/*"],
+          "minBytes": 1,
+          "maxBytes": 8000000
+        },
+        {
+          "fieldId": "f_assessment",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "claimed.assessment",
+          "required": true,
+          "requiredMessageKey": "v.required",
+          "options": [
+            { "code": "ok", "labelKey": "assessment.ok" },
+            { "code": "not_ok", "labelKey": "assessment.not_ok" }
+          ]
+        },
+        {
+          "fieldId": "f_reason",
+          "primitive": "string",
+          "control": "textarea",
+          "labelKey": "claimed.reason",
+          "requiredWhen": "$it.f_assessment == \"not_ok\"",
+          "requiredMessageKey": "v.reason"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_consent_signature",
+      "primitive": "signature_ref",
+      "control": "signature_capture",
+      "labelKey": "consent.signature",
+      "covers": ["f_applicant_name", "f_applicant_address", "f_claimed_items"],
+      "required": true,
+      "requiredMessageKey": "v.signature_required"
+    },
+    {
+      "fieldId": "f_visit_slot",
+      "primitive": "timeslot",
+      "control": "timeslot",
+      "labelKey": "visit.slot",
+      "optionSource": {
+        "kind": "host",
+        "sourceId": "visit_slots"
+      },
+      "required": true,
+      "requiredMessageKey": "v.slot_required"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_email",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_applicant_email",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "v.email",
+      "expr": "is_email(f_applicant_email)"
+    },
+    {
+      "ruleId": "r_phone",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_applicant_phone",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "v.phone",
+      "expr": "is_phone(f_applicant_phone)"
+    },
+    {
+      "ruleId": "r_birth_date",
+      "kind": "validate",
+      "scope": "item",
+      "fieldId": "f_household_members",
+      "targetFieldId": "f_date_of_birth",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "v.birth_date",
+      "expr": "$it.f_date_of_birth <= context.record_date"
+    },
+    {
+      "ruleId": "r_household_total",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_household_total",
+      "evaluateOn": "client",
+      "expr": "sum(r in f_household_members: r.f_income)"
+    },
+    {
+      "ruleId": "r_household_size",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_household_size",
+      "evaluateOn": "client",
+      "expr": "len(f_household_members)"
+    },
+    {
+      "ruleId": "r_income_band",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_income_band",
+      "evaluateOn": "client",
+      "expr": "lookup(t_bands, [f_household_size, f_applicant_address.f_region], context.record_date).band"
+    },
+    {
+      "ruleId": "r_band_ceiling",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_band_ceiling",
+      "evaluateOn": "client",
+      "expr": "lookup(t_bands, [f_household_size, f_applicant_address.f_region], context.record_date).ceiling"
+    },
+    {
+      "ruleId": "r_household_total_matches",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "v.household_total_matches",
+      "expr": "f_household_total == sum(r in f_household_members: r.f_income)"
+    },
+    {
+      "ruleId": "r_band_ceiling_not_exceeded",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "v.band_ceiling",
+      "expr": "f_household_total <= f_band_ceiling"
+    },
+    {
+      "ruleId": "r_line_total",
+      "kind": "compute",
+      "scope": "item",
+      "fieldId": "f_claimed_items",
+      "targetFieldId": "f_line_total",
+      "evaluateOn": "client",
+      "expr": "money_from_minor(to_decimal($it.f_item_quantity.value) * money_minor($it.f_unit_cost), \"AUD\", 2, \"half_up\")"
+    },
+    {
+      "ruleId": "r_available_item_codes",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_available_item_codes",
+      "evaluateOn": "client",
+      "expr": "map(r in lookup(t_catalogue, [f_heating_fuel, f_dwelling_type], context.record_date): r.code)"
+    },
+    {
+      "ruleId": "r_unique_item_code",
+      "kind": "validate",
+      "scope": "array",
+      "fieldId": "f_claimed_items",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "v.unique_item_code",
+      "expr": "is_unique(f_claimed_items, f_item_code)"
+    },
+    {
+      "ruleId": "r_item_code_known",
+      "kind": "validate",
+      "scope": "item",
+      "fieldId": "f_claimed_items",
+      "targetFieldId": "f_item_code",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "v.item_code_known",
+      "expr": "count_where(r in lookup(t_catalogue, [f_heating_fuel, f_dwelling_type], context.record_date): r.code == $row.f_item_code) == 1"
+    },
+    {
+      "ruleId": "r_item_quantity_range",
+      "kind": "validate",
+      "scope": "item",
+      "fieldId": "f_claimed_items",
+      "targetFieldId": "f_item_quantity",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "v.item_quantity_range",
+      "expr": "count_where(r in lookup(t_catalogue, [f_heating_fuel, f_dwelling_type], context.record_date): r.code == $row.f_item_code and between(to_decimal($row.f_item_quantity.value), to_decimal(r.qty_min), to_decimal(r.qty_max))) == 1"
+    },
+    {
+      "ruleId": "r_signature",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_consent_signature",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "v.signature",
+      "expr": "digest([f_applicant_name, f_applicant_address, f_claimed_items], context.schema_version) == f_consent_signature.dataHash"
+    },
+    {
+      "ruleId": "r_submission",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "g.submission",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_no_failed_assessment",
+            "messageKey": "g.no_failed_assessment",
+            "expr": "count_where(r in f_claimed_items: r.f_assessment == \"not_ok\") == 0"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.applicant",
+      "columns": 1,
+      "children": [
+        { "kind": "field", "fieldId": "f_applicant_name", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_applicant_email", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_applicant_phone", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_applicant_address", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_preferred_language", "colSpan": 1 }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.household",
+      "columns": 1,
+      "children": [
+        { "kind": "field", "fieldId": "f_household_members", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_household_size", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_household_total", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_income_band", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_band_ceiling", "colSpan": 1 }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.site",
+      "columns": 1,
+      "children": [
+        { "kind": "field", "fieldId": "f_dwelling_type", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_heating_fuel", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_year_built", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_condition_reported", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_condition_urgent", "colSpan": 1 }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.claimed",
+      "columns": 1,
+      "children": [{ "kind": "field", "fieldId": "f_claimed_items", "colSpan": 1 }]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.consent",
+      "columns": 1,
+      "children": [
+        { "kind": "field", "fieldId": "f_consent_signature", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_visit_slot", "colSpan": 1 }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Program application" },
+    "layout.applicant": { "en": "Applicant" },
+    "layout.household": { "en": "Household" },
+    "layout.site": { "en": "Site" },
+    "layout.claimed": { "en": "Claimed items" },
+    "layout.consent": { "en": "Consent and visit" },
+    "applicant.name": { "en": "Full name" },
+    "applicant.email": { "en": "Email" },
+    "applicant.phone": { "en": "Phone" },
+    "applicant.address": { "en": "Address" },
+    "applicant.address.street": { "en": "Street" },
+    "applicant.address.unit": { "en": "Unit" },
+    "applicant.address.postal_code": { "en": "Postal code" },
+    "applicant.address.region": { "en": "Region" },
+    "applicant.language": { "en": "Preferred language" },
+    "household.members": { "en": "Household members" },
+    "household.member_key": { "en": "Member key" },
+    "household.relationship": { "en": "Relationship" },
+    "household.date_of_birth": { "en": "Date of birth" },
+    "household.income": { "en": "Income (AUD)" },
+    "household.total": { "en": "Household total (AUD)" },
+    "household.size": { "en": "Household size" },
+    "household.band": { "en": "Income band" },
+    "household.band_ceiling": { "en": "Band ceiling (AUD)" },
+    "site.dwelling_type": { "en": "Dwelling type" },
+    "site.heating_fuel": { "en": "Heating fuel" },
+    "site.year_built": { "en": "Year built" },
+    "site.condition_reported": { "en": "Condition reported" },
+    "site.condition_urgent": { "en": "Condition urgent" },
+    "claimed.items": { "en": "Claimed items" },
+    "claimed.available_codes": { "en": "Available item codes" },
+    "claimed.row_key": { "en": "Row key" },
+    "claimed.item_code": { "en": "Item code" },
+    "claimed.quantity": { "en": "Quantity" },
+    "claimed.unit_cost": { "en": "Unit cost (AUD)" },
+    "claimed.line_total": { "en": "Line total (AUD)" },
+    "claimed.photo": { "en": "Evidence photo" },
+    "claimed.assessment": { "en": "Assessment" },
+    "claimed.reason": { "en": "Reason" },
+    "consent.signature": { "en": "Consent signature" },
+    "visit.slot": { "en": "Visit slot" },
+    "language.en": { "en": "English" },
+    "language.es": { "en": "Spanish" },
+    "language.ar": { "en": "Arabic" },
+    "relationship.self": { "en": "Self" },
+    "relationship.spouse": { "en": "Spouse" },
+    "relationship.child": { "en": "Child" },
+    "relationship.other": { "en": "Other" },
+    "region.north": { "en": "North" },
+    "region.south": { "en": "South" },
+    "dwelling.single": { "en": "Single" },
+    "dwelling.multi": { "en": "Multi" },
+    "dwelling.mobile": { "en": "Mobile" },
+    "fuel.gas": { "en": "Gas" },
+    "fuel.electric": { "en": "Electric" },
+    "fuel.oil": { "en": "Oil" },
+    "fuel.propane": { "en": "Propane" },
+    "assessment.ok": { "en": "OK" },
+    "assessment.not_ok": { "en": "Not OK" },
+    "v.required": { "en": "This value is required." },
+    "v.reason": { "en": "A reason is required when the assessment is not OK." },
+    "v.photo_required": { "en": "An evidence photo is required for every claimed item." },
+    "v.signature_required": { "en": "A consent signature is required." },
+    "v.slot_required": { "en": "Choose a visit slot." },
+    "v.email": { "en": "Enter an email address." },
+    "v.phone": { "en": "Enter a phone number in international form." },
+    "v.birth_date": { "en": "A date of birth cannot be in the future." },
+    "v.unique_item_code": { "en": "Each item code may appear only once." },
+    "v.item_code_known": {
+      "en": "Choose an item code that the catalogue offers for this fuel and dwelling type."
+    },
+    "v.item_quantity_range": {
+      "en": "The quantity is outside the range the catalogue states for this item."
+    },
+    "v.household_total_matches": { "en": "The household total does not match the income rows." },
+    "v.band_ceiling": { "en": "The household total is above the band ceiling." },
+    "v.signature": { "en": "The signature does not bind the covered values." },
+    "v.year_minimum": { "en": "The year built is below the accepted range." },
+    "v.year_maximum": { "en": "The year built is above the accepted range." },
+    "g.submission": { "en": "The application is not ready to submit." },
+    "g.no_failed_assessment": { "en": "A claimed item was assessed as not OK." }
+  }
+}

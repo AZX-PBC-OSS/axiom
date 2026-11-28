@@ -1,0 +1,438 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { App } from '../App';
+import { DRAFT_KEY } from '../draft';
+
+/**
+ * The Mantine host, driven through the controls a user sees.
+ *
+ * The suite never reaches into a store: every assertion is made through the markup Mantine
+ * painted, exactly as a browser test of an adopter's page would. It is the proof the hooks, not
+ * Axiom's reference UI, carry the label, the write, the failure, the visibility rule, the rows,
+ * the structured controls, the draft and the submit verdict.
+ */
+
+/** jsdom has no layout engine; Mantine asks for a media list and a resize observer on mount. */
+class ResizeObserverStub {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+
+/** Platform stubs are removed when the file ends, so the next file sees the environment it expects. */
+const platformRestores: (() => void)[] = [];
+
+function installPlatform(target: object, key: PropertyKey, value: unknown): void {
+  const original = Object.getOwnPropertyDescriptor(target, key);
+  Object.defineProperty(target, key, { configurable: true, value });
+  platformRestores.push(() => {
+    if (original === undefined) Reflect.deleteProperty(target, key);
+    else Object.defineProperty(target, key, original);
+  });
+}
+
+function mediaQueryList(query: string): MediaQueryList {
+  return {
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  };
+}
+
+beforeAll(() => {
+  if (!('ResizeObserver' in globalThis)) {
+    installPlatform(globalThis, 'ResizeObserver', ResizeObserverStub);
+  }
+  // jsdom defines `matchMedia` but its implementation returns nothing, which is what Mantine's
+  // media-query hook calls `addEventListener` on. The example's tests own the list instead.
+  installPlatform(window, 'matchMedia', mediaQueryList);
+  if (typeof Element.prototype.scrollIntoView !== 'function') {
+    installPlatform(Element.prototype, 'scrollIntoView', () => undefined);
+  }
+  // jsdom ships no font-loading set; Mantine's autosizing textarea subscribes to one.
+  if (document.fonts === undefined) {
+    installPlatform(document, 'fonts', {
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    });
+  }
+});
+
+afterAll(() => {
+  for (const restore of platformRestores.splice(0)) restore();
+});
+
+beforeEach(() => {
+  globalThis.localStorage.clear();
+});
+
+afterEach(cleanup);
+
+function contactInput(): HTMLInputElement {
+  // The required marker is visible text, so the accessible name is the durable query: an
+  // `aria-hidden` asterisk still appears in the label's text content.
+  const element = screen.getByRole('textbox', { name: /Contact name/ });
+  if (!(element instanceof HTMLInputElement)) {
+    throw new Error('the contact control is not an input');
+  }
+  return element;
+}
+
+/** One field's painted frame, from the id the render tree places on it. */
+function frame(fieldId: string): HTMLElement {
+  return screen.getByTestId(`field-${fieldId}`);
+}
+
+/** The record panel's line for one field. */
+function recordLine(fieldId: string): string {
+  return screen.getByTestId(`record-${fieldId}`).textContent ?? '';
+}
+
+/** Chooses the option at one declared index by the combobox's own keyboard contract. */
+function chooseAt(combobox: HTMLElement, index: number): void {
+  fireEvent.keyDown(combobox, { key: 'ArrowDown', code: 'ArrowDown' });
+  for (let step = 0; step < index; step += 1) {
+    fireEvent.keyDown(combobox, { key: 'ArrowDown', code: 'ArrowDown' });
+  }
+  fireEvent.keyDown(combobox, { key: 'Enter', code: 'Enter' });
+}
+
+describe('a Mantine control bound to an Axiom binding', () => {
+  it('paints the label, the help text and the required state from the declaration', () => {
+    render(<App />);
+
+    const input = contactInput();
+    expect(input.getAttribute('aria-required')).toBe('true');
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+    // Mantine's Input.Wrapper links the description into the control's describedby.
+    expect(input.getAttribute('aria-describedby')).toContain('@description');
+    expect(screen.getByText('Who did you meet?')).toBeTruthy();
+    // The accessible name is the declaration's label, not the field id.
+    expect(input.getAttribute('aria-label')).toBeNull();
+  });
+
+  it('writes a typed value through the binding and publishes it to the record and the summary', async () => {
+    render(<App />);
+
+    fireEvent.change(contactInput(), { target: { value: 'Ada' } });
+
+    await waitFor(() => {
+      expect(recordLine('f_contact_name')).toBe('Ada');
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('readout-contact').textContent).toBe('Ada');
+    });
+    // The control is driven by the binding, so the input shows what the record holds.
+    expect(contactInput().value).toBe('Ada');
+  });
+
+  it('shows a rule failure under the control it belongs to, and clears it when the rule passes', async () => {
+    render(<App />);
+
+    fireEvent.change(contactInput(), { target: { value: 'ab' } });
+
+    await waitFor(() => {
+      expect(
+        within(frame('f_contact_name')).getByText('Please enter at least three characters.'),
+      ).toBeTruthy();
+    });
+    expect(contactInput().getAttribute('aria-invalid')).toBe('true');
+
+    fireEvent.change(contactInput(), { target: { value: 'Ada' } });
+
+    await waitFor(() => {
+      expect(
+        within(frame('f_contact_name')).queryByText('Please enter at least three characters.'),
+      ).toBeNull();
+    });
+  });
+
+  it('hides a field whose visible rule fails, and reveals it when the switch passes the rule', async () => {
+    render(<App />);
+
+    expect(screen.queryByRole('textbox', { name: /Why is it urgent\?/ })).toBeNull();
+
+    const urgent = screen.getByRole('switch', { name: /Mark as urgent/ });
+    fireEvent.click(urgent);
+
+    const note = await screen.findByRole('textbox', { name: /Why is it urgent\?/ });
+    expect(note).toBeTruthy();
+
+    fireEvent.click(urgent);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('textbox', { name: /Why is it urgent\?/ })).toBeNull();
+    });
+  });
+
+  it('adds and removes rows by the engine row key, and repaints the computed readout', async () => {
+    render(<App />);
+
+    expect(screen.getByTestId('record-rows-f_rows').textContent).toBe('1');
+    expect(screen.getByTestId('readout-total-quantity').textContent).toBe('1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add line' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('record-rows-f_rows').textContent).toBe('2');
+    });
+    // The new row's host-supplied starter quantity is one, so the computed sum follows.
+    await waitFor(() => {
+      expect(screen.getByTestId('readout-total-quantity').textContent).toBe('2');
+    });
+    expect(screen.getByTestId('row-row_2')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove row row_1' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('record-rows-f_rows').textContent).toBe('1');
+    });
+    expect(screen.queryByTestId('row-row_1')).toBeNull();
+    expect(screen.getByTestId('row-row_2')).toBeTruthy();
+  });
+
+  it('refuses a submit with the blocker sentence, then accepts it and issues a receipt', async () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    const blocked = await screen.findByTestId('submit-blocked');
+    expect(within(blocked).getByText('Please name the person you met.')).toBeTruthy();
+    expect(screen.getByText('BLOCKED')).toBeTruthy();
+
+    fireEvent.change(contactInput(), { target: { value: 'Ada' } });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('submit-blocked')).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    const receipt = await screen.findByTestId('receipt');
+    expect(within(receipt).getByTestId('receipt-id').textContent).toMatch(/^Receipt rcpt_/u);
+    expect(within(receipt).getByText(/\d+ answers recorded/u)).toBeTruthy();
+    expect(screen.getByText('SUBMIT')).toBeTruthy();
+  });
+
+  it('writes a signature through the host ceremony as a system operation', async () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign' }));
+
+    await waitFor(() => {
+      expect(recordLine('f_signature')).not.toBe('—');
+    });
+    expect(recordLine('f_signature')).toContain('sig_');
+  });
+});
+
+describe('the structured controls, composed from Mantine components', () => {
+  it('writes a duration as the canonical amount and declared unit', async () => {
+    render(<App />);
+
+    const input = within(frame('f_visit_duration')).getByRole('textbox');
+    fireEvent.change(input, { target: { value: '45' } });
+
+    await waitFor(() => {
+      expect(recordLine('f_visit_duration')).toBe('45 minutes');
+    });
+  });
+
+  it('writes a clock time only when the text names one', async () => {
+    render(<App />);
+
+    const input = screen.getByLabelText(/Visit time/);
+    fireEvent.change(input, { target: { value: '10:30' } });
+
+    await waitFor(() => {
+      expect(recordLine('f_visit_time')).toBe('10:30');
+    });
+
+    fireEvent.change(input, { target: { value: '11:45' } });
+    await waitFor(() => {
+      expect(recordLine('f_visit_time')).toBe('11:45');
+    });
+  });
+
+  it('writes an address only once the closed record is complete', async () => {
+    render(<App />);
+
+    const address = frame('f_site_address');
+    fireEvent.change(within(address).getByLabelText(/Address line 1/), {
+      target: { value: '12 Harbour Road' },
+    });
+    fireEvent.change(within(address).getByLabelText(/^City/), {
+      target: { value: 'Sydney' },
+    });
+    fireEvent.change(within(address).getByLabelText(/Postcode/), {
+      target: { value: '2000' },
+    });
+
+    // Three members are not an address: the wire keeps the previous (absent) value.
+    expect(recordLine('f_site_address')).toBe('—');
+
+    chooseAt(within(address).getByRole('combobox'), 0);
+
+    await waitFor(() => {
+      expect(recordLine('f_site_address')).toBe('12 Harbour Road, Sydney 2000, AU');
+    });
+  });
+
+  it('writes a coordinate from the manual pair and keeps both bounds', async () => {
+    render(<App />);
+
+    const coordinate = frame('f_site_location');
+    expect(within(coordinate).getByText('Decimal degrees from -90 to 90.')).toBeTruthy();
+
+    fireEvent.change(within(coordinate).getByLabelText(/Latitude/), {
+      target: { value: '37.7749' },
+    });
+    // One member is not a coordinate; nothing is written until both are valid.
+    expect(recordLine('f_site_location')).toBe('—');
+
+    fireEvent.change(within(coordinate).getByLabelText(/Longitude/), {
+      target: { value: '-122.4194' },
+    });
+
+    await waitFor(() => {
+      expect(recordLine('f_site_location')).toBe('37.7749, -122.4194');
+    });
+  });
+
+  it('writes a quantity as canonical text and its declared unit', async () => {
+    render(<App />);
+
+    const quantity = frame('f_material_quantity');
+    fireEvent.change(within(quantity).getByRole('textbox'), { target: { value: '12' } });
+    await waitFor(() => {
+      expect(recordLine('f_material_quantity')).toBe('12 m');
+    });
+
+    chooseAt(within(quantity).getByRole('combobox'), 1);
+
+    await waitFor(() => {
+      expect(recordLine('f_material_quantity')).toBe('12 each');
+    });
+  });
+
+  it('writes a rating from the declared star scale and a likert point from its radio group', async () => {
+    render(<App />);
+
+    // Mantine's star input only previews on change; the label is the element that commits.
+    const star = within(frame('f_satisfaction')).getByRole('radio', { name: '4 stars' });
+    const starLabel = document.querySelector(`label[for="${star.id}"]`);
+    if (starLabel === null) throw new Error('the star has no label');
+    fireEvent.click(starLabel);
+    await waitFor(() => {
+      expect(recordLine('f_satisfaction')).toBe('4');
+    });
+
+    fireEvent.click(within(frame('f_effort')).getByRole('radio', { name: 'Agree' }));
+    await waitFor(() => {
+      expect(recordLine('f_effort')).toBe('4');
+    });
+  });
+
+  it('adds free tags as the ordered array the wire holds', async () => {
+    render(<App />);
+
+    const tags = frame('f_keywords');
+    // Mantine treats a change from an input that is not the active element as an autofill and
+    // ignores it, so the test focuses the field the way a reader would before typing.
+    const input = within(tags).getByRole('combobox');
+    if (!(input instanceof HTMLInputElement)) throw new Error('the tag field is not an input');
+    input.focus();
+    fireEvent.change(input, { target: { value: 'safety' } });
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+
+    await waitFor(() => {
+      expect(recordLine('f_keywords')).toBe('safety');
+    });
+  });
+
+  it('orders a rank by explicit moves and writes the whole array', async () => {
+    render(<App />);
+
+    const rank = frame('f_ranked_priorities');
+    chooseAt(within(rank).getByRole('combobox'), 0);
+    await waitFor(() => {
+      expect(recordLine('f_ranked_priorities')).toBe('safety');
+    });
+
+    // The remaining domain no longer offers Safety, so the first entry is Access.
+    chooseAt(within(rank).getByRole('combobox'), 0);
+    await waitFor(() => {
+      expect(recordLine('f_ranked_priorities')).toBe('safety, access');
+    });
+
+    fireEvent.click(within(rank).getByRole('button', { name: 'Move Access up' }));
+
+    await waitFor(() => {
+      expect(recordLine('f_ranked_priorities')).toBe('access, safety');
+    });
+  });
+
+  it('writes the timeslot the host offers, matched as a wire value', async () => {
+    render(<App />);
+
+    const timeslot = frame('f_follow_up');
+    // The host loader answers asynchronously; the picker states that it is busy until the first
+    // page arrives, then the offered windows are its domain.
+    await waitFor(() => {
+      expect(within(timeslot).queryByRole('status')).toBeNull();
+    });
+    chooseAt(within(timeslot).getByRole('combobox'), 0);
+
+    await waitFor(() => {
+      expect(recordLine('f_follow_up')).toContain('2026-11-25');
+    });
+  });
+});
+
+describe('the host-owned draft and receipt', () => {
+  it('saves a draft with no network, and restores it over the live record', async () => {
+    render(<App />);
+
+    fireEvent.change(contactInput(), { target: { value: 'Ada' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft locally' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('draft-notice').textContent).toContain('Draft saved');
+    });
+    expect(globalThis.localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+
+    fireEvent.change(contactInput(), { target: { value: 'Grace' } });
+    await waitFor(() => {
+      expect(recordLine('f_contact_name')).toBe('Grace');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore draft' }));
+
+    await waitFor(() => {
+      expect(recordLine('f_contact_name')).toBe('Ada');
+    });
+    expect(screen.getByTestId('draft-notice').textContent).toContain('restored');
+  });
+
+  it('refuses a stored draft the wire reader does not admit', async () => {
+    globalThis.localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({
+        schemaId: 's_mantine_field_report',
+        schemaVersion: 1,
+        savedAt: '2026-11-24T00:00:00.000Z',
+        values: { f_visit_time: 'not a time' },
+      }),
+    );
+
+    render(<App />);
+
+    expect(await screen.findByText(/The stored draft was refused/u)).toBeTruthy();
+  });
+});

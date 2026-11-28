@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.round.half_even",
+  "description": "round_even rounds a tie to the even digit",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_dec": "2.345"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_round_half_even",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "313a2648fef97db75c841e367d31787e820f41ac2e519b5426ba15b89818c081",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_dec",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "02ee8cafac70bd6c7af6725365d788901c67c20c156d42b60227cecd54fe92f9",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_dec"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "31963eee28f7ebd60dbfaf23cb901cdef8e84451ddd8a402d8b769c6d23294df"
+  }
+}

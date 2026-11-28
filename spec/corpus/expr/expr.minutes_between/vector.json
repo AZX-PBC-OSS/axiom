@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.minutes_between",
+  "description": "minutes_between is the signed whole minutes between two instants",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_from": "2026-01-01T09:00:00.000Z",
+      "f_to": "2026-01-01T10:30:00.000Z"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_minutes_between",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "ef8853ff32e109279c4f5b1d032d849a6521c80f27b2219e6c3615af3fe86b6d",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_from",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_to",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "e2f34ed672382111bcc6286a60edf8e0d9299c458673e08e97189f60faaac602",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_from"
+          },
+          {
+            "fieldId": "f_to"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "1bd6d8903dc2fb6a84f48a2f1b1daf8f095698f1a0a06746f18e3fdda55e4d0f"
+  }
+}

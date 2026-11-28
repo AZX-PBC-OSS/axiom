@@ -1,0 +1,33 @@
+{
+  "schemaId": "expr_visibility_hides_field",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_show",
+      "primitive": "boolean",
+      "control": "switch"
+    },
+    {
+      "fieldId": "f_detail",
+      "primitive": "string",
+      "control": "text"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_visible",
+      "kind": "visible",
+      "scope": "field",
+      "fieldId": "f_detail",
+      "severity": "block",
+      "evaluateOn": "client",
+      "expr": "f_show"
+    }
+  ],
+  "messages": {}
+}

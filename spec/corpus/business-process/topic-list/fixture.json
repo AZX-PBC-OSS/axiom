@@ -1,0 +1,10 @@
+{
+  "name": "topic-list",
+  "artifactSha256": "298d5703df92c4fa45d75ea9754c50c95844c61ab2bbbe9a331b9a79b7785c52",
+  "artifactCanonicalSha256": "9e1f5faa078015349320f0c7aee37864ca978c9f0a78899e462e5c9e1bb163e5",
+  "datasets": [
+    {
+      "file": "topic-codes.v1.json"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [{ "path": "../runtime" }, { "path": "../react" }],
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    // Incremental state lives outside `dist/`, so the packed tarball (`files: ["dist"]`)
+    // cannot ship it.
+    "tsBuildInfoFile": ".tsbuildinfo",
+    "jsx": "react-jsx",
+    // The composition adds no host capability: a DOM or Node global reaching it is a compile
+    // error, exactly as it is in the two packages it composes.
+    "types": [],
+    // The Hermes V1 floor, matching the runtime and the bindings.
+    "lib": ["es2023"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "exclude": ["src/__tests__/**"]
+}

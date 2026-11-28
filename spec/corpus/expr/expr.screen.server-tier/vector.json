@@ -1,0 +1,56 @@
+{
+  "vectorId": "expr.screen.server-tier",
+  "description": "A screen only the server decides reports DEFERRED with no reason on the client.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_count": 5
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "expr_screen_server_tier",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "ead40a25f0f8253ebada5f749f109aeb76d0e0d20fa32ff4579322b8952308ce",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [],
+    "rules": [
+      {
+        "ruleId": "r_screen",
+        "ruleHash": "df6c83cc5c16308e6b2aab77932c17ddc65661b25af503e947a3f7101f0ee5cf",
+        "kind": "screen",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "server",
+        "status": "DEFERRED",
+        "messageKey": "m.screen",
+        "fields": [
+          {
+            "fieldId": "f_count"
+          }
+        ]
+      }
+    ],
+    "screens": {
+      "r_screen": {
+        "outcome": "DEFERRED",
+        "reasons": []
+      }
+    },
+    "primaryScreenId": "r_screen",
+    "diagnostics": [
+      {
+        "code": "DEFERRED_SERVER_CHECK",
+        "severity": "info",
+        "messageKey": "runtime.deferred_server_check",
+        "ruleId": "r_screen"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "ae65e393f490b9f867d661a3610b451c23c2b3e83075ff1e6063fe037e909d85"
+  }
+}

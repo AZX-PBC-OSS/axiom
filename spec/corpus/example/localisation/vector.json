@@ -1,0 +1,66 @@
+{
+  "vectorId": "example.localisation",
+  "description": "The capability document at spec/corpus/example/localisation.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_count": 2
+    },
+    "access": [
+      {
+        "fieldId": "f_count",
+        "access": "read_write"
+      }
+    ]
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "example_localisation",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "3d9ed4d288cfd52846811f2e05c963074e6b8f766f07f6fcdb7a8bbad5717bcf",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_count",
+        "access": "read_write"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_count_limit",
+        "ruleHash": "f5dab8e0225e0bbfb601a77ace00916dfee85d060ca1ad50e772d1916fb57388",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "count.rows",
+        "params": {
+          "count": 2
+        },
+        "fields": [
+          {
+            "fieldId": "f_count"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_count_required",
+        "ruleHash": "f170db4fd4e7d688b88e00c19accfc14a774db5d591d06b4578b6a9732122614",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.count_required"
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "d5f786ecddb573e7ee74ce981c36f5bc8754c70cbd58e4c92a5caf1f091c4be3"
+  }
+}

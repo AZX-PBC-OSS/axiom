@@ -1,0 +1,74 @@
+{
+  "tables": [
+    {
+      "tableId": "t_rate_card",
+      "tableVersion": 1,
+      "binding": "behavior",
+      "kind": "decision_table",
+      "columns": [
+        {
+          "columnId": "band",
+          "primitive": "string",
+          "role": "key"
+        },
+        {
+          "columnId": "region",
+          "primitive": "string",
+          "role": "key"
+        },
+        {
+          "columnId": "rate",
+          "primitive": "decimal",
+          "role": "output"
+        }
+      ],
+      "rows": [
+        {
+          "rowId": "row_standard_metro",
+          "key": [
+            "standard",
+            "metro"
+          ],
+          "outcome": "PASS",
+          "output": {
+            "rate": "0.1"
+          }
+        },
+        {
+          "rowId": "row_standard_regional",
+          "key": [
+            "standard",
+            "regional"
+          ],
+          "outcome": "PASS",
+          "output": {
+            "rate": "0.12"
+          }
+        },
+        {
+          "rowId": "row_priority_metro",
+          "key": [
+            "priority",
+            "metro"
+          ],
+          "outcome": "PASS",
+          "output": {
+            "rate": "0.18"
+          }
+        },
+        {
+          "rowId": "row_priority_regional",
+          "key": [
+            "priority",
+            "regional"
+          ],
+          "outcome": "PASS",
+          "output": {
+            "rate": "0.2"
+          }
+        }
+      ],
+      "hitPolicy": "UNIQUE"
+    }
+  ]
+}

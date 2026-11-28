@@ -1,0 +1,27 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.tools.json" },
+    { "path": "./test/a11y/tsconfig.copy-parity.json" },
+    { "path": "./test/offline/tsconfig.device-store.json" },
+    { "path": "./tsconfig.hermes-tools.json" },
+    { "path": "./packages/runtime" },
+    { "path": "./packages/compiler" },
+    { "path": "./packages/react" },
+    { "path": "./packages/web" },
+    { "path": "./packages/native" },
+    { "path": "./packages/builder" },
+    { "path": "./packages/form-builder" },
+    { "path": "./packages/axiom" },
+    { "path": "./examples/engine-node" },
+    { "path": "./examples/schemas" },
+    { "path": "./examples/shared" },
+    { "path": "./examples/preview" },
+    { "path": "./examples/mantine" },
+    { "path": "./examples/web" },
+    { "path": "./examples/studio" },
+    { "path": "./examples/storybook" },
+    { "path": "./examples/mobile-rn-expo" },
+    { "path": "./examples/mobile-rn-expo/tsconfig.bench.json" }
+  ]
+}

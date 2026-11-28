@@ -1,0 +1,50 @@
+{
+  "vectorId": "expr.trim.redacted-operand",
+  "description": "trim propagates a redacted operand as DEFERRED",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": " ab"
+    },
+    "redacted": [
+      {
+        "fieldId": "f_text"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_trim_redacted_operand",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "485c8dac7e8d5c2176047694e687c0be1286a74d3b8bcc224261b926139aa7a6",
+    "status": "DEFERRED",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "781ab42eb22182a1849bfc83d3c8cff52570d47dea414116f11c6cc0e5794963",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "DEFERRED",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "c803374af139a4078cd3341edd55e08ecf970359a6d0044f70f83cef1fa41e7e"
+  }
+}

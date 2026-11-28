@@ -1,0 +1,57 @@
+{
+  "schemaId": "s_password_entry",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_secret",
+      "primitive": "string",
+      "control": "password",
+      "labelKey": "field.secret",
+      "descriptionKey": "field.secret.help",
+      "required": true,
+      "requiredMessageKey": "validate.secret_required"
+    },
+    {
+      "fieldId": "f_label",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.label"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_secret_length",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_secret",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.secret_length",
+      "expr": "len(f_secret) >= 8"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Password entry"
+    },
+    "field.secret": {
+      "en": "Passphrase"
+    },
+    "field.secret.help": {
+      "en": "A presentation-only password control on a string field: the value is a string and the rule below reads it as one."
+    },
+    "field.label": {
+      "en": "Label"
+    },
+    "validate.secret_required": {
+      "en": "The passphrase is required."
+    },
+    "validate.secret_length": {
+      "en": "The passphrase must hold at least eight characters."
+    }
+  }
+}

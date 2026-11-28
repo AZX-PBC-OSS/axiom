@@ -1,0 +1,100 @@
+{
+  "gates": [
+    {
+      "command": "pnpm typecheck",
+      "escrow": true
+    },
+    {
+      "command": "pnpm dist:check",
+      "escrow": true
+    },
+    {
+      "command": "pnpm lint",
+      "escrow": true
+    },
+    {
+      "command": "pnpm format:check",
+      "escrow": true
+    },
+    {
+      "command": "pnpm deadcode:check",
+      "escrow": true
+    },
+    {
+      "command": "pnpm packages:check",
+      "escrow": true
+    },
+    {
+      "command": "pnpm size:check",
+      "escrow": true
+    },
+    {
+      "command": "pnpm metaschema:check",
+      "escrow": true
+    },
+    {
+      "command": "pnpm docs:check",
+      "escrow": true
+    },
+    {
+      "command": "pnpm expr-lock:check",
+      "escrow": true
+    },
+    {
+      "command": "pnpm corpus:answers --check",
+      "escrow": true
+    },
+    {
+      "command": "pnpm coverage",
+      "escrow": true
+    },
+    {
+      "command": "pnpm test:hermetic",
+      "escrow": false
+    },
+    {
+      "command": "pnpm test",
+      "escrow": true
+    },
+    {
+      "command": "pnpm --dir examples/studio build",
+      "escrow": true
+    },
+    {
+      "command": "AXIOM_SOURCEMAP=1 pnpm --dir examples/web build",
+      "escrow": true
+    },
+    {
+      "command": "pnpm --dir examples/web run verify-bundle",
+      "escrow": true
+    },
+    {
+      "command": "pnpm --dir examples/web build",
+      "escrow": true
+    },
+    {
+      "command": "pnpm --dir examples/mobile-rn-expo run export",
+      "escrow": true
+    },
+    {
+      "command": "pnpm --dir examples/mobile-rn-expo run export:verify",
+      "escrow": true
+    },
+    {
+      "command": "pnpm --dir examples/mobile-rn-expo run verify-bundle",
+      "escrow": true
+    },
+    {
+      "command": "pnpm personas",
+      "escrow": true
+    },
+    {
+      "command": "pnpm e2e",
+      "escrow": false
+    },
+    {
+      "command": "pnpm e2e:packed",
+      "escrow": true
+    }
+  ]
+}

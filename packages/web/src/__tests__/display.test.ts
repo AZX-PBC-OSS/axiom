@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import type { WireValue } from '@azx-pbc/axiom-runtime';
+import { formCopy } from '../copy.js';
+
+/**
+ * The host's display port for values a control shows but does not edit.
+ *
+ * A row array is the case that matters: every entry is a record, a record has no neutral text,
+ * and joining those blanks with a comma renders a separator between nothing. The host says how
+ * many rows there are, in its own words, and a single row uses the singular.
+ */
+describe('the host display port', () => {
+  const rows: readonly WireValue[] = [{ label: 'attic' }, { label: 'wall' }, { label: 'roof' }];
+
+  it('summarises a row array as a count in the host locale', () => {
+    expect(formCopy('en').display(rows)).toBe('3 rows');
+    expect(formCopy('es').display(rows)).toBe('3 filas');
+    expect(formCopy('pt').display(rows)).toBe('3 linhas');
+  });
+
+  it('uses the singular for one row', () => {
+    const one: readonly WireValue[] = [{ label: 'attic' }];
+    expect(formCopy('en').display(one)).toBe('1 row');
+    expect(formCopy('es').display(one)).toBe('1 fila');
+  });
+
+  it('falls back to English for a locale the catalogue does not carry', () => {
+    expect(formCopy('nl').display(rows)).toBe('3 rows');
+  });
+
+  it('joins a scalar list, which does have a spelling per entry', () => {
+    expect(formCopy('en').display(['a', 'b'])).toBe('a, b');
+  });
+
+  it('spells a boolean in the host words rather than as true or false', () => {
+    expect(formCopy('en').display(true)).toBe('Yes');
+    expect(formCopy('es').display(false)).toBe('No');
+  });
+
+  it('leaves an empty list to the canonical text, which is empty', () => {
+    expect(formCopy('en').display([])).toBe('');
+  });
+
+  it('formats decimal strings and finite numbers in the host locale marks', () => {
+    expect(formCopy('en').display('1234.5')).toBe('1,234.5');
+    expect(formCopy('de').display('1234.5')).toBe('1.234,5');
+    expect(formCopy('es').display('1234.5')).toBe('1234,5');
+    expect(formCopy('fr').display('1234.5')).toBe('1\u202F234,5');
+    expect(formCopy('ru').display('1234.5')).toBe('1\u00A0234,5');
+    expect(formCopy('ar').display('1234.5')).toBe('1,234.5');
+    expect(formCopy('de').display(1234)).toBe('1.234');
+  });
+
+  it('does not re-group plain string values while formatting declared decimals', () => {
+    expect(formCopy('en').display('2026')).toBeUndefined();
+    expect(formCopy('en').display('1234567')).toBeUndefined();
+    expect(formCopy('en').display('2026', 'string')).toBeUndefined();
+    expect(formCopy('en').display('1234567', 'string')).toBeUndefined();
+    expect(formCopy('en').display('1234.5', 'string')).toBeUndefined();
+    expect(formCopy('en').display('2026', 'decimal')).toBe('2,026');
+    expect(formCopy('en').display('1234.5', 'decimal')).toBe('1,234.5');
+    expect(formCopy('de').display('1234.5', 'decimal')).toBe('1.234,5');
+  });
+
+  it('formats measured quantities with localized amounts and preserves the declared unit', () => {
+    expect(formCopy('de').display({ value: '1234.5', unit: 'sqm' })).toBe('1.234,5 sqm');
+    expect(formCopy('es').display({ value: '1234.5', unit: 'sqm' })).toBe('1234,5 sqm');
+    expect(formCopy('fr').display({ value: '1234.50', unit: 'sqm' })).toBe('1\u202F234,50 sqm');
+  });
+
+  it('formats decided durations with localized plural units in all nine locales', () => {
+    expect(formCopy('en').display({ amount: 1, unit: 'minutes' })).toBe('1 minute');
+    expect(formCopy('en').display({ amount: 90, unit: 'minutes' })).toBe('90 minutes');
+    expect(formCopy('de').display({ amount: 90, unit: 'minutes' })).toBe('90 Minuten');
+    expect(formCopy('de').display({ amount: 1, unit: 'hours' })).toBe('1 Stunde');
+    expect(formCopy('ru').display({ amount: 2, unit: 'hours' })).toBe('2 часа');
+    expect(formCopy('ru').display({ amount: 5, unit: 'hours' })).toBe('5 часов');
+    expect(formCopy('ru').display({ amount: 21, unit: 'minutes' })).toBe('21 минута');
+    expect(formCopy('ar').display({ amount: 2, unit: 'minutes' })).toBe('دقيقتان');
+    expect(formCopy('ar').display({ amount: 5, unit: 'minutes' })).toBe('5 دقائق');
+    expect(formCopy('ar').display({ amount: 90, unit: 'minutes' })).toBe('90 دقيقة');
+    expect(formCopy('zh').display({ amount: 90, unit: 'minutes' })).toBe('90 分钟');
+    expect(formCopy('de').display({ amount: 1200, unit: 'seconds' })).toBe('1.200 Sekunden');
+  });
+
+  it('formats canonical UTC instants in the host locale without raw ISO markers', () => {
+    expect(formCopy('en').display('2026-03-04T09:30:00.000Z')).toBe('4 March 2026, 09:30 UTC');
+    expect(formCopy('de').display('2026-03-04T09:30:00.000Z')).toBe('4. März 2026, 09:30 UTC');
+    expect(formCopy('de').display('2026-03-04T09:30:45.000Z')).toBe('4. März 2026, 09:30:45 UTC');
+    expect(formCopy('ar').display('2026-03-04T09:30:00.000Z')).toBe('4 مارس 2026، 09:30 UTC');
+    expect(formCopy('zh').display('2026-03-04T09:30:00.000Z')).toBe('2026年3月4日 09:30 UTC');
+    expect(formCopy('en').display('2026-02-30T09:30:00.000Z')).toBeUndefined();
+  });
+});

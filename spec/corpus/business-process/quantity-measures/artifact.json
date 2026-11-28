@@ -1,0 +1,251 @@
+{
+  "schemaId": "s_quantity_measures",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_measure_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.measure_ref"
+    },
+    {
+      "fieldId": "f_measures",
+      "primitive": "array",
+      "labelKey": "field.measures",
+      "fields": [
+        {
+          "fieldId": "f_measure_code",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "field.measure_code",
+          "options": [
+            {
+              "code": "sqm",
+              "labelKey": "option.unit.sqm"
+            },
+            {
+              "code": "lm",
+              "labelKey": "option.unit.lm"
+            },
+            {
+              "code": "each",
+              "labelKey": "option.unit.each"
+            }
+          ]
+        },
+        {
+          "fieldId": "f_amount",
+          "primitive": "quantity",
+          "units": [
+            "sqm",
+            "lm",
+            "each"
+          ],
+          "scale": 2,
+          "control": "quantity",
+          "labelKey": "field.amount"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_measure_code"
+      },
+      "minItems": 1
+    },
+    {
+      "fieldId": "f_total_sqm",
+      "primitive": "quantity",
+      "units": [
+        "sqm"
+      ],
+      "scale": 2,
+      "control": "quantity",
+      "labelKey": "field.total_sqm"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "rules": [
+    {
+      "ruleId": "r_total_sqm",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "sum",
+        "args": [
+          {
+            "kind": "comprehension",
+            "binder": {
+              "name": "r"
+            },
+            "source": {
+              "kind": "path",
+              "path": "f_measures"
+            },
+            "valueExpr": {
+              "kind": "path",
+              "path": "r.f_amount"
+            },
+            "predicate": {
+              "kind": "compare",
+              "op": "==",
+              "args": [
+                {
+                  "kind": "path",
+                  "path": "r.f_amount.unit"
+                },
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "sqm"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "fieldId": "f_total_sqm"
+    },
+    {
+      "ruleId": "r_f_measure_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_measure_ref",
+      "messageKey": "validate.measure_ref_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Quantity measures",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Quantity measures"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.measure_ref": {
+      "en": {
+        "source": "Measure reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Measure reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.measure_ref_required": {
+      "en": {
+        "source": "The measure reference is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The measure reference is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.measures": {
+      "en": {
+        "source": "Measures",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Measures"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.measure_code": {
+      "en": {
+        "source": "Measure",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Measure"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.amount": {
+      "en": {
+        "source": "Amount",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Amount"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.total_sqm": {
+      "en": {
+        "source": "Total area",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Total area"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.unit.sqm": {
+      "en": {
+        "source": "Square metres",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Square metres"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.unit.lm": {
+      "en": {
+        "source": "Linear metres",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Linear metres"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.unit.each": {
+      "en": {
+        "source": "Each",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Each"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

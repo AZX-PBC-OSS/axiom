@@ -1,0 +1,98 @@
+{
+  "schemaId": "expr_filter_kept",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_rows",
+      "primitive": "array",
+      "fields": [
+        {
+          "fieldId": "f_code",
+          "primitive": "string",
+          "control": "text"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_code"
+      }
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "call",
+            "op": "len",
+            "args": [
+              {
+                "kind": "call",
+                "op": "filter",
+                "args": [
+                  {
+                    "kind": "comprehension",
+                    "binder": {
+                      "name": "r"
+                    },
+                    "source": {
+                      "kind": "path",
+                      "path": "f_rows"
+                    },
+                    "predicate": {
+                      "kind": "compare",
+                      "op": "==",
+                      "args": [
+                        {
+                          "kind": "path",
+                          "path": "r.f_code"
+                        },
+                        {
+                          "kind": "literal",
+                          "domain": "string",
+                          "value": "A"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 1
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.check"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

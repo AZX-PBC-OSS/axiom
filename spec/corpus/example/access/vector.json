@@ -1,0 +1,106 @@
+{
+  "vectorId": "example.access",
+  "description": "The capability document at spec/corpus/example/access.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_reference": "REF-VISIBLE-42",
+      "f_secret": "SECRET-DO-NOT-LEAK",
+      "f_answer": "written by this session"
+    },
+    "access": [
+      {
+        "fieldId": "f_reference",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      },
+      {
+        "fieldId": "f_answer",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_read_echo",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_secret_echo",
+        "access": "read_only"
+      }
+    ]
+  },
+  "env": {
+    "tier": "client",
+    "accessVersion": 1
+  },
+  "expectedReport": {
+    "schemaId": "example_access",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "228acf5817269544cc27f4a0cc085eca4a28d827df8c626cae0bf81f4ff08192",
+    "status": "UNKNOWN",
+    "accessVersion": 1,
+    "access": [
+      {
+        "fieldId": "f_read_echo",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_reference",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      },
+      {
+        "fieldId": "f_secret_echo",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_read_echo",
+        "ruleHash": "ec54714bba4b4997be46f2747720c351690b7631ccf8313c7abeb068d7b13c23",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_reference"
+          }
+        ],
+        "value": "REF-VISIBLE-42"
+      },
+      {
+        "ruleId": "r_secret_echo",
+        "ruleHash": "8d027f22ab46b6fd278f40680911c90384af9ca21e7547aed38cd06f4acfc1a0",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "fields": [
+          {
+            "fieldId": "f_secret"
+          }
+        ],
+        "value": null
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "ACCESS_DENIED",
+        "severity": "warn",
+        "messageKey": "runtime.access_denied",
+        "fieldId": "f_secret"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "ef61c43258ef5b846e61f62a9702549ad99e81ca80cdfac4521e73151d9b695c"
+  }
+}

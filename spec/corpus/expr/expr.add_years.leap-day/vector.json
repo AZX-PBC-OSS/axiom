@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.add_years.leap-day",
+  "description": "add_years clamps 29 February to 28 February",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_date": "2024-02-29"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_add_years_leap_day",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "9f70012567224b9b64102132cd7c218ca91a01dceb9cbbbf9ef91b4479600998",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "a054362cc81c9216e42bc5d21b10854bbc53da890e2e83416e0e63c9a7fa6d66",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_date"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "8eb345f1cbc3076528750eac65826fb4b72bd25f5162ae6e143196c11a88abce"
+  }
+}

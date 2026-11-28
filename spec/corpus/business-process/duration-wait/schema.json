@@ -1,0 +1,64 @@
+{
+  "schemaId": "s_duration_wait",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_wait",
+      "primitive": "duration",
+      "control": "select",
+      "unit": "minutes",
+      "options": [
+        { "code": 15, "labelKey": "option.wait.short" },
+        { "code": 30, "labelKey": "option.wait.medium" },
+        { "code": 90, "labelKey": "option.wait.long" }
+      ],
+      "labelKey": "field.wait",
+      "required": true,
+      "requiredMessageKey": "validate.wait_required"
+    },
+    {
+      "fieldId": "f_minutes",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.minutes"
+    },
+    {
+      "fieldId": "f_seconds",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.seconds"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_minutes",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_minutes",
+      "evaluateOn": "client",
+      "expr": "duration_minutes(f_wait)"
+    },
+    {
+      "ruleId": "r_seconds",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_seconds",
+      "evaluateOn": "client",
+      "expr": "duration_seconds(f_wait)"
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Waiting time" },
+    "field.wait": { "en": "Wait" },
+    "field.minutes": { "en": "Whole minutes" },
+    "field.seconds": { "en": "Whole seconds" },
+    "option.wait.short": { "en": "15 minutes" },
+    "option.wait.medium": { "en": "30 minutes" },
+    "option.wait.long": { "en": "90 minutes" },
+    "validate.wait_required": { "en": "A waiting time is required." }
+  }
+}

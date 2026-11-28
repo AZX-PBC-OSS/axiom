@@ -1,0 +1,69 @@
+{
+  "vectorId": "expr.gate.activeWhen-unknown-is-in-force",
+  "description": "Only a decided false switches a gate off: an undecided condition leaves the gate judging.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_count": 5
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_active_hen_unknown_is_in_force",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "5792b46815263c8b9cf08513f1b3e49a4ea23c6a2a4b3b4a99f5e9c7a8c17f46",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_count",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_other",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "05f57ba7eaacfd763989619191cfc457e042923031c099f76de128d55b2fb0e4",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.gate",
+        "fields": [
+          {
+            "fieldId": "f_count"
+          },
+          {
+            "fieldId": "f_other"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_count",
+            "status": "FAIL",
+            "messageKey": "m.item",
+            "fields": [
+              {
+                "fieldId": "f_count"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "d1aff0db3fd8be944b79c7e60db18c8f19fe17f5798afd819e6db6b2be00b852"
+  }
+}

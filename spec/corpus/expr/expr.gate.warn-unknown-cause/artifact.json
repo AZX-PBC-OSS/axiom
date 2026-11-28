@@ -1,0 +1,82 @@
+{
+  "schemaId": "expr_gate_warn_unknown_cause",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_reading",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate",
+  "rules": [
+    {
+      "ruleId": "r_gate",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_reading"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 0
+          }
+        ]
+      },
+      "severity": "warn",
+      "messageKey": "m.gate",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "i_ok",
+            "messageKey": "m.item",
+            "expr": {
+              "kind": "literal",
+              "domain": "boolean",
+              "value": true
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "m.gate": {
+      "en": {
+        "source": "Message for m.gate.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.gate."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "m.item": {
+      "en": {
+        "source": "Message for m.item.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.item."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "vectorId": "expr.gate.policy-never-overrules-fail",
+  "description": "No read-only policy turns a gate that genuinely failed into a pass.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_secret": "y",
+      "f_flag": false
+    },
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_policy_never_overrules_fail",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "f6955e7bd7aa9035efab90cf58403486dbc62a97597dabe3be686129d949d597",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_flag",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "a7bb6c9f3e65537f72c59db750bfd9c65ffb06613a38d6722401c9892b334321",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.gate",
+        "fields": [
+          {
+            "fieldId": "f_flag"
+          },
+          {
+            "fieldId": "f_secret"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_secret",
+            "status": "UNKNOWN",
+            "messageKey": "m.item",
+            "fields": [
+              {
+                "fieldId": "f_secret"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [
+      {
+        "code": "ACCESS_DENIED",
+        "severity": "warn",
+        "messageKey": "runtime.access_denied",
+        "fieldId": "f_secret"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "14db5c37777e0b17d1e4b0f866d3fb5d44ffea8c05c8e0e8b6c67c04d9f1cb20"
+  }
+}

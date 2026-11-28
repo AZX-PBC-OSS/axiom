@@ -1,0 +1,29 @@
+{
+  "extends": "./tsconfig.base.json",
+  "references": [{ "path": "./packages/runtime" }],
+  "compilerOptions": {
+    "composite": true,
+    // Nothing is emitted: this project is the type floor every module a Hermes bundle
+    // inlines has to clear, not a build step, so isolated `.d.ts` emission does not apply.
+    "noEmit": true,
+    "isolatedDeclarations": false,
+    "tsBuildInfoFile": "node_modules/.cache/tsconfig.hermes-tools/tsconfig.tsbuildinfo",
+    "lib": ["es2023"],
+    "types": [],
+    // The client replay is bundled by tsdown, so its specifiers are the bundler's:
+    // extensionless, and a JSON import whose document the bundler inlines. Neither changes
+    // what the floor admits — no host library, no Node types — it only lets a module the
+    // bundler resolves be checked by the project instead of by no project at all.
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true
+  },
+  "include": [
+    "tools/hermes-corpus.ts",
+    "tools/doc-examples.ts",
+    "tools/schema-expectation.ts",
+    "examples/mobile-rn-expo/e2e/**/*.ts",
+    "examples/mobile-rn-expo/src/**/*.ts",
+    "spec/corpus/business-process/**/*.json"
+  ]
+}

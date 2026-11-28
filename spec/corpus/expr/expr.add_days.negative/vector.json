@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.add_days.negative",
+  "description": "a negative day step walks backwards across the year boundary",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_date": "2026-01-01"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_add_days_negative",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "c56a3a01682d467ecd24005f16d6a79b3bea7a171fcde5a546e387a49c7652ca",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "42f9a81940f99a7f75f43b25c30d1566f27c5cc47be2a1d159e68936cfc48422",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_date"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "df67728d5f3ec156eeaa7a002989d4f526984a8cc3a08873c1dee6bd165a3cd4"
+  }
+}

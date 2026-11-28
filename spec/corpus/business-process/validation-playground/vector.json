@@ -1,0 +1,289 @@
+{
+  "vectorId": "playground.validation.passing",
+  "description": "Every rule passes: the score and quantity sit inside 3 to 7, the code is three capital letters, the category is published, the date is inside the window, and one line is present. Bound to spec/corpus/business-process/validation-playground.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_score": 5,
+      "f_quantity": "4.5",
+      "f_code": "ABC",
+      "f_choice": "beta",
+      "f_window": "2026-06-15",
+      "f_lines": [
+        {
+          "f_line_code": "L1",
+          "f_amount": {
+            "minor": "1250",
+            "currency": "AUD",
+            "scale": 2
+          }
+        }
+      ]
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_validation_playground",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "88d0a396f64d72d234721e0acf37d102ed05082cc36d951282a75405f88d6b07",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_choice",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_code",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_lines",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_quantity",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_score",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_window",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_choice_published",
+        "ruleHash": "d273393672f4a0f0034e5ee6f2dc576dca6091299c8e6f89991c9fdbd53833d5",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.choice_published",
+        "params": {
+          "choice": "beta"
+        },
+        "fields": [
+          {
+            "fieldId": "f_choice"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_code_shape",
+        "ruleHash": "8d0fe3a867c64c799d18ce0f54649372fd084b1666c622cf90de3b7d9a5e0c22",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.code_shape",
+        "params": {
+          "code": "ABC"
+        },
+        "fields": [
+          {
+            "fieldId": "f_code"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_maximum",
+        "ruleHash": "3dd86532b6c1e156adee42c8df1d97b346f7b891e84dd4cd6b9f3e6eb5a8bc77",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_high",
+        "fields": [
+          {
+            "fieldId": "f_quantity"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "431e251964f436d1adc7c5651ad55d5879222a79c0530523ac82dba0d80021a5",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_low",
+        "fields": [
+          {
+            "fieldId": "f_quantity"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_score_maximum",
+        "ruleHash": "cd72bfe1cb71638cdc446cab5e5247c9b898c71df169b8961eaaf501a942fda6",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.score_high",
+        "fields": [
+          {
+            "fieldId": "f_score"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_score_minimum",
+        "ruleHash": "6d85f002b1bb926d0471607d35a7e7b4f80e1f3969751d2e8adf55583a2dc1de",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.score_low",
+        "fields": [
+          {
+            "fieldId": "f_score"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_score_required",
+        "ruleHash": "7c7c5a028c288c4688121ee03434d3e45c512f6bd8700567c0a4aa41bed2bbc7",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.score_required"
+      },
+      {
+        "ruleId": "r_gate_playground",
+        "ruleHash": "768bd4d4b43f0e1a9117979a9cd3b233ac0ddce91d298a32cd2a8982721f28a1",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.playground"
+      },
+      {
+        "ruleId": "r_line_codes_unique",
+        "ruleHash": "a89431ece9babd857b41be424243dcfc1054233bcb69303fb7d3678f8e4223cc",
+        "kind": "validate",
+        "scope": "array",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.line_codes_unique",
+        "fields": [
+          {
+            "fieldId": "f_line_code"
+          },
+          {
+            "fieldId": "f_lines"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_window_in_range",
+        "ruleHash": "37cf923ebe50950133ecfdec5c489a65b64063a39f7f6a4e89f333fb000897a3",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.window_range",
+        "params": {
+          "start": "2026-06-15"
+        },
+        "fields": [
+          {
+            "fieldId": "f_window"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_playground": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_score_min",
+            "ruleId": "r_f_score_minimum",
+            "status": "PASS",
+            "messageKey": "gate.item.score_low"
+          },
+          {
+            "itemId": "g_score_max",
+            "ruleId": "r_f_score_maximum",
+            "status": "PASS",
+            "messageKey": "gate.item.score_high"
+          },
+          {
+            "itemId": "g_quantity_min",
+            "ruleId": "r_f_quantity_minimum",
+            "status": "PASS",
+            "messageKey": "gate.item.quantity_low"
+          },
+          {
+            "itemId": "g_quantity_max",
+            "ruleId": "r_f_quantity_maximum",
+            "status": "PASS",
+            "messageKey": "gate.item.quantity_high"
+          },
+          {
+            "itemId": "g_code",
+            "ruleId": "r_code_shape",
+            "status": "PASS",
+            "messageKey": "gate.item.code"
+          },
+          {
+            "itemId": "g_choice",
+            "ruleId": "r_choice_published",
+            "status": "PASS",
+            "messageKey": "gate.item.choice"
+          },
+          {
+            "itemId": "g_window",
+            "ruleId": "r_window_in_range",
+            "status": "PASS",
+            "messageKey": "gate.item.window"
+          },
+          {
+            "itemId": "g_lines",
+            "ruleId": "r_line_codes_unique",
+            "status": "PASS",
+            "messageKey": "gate.item.lines"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_playground",
+    "diagnostics": [],
+    "lookups": [
+      {
+        "tableId": "t_category_codes",
+        "tableVersion": 1,
+        "tableSha256": "7571824a9ea3cabbfed24a588b288875ca3c73238d5ee28178480a3fa7268a67",
+        "key": [
+          "beta"
+        ],
+        "hit": true,
+        "matchedRowId": null
+      }
+    ],
+    "reportHash": "2ce0c53f1f8b94191c116bb18179594c3ca77ef20f9488426dd0d02d1aab1f86"
+  }
+}

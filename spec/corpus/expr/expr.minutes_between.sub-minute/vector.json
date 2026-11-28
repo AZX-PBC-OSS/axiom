@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.minutes_between.sub-minute",
+  "description": "a sub-minute difference truncates toward zero",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_from": "2026-01-01T09:00:00.000Z",
+      "f_to": "2026-01-01T09:00:59.999Z"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_minutes_between_sub_minute",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "ee332bfe67a0405959225716dc80b339d123686abb943626b1641f9d1bd320c7",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_from",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_to",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "c778cc04ab7d669b3c2b5bb6833fe805820f6da4901419fe9b5d0d48ec02760d",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_from"
+          },
+          {
+            "fieldId": "f_to"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "250a727dd5a97341d69f9361038537db118d3be342245be39ca79d74ab3cf480"
+  }
+}

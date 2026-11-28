@@ -1,0 +1,74 @@
+{
+  "vectorId": "example.conditional-field",
+  "description": "The capability document at spec/corpus/example/conditional-field.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_include_notes": true,
+      "f_notes": "blocked"
+    },
+    "access": [
+      {
+        "fieldId": "f_include_notes",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_notes",
+        "access": "read_write"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "example_conditional_field",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "5cdb6af610c049b38b79d1ad61bc311f0414c41d84d0c78837a661f348e3c725",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_include_notes",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_notes",
+        "access": "read_write"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_notes_visible",
+        "ruleHash": "694effae9e11652a46566113e6c54f57ed8300e670cc2b86296b0542ed596841",
+        "kind": "visible",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_include_notes"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_notes_open",
+        "ruleHash": "0e0c60083af6f8f5734ce997c28017fa30171fe1d59055142896c8aad6b177f8",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.notes_open",
+        "fields": [
+          {
+            "fieldId": "f_notes"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "1bcc7a09acfbe42cab302b463003f6ee20cd8e78c9bf372ff147314915a94e38"
+  }
+}

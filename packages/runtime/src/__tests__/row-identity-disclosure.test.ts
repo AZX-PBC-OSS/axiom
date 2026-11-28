@@ -1,0 +1,940 @@
+import { describe, expect, it } from 'vitest';
+import {
+  canonicalizeRestricted,
+  createEngine,
+  describeFormState,
+  SessionRefusedError,
+} from '@azx-pbc/axiom-runtime';
+import type {
+  CompiledField,
+  CompiledRule,
+  CompiledSchema,
+  EvaluationInput,
+} from '@azx-pbc/axiom-runtime';
+
+/**
+ * Row identity is a record value, `[ACCESS-7.1.6]`.
+ *
+ * A natural row key is the item's key member and a value-mode row key is the item itself, so
+ * an access answer that withholds either declaration supplies no identity: the array is not
+ * addressable at all rather than spelling a withheld value as `addressableRows`/`rowKey`. These
+ * cases pin every surface the identity reaches — the stateless derivation, the engine's form
+ * state and one binding — so a future pass cannot restore the identity from the raw submission
+ * without failing here.
+ */
+
+const MASKED_KEY = 'MARKER-masked-row-key-4f2a';
+const REDACTED_KEY = 'MARKER-redacted-row-key-8c1d';
+const MASKED_ITEM = 'MARKER-masked-item-91b7';
+
+/** A record array whose natural key is its own `f_key` member. */
+const NATURAL_FIELDS: readonly CompiledField[] = [
+  {
+    fieldId: 'f_rows',
+    primitive: 'array',
+    rowKey: { mode: 'natural', fieldId: 'f_key' },
+    fields: [
+      { fieldId: 'f_key', primitive: 'string', control: 'text' },
+      { fieldId: 'f_cell', primitive: 'string', control: 'text' },
+    ],
+  },
+];
+
+/** A freeform scalar array whose rows are addressed by their own value. */
+const VALUE_FIELDS: readonly CompiledField[] = [
+  { fieldId: 'f_tags', primitive: 'array', items: { primitive: 'string' }, control: 'text' },
+];
+
+function schema(
+  fields: readonly CompiledField[],
+  rules: readonly CompiledRule[] = [],
+): CompiledSchema {
+  return { schemaId: 'row_identity', schemaVersion: 1, exprVersion: 1, fields, rules };
+}
+
+/** The overlay that answers one field masked, everything else readable. */
+function mask(fieldId: string): NonNullable<EvaluationInput['overlay']> {
+  return {
+    accessVersion: 1,
+    defaultAccess: 'read_write',
+    rules: [{ kind: 'exact', match: fieldId, access: 'masked' }],
+  };
+}
+
+function naturalInput(key: string, overlay: EvaluationInput['overlay']): EvaluationInput {
+  return {
+    values: {
+      f_rows: [
+        { f_key: key, f_cell: 'one' },
+        { f_key: 'second-key', f_cell: 'two' },
+      ],
+    },
+    ...(overlay === undefined ? {} : { overlay }),
+  };
+}
+
+/** Every row key the form state states, on the container and on each member. */
+function spellingRows(state: ReturnType<typeof describeFormState>): readonly unknown[] {
+  const keys: unknown[] = [];
+  for (const field of state.fields) {
+    if (field.addressableRows !== undefined) keys.push(...field.addressableRows);
+    for (const row of field.rows ?? []) keys.push(row.rowKey);
+  }
+  return keys;
+}
+
+describe('a withheld natural row key supplies no identity', () => {
+  it('states no addressable row for a masked key member', () => {
+    const state = describeFormState(
+      schema(NATURAL_FIELDS),
+      naturalInput(MASKED_KEY, mask('f_key')),
+      {},
+    );
+    expect(canonicalizeRestricted(state)).not.toContain(MASKED_KEY);
+    const container = state.fields.find((field) => field.fieldId === 'f_rows');
+    expect(container?.rowAddressing).toBe('unsupported');
+    expect(container?.addressableRows).toEqual([]);
+    expect(container?.rows).toEqual([]);
+    // The member's own row entries are the other spelling of the same identity.
+    const member = state.fields.find((field) => field.fieldId === 'f_key');
+    expect(member?.rows).toEqual([]);
+    expect(spellingRows(state)).not.toContain(MASKED_KEY);
+  });
+
+  it('states no addressable row for a redacted key member', () => {
+    const state = describeFormState(
+      schema(NATURAL_FIELDS),
+      { values: naturalInput(REDACTED_KEY, undefined).values, redacted: [{ fieldId: 'f_key' }] },
+      {},
+    );
+    expect(canonicalizeRestricted(state)).not.toContain(REDACTED_KEY);
+    expect(state.fields.find((field) => field.fieldId === 'f_rows')?.addressableRows).toEqual([]);
+    expect(spellingRows(state)).not.toContain(REDACTED_KEY);
+  });
+
+  it('states no addressable row when an ancestor record is masked', () => {
+    const fields: readonly CompiledField[] = [
+      { fieldId: 'f_record', primitive: 'record', fields: NATURAL_FIELDS },
+    ];
+    const state = describeFormState(
+      schema(fields),
+      {
+        values: { f_record: naturalInput(MASKED_KEY, undefined).values },
+        overlay: mask('f_record'),
+      },
+      {},
+    );
+    expect(canonicalizeRestricted(state)).not.toContain(MASKED_KEY);
+    expect(state.fields.find((field) => field.fieldId === 'f_rows')?.addressableRows).toEqual([]);
+    expect(spellingRows(state)).not.toContain(MASKED_KEY);
+  });
+
+  it('keeps addressing when only a sibling member is withheld', () => {
+    // A withheld cell is not an identity: the key member is readable, so a control can still
+    // address the rows and read their keys without learning the cell.
+    const input: EvaluationInput = {
+      values: {
+        f_rows: [
+          { f_key: 'visible-key', f_cell: MASKED_ITEM },
+          { f_key: 'second-key', f_cell: 'two' },
+        ],
+      },
+      overlay: mask('f_cell'),
+    };
+    const state = describeFormState(schema(NATURAL_FIELDS), input, {});
+    const container = state.fields.find((field) => field.fieldId === 'f_rows');
+    expect(container?.addressableRows).toEqual(['visible-key', 'second-key']);
+    expect(canonicalizeRestricted(state)).not.toContain(MASKED_ITEM);
+  });
+});
+
+/** The overlay that answers one whole container with `access`, everything else readable. */
+function restrictContainer(access: 'masked' | 'hidden' | 'write_only'): EvaluationInput['overlay'] {
+  return {
+    accessVersion: 1,
+    defaultAccess: 'read_write',
+    rules: [{ kind: 'exact', match: 'f_rows', access }],
+  };
+}
+
+const CONTAINER_KEY = 'MARKER-container-row-key-3d9e';
+const SECOND_KEY = 'MARKER-container-row-key-2nd-77a1';
+const CONTAINER_CELL = 'MARKER-container-cell-6b2f';
+
+/** Two rows whose key member is field-readable while the container itself is not. */
+function containerInput(overlay: EvaluationInput['overlay']): EvaluationInput {
+  return {
+    values: {
+      f_rows: [
+        { f_key: CONTAINER_KEY, f_cell: CONTAINER_CELL },
+        { f_key: SECOND_KEY, f_cell: 'second-cell' },
+      ],
+    },
+    ...(overlay === undefined ? {} : { overlay }),
+  };
+}
+
+describe('a withheld container supplies no row identity', () => {
+  it.each(['masked', 'hidden', 'write_only'] as const)(
+    'states no addressable row for a %s container whose key member is readable',
+    (access) => {
+      const input = containerInput(restrictContainer(access));
+      const state = describeFormState(schema(NATURAL_FIELDS), input, {});
+      // A container the access answer withholds is not delivered, its length is not stated and
+      // neither is any derived property, `[ACCESS-1.3.4]`, `[ACCESS-7.1.6]`.
+      expect(canonicalizeRestricted(state)).not.toContain(CONTAINER_KEY);
+      expect(canonicalizeRestricted(state)).not.toContain(CONTAINER_CELL);
+      const container = state.fields.find((field) => field.fieldId === 'f_rows');
+      expect(container?.rowAddressing).toBe('unsupported');
+      expect(container?.addressableRows).toEqual([]);
+      expect(container?.rows).toEqual([]);
+      // The key member and a readable sibling are field-readable, but neither has a row to state.
+      expect(state.fields.find((field) => field.fieldId === 'f_key')?.rows).toEqual([]);
+      expect(state.fields.find((field) => field.fieldId === 'f_cell')?.rows).toEqual([]);
+      expect(spellingRows(state)).toEqual([]);
+
+      const engine = createEngine(schema(NATURAL_FIELDS), { input, ports: {} });
+      const bound = engine.getField('f_rows');
+      expect(bound.rowAddressing).toBe('unsupported');
+      expect(bound.addressableRows).toEqual([]);
+      expect(bound.rows).toEqual([]);
+      expect(engine.getField('f_key').rows).toEqual([]);
+      expect(engine.getField('f_cell').rows).toEqual([]);
+      // A key the client guessed names no row, so a per-row read cannot resolve one value.
+      expect(() => engine.getField('f_rows', CONTAINER_KEY)).toThrow(/no row/);
+      for (const bytes of [
+        canonicalizeRestricted(engine.getFormState()),
+        canonicalizeRestricted(engine.lastPass()),
+        canonicalizeRestricted(engine.explainField('f_rows')),
+        canonicalizeRestricted(engine.exportSubmission()),
+      ]) {
+        expect(bytes).not.toContain(CONTAINER_KEY);
+        expect(bytes).not.toContain(CONTAINER_CELL);
+      }
+    },
+  );
+
+  it('refuses user writes that would resolve a withheld row through private identity', () => {
+    const engine = createEngine(schema(NATURAL_FIELDS), {
+      input: containerInput(restrictContainer('write_only')),
+      ports: {},
+    });
+    const before = engine.values();
+
+    expect(engine.move('f_rows', 0, 1, 'user')).toMatchObject({
+      outcome: 'refused',
+      code: 'ROW_INDEX_OUT_OF_RANGE',
+      fieldId: 'f_rows',
+      index: 0,
+    });
+    expect(engine.moveRow('f_rows', CONTAINER_KEY, 1, 'user')).toMatchObject({
+      outcome: 'refused',
+      code: 'ROW_KEY_NOT_FOUND',
+      fieldId: 'f_rows',
+      rowKey: CONTAINER_KEY,
+    });
+    expect(engine.remove('f_rows', CONTAINER_KEY, 'user')).toMatchObject({
+      outcome: 'refused',
+      code: 'ROW_KEY_NOT_FOUND',
+      fieldId: 'f_rows',
+      rowKey: CONTAINER_KEY,
+    });
+    expect(engine.values()).toEqual(before);
+  });
+
+  it.each(['masked', 'hidden'] as const)(
+    'keeps the access refusal for a positional move on a %s container',
+    (access) => {
+      const engine = createEngine(schema(NATURAL_FIELDS), {
+        input: containerInput(restrictContainer(access)),
+        ports: {},
+      });
+      const before = engine.values();
+
+      expect(engine.move('f_rows', 0, 1, 'user')).toMatchObject({
+        outcome: 'refused',
+        code: 'ACCESS_DENIED',
+        fieldId: 'f_rows',
+      });
+      expect(engine.values()).toEqual(before);
+    },
+  );
+
+  it('keeps private identity available to system-origin host writes', () => {
+    const engine = createEngine(schema(NATURAL_FIELDS), {
+      input: containerInput(restrictContainer('write_only')),
+      ports: {},
+    });
+
+    expect(engine.move('f_rows', 0, 1, 'system').outcome).toBe('committed');
+    expect(engine.values()['f_rows']).toEqual([
+      { f_key: SECOND_KEY, f_cell: 'second-cell' },
+      { f_key: CONTAINER_KEY, f_cell: CONTAINER_CELL },
+    ]);
+  });
+
+  it('addresses a write_only container this session wrote, so the unlock still delivers', () => {
+    const engine = createEngine(schema(NATURAL_FIELDS), {
+      input: containerInput(restrictContainer('write_only')),
+      ports: {},
+    });
+    // The stored rows name nothing; the value the session writes is one it may read `[ACCESS-1.3.2]`.
+    expect(engine.getField('f_rows').addressableRows).toEqual([]);
+    expect(
+      engine.setValue(
+        { fieldId: 'f_rows' },
+        [
+          { f_key: 'written-key', f_cell: 'written-cell' },
+          { f_key: 'written-key-2', f_cell: 'written-cell-2' },
+        ],
+        'user',
+      ).outcome,
+    ).toBe('committed');
+    expect(engine.getField('f_rows').addressableRows).toEqual(['written-key', 'written-key-2']);
+    expect(engine.getField('f_rows').rows?.map((row) => row.rowKey)).toEqual([
+      'written-key',
+      'written-key-2',
+    ]);
+  });
+
+  it('sets no row identity when a field-wide mask also carries a row rule', () => {
+    // The row rule narrows one row's answer; the container's own answer is still `masked`, so no
+    // row is named. Reading the presence of a row rule as delivery would leak the container.
+    const state = describeFormState(
+      schema(NATURAL_FIELDS),
+      {
+        values: containerInput(undefined).values,
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [
+            { kind: 'exact', match: 'f_rows', access: 'masked' },
+            { kind: 'exact', match: `f_rows@string:${CONTAINER_KEY}`, access: 'read_write' },
+          ],
+        },
+      },
+      {},
+    );
+    expect(state.fields.find((field) => field.fieldId === 'f_rows')?.rowAddressing).toBe(
+      'unsupported',
+    );
+    expect(spellingRows(state)).toEqual([]);
+    expect(canonicalizeRestricted(state)).not.toContain(CONTAINER_KEY);
+  });
+
+  it('states no addressable row when a template withholds every row', () => {
+    // A template is a per-row level: with no readable row, the container names no row, exactly
+    // as the equivalent flat projection of per-row entries does.
+    const state = describeFormState(
+      schema(NATURAL_FIELDS),
+      {
+        values: containerInput(undefined).values,
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [{ kind: 'template', match: 'f_rows@*', access: 'masked' }],
+        },
+      },
+      {},
+    );
+    expect(state.fields.find((field) => field.fieldId === 'f_rows')?.rowAddressing).toBe(
+      'unsupported',
+    );
+    expect(spellingRows(state)).toEqual([]);
+    expect(canonicalizeRestricted(state)).not.toContain(CONTAINER_KEY);
+  });
+
+  it('states every row of a container whose own answer delivers but one row does not', () => {
+    // The deliberate other side: the container itself is delivered and one row is restricted, so
+    // the rows are stated and each value says it is withheld — the container is not undelivered.
+    const state = describeFormState(
+      schema(NATURAL_FIELDS),
+      {
+        values: containerInput(undefined).values,
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [
+            { kind: 'exact', match: 'f_rows', access: 'read_write' },
+            { kind: 'exact', match: `f_rows@string:${CONTAINER_KEY}`, access: 'hidden' },
+          ],
+        },
+      },
+      {},
+    );
+    const container = state.fields.find((field) => field.fieldId === 'f_rows');
+    expect(container?.rows?.map((row) => [row.rowKey, row.value.kind])).toEqual([
+      [CONTAINER_KEY, 'withheld'],
+      [SECOND_KEY, 'withheld'],
+    ]);
+    expect(canonicalizeRestricted(state)).not.toContain(CONTAINER_CELL);
+  });
+
+  it('states no addressable row for a redacted container', () => {
+    const state = describeFormState(
+      schema(NATURAL_FIELDS),
+      { values: containerInput(undefined).values, redacted: [{ fieldId: 'f_rows' }] },
+      {},
+    );
+    expect(state.fields.find((field) => field.fieldId === 'f_rows')?.rowAddressing).toBe(
+      'unsupported',
+    );
+    expect(state.fields.find((field) => field.fieldId === 'f_key')?.rows).toEqual([]);
+    expect(spellingRows(state)).toEqual([]);
+    expect(canonicalizeRestricted(state)).not.toContain(CONTAINER_KEY);
+  });
+
+  it('states no addressable row for a withheld assigned container, manifest included', () => {
+    // An assigned container names its rows by the host's manifest, so a withheld container must
+    // not spell those ids either: the identity is not the record's to disclose.
+    const fields: readonly CompiledField[] = [
+      {
+        fieldId: 'f_rank',
+        primitive: 'array',
+        rowKey: { mode: 'assigned' },
+        fields: [{ fieldId: 'f_rank_item', primitive: 'string', control: 'text' }],
+      },
+    ];
+    const state = describeFormState(
+      schema(fields),
+      {
+        values: { f_rank: [{ f_rank_item: 'a' }, { f_rank_item: 'b' }] },
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [{ kind: 'exact', match: 'f_rank', access: 'masked' }],
+        },
+      },
+      {},
+      { identity: new Map([['f_rank', ['MARKER-assigned-id-a1', 'MARKER-assigned-id-b2']]]) },
+    );
+    expect(state.fields.find((field) => field.fieldId === 'f_rank')?.rowAddressing).toBe(
+      'unsupported',
+    );
+    expect(state.fields.find((field) => field.fieldId === 'f_rank_item')?.rows).toEqual([]);
+    expect(canonicalizeRestricted(state)).not.toContain('MARKER-assigned-id');
+  });
+
+  it('states no addressable row beneath a withheld record two levels up', () => {
+    const fields: readonly CompiledField[] = [
+      {
+        fieldId: 'f_rec',
+        primitive: 'record',
+        fields: [
+          {
+            fieldId: 'f_box',
+            primitive: 'record',
+            fields: NATURAL_FIELDS,
+          },
+        ],
+      },
+    ];
+    const state = describeFormState(
+      schema(fields),
+      {
+        values: { f_rec: { f_box: containerInput(undefined).values } },
+        overlay: mask('f_box'),
+      },
+      {},
+    );
+    expect(state.fields.find((field) => field.fieldId === 'f_rows')?.rowAddressing).toBe(
+      'unsupported',
+    );
+    expect(spellingRows(state)).toEqual([]);
+    expect(canonicalizeRestricted(state)).not.toContain(CONTAINER_KEY);
+  });
+
+  it('states no row identity for a record member beneath a withheld ancestor', () => {
+    const fields: readonly CompiledField[] = [
+      {
+        fieldId: 'f_record',
+        primitive: 'record',
+        fields: [
+          {
+            fieldId: 'f_rows',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_key' },
+            fields: [
+              { fieldId: 'f_key', primitive: 'string', control: 'text' },
+              {
+                fieldId: 'f_box',
+                primitive: 'record',
+                fields: [{ fieldId: 'f_inner', primitive: 'string', control: 'text' }],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    const state = describeFormState(
+      schema(fields),
+      {
+        values: {
+          f_record: {
+            f_rows: [{ f_key: CONTAINER_KEY, f_box: { f_inner: CONTAINER_CELL } }],
+          },
+        },
+        overlay: mask('f_record'),
+      },
+      {},
+    );
+
+    expect(state.fields.find((field) => field.fieldId === 'f_rows')?.rows).toEqual([]);
+    expect(state.fields.find((field) => field.fieldId === 'f_inner')?.rows).toEqual([]);
+    expect(spellingRows(state)).toEqual([]);
+    expect(canonicalizeRestricted(state)).not.toContain(CONTAINER_KEY);
+    expect(canonicalizeRestricted(state)).not.toContain(CONTAINER_CELL);
+  });
+
+  it('states no row key in the report, diagnostics or patches of a withheld container', () => {
+    // A row-scoped rule over the container would key a result per row if the rows were named:
+    // the refusal must be row-less everywhere the engine states it.
+    const compiled = schema(NATURAL_FIELDS, [
+      {
+        ruleId: 'r_cell',
+        kind: 'validate',
+        scope: 'item',
+        fieldId: 'f_rows',
+        targetFieldId: 'f_cell',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.cell',
+        expr: {
+          kind: 'call',
+          op: 'present',
+          args: [{ kind: 'path', path: '$it.f_cell' }],
+        },
+      },
+    ]);
+    const input = containerInput(restrictContainer('masked'));
+    const state = describeFormState(compiled, input, {});
+    expect(spellingRows(state)).toEqual([]);
+    // The rule did report — once, against the container — so "no row key" is an answer about
+    // the result rather than an empty list of results.
+    expect(state.report.rules).toHaveLength(1);
+    expect(state.report.rules.every((result) => result.rowKey === undefined)).toBe(true);
+    expect(canonicalizeRestricted(state)).not.toContain(CONTAINER_KEY);
+
+    const engine = createEngine(compiled, { input, ports: {} });
+    for (const bytes of [
+      canonicalizeRestricted(engine.getFormState()),
+      canonicalizeRestricted(engine.report()),
+      canonicalizeRestricted(engine.lastPass()),
+      canonicalizeRestricted(engine.explainField('f_rows')),
+      canonicalizeRestricted(engine.explainField('f_cell')),
+    ]) {
+      expect(bytes).not.toContain(CONTAINER_KEY);
+    }
+  });
+
+  it('does not evaluate item rules through a masked ancestor', () => {
+    const fields: readonly CompiledField[] = [
+      { fieldId: 'f_record', primitive: 'record', fields: NATURAL_FIELDS },
+    ];
+    const compiled = schema(fields, [
+      {
+        ruleId: 'r_cell',
+        kind: 'validate',
+        scope: 'item',
+        fieldId: 'f_rows',
+        targetFieldId: 'f_cell',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.cell',
+        expr: {
+          kind: 'compare',
+          op: '==',
+          args: [
+            { kind: 'path', path: '$it.f_cell' },
+            { kind: 'literal', domain: 'string', value: 'open' },
+          ],
+        },
+      },
+    ]);
+    const state = describeFormState(
+      compiled,
+      {
+        values: { f_record: naturalInput(MASKED_KEY, undefined).values },
+        overlay: mask('f_record'),
+      },
+      {},
+    );
+    expect(state.report.rules).toEqual([
+      expect.objectContaining({ ruleId: 'r_cell', status: 'UNKNOWN' }),
+    ]);
+    expect(state.report.rules.every((rule) => rule.rowKey === undefined)).toBe(true);
+    expect(canonicalizeRestricted(state)).not.toContain(MASKED_KEY);
+    expect(state.verdict).toBe('SUBMIT');
+  });
+
+  it('states no nested array cell whose own member is masked', () => {
+    const inner: CompiledField = {
+      fieldId: 'f_inner',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_ikey' },
+      fields: [
+        { fieldId: 'f_ikey', primitive: 'string', control: 'text' },
+        { fieldId: 'f_secret', primitive: 'string', control: 'text' },
+      ],
+    };
+    const outer: CompiledField = {
+      fieldId: 'f_outer',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_key' },
+      fields: [{ fieldId: 'f_key', primitive: 'string', control: 'text' }, inner],
+    };
+    const state = describeFormState(
+      schema([outer]),
+      {
+        values: {
+          f_outer: [
+            {
+              f_key: 'outer',
+              f_inner: [{ f_ikey: 'inner', f_secret: MASKED_ITEM }],
+            },
+          ],
+        },
+        overlay: mask('f_secret'),
+      },
+      {},
+    );
+    expect(canonicalizeRestricted(state)).not.toContain(MASKED_ITEM);
+    expect(state.fields.find((field) => field.fieldId === 'f_inner')?.rows?.[0]?.value.kind).toBe(
+      'withheld',
+    );
+  });
+
+  it('states no enclosing row cell for an inner array whose container withholds its rows', () => {
+    // `[IDENT-3.1.4]`: a nested array states the enclosing row's own cell and nothing else. When
+    // that row is withheld, the cell is withheld too, so neither array spells a key.
+    const inner: CompiledField = {
+      fieldId: 'f_inner',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_ikey' },
+      fields: [
+        { fieldId: 'f_ikey', primitive: 'string', control: 'text' },
+        { fieldId: 'f_iamount', primitive: 'integer', control: 'integer' },
+      ],
+    };
+    const outer: CompiledField = {
+      fieldId: 'f_outer',
+      primitive: 'array',
+      rowKey: { mode: 'natural', fieldId: 'f_key' },
+      fields: [{ fieldId: 'f_key', primitive: 'string', control: 'text' }, inner],
+    };
+    const state = describeFormState(
+      schema([outer]),
+      {
+        values: {
+          f_outer: [
+            { f_key: CONTAINER_KEY, f_inner: [{ f_ikey: 'MARKER-inner-key-1c4b', f_iamount: 1 }] },
+          ],
+        },
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [{ kind: 'exact', match: 'f_outer', access: 'masked' }],
+        },
+      },
+      {},
+    );
+    expect(spellingRows(state)).toEqual([]);
+    for (const field of state.fields) expect(field.rows ?? []).toEqual([]);
+    expect(canonicalizeRestricted(state)).not.toContain(CONTAINER_KEY);
+    expect(canonicalizeRestricted(state)).not.toContain('MARKER-inner-key-1c4b');
+  });
+});
+
+describe('a withheld scalar item supplies no identity', () => {
+  it('does not evaluate a row-exact masked scalar element', () => {
+    const compiled = schema(VALUE_FIELDS, [
+      {
+        ruleId: 'r_item',
+        kind: 'validate',
+        scope: 'item',
+        fieldId: 'f_tags',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'validate.item',
+        expr: {
+          kind: 'compare',
+          op: '==',
+          args: [
+            { kind: 'path', path: '$it' },
+            { kind: 'literal', domain: 'string', value: 'a' },
+          ],
+        },
+      },
+    ]);
+    const state = describeFormState(compiled, {
+      values: { f_tags: ['a', 'b'] },
+      access: [
+        { fieldId: 'f_tags', access: 'read_write' },
+        { fieldId: 'f_tags', rowKey: 'a', access: 'masked' },
+      ],
+    });
+    expect(state.report.rules.map((rule) => [rule.rowKey, rule.status])).toEqual([
+      ['a', 'UNKNOWN'],
+      ['b', 'FAIL'],
+    ]);
+    expect(state.blockers).toEqual([
+      {
+        kind: 'rule',
+        ruleId: 'r_item',
+        fieldId: 'f_tags',
+        rowKey: 'b',
+        messageKey: 'validate.item',
+      },
+    ]);
+    expect(state.hasDeferredChecks).toBe(false);
+    expect(state.verdict).toBe('BLOCKED');
+  });
+
+  it('states every value-identified row when one row is restricted', () => {
+    // One row's restriction withholds that row's value; the container still names its rows,
+    // exactly as a natural array does (`[ACCESS-1.3.1]`).
+    const state = describeFormState(
+      schema(VALUE_FIELDS),
+      {
+        values: { f_tags: ['a', 'b'] },
+        overlay: {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [
+            { kind: 'exact', match: 'f_tags', access: 'read_write' },
+            { kind: 'exact', match: 'f_tags@string:a', access: 'masked' },
+          ],
+        },
+      },
+      {},
+    );
+    const container = state.fields.find((field) => field.fieldId === 'f_tags');
+    expect(container?.rowAddressing).toBe('value');
+    expect(container?.addressableRows).toEqual(['a', 'b']);
+    expect(container?.rows?.map((row) => [row.rowKey, row.value.kind])).toEqual([
+      ['a', 'withheld'],
+      ['b', 'withheld'],
+    ]);
+  });
+
+  it('states no addressable row for a masked value-mode array', () => {
+    const input: EvaluationInput = {
+      values: { f_tags: [MASKED_ITEM, 'harmless'] },
+      overlay: mask('f_tags'),
+    };
+    const state = describeFormState(schema(VALUE_FIELDS), input, {});
+    expect(canonicalizeRestricted(state)).not.toContain(MASKED_ITEM);
+    const field = state.fields.find((entry) => entry.fieldId === 'f_tags');
+    expect(field?.rowAddressing).toBe('unsupported');
+    expect(field?.addressableRows).toEqual([]);
+    expect(field?.rows).toEqual([]);
+  });
+});
+
+describe('an unaddressable withheld identity is not spelled by a session refusal', () => {
+  const duplicateInput = (): EvaluationInput => ({
+    values: {
+      f_rows: [
+        { f_key: MASKED_KEY, f_cell: 'one' },
+        { f_key: MASKED_KEY, f_cell: 'two' },
+      ],
+    },
+    overlay: mask('f_key'),
+  });
+
+  it.each(['masked', 'redacted'] as const)(
+    'does not spell a duplicate %s key when the session opens',
+    (restriction) => {
+      const input = duplicateInput();
+      const restricted: EvaluationInput =
+        restriction === 'masked'
+          ? input
+          : { values: input.values, redacted: [{ fieldId: 'f_key' }] };
+      // A natural-key duplicate is data the record carries, so the session opens; the identity
+      // stays unaddressable and no surface may spell the withheld key (`IDENT-2.1.9`).
+      const engine = createEngine(schema(NATURAL_FIELDS), { input: restricted, ports: {} });
+      expect(JSON.stringify(engine.report())).not.toContain(MASKED_KEY);
+      expect(JSON.stringify(engine.getFormState())).not.toContain(MASKED_KEY);
+      expect(
+        engine.getFormState().fields.find((field) => field.fieldId === 'f_rows')?.rowAddressing,
+      ).toBe('unsupported');
+    },
+  );
+
+  it('does not spell a duplicate key when an ancestor record is redacted', () => {
+    const fields: readonly CompiledField[] = [
+      { fieldId: 'f_record', primitive: 'record', fields: NATURAL_FIELDS },
+    ];
+    const input: EvaluationInput = {
+      values: { f_record: duplicateInput().values },
+      redacted: [{ fieldId: 'f_record' }],
+    };
+    const engine = createEngine(schema(fields), { input, ports: {} });
+    expect(JSON.stringify(engine.report())).not.toContain(MASKED_KEY);
+    expect(JSON.stringify(engine.getFormState())).not.toContain(MASKED_KEY);
+    expect(
+      engine.getFormState().fields.find((field) => field.fieldId === 'f_rows')?.rowAddressing,
+    ).toBe('unsupported');
+  });
+
+  it('does not spell a duplicate key when an ancestor record is masked', () => {
+    const fields: readonly CompiledField[] = [
+      { fieldId: 'f_record', primitive: 'record', fields: NATURAL_FIELDS },
+    ];
+    const input: EvaluationInput = {
+      values: { f_record: duplicateInput().values },
+      overlay: mask('f_record'),
+    };
+    const engine = createEngine(schema(fields), { input, ports: {} });
+    expect(JSON.stringify(engine.report())).not.toContain(MASKED_KEY);
+    expect(JSON.stringify(engine.getFormState())).not.toContain(MASKED_KEY);
+    expect(
+      engine.getFormState().fields.find((field) => field.fieldId === 'f_rows')?.rowAddressing,
+    ).toBe('unsupported');
+  });
+
+  it('does not spell a duplicate masked scalar item when the session opens', () => {
+    const input: EvaluationInput = {
+      values: { f_tags: [MASKED_ITEM, MASKED_ITEM] },
+      overlay: mask('f_tags'),
+    };
+    try {
+      createEngine(schema(VALUE_FIELDS), { input, ports: {} });
+      throw new Error('the duplicate session opened');
+    } catch (error) {
+      expect(error).toBeInstanceOf(SessionRefusedError);
+      if (!(error instanceof SessionRefusedError)) throw error;
+      expect(error.message).not.toContain(MASKED_ITEM);
+      expect(JSON.stringify(error.refusal)).not.toContain(MASKED_ITEM);
+      expect(error.refusal).toMatchObject({
+        code: 'IDENTITY_UNSUPPORTED',
+        fieldId: 'f_tags',
+      });
+    }
+  });
+
+  it('does not spell a duplicate scalar item when an ancestor record is masked', () => {
+    const fields: readonly CompiledField[] = [
+      { fieldId: 'f_record', primitive: 'record', fields: VALUE_FIELDS },
+    ];
+    try {
+      createEngine(schema(fields), {
+        input: {
+          values: { f_record: { f_tags: [MASKED_ITEM, MASKED_ITEM] } },
+          overlay: mask('f_record'),
+        },
+        ports: {},
+      });
+      throw new Error('the duplicate session opened');
+    } catch (error) {
+      expect(error).toBeInstanceOf(SessionRefusedError);
+      if (!(error instanceof SessionRefusedError)) throw error;
+      expect(error.message).not.toContain(MASKED_ITEM);
+      expect(JSON.stringify(error.refusal)).not.toContain(MASKED_ITEM);
+      expect(error.refusal).toMatchObject({
+        code: 'IDENTITY_UNSUPPORTED',
+        fieldId: 'f_tags',
+      });
+    }
+  });
+
+  it('does not spell a duplicate key appended beneath a masked ancestor', () => {
+    const fields: readonly CompiledField[] = [
+      { fieldId: 'f_record', primitive: 'record', fields: NATURAL_FIELDS },
+    ];
+    const engine = createEngine(schema(fields), {
+      input: {
+        values: { f_record: { f_rows: [{ f_key: MASKED_KEY, f_cell: 'one' }] } },
+        overlay: mask('f_record'),
+      },
+      ports: {},
+    });
+    const outcome = engine.append('f_rows', { f_key: MASKED_KEY, f_cell: 'duplicate' }, 'system');
+    expect(JSON.stringify(outcome)).not.toContain(MASKED_KEY);
+    expect(outcome).toMatchObject({
+      outcome: 'refused',
+      code: 'IDENTITY_UNSUPPORTED',
+      fieldId: 'f_rows',
+    });
+  });
+
+  it('does not spell a duplicate masked key when a payload hydrates', () => {
+    const engine = createEngine(schema(NATURAL_FIELDS), {
+      input: naturalInput('visible-key', mask('f_key')),
+      ports: {},
+    });
+    // The hydrated record commits — a natural-key duplicate is data — but every surface it
+    // reaches stays silent about the key the overlay withholds.
+    const outcome = engine.hydrate(duplicateInput().values);
+    expect(JSON.stringify(outcome)).not.toContain(MASKED_KEY);
+    expect(outcome.outcome).toBe('committed');
+    expect(JSON.stringify(engine.report())).not.toContain(MASKED_KEY);
+    expect(JSON.stringify(engine.getFormState())).not.toContain(MASKED_KEY);
+    expect(
+      engine.getFormState().fields.find((field) => field.fieldId === 'f_rows')?.rowAddressing,
+    ).toBe('unsupported');
+  });
+
+  it('does not spell a duplicate masked key when an append is refused', () => {
+    const engine = createEngine(schema(NATURAL_FIELDS), {
+      input: naturalInput(MASKED_KEY, mask('f_key')),
+      ports: {},
+    });
+    // A `user` append carrying a masked member is stopped at the access guard before duplicate
+    // identity checking, avoiding both a write bypass and a duplicate-key oracle.
+    const userOutcome = engine.append('f_rows', { f_key: MASKED_KEY, f_cell: 'duplicate' }, 'user');
+    expect(JSON.stringify(userOutcome)).not.toContain(MASKED_KEY);
+    expect(userOutcome).toMatchObject({
+      outcome: 'refused',
+      code: 'ACCESS_DENIED',
+      fieldId: 'f_rows',
+    });
+    // A `system` append reaches identity checking and must still refuse without spelling the key.
+    const systemOutcome = engine.append(
+      'f_rows',
+      { f_key: MASKED_KEY, f_cell: 'duplicate' },
+      'system',
+    );
+    expect(JSON.stringify(systemOutcome)).not.toContain(MASKED_KEY);
+    expect(systemOutcome).toMatchObject({
+      outcome: 'refused',
+      code: 'IDENTITY_UNSUPPORTED',
+      fieldId: 'f_rows',
+    });
+  });
+});
+
+describe('the engine states the same answer', () => {
+  it('withholds a masked natural key from the form state and one binding', () => {
+    const engine = createEngine(schema(NATURAL_FIELDS), {
+      input: naturalInput(MASKED_KEY, mask('f_key')),
+      ports: {},
+    });
+    const form = engine.getFormState();
+    expect(canonicalizeRestricted(form)).not.toContain(MASKED_KEY);
+    expect(engine.getField('f_rows').addressableRows).toEqual([]);
+    expect(engine.getField('f_rows').rows).toEqual([]);
+    expect(engine.getField('f_key').rows).toEqual([]);
+  });
+
+  it('drops the identity a later overlay withholds, rather than reusing the entry', () => {
+    const engine = createEngine(schema(NATURAL_FIELDS), {
+      input: naturalInput('visible-key', {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [],
+      }),
+      ports: {},
+    });
+    expect(engine.getField('f_rows').addressableRows).toEqual(['visible-key', 'second-key']);
+    const downgraded = engine.setAccess({
+      accessVersion: 2,
+      defaultAccess: 'read_write',
+      rules: [{ kind: 'exact', match: 'f_key', access: 'masked' }],
+    });
+    expect(downgraded.outcome).toBe('committed');
+    expect(engine.getField('f_rows').addressableRows).toEqual([]);
+    expect(engine.getField('f_rows').rows).toEqual([]);
+    expect(canonicalizeRestricted(engine.getFormState())).not.toContain('visible-key');
+  });
+});

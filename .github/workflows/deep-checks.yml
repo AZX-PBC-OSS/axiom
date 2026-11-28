@@ -1,0 +1,65 @@
+name: deep checks
+
+# Mutation testing and long fuzzing run on a weekly schedule because they are too slow for
+# per-commit CI. Mutation testing enforces the measured `thresholds.break` in `stryker.config.mjs`
+# over the bounded runtime expression scope, and long fuzzing runs the same properties as `ci.yml`
+# at deep budgets.
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: 26.13.1
+
+jobs:
+  mutation:
+    name: mutation (Stryker + Vitest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: mutation score
+        # `stryker.config.mjs` enforces the measured `thresholds.break` (95.9 against the 95.97
+        # measured baseline over 149 mutants, so a single new survivor fails the job) after
+        # `premutation` verifies both sentinel mutants are killed.
+        run: pnpm mutation
+
+  fuzz:
+    name: fuzz (fast-check, long budget)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: fuzz (100,000 expression/JSON cases, 10,000 systematic properties)
+        # `pnpm fuzz` runs the expression and restricted-JSON fuzzers at their long budget and
+        # the systematic layer at ten thousand runs. The systematic suites print `FC_SEED`, so
+        # a nightly failure is replayable in a checkout.
+        run: pnpm fuzz

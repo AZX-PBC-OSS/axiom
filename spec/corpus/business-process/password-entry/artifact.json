@@ -1,0 +1,144 @@
+{
+  "schemaId": "s_password_entry",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_secret",
+      "primitive": "string",
+      "control": "password",
+      "labelKey": "field.secret",
+      "descriptionKey": "field.secret.help"
+    },
+    {
+      "fieldId": "f_label",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.label"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "rules": [
+    {
+      "ruleId": "r_secret_length",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">=",
+        "args": [
+          {
+            "kind": "call",
+            "op": "len",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_secret"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 8
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_secret",
+      "messageKey": "validate.secret_length"
+    },
+    {
+      "ruleId": "r_f_secret_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_secret",
+      "messageKey": "validate.secret_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Password entry",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Password entry"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.secret": {
+      "en": {
+        "source": "Passphrase",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Passphrase"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.secret.help": {
+      "en": {
+        "source": "A presentation-only password control on a string field: the value is a string and the rule below reads it as one.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A presentation-only password control on a string field: the value is a string and the rule below reads it as one."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.label": {
+      "en": {
+        "source": "Label",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Label"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.secret_required": {
+      "en": {
+        "source": "The passphrase is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The passphrase is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.secret_length": {
+      "en": {
+        "source": "The passphrase must hold at least eight characters.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The passphrase must hold at least eight characters."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.money_scale",
+  "description": "money_scale reads the minor-unit digits of a money value",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_scale": 2
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_money_scale",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "0f7b6dc31c3e6179f9b01b28af86fefe825ba991b93c94e5c7db671fe1c2c44f",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_scale",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "82bd3fcb4b0e76d38913e50b8f2a9e6dd1536d26ed2661c1a0bb3f9e53a7cfcc",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_scale"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "b9e6eaa285325ba8a384adc12841bc2f922b77a56e640c9224e1edff245a816c"
+  }
+}

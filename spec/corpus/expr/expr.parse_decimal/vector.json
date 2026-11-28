@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.parse_decimal",
+  "description": "parse_decimal answers null for a spelling that is not canonical",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "1.50"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_parse_decimal",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "23759aa0efda9b70d785372f373d09f51d9a8d0eafe2418bb61782783f44f0ba",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "ddec436dd39367d917181b25e05bb3597dc2aec7fe9d6b98945b3262ce7486fe",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "95ab739458c830e0a156d41fcdc790ba7f7d0ae1898384cc830cd1a16120400b"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.arithmetic.null-add",
+  "description": "an arithmetic operand that is null lifts the comparison to UNKNOWN",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": null
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_arithmetic_null_add",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "9ca9260f546c3783309f24bb7f1d49785e6d275c98465b2f9ed859906eb9e1e5",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "3ce5fa02610a0586eda416d9d749deb189623d2b47872547d3ef6ec83eb706ce",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "ea0200852c9effbc2369ecdf931ce8237f932b7550b8c619c7717b0776ee226a"
+  }
+}

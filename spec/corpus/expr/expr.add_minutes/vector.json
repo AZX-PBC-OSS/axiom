@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.add_minutes",
+  "description": "add_minutes advances an instant across a day boundary exactly",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_at": "2026-01-31T23:30:00.000Z"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_add_minutes",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "a99d0f67560f11234902391a6b838cfb23b67bc6e7aa721c131a7d2341daa590",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_at",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "d84d456872350c3d18f3b7ebd7adab874f93ede851793b4ebadad402bf17f181",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_at"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "a459f7bd05fd759591c0ea256d7f049d50e16c6637834fa20d07b2a8d160f1b2"
+  }
+}

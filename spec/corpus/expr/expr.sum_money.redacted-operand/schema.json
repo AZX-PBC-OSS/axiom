@@ -1,0 +1,40 @@
+{
+  "schemaId": "expr_sum_money_redacted_operand",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_nums",
+      "primitive": "array",
+      "control": "tags",
+      "items": {
+        "primitive": "money",
+        "currency": "AUD",
+        "scale": 2
+      },
+      "rowKey": {
+        "mode": "assigned"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "money_minor(sum(f_nums)) == decimal \"1500\""
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

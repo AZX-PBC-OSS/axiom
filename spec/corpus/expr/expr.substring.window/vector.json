@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.substring.window",
+  "description": "substring takes a code-point window from a start",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "abcdef"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_substring_window",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "91e31e77d7e30dd5d9e6d089b1dece3a0f60f18bdecf11a4ca1cc821f97290d5",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "a922d4006c2a74bc4d86b6982c96ce5abeb4c5f0781ca2903d5e16ea50ff0a18",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "ae81c8bc3b67d35b083b4af9106ac1528dcaa28344cf621648201e01c40ccefe"
+  }
+}

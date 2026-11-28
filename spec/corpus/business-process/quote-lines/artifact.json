@@ -1,0 +1,738 @@
+{
+  "schemaId": "s_quote_lines",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_quote_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.quote_ref"
+    },
+    {
+      "fieldId": "f_lines",
+      "primitive": "array",
+      "labelKey": "field.lines",
+      "fields": [
+        {
+          "fieldId": "f_line_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.line_code"
+        },
+        {
+          "fieldId": "f_line_description",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.line_description"
+        },
+        {
+          "fieldId": "f_quantity",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.quantity",
+          "minimum": 1
+        },
+        {
+          "fieldId": "f_unit_price",
+          "primitive": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "control": "money",
+          "labelKey": "field.unit_price"
+        },
+        {
+          "fieldId": "f_line_total",
+          "primitive": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "control": "money",
+          "labelKey": "field.line_total"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_line_code"
+      },
+      "minItems": 1
+    },
+    {
+      "fieldId": "f_total",
+      "primitive": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "control": "money",
+      "labelKey": "field.total"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_quote",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_reference",
+          "titleKey": "layout.reference",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_quote_ref",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_lines",
+          "titleKey": "layout.lines",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_lines",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_total",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_line_total",
+      "kind": "compute",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "money_from_minor",
+        "args": [
+          {
+            "kind": "call",
+            "op": "*",
+            "args": [
+              {
+                "kind": "call",
+                "op": "to_decimal",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "$it.f_quantity"
+                  }
+                ]
+              },
+              {
+                "kind": "call",
+                "op": "money_minor",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "$it.f_unit_price"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "AUD"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 2
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "half_up"
+          }
+        ]
+      },
+      "fieldId": "f_lines",
+      "targetFieldId": "f_line_total"
+    },
+    {
+      "ruleId": "r_line_codes_unique",
+      "kind": "validate",
+      "scope": "array",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "is_unique",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_lines"
+          },
+          {
+            "kind": "path",
+            "path": "f_line_code"
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_lines",
+      "messageKey": "validate.line_codes_unique"
+    },
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "sum",
+        "args": [
+          {
+            "kind": "comprehension",
+            "binder": {
+              "name": "l"
+            },
+            "source": {
+              "kind": "path",
+              "path": "f_lines"
+            },
+            "valueExpr": {
+              "kind": "path",
+              "path": "l.f_line_total"
+            }
+          }
+        ]
+      },
+      "fieldId": "f_total"
+    },
+    {
+      "ruleId": "r_total_matches",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_total"
+          },
+          {
+            "kind": "call",
+            "op": "sum",
+            "args": [
+              {
+                "kind": "comprehension",
+                "binder": {
+                  "name": "l"
+                },
+                "source": {
+                  "kind": "path",
+                  "path": "f_lines"
+                },
+                "valueExpr": {
+                  "kind": "path",
+                  "path": "l.f_line_total"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_total",
+      "messageKey": "validate.total_matches"
+    },
+    {
+      "ruleId": "r_gate_quote",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.quote",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_reference",
+            "messageKey": "gate.item.reference",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_reference"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_lines"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_unique",
+            "messageKey": "gate.item.unique",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_line_codes_unique"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_total",
+            "messageKey": "gate.item.total",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_total_matches"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_quote_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_quote_ref",
+      "messageKey": "validate.quote_ref_required"
+    },
+    {
+      "ruleId": "r_f_line_description_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_lines",
+      "targetFieldId": "f_line_description",
+      "messageKey": "validate.line_description_required"
+    },
+    {
+      "ruleId": "r_f_quantity_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_lines",
+      "targetFieldId": "f_quantity",
+      "messageKey": "validate.quantity_required"
+    },
+    {
+      "ruleId": "r_f_quantity_minimum",
+      "kind": "validate",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_quantity"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_quantity"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_lines",
+      "targetFieldId": "f_quantity",
+      "messageKey": "validate.quantity_positive"
+    },
+    {
+      "ruleId": "r_f_unit_price_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_lines",
+      "targetFieldId": "f_unit_price",
+      "messageKey": "validate.unit_price_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Quote lines",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Quote lines"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Price the work",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Price the work"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "One row per line. The line total and the quote total are computed from the quantity and the unit price.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "One row per line. The line total and the quote total are computed from the quantity and the unit price."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.lines": {
+      "en": {
+        "source": "Lines",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Lines"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.reference": {
+      "en": {
+        "source": "Reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.quote_ref": {
+      "en": {
+        "source": "Quote reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Quote reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.lines": {
+      "en": {
+        "source": "Lines",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Lines"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.line_code": {
+      "en": {
+        "source": "Line code",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Line code"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.line_description": {
+      "en": {
+        "source": "Description",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Description"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.quantity": {
+      "en": {
+        "source": "Quantity",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Quantity"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.unit_price": {
+      "en": {
+        "source": "Unit price",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Unit price"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.line_total": {
+      "en": {
+        "source": "Line total",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Line total"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.total": {
+      "en": {
+        "source": "Quote total",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Quote total"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.quote_ref_required": {
+      "en": {
+        "source": "The quote reference is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The quote reference is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.line_description_required": {
+      "en": {
+        "source": "Every line needs a description.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every line needs a description."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.quantity_positive": {
+      "en": {
+        "source": "A quantity must be at least 1.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A quantity must be at least 1."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.quantity_required": {
+      "en": {
+        "source": "Every line needs a quantity.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every line needs a quantity."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.unit_price_required": {
+      "en": {
+        "source": "Every line needs a unit price.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every line needs a unit price."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.line_codes_unique": {
+      "en": {
+        "source": "Every line code must be different.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every line code must be different."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.total_matches": {
+      "en": {
+        "source": "The quote total does not match the line totals.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The quote total does not match the line totals."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.quote": {
+      "en": {
+        "source": "The quote is not ready.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The quote is not ready."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required line value is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required line value is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.reference": {
+      "en": {
+        "source": "The quote reference is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The quote reference is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.unique": {
+      "en": {
+        "source": "Two lines share a line code.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Two lines share a line code."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.total": {
+      "en": {
+        "source": "The quote total does not match the line totals.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The quote total does not match the line totals."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

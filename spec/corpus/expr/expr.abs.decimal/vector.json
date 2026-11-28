@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.abs.decimal",
+  "description": "abs keeps a decimal exact and drops the sign",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_amount": "-2.5"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_abs_decimal",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "942851a6e094440462ce4da07f77c9ce8374d890721189e5c9825ee53eb5ecd4",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_amount",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "ce50cc892f9abd84ee2857c56f73c49881cf95d8d4523243c24aa1ca5db95d7e",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "2d3ee01cd3d9fafde2e1a72e5a9e28433e752af880129eb935d9314f73031d27"
+  }
+}

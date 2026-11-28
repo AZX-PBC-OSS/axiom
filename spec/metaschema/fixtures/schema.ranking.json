@@ -1,0 +1,88 @@
+{
+  "schemaId": "s_cheese_ranking",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "schema.cheese.title",
+  "fields": [
+    {
+      "fieldId": "f_cheese_favourites",
+      "primitive": "array",
+      "control": "tags",
+      "items": {
+        "primitive": "string"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "labelKey": "field.cheese_favourites.label",
+      "descriptionKey": "field.cheese_favourites.description",
+      "placeholderKey": "field.cheese_favourites.placeholder"
+    },
+    {
+      "fieldId": "f_cheese_ranking",
+      "primitive": "array",
+      "control": "rank",
+      "items": {
+        "primitive": "string"
+      },
+      "optionSource": {
+        "kind": "field",
+        "fieldId": "f_cheese_favourites"
+      },
+      "labelKey": "field.cheese_ranking.label"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_ranking_within_favourites",
+      "kind": "validate",
+      "scope": "field",
+      "severity": "block",
+      "evaluateOn": "client",
+      "fieldId": "f_cheese_ranking",
+      "messageKey": "validate.cheese.ranking",
+      "params": {
+        "answerCount": "len(f_cheese_favourites)"
+      },
+      "expr": "len(f_cheese_ranking) <= len(f_cheese_favourites)",
+      "testCases": [
+        {
+          "caseId": "c_ranked",
+          "values": {
+            "f_cheese_favourites": ["Blue", "Brie", "Cheddar"],
+            "f_cheese_ranking": ["Brie", "Blue"]
+          },
+          "expected": "PASS"
+        },
+        {
+          "caseId": "c_over_ranked",
+          "values": {
+            "f_cheese_favourites": ["Blue", "Brie", "Cheddar"],
+            "f_cheese_ranking": ["Brie", "Blue", "Cheddar", "Gouda"]
+          },
+          "expected": "FAIL"
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "schema.cheese.title": {
+      "en": "Favourite cheeses"
+    },
+    "field.cheese_favourites.label": {
+      "en": "Name three cheeses you like"
+    },
+    "field.cheese_favourites.description": {
+      "en": "Type each one and press enter."
+    },
+    "field.cheese_favourites.placeholder": {
+      "en": "e.g. Brie"
+    },
+    "field.cheese_ranking.label": {
+      "en": "Rank them"
+    },
+    "validate.cheese.ranking": {
+      "en": "Rank at most {answerCount} cheeses."
+    }
+  }
+}

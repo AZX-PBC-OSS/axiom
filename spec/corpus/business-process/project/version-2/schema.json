@@ -1,0 +1,159 @@
+{
+  "schemaId": "s_case_file",
+  "schemaVersion": 2,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_case",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_case_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.case_ref",
+      "required": true,
+      "requiredMessageKey": "validate.case_ref_required"
+    },
+    {
+      "fieldId": "f_contact_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.contact_name",
+      "required": true,
+      "requiredMessageKey": "validate.contact_name_required"
+    },
+    {
+      "fieldId": "f_summary",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.summary",
+      "required": true,
+      "requiredMessageKey": "validate.summary_required",
+      "minLength": 10,
+      "minLengthMessageKey": "validate.summary_min_length"
+    },
+    {
+      "fieldId": "f_close_consent",
+      "primitive": "boolean",
+      "control": "checkbox",
+      "labelKey": "field.close_consent",
+      "required": true,
+      "requiredMessageKey": "validate.close_consent_required"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_gate_case",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.case",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_case\")"
+          },
+          {
+            "itemId": "g_summary",
+            "messageKey": "gate.item.summary",
+            "expr": "rule_ok(\"r_f_summary_min_length\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_case",
+          "titleKey": "layout.case",
+          "gateId": "r_gate_case",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_case_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_contact_name",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_summary",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_close_consent",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Case file"
+    },
+    "layout.heading": {
+      "en": "Open the case"
+    },
+    "layout.case": {
+      "en": "Case"
+    },
+    "field.case_ref": {
+      "en": "Case reference"
+    },
+    "field.contact_name": {
+      "en": "Contact"
+    },
+    "field.summary": {
+      "en": "Summary"
+    },
+    "field.close_consent": {
+      "en": "The contact consents to the case being closed"
+    },
+    "validate.case_ref_required": {
+      "en": "The case reference is required."
+    },
+    "validate.contact_name_required": {
+      "en": "A contact is required."
+    },
+    "validate.summary_required": {
+      "en": "A summary is required."
+    },
+    "validate.summary_min_length": {
+      "en": "Describe the case in at least 10 characters."
+    },
+    "validate.close_consent_required": {
+      "en": "Closing the case needs the contact's consent."
+    },
+    "gate.case": {
+      "en": "The case is not ready."
+    },
+    "gate.item.required": {
+      "en": "A required answer is missing."
+    },
+    "gate.item.summary": {
+      "en": "The summary is too short."
+    }
+  }
+}

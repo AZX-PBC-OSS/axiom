@@ -1,0 +1,113 @@
+{
+  "schemaId": "s_checkpoint_probe",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "checkpoint.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_site_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.site_ref"
+    },
+    {
+      "fieldId": "f_reading",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.reading"
+    },
+    {
+      "fieldId": "f_note",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.note"
+    },
+    {
+      "fieldId": "f_outcome",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.outcome"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_intake",
+          "titleKey": "step.intake",
+          "columns": 1,
+          "children": [
+            { "kind": "field", "fieldId": "f_site_ref", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_reading", "colSpan": 1 }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_details",
+          "titleKey": "step.details",
+          "columns": 1,
+          "children": [{ "kind": "field", "fieldId": "f_note", "colSpan": 1 }]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_hidden",
+          "titleKey": "step.hidden",
+          "columns": 1,
+          "visibleWhen": { "kind": "literal", "domain": "boolean", "value": false },
+          "children": [{ "kind": "heading", "titleKey": "step.hidden.body" }]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_final",
+          "titleKey": "step.final",
+          "columns": 1,
+          "children": [{ "kind": "field", "fieldId": "f_outcome", "colSpan": 1 }]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_site_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_site_ref",
+      "evaluateOn": "client",
+      "expr": { "kind": "literal", "domain": "boolean", "value": true }
+    },
+    {
+      "ruleId": "r_reading_minimum",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_reading",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.reading",
+      "expr": {
+        "kind": "compare",
+        "op": ">=",
+        "args": [
+          { "kind": "path", "path": "f_reading" },
+          { "kind": "literal", "domain": "decimal", "value": "0" }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "checkpoint.title": { "en": "Checkpoint probe" },
+    "field.site_ref": { "en": "Site reference" },
+    "field.reading": { "en": "Meter reading" },
+    "field.note": { "en": "Site note" },
+    "field.outcome": { "en": "Outcome" },
+    "step.intake": { "en": "Intake" },
+    "step.details": { "en": "Details" },
+    "step.hidden": { "en": "Hidden page" },
+    "step.hidden.body": { "en": "This page is never shown." },
+    "step.final": { "en": "Finish" },
+    "validate.reading": { "en": "The reading cannot be negative." }
+  }
+}

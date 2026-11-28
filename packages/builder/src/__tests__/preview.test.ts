@@ -1,0 +1,433 @@
+import { describe, expect, it } from 'vitest';
+import { compileDataset } from '@azx-pbc/axiom-compiler';
+import type { CompiledDatasetDeclaration } from '@azx-pbc/axiom-compiler';
+import { sealsPerformed } from '@azx-pbc/axiom-runtime/testing';
+import {
+  compilePreview,
+  createAuthoringStore,
+  createEmptySchema,
+  serializeDocument,
+} from '@azx-pbc/axiom-builder';
+import type { AuthoringDocument, AuthoringStore } from '@azx-pbc/axiom-builder';
+import { commitTranslations, emptyFourLocale } from './fixtures.js';
+
+/**
+ * What a preview is allowed to hand back.
+ *
+ * A preview exists to show an author their form; it is not a build. The artifact it evaluates is
+ * compiled from a single-locale copy that lives in a closure, so the handle must expose behaviour
+ * and nothing that could be read as a deployment: no schema, no artifact, no artifact-producing
+ * `toJSON`, and no report hash, because a hashed report reads as a claim about what would ship.
+ * The two arms' members are asserted exactly, and the reachable object graph is scanned for the
+ * names a leak would have to use.
+ */
+
+function twoFieldStore(): AuthoringStore {
+  const store = createAuthoringStore(emptyFourLocale());
+  store.dispatch({
+    kind: 'addField',
+    field: { fieldId: 'f_measure', label: 'Measure', primitive: 'decimal', control: 'decimal' },
+  });
+  store.dispatch({
+    kind: 'addField',
+    field: { fieldId: 'f_note', label: 'Note', primitive: 'string', control: 'text' },
+  });
+  store.dispatch({
+    kind: 'addRule',
+    rule: {
+      ruleId: 'r_note_visible',
+      kind: 'visible',
+      scope: 'field',
+      fieldId: 'f_note',
+      expression: { mode: 'advanced', source: 'f_measure > 10' },
+    },
+  });
+  commitTranslations(store);
+  return store;
+}
+
+/** Every property name reachable from `value` without invoking a function. */
+function reachableKeys(value: unknown): readonly string[] {
+  const names: string[] = [];
+  const seen = new Set<unknown>();
+  const visit = (current: unknown): void => {
+    if (typeof current === 'function' || current === null || typeof current !== 'object') return;
+    if (seen.has(current)) return;
+    seen.add(current);
+    if (Array.isArray(current)) {
+      for (const entry of current) visit(entry);
+      return;
+    }
+    for (const [name, member] of Object.entries(current)) {
+      names.push(name);
+      visit(member);
+    }
+  };
+  visit(value);
+  return names;
+}
+
+describe('an opaque preview', () => {
+  it('hands back exactly the documented members', () => {
+    const preview = compilePreview(twoFieldStore().getState().document);
+
+    expect(preview.ok).toBe(true);
+    expect(Object.keys(preview).sort()).toEqual([
+      'createPreviewEngine',
+      'evaluatePreview',
+      'ok',
+      'previewOnly',
+      'sourceHash',
+      'state',
+      'translationGaps',
+    ]);
+  });
+
+  it('exposes no schema, artifact, compile output or deployment identity anywhere it can be read', () => {
+    const store = twoFieldStore();
+    const preview = compilePreview(store.getState().document, {
+      input: { values: { f_measure: '12' } },
+    });
+    if (!preview.ok) throw new Error('the preview did not compile');
+
+    const leaked = reachableKeys(preview).filter((name) =>
+      ['schema', 'artifact', 'compiled', 'toJSON', 'reportHash', 'behaviorHash'].includes(name),
+    );
+
+    expect(leaked).toEqual([]);
+    // Both hashes are claims a build makes: the report's digest about one decision, the
+    // behaviour digest about the artifact itself. A preview states neither.
+    expect(Object.keys(preview.state.report)).not.toContain('reportHash');
+    expect(Object.keys(preview.state.report)).not.toContain('behaviorHash');
+  });
+
+  it('emits no report hash through a proposal or a field explanation', () => {
+    const preview = compilePreview(twoFieldStore().getState().document);
+    if (!preview.ok) throw new Error('the preview did not compile');
+    const engine = preview.createPreviewEngine({
+      input: {
+        values: {},
+        overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+      },
+    });
+
+    const proposed = engine.preview([
+      { kind: 'value', ref: { fieldId: 'f_measure' }, value: '40', origin: 'user' },
+    ]);
+    if (proposed.outcome !== 'candidate') throw new Error('the proposal was refused');
+
+    // `report` is not the only member that hands out a sealed report: a proposal carries one,
+    // and so does a field's explanation. None may state a digest a caller could mistake for what
+    // a build would ship.
+    expect(Object.keys(proposed.report)).not.toContain('reportHash');
+    expect(Object.keys(proposed.report)).not.toContain('behaviorHash');
+    expect(Object.keys(proposed.form.report)).not.toContain('behaviorHash');
+    expect(Object.keys(engine.explainField('f_note'))).not.toContain('reportHash');
+    expect(Object.keys(engine.explainField('f_note'))).not.toContain('behaviorHash');
+    expect(reachableKeys(proposed)).not.toContain('reportHash');
+    expect(reachableKeys(proposed)).not.toContain('behaviorHash');
+    // Session ownership must not hand the preview caller the unwrapped engine: its report()
+    // would expose both digests this handle exists to withhold.
+    expect(Object.hasOwn(proposed, 'session')).toBe(false);
+
+    // Another preview session has the same numeric basis but does not own this proposal.
+    expect(preview.createPreviewEngine().commit(proposed)).toMatchObject({
+      outcome: 'refused',
+      code: 'STALE_BASIS',
+    });
+
+    // A proposal the handle narrowed is still the one its own session commits, and a refused
+    // one states its refusal with no report at all.
+    const committed = engine.commit(proposed);
+    expect(committed.outcome).toBe('committed');
+    expect(engine.getField('f_note').visible).toBe(true);
+    const refused = preview
+      .createPreviewEngine()
+      .preview([{ kind: 'value', ref: { fieldId: 'f_measure' }, value: '40', origin: 'user' }]);
+    expect(refused.outcome).toBe('refused');
+    expect(reachableKeys(refused)).not.toContain('reportHash');
+  });
+
+  it('emits no report digest through a proposed delta, and still commits it', () => {
+    const preview = compilePreview(twoFieldStore().getState().document);
+    if (!preview.ok) throw new Error('the preview did not compile');
+    const engine = preview.createPreviewEngine({
+      input: {
+        values: {},
+        overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+      },
+    });
+
+    const proposal = engine.propose([
+      { kind: 'value', ref: { fieldId: 'f_measure' }, value: '40', origin: 'user' },
+    ]);
+    if (proposal.outcome !== 'proposed') throw new Error('the proposal was refused');
+
+    // A delta names the two reports a change set moved, so the preview states the same change
+    // set without either digest.
+    expect(Object.keys(proposal.delta)).not.toContain('baseReportHash');
+    expect(Object.keys(proposal.delta)).not.toContain('candidateReportHash');
+    expect(reachableKeys(proposal)).not.toContain('reportHash');
+    expect(reachableKeys(proposal)).not.toContain('behaviorHash');
+    expect(Object.hasOwn(proposal.candidate, 'session')).toBe(false);
+    // The change set is still stated, and the narrowed proposal is the one its session commits.
+    expect(proposal.addedBlockers).toEqual([]);
+    expect(proposal.delta.addedBlockers).toEqual([]);
+    expect(proposal.delta.overwrittenValues).toEqual([]);
+    expect(engine.commit(proposal.candidate).outcome).toBe('committed');
+    expect(engine.getField('f_note').visible).toBe(true);
+  });
+
+  it('exposes addedBlockers with zero report seals and keeps delta lazy until read', () => {
+    const store = twoFieldStore();
+    store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_positive',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_measure',
+        severity: 'block',
+        expression: { mode: 'advanced', source: 'f_measure > 0' },
+        message: 'Measure must be positive',
+      },
+    });
+    commitTranslations(store);
+
+    const preview = compilePreview(store.getState().document);
+    if (!preview.ok) throw new Error('the preview did not compile');
+    const engine = preview.createPreviewEngine({
+      input: {
+        values: { f_measure: '10' },
+        overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+      },
+    });
+
+    const beforePreview = sealsPerformed();
+    const candidate = engine.preview([
+      { kind: 'value', ref: { fieldId: 'f_measure' }, value: '-1', origin: 'user' },
+    ]);
+    if (candidate.outcome !== 'candidate') throw new Error('the preview candidate was refused');
+    expect(Object.keys(candidate.report)).not.toContain('reportHash');
+    expect(Object.keys(candidate.report)).not.toContain('behaviorHash');
+    expect(sealsPerformed() - beforePreview).toBe(0);
+
+    const beforePropose = sealsPerformed();
+    const proposal = engine.propose([
+      { kind: 'value', ref: { fieldId: 'f_measure' }, value: '-1', origin: 'user' },
+    ]);
+    if (proposal.outcome !== 'proposed') throw new Error('the proposal was refused');
+
+    // Reading addedBlockers and inspecting the candidate must not seal either report.
+    expect(Object.hasOwn(proposal, 'addedBlockers')).toBe(true);
+    expect(Object.isFrozen(proposal.addedBlockers)).toBe(true);
+    expect(proposal.addedBlockers).toEqual([
+      expect.objectContaining({
+        kind: 'rule',
+        ruleId: 'r_positive',
+        fieldId: 'f_measure',
+      }),
+    ]);
+    expect(Object.keys(proposal.candidate.report)).not.toContain('reportHash');
+    expect(Object.keys(proposal.candidate.report)).not.toContain('behaviorHash');
+    expect(sealsPerformed() - beforePropose).toBe(0);
+
+    // Reading delta builds the narrowed delta on demand, caches it, and still strips both hashes.
+    const delta = proposal.delta;
+    expect(Object.keys(delta)).not.toContain('baseReportHash');
+    expect(Object.keys(delta)).not.toContain('candidateReportHash');
+    expect(delta.addedBlockers).toBe(proposal.addedBlockers);
+    expect(Object.isFrozen(delta)).toBe(true);
+
+    const afterFirstDelta = sealsPerformed();
+    expect(proposal.delta).toBe(delta);
+    expect(sealsPerformed() - afterFirstDelta).toBe(0);
+
+    expect(reachableKeys(proposal)).not.toContain('reportHash');
+    expect(reachableKeys(proposal)).not.toContain('behaviorHash');
+    expect(reachableKeys(proposal)).not.toContain('baseReportHash');
+    expect(reachableKeys(proposal)).not.toContain('candidateReportHash');
+    expect(Object.hasOwn(proposal.candidate, 'session')).toBe(false);
+  });
+
+  it('narrows the engine report and form state to the same deployment-free body', () => {
+    const preview = compilePreview(twoFieldStore().getState().document);
+    if (!preview.ok) throw new Error('the preview did not compile');
+
+    const engine = preview.createPreviewEngine();
+    const report = engine.report();
+
+    expect(Object.keys(report)).not.toContain('reportHash');
+    expect(Object.keys(report)).not.toContain('behaviorHash');
+    expect(Object.keys(engine.getFormState().report)).not.toContain('behaviorHash');
+    expect(reachableKeys(engine.getFormState())).not.toContain('behaviorHash');
+    expect(engine.getFormState().fields.map((field) => field.fieldId)).toEqual([
+      'f_measure',
+      'f_note',
+    ]);
+  });
+
+  it('evaluates another record without touching the document', () => {
+    const store = twoFieldStore();
+    const before = serializeDocument(store.getState().document);
+    const preview = compilePreview(store.getState().document, {
+      input: { values: { f_measure: '4' } },
+    });
+    if (!preview.ok) throw new Error('the preview did not compile');
+
+    const note = (state: {
+      readonly fields: readonly { readonly fieldId: string; readonly visible: boolean }[];
+    }) => state.fields.find((field) => field.fieldId === 'f_note')?.visible;
+
+    expect(note(preview.state)).toBe(false);
+    expect(note(preview.evaluatePreview({ values: { f_measure: '40' } }))).toBe(true);
+    expect(note(preview.state)).toBe(false);
+    expect(serializeDocument(store.getState().document)).toBe(before);
+  });
+
+  it('opens a live session whose writes move the derived state', () => {
+    const preview = compilePreview(twoFieldStore().getState().document);
+    if (!preview.ok) throw new Error('the preview did not compile');
+
+    // A session writes under the overlay its host resolves; with none, the runtime's fail-closed
+    // read-only default applies and the write is refused.
+    const engine = preview.createPreviewEngine({
+      input: {
+        values: {},
+        overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+      },
+    });
+    const outcome = engine.setValue({ fieldId: 'f_measure' }, '40', 'user');
+
+    expect(outcome.outcome).toBe('committed');
+    expect(engine.getFormState().fields.find((field) => field.fieldId === 'f_note')?.visible).toBe(
+      true,
+    );
+  });
+
+  it('identifies the deck it was built from and changes when the draft does', () => {
+    const store = twoFieldStore();
+    const first = compilePreview(store.getState().document);
+    const again = compilePreview(store.getState().document);
+    store.dispatch({
+      kind: 'setMessageText',
+      messageKey: 'field.f_note',
+      locale: 'en',
+      text: 'Note (edited)',
+    });
+    const edited = compilePreview(store.getState().document);
+
+    expect(first.ok && again.ok && first.sourceHash === again.sourceHash).toBe(true);
+    expect(first.ok && edited.ok && first.sourceHash !== edited.sourceHash).toBe(true);
+  });
+
+  it('reports why a document that does not compile has no preview', () => {
+    const store = createAuthoringStore(
+      createEmptySchema({ schemaId: 'broken_form', defaultLocale: 'en', locales: ['en'] }),
+    );
+    store.dispatch({
+      kind: 'addField',
+      field: { fieldId: 'f_count', label: 'Count', primitive: 'integer', control: 'integer' },
+    });
+    store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_broken',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_count',
+        expression: { mode: 'advanced', source: 'f_count >' },
+        severity: 'block',
+        message: 'Count must be positive',
+      },
+    });
+
+    const preview = compilePreview(store.getState().document);
+
+    expect(preview).toMatchObject({ ok: false, previewOnly: true });
+    expect(preview.ok ? [] : preview.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      'EXPR_PARSE_ERROR',
+    ]);
+    expect(Object.keys(preview).sort()).toEqual(['diagnostics', 'ok', 'previewOnly']);
+  });
+});
+
+describe('a preview of a draft that reads a dataset', () => {
+  /** One compiled declaration of the `t_codes` set table, at `tableVersion`. */
+  function codesAt(tableVersion: number): CompiledDatasetDeclaration {
+    const compiled = compileDataset({
+      format: 'json',
+      text: JSON.stringify({
+        tableId: 't_codes',
+        tableVersion,
+        binding: 'behavior',
+        kind: 'set',
+        values: ['A', 'B'],
+      }),
+    });
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+    return compiled.dataset.declaration;
+  }
+
+  /** A draft whose one rule reads the table the draft pins. */
+  function datasetDocument(): AuthoringDocument {
+    return {
+      schemaId: 'dataset_preview',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_code', primitive: 'string', control: 'text', labelKey: 'field.f_code' },
+      ],
+      layout: [{ kind: 'field', fieldId: 'f_code' }],
+      datasets: [{ tableId: 't_codes', tableVersion: 1 }],
+      messages: {
+        'field.f_code': { en: 'Code' },
+        'rule.r_code': { en: 'Pick a published code.' },
+      },
+      locales: ['en'],
+      defaultLocale: 'en',
+      rules: [
+        {
+          ruleId: 'r_code',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_code',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'rule.r_code',
+          expr: 'in_set(t_codes, f_code)',
+        },
+      ],
+    };
+  }
+
+  it('refuses without the declaration, naming the table and the option to pass it in', () => {
+    const preview = compilePreview(datasetDocument());
+
+    expect(preview).toMatchObject({ ok: false, previewOnly: true });
+    expect(preview.ok ? [] : preview.diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'DATASET_DECLARATION_MISSING',
+        path: '$.rules[0].expr',
+      }),
+    ]);
+    expect(preview.ok ? '' : preview.diagnostics[0]?.detail).toContain('t_codes');
+  });
+
+  it('previews with the declaration for the version the draft pins', () => {
+    const preview = compilePreview(datasetDocument(), { datasets: [codesAt(1)] });
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+
+    expect(preview.state.fields.map((field) => field.fieldId)).toEqual(['f_code']);
+    // The preview is still opaque: it states no artifact and no behaviour digest.
+    expect(Object.keys(preview.state.report)).not.toContain('behaviorHash');
+  });
+
+  it('refuses a declaration for another version of the pinned table', () => {
+    const preview = compilePreview(datasetDocument(), { datasets: [codesAt(2)] });
+
+    expect(preview).toMatchObject({ ok: false, previewOnly: true });
+    expect(preview.ok ? '' : preview.diagnostics[0]?.detail).toContain('pins to version 1');
+    expect(preview.ok ? '' : preview.diagnostics[0]?.detail).toContain('states version 2');
+  });
+});

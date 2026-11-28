@@ -1,0 +1,53 @@
+{
+  "schemaId": "s_time_window",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_open",
+      "primitive": "time",
+      "control": "time",
+      "minimum": "06:00",
+      "maximum": "22:00",
+      "minimumMessageKey": "validate.open_min",
+      "maximumMessageKey": "validate.open_max",
+      "labelKey": "field.open",
+      "required": true,
+      "requiredMessageKey": "validate.open_required"
+    },
+    {
+      "fieldId": "f_close",
+      "primitive": "time",
+      "control": "time",
+      "labelKey": "field.close"
+    },
+    {
+      "fieldId": "f_span",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.span"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_span",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_span",
+      "evaluateOn": "client",
+      "expr": "minutes_between(f_open, f_close)"
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Opening window" },
+    "field.open": { "en": "Opens" },
+    "field.close": { "en": "Closes" },
+    "field.span": { "en": "Open minutes" },
+    "validate.open_min": { "en": "The opening time is before the admitted window." },
+    "validate.open_max": { "en": "The opening time is after the admitted window." },
+    "validate.open_required": { "en": "An opening time is required." }
+  }
+}

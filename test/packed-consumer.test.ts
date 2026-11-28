@@ -1,0 +1,1191 @@
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+
+/**
+ * The packed surface, proven by a consumer.
+ *
+ * The package is installed from the tarball `pnpm pack` produces — not from the workspace — so
+ * the proof covers what a host actually receives: `files: ["dist"]` shipping every entry the
+ * manifest names, the `exports` map resolving, and `tsc --strict` accepting a consumer that
+ * imports the whole hook surface and every exported type.
+ *
+ * React and its types are resolved from the example app's real install rather than fetched: the
+ * proof is about this package's declarations, and a second copy of React would prove nothing
+ * extra. The temp directory lives under the example so Node's resolution finds that install.
+ */
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const CONSUMER_PARENT = join(ROOT, 'examples', 'web');
+
+/**
+ * A hang guard for the child `pnpm pack`, `npm` and `tsc` processes, never a latency budget.
+ *
+ * The assertions read the archive and the compiler's diagnostics, never elapsed time; a slow
+ * machine must fail on a real hang instead of on build load.
+ */
+const HANG_GUARD_MS = 120_000;
+
+interface Packed {
+  readonly dir: string;
+  readonly cleanup: () => void;
+}
+
+const packed = packOnce();
+afterAll(() => packed.cleanup());
+
+function packOnce(): Packed {
+  const dir = mkdtempSync(join(CONSUMER_PARENT, '.packed-consumer-'));
+  const tarballs = join(dir, 'tarballs');
+  mkdirSync(tarballs);
+  for (const name of ['runtime', 'compiler', 'builder', 'web', 'react', 'form-builder']) {
+    execFileSync('pnpm', ['pack', '--pack-destination', tarballs], {
+      cwd: join(ROOT, 'packages', name),
+      stdio: 'pipe',
+      timeout: HANG_GUARD_MS,
+    });
+  }
+  return {
+    dir,
+    cleanup: () => {
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+function tarballOf(name: string): string {
+  const directory = join(packed.dir, 'tarballs');
+  const file = readdirSync(directory).find((entry) => entry.includes(`axiom-${name}-`));
+  if (file === undefined) throw new Error(`pnpm pack produced no tarball for ${name}`);
+  return join(directory, file);
+}
+
+/** Unpacks one tarball as the package a consumer installs into `node_modules`. */
+function install(name: string, tarball: string): void {
+  const target = join(packed.dir, 'node_modules', '@azx-pbc', name);
+  mkdirSync(target, { recursive: true });
+  execFileSync('tar', ['-xzf', tarball, '-C', target, '--strip-components=1'], {
+    timeout: HANG_GUARD_MS,
+  });
+}
+
+/** One workspace package's dependency, linked from the workspace install into the consumer. */
+function linkDependency(from: string, name: string): void {
+  // An earlier case in this file may already have linked it; the consumer is one install.
+  if (!existsSync(from) || existsSync(join(packed.dir, 'node_modules', name))) return;
+  const to = join(packed.dir, 'node_modules', name);
+  mkdirSync(dirname(to), { recursive: true });
+  symlinkSync(realpathSync(from), to, 'dir');
+}
+
+/** The version the packed manifest inside one tarball states. */
+function packedVersionOf(name: string): string {
+  const manifest = execFileSync('tar', ['-xzOf', tarballOf(name), 'package/package.json'], {
+    encoding: 'utf8',
+    timeout: HANG_GUARD_MS,
+  });
+  const parsed: unknown = JSON.parse(manifest);
+  if (typeof parsed !== 'object' || parsed === null || !('version' in parsed)) {
+    throw new Error(`the packed manifest of ${name} states no version`);
+  }
+  return String(parsed.version);
+}
+
+/** The version the root workspace manifest declares, which the four packages publish. */
+function rootVersion(): string {
+  const parsed: unknown = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  if (typeof parsed !== 'object' || parsed === null || !('version' in parsed)) {
+    throw new Error('the root manifest states no version');
+  }
+  return String(parsed.version);
+}
+
+describe('the packed consumer', () => {
+  it('ships dist/index.d.ts and typechecks the whole hook surface under --strict', () => {
+    const reactTarball = tarballOf('react');
+    const listing = execFileSync('tar', ['-tzf', reactTarball], {
+      encoding: 'utf8',
+      timeout: HANG_GUARD_MS,
+    });
+    expect(listing).toContain('package/dist/index.d.ts');
+    expect(listing).toContain('package/dist/useFieldArray.js');
+
+    install('axiom-runtime', tarballOf('runtime'));
+    install('axiom-react', reactTarball);
+    // The runtime's own dependencies resolve from the workspace's install: the consumer proof
+    // is about this package's declarations, not about fetching its dependency tree. The cases
+    // in this file share one consumer install, so the link goes through the guarded helper.
+    for (const dependency of ['@noble/hashes', 'decimal.js', 'make-plural']) {
+      linkDependency(join(ROOT, 'packages', 'runtime', 'node_modules', dependency), dependency);
+    }
+
+    writeFileSync(join(packed.dir, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
+    writeFileSync(
+      join(packed.dir, 'tsconfig.json'),
+      JSON.stringify(
+        {
+          compilerOptions: {
+            strict: true,
+            noUncheckedIndexedAccess: true,
+            exactOptionalPropertyTypes: true,
+            noImplicitOverride: true,
+            noPropertyAccessFromIndexSignature: true,
+            verbatimModuleSyntax: true,
+            module: 'nodenext',
+            moduleResolution: 'nodenext',
+            target: 'es2023',
+            lib: ['es2023'],
+            types: [],
+            noEmit: true,
+            skipLibCheck: false,
+          },
+          include: ['consumer.ts'],
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+    writeFileSync(join(packed.dir, 'consumer.ts'), CONSUMER, 'utf8');
+
+    const tsc = join(ROOT, 'node_modules', '.bin', 'tsc');
+    expect(existsSync(tsc)).toBe(true);
+    let reported = '';
+    try {
+      reported = execFileSync(tsc, ['-p', packed.dir], {
+        cwd: ROOT,
+        encoding: 'utf8',
+        stdio: 'pipe',
+        timeout: HANG_GUARD_MS,
+      });
+    } catch (error) {
+      // The consumer's compile failure is the assertion: surface tsc's own diagnostics.
+      const failure = error as { readonly stdout?: string; readonly stderr?: string };
+      throw new Error(
+        `tsc refused the packed consumer:\n${failure.stdout ?? ''}${failure.stderr ?? ''}`,
+      );
+    }
+    expect(reported).toBe('');
+  }, 120_000);
+
+  it('ships the authoring store and typechecks its whole surface under --strict', () => {
+    const builderTarball = tarballOf('builder');
+    const listing = execFileSync('tar', ['-tzf', builderTarball], {
+      encoding: 'utf8',
+      timeout: HANG_GUARD_MS,
+    });
+    expect(listing).toContain('package/dist/index.d.ts');
+    expect(listing).not.toContain('.tsbuildinfo');
+    expect(listing).not.toContain('package/src/');
+
+    install('axiom-runtime', tarballOf('runtime'));
+    install('axiom-compiler', tarballOf('compiler'));
+    install('axiom-builder', builderTarball);
+    // The packages' own dependencies resolve from the workspace's install: the consumer proof is
+    // about these packages' declarations, not about fetching their dependency trees.
+    for (const [from, dependencies] of [
+      ['runtime', ['@noble/hashes', 'decimal.js', 'make-plural']],
+      ['compiler', ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse']],
+    ] as const) {
+      for (const dependency of dependencies) {
+        const source = join(ROOT, 'packages', from, 'node_modules', dependency);
+        if (!existsSync(source)) continue;
+        const target = join(packed.dir, 'node_modules', dependency);
+        if (existsSync(target)) continue;
+        mkdirSync(dirname(target), { recursive: true });
+        symlinkSync(realpathSync(source), target, 'dir');
+      }
+    }
+
+    writeFileSync(join(packed.dir, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
+    writeFileSync(
+      join(packed.dir, 'tsconfig.json'),
+      JSON.stringify(
+        {
+          compilerOptions: {
+            strict: true,
+            noUncheckedIndexedAccess: true,
+            exactOptionalPropertyTypes: true,
+            noImplicitOverride: true,
+            noPropertyAccessFromIndexSignature: true,
+            verbatimModuleSyntax: true,
+            module: 'nodenext',
+            moduleResolution: 'nodenext',
+            target: 'es2023',
+            lib: ['es2023'],
+            types: [],
+            noEmit: true,
+            skipLibCheck: false,
+          },
+          include: ['consumer-builder.ts'],
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+    writeFileSync(join(packed.dir, 'consumer-builder.ts'), BUILDER_CONSUMER, 'utf8');
+
+    const tsc = join(ROOT, 'node_modules', '.bin', 'tsc');
+    let reported = '';
+    try {
+      reported = execFileSync(tsc, ['-p', packed.dir], {
+        cwd: ROOT,
+        encoding: 'utf8',
+        stdio: 'pipe',
+        timeout: HANG_GUARD_MS,
+      });
+    } catch (error) {
+      const failure = error as { readonly stdout?: string; readonly stderr?: string };
+      throw new Error(
+        `tsc refused the packed builder consumer:\n${failure.stdout ?? ''}${failure.stderr ?? ''}`,
+      );
+    }
+    expect(reported).toBe('');
+  }, 120_000);
+
+  it('ships the authoring surfaces and refuses the deleted composition', () => {
+    const formBuilderTarball = tarballOf('form-builder');
+    const listing = execFileSync('tar', ['-tzf', formBuilderTarball], {
+      encoding: 'utf8',
+      timeout: HANG_GUARD_MS,
+    });
+    expect(listing).toContain('package/dist/index.d.ts');
+    expect(listing).toContain('package/dist/styles.css');
+    expect(listing).not.toContain('package/src/');
+    // Gone from the archive, not merely off the door: an incremental build leaves a deleted
+    // module's output in `dist/`, so the shipped tarball is what this asserts.
+    for (const removed of ['FormBuilder', 'FormCanvas', 'FieldPalette', 'FieldInspector']) {
+      expect(listing, `${removed} left no module in dist`).not.toContain(
+        `package/dist/${removed}.js`,
+      );
+    }
+    expect(listing).not.toContain('package/dist/canvas/');
+    expect(listing).not.toContain('package/dist/palette/');
+
+    install('axiom-runtime', tarballOf('runtime'));
+    install('axiom-compiler', tarballOf('compiler'));
+    install('axiom-builder', tarballOf('builder'));
+    install('axiom-react', tarballOf('react'));
+    install('axiom-form-builder', formBuilderTarball);
+    for (const [from, dependencies] of [
+      ['runtime', ['@noble/hashes', 'decimal.js', 'make-plural']],
+      ['compiler', ['@cfworker/json-schema', '@messageformat/parser', 'leven', 'papaparse']],
+    ] as const) {
+      for (const dependency of dependencies) {
+        linkDependency(join(ROOT, 'packages', from, 'node_modules', dependency), dependency);
+      }
+    }
+    linkDependency(join(ROOT, 'examples', 'web', 'node_modules', 'react'), 'react');
+    linkDependency(
+      join(ROOT, 'examples', 'web', 'node_modules', '@types', 'react'),
+      '@types/react',
+    );
+
+    writeFileSync(join(packed.dir, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
+    writeFileSync(join(packed.dir, 'consumer-form-builder.tsx'), FORM_BUILDER_CONSUMER, 'utf8');
+    writeFileSync(join(packed.dir, 'consumer-removed.tsx'), REMOVED_COMPOSITION_CONSUMER, 'utf8');
+
+    const compilerOptions = {
+      strict: true,
+      noUncheckedIndexedAccess: true,
+      exactOptionalPropertyTypes: true,
+      noImplicitOverride: true,
+      noPropertyAccessFromIndexSignature: true,
+      verbatimModuleSyntax: true,
+      module: 'nodenext',
+      moduleResolution: 'nodenext',
+      target: 'es2023',
+      lib: ['es2023', 'dom', 'dom.iterable'],
+      jsx: 'react-jsx',
+      types: [],
+      noEmit: true,
+      // The proof is about this package's declarations. React's own `.d.ts` is not this
+      // repository's to fix, and the web consumer above skips it for the same reason.
+      skipLibCheck: true,
+    };
+    const tsc = join(ROOT, 'node_modules', '.bin', 'tsc');
+    const project = (name: string, include: string): string => {
+      const file = join(packed.dir, name);
+      writeFileSync(file, JSON.stringify({ compilerOptions, include: [include] }, null, 2), 'utf8');
+      return file;
+    };
+
+    // The positive half: a host that mounts the surfaces compiles against the tarball under the
+    // repository's strict flags, with React's types resolved from the example's real install.
+    try {
+      const reported = execFileSync(
+        tsc,
+        ['-p', project('tsconfig.form-builder.json', 'consumer-form-builder.tsx')],
+        {
+          cwd: ROOT,
+          encoding: 'utf8',
+          stdio: 'pipe',
+          timeout: HANG_GUARD_MS,
+        },
+      );
+      expect(reported).toBe('');
+    } catch (error) {
+      const failure = error as { readonly stdout?: string; readonly stderr?: string };
+      throw new Error(
+        `tsc refused the packed authoring-surfaces consumer:\n${failure.stdout ?? ''}${failure.stderr ?? ''}`,
+      );
+    }
+
+    // The negative half: the composition this package deleted does not compile, by name, so a
+    // host that followed an old README learns it from the compiler rather than from prose.
+    let refused = '';
+    try {
+      execFileSync(
+        tsc,
+        ['-p', project('tsconfig.form-builder-removed.json', 'consumer-removed.tsx')],
+        {
+          cwd: ROOT,
+          encoding: 'utf8',
+          stdio: 'pipe',
+          timeout: HANG_GUARD_MS,
+        },
+      );
+    } catch (error) {
+      const failure = error as { readonly stdout?: string; readonly stderr?: string };
+      refused = `${failure.stdout ?? ''}${failure.stderr ?? ''}`;
+    }
+    for (const removed of ['FormBuilder', 'FormCanvas', 'FieldPalette', 'FieldInspector']) {
+      expect(refused).toContain(`has no exported member '${removed}'`);
+    }
+  }, 120_000);
+
+  it('compiles a complete Record<Control, …> adapter against the packed renderer', () => {
+    const webTarball = tarballOf('web');
+    const listing = execFileSync('tar', ['-tzf', webTarball], {
+      encoding: 'utf8',
+      timeout: HANG_GUARD_MS,
+    });
+    expect(listing).toContain('package/dist/index.d.ts');
+    expect(listing).toContain('package/dist/styles.css');
+    expect(listing).toContain('package/dist/tokens.css');
+    expect(listing).not.toContain('package/src/');
+
+    install('axiom-runtime', tarballOf('runtime'));
+    install('axiom-react', tarballOf('react'));
+    install('axiom-web', webTarball);
+    for (const dependency of ['@noble/hashes', 'decimal.js', 'make-plural']) {
+      linkDependency(join(ROOT, 'packages', 'runtime', 'node_modules', dependency), dependency);
+    }
+    linkDependency(join(ROOT, 'examples', 'web', 'node_modules', 'react'), 'react');
+    linkDependency(join(ROOT, 'examples', 'web', 'node_modules', 'react-dom'), 'react-dom');
+    linkDependency(
+      join(ROOT, 'examples', 'web', 'node_modules', '@types', 'react'),
+      '@types/react',
+    );
+    linkDependency(
+      join(ROOT, 'examples', 'web', 'node_modules', '@types', 'react-dom'),
+      '@types/react-dom',
+    );
+    linkDependency(
+      join(ROOT, 'packages', 'web', 'node_modules', 'react-day-picker'),
+      'react-day-picker',
+    );
+    linkDependency(join(ROOT, 'node_modules', 'date-fns'), 'date-fns');
+    linkDependency(join(ROOT, 'node_modules', '@date-fns', 'tz'), '@date-fns/tz');
+
+    writeFileSync(join(packed.dir, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
+    writeFileSync(
+      join(packed.dir, 'tsconfig.json'),
+      JSON.stringify(
+        {
+          compilerOptions: {
+            strict: true,
+            noUncheckedIndexedAccess: true,
+            exactOptionalPropertyTypes: true,
+            noImplicitOverride: true,
+            noPropertyAccessFromIndexSignature: true,
+            verbatimModuleSyntax: true,
+            module: 'nodenext',
+            moduleResolution: 'nodenext',
+            target: 'es2023',
+            lib: ['es2023', 'dom', 'dom.iterable'],
+            jsx: 'react-jsx',
+            types: [],
+            noEmit: true,
+            skipLibCheck: true,
+          },
+          include: ['consumer-web.tsx'],
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+    writeFileSync(join(packed.dir, 'consumer-web.tsx'), WEB_CONSUMER, 'utf8');
+
+    const tsc = join(ROOT, 'node_modules', '.bin', 'tsc');
+    let reported = '';
+    try {
+      reported = execFileSync(tsc, ['-p', packed.dir], {
+        cwd: ROOT,
+        encoding: 'utf8',
+        stdio: 'pipe',
+        timeout: HANG_GUARD_MS,
+      });
+    } catch (error) {
+      const failure = error as { readonly stdout?: string; readonly stderr?: string };
+      throw new Error(
+        `tsc refused the packed web consumer:\n${failure.stdout ?? ''}${failure.stderr ?? ''}`,
+      );
+    }
+    expect(reported).toBe('');
+  }, 120_000);
+
+  it('packs one lockstep version and resolves every public entry door', () => {
+    const versions = ['runtime', 'compiler', 'react', 'builder', 'web', 'form-builder'].map(
+      (name) => packedVersionOf(name),
+    );
+    // One version across every packed manifest, and the one the workspace declares: a consumer
+    // that installs them all is installing one release, not several that happen to work.
+    expect([...new Set(versions)]).toEqual([rootVersion()]);
+
+    for (const name of ['runtime', 'compiler', 'react', 'builder', 'web', 'form-builder']) {
+      install(`axiom-${name}`, tarballOf(name));
+    }
+    for (const dependency of ['@noble/hashes', 'decimal.js', 'make-plural']) {
+      linkDependency(join(ROOT, 'packages', 'runtime', 'node_modules', dependency), dependency);
+    }
+    for (const dependency of [
+      '@cfworker/json-schema',
+      '@messageformat/parser',
+      'leven',
+      'papaparse',
+    ]) {
+      linkDependency(join(ROOT, 'packages', 'compiler', 'node_modules', dependency), dependency);
+    }
+    linkDependency(join(ROOT, 'examples', 'web', 'node_modules', 'react'), 'react');
+
+    writeFileSync(join(packed.dir, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
+    writeFileSync(
+      join(packed.dir, 'tsconfig.json'),
+      JSON.stringify(
+        {
+          compilerOptions: {
+            strict: true,
+            noUncheckedIndexedAccess: true,
+            exactOptionalPropertyTypes: true,
+            noImplicitOverride: true,
+            noPropertyAccessFromIndexSignature: true,
+            verbatimModuleSyntax: true,
+            module: 'nodenext',
+            moduleResolution: 'nodenext',
+            target: 'es2023',
+            lib: ['es2023'],
+            types: [],
+            noEmit: true,
+            skipLibCheck: false,
+          },
+          include: ['consumer-entries.ts'],
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+    writeFileSync(join(packed.dir, 'consumer-entries.ts'), ENTRY_CONSUMER, 'utf8');
+
+    const tsc = join(ROOT, 'node_modules', '.bin', 'tsc');
+    let reported = '';
+    try {
+      reported = execFileSync(tsc, ['-p', packed.dir], {
+        cwd: ROOT,
+        encoding: 'utf8',
+        stdio: 'pipe',
+        timeout: HANG_GUARD_MS,
+      });
+    } catch (error) {
+      const failure = error as { readonly stdout?: string; readonly stderr?: string };
+      throw new Error(
+        `tsc refused the packed entry consumer:\n${failure.stdout ?? ''}${failure.stderr ?? ''}`,
+      );
+    }
+    expect(reported).toBe('');
+  }, 120_000);
+});
+
+/**
+ * A consumer that replaces every control through the published slot map.
+ *
+ * The compile is the proof: a host types its design system as `Record<Control, ControlComponent>`
+ * and assigns it to `ControlComponents`, the two capture hints are separate keys, and a key that
+ * is not a `Control` is refused rather than silently dropped.
+ */
+const WEB_CONSUMER = `
+import { FormProvider } from '@azx-pbc/axiom-react';
+import {
+  ControlComponentsContext,
+  FormCopyContext,
+  HostActionsContext,
+  RenderedForm,
+  formCopy,
+} from '@azx-pbc/axiom-web';
+import type {
+  ControlComponent,
+  ControlComponentProps,
+  ControlComponents,
+  FormCopy,
+  HostActions,
+  LayoutComponents,
+} from '@azx-pbc/axiom-web';
+import type { Control } from '@azx-pbc/axiom-runtime';
+
+const everyControl = {
+  text: (_props: ControlComponentProps) => null,
+  textarea: (_props: ControlComponentProps) => null,
+  email: (_props: ControlComponentProps) => null,
+  phone: (_props: ControlComponentProps) => null,
+  url: (_props: ControlComponentProps) => null,
+  password: (_props: ControlComponentProps) => null,
+  select: (_props: ControlComponentProps) => null,
+  radio: (_props: ControlComponentProps) => null,
+  checkbox: (_props: ControlComponentProps) => null,
+  combobox: (_props: ControlComponentProps) => null,
+  switch: (_props: ControlComponentProps) => null,
+  integer: (_props: ControlComponentProps) => null,
+  decimal: (_props: ControlComponentProps) => null,
+  money: (_props: ControlComponentProps) => null,
+  quantity: (_props: ControlComponentProps) => null,
+  duration: (_props: ControlComponentProps) => null,
+  date: (_props: ControlComponentProps) => null,
+  datetime: (_props: ControlComponentProps) => null,
+  time: (_props: ControlComponentProps) => null,
+  slider: (_props: ControlComponentProps) => null,
+  media_capture: (_props: ControlComponentProps) => null,
+  signature_capture: (_props: ControlComponentProps) => null,
+  multiselect: (_props: ControlComponentProps) => null,
+  rank: (_props: ControlComponentProps) => null,
+  tags: (_props: ControlComponentProps) => null,
+  rating: (_props: ControlComponentProps) => null,
+  likert: (_props: ControlComponentProps) => null,
+  percentage: (_props: ControlComponentProps) => null,
+  timeslot: (_props: ControlComponentProps) => null,
+  address: (_props: ControlComponentProps) => null,
+  map: (_props: ControlComponentProps) => null,
+} satisfies Readonly<Record<Control, ControlComponent>>;
+
+const slots: ControlComponents = everyControl;
+const withCaptures: ControlComponents = {
+  ...everyControl,
+  signature: (_props: ControlComponentProps) => null,
+  media: (_props: ControlComponentProps) => null,
+};
+
+// A key that is not a Control and not a capture hint is refused.
+// @ts-expect-error an unknown control slot is not part of the map
+const refused: ControlComponents = { not_a_control: () => null };
+
+const containers: LayoutComponents = {
+  section: ({ children }) => <>{children}</>,
+  records: ({ children }) => <>{children}</>,
+  // @ts-expect-error a field is a control, not a container slot
+  field: ({ children }) => <>{children}</>,
+};
+
+const copy: FormCopy = formCopy('en');
+const actions: HostActions = { nativeMultiSelect: true, nativeTimeslot: true };
+
+export function Page({
+  compiled,
+  record,
+}: Parameters<typeof FormProvider>[0] extends { compiled: infer C; initialValues: infer R }
+  ? { readonly compiled: C; readonly record: R }
+  : never) {
+  return (
+    <ControlComponentsContext.Provider value={withCaptures}>
+      <HostActionsContext.Provider value={actions}>
+        <FormCopyContext.Provider value={copy}>
+          <FormProvider compiled={compiled} initialValues={record} valueDisplay={copy.display}>
+            <RenderedForm fields={compiled.fields} translate={(key) => key} layout={containers} />
+          </FormProvider>
+        </FormCopyContext.Provider>
+      </HostActionsContext.Provider>
+    </ControlComponentsContext.Provider>
+  );
+}
+
+export const used = { slots, refused };
+`;
+
+/**
+ * A consumer that imports every public entry door of the four packed packages.
+ *
+ * One import per door, so a tarball that ships a declaration the manifest names but cannot
+ * resolve fails here rather than in a host's first build.
+ */
+const ENTRY_CONSUMER = `
+import { evaluate } from '@azx-pbc/axiom-runtime';
+import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';
+import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
+import { formatMessage } from '@azx-pbc/axiom-runtime/messages';
+import { cardinalCategories } from '@azx-pbc/axiom-runtime/messages/categories';
+import { WALKING_SKELETON_BUILTINS } from '@azx-pbc/axiom-runtime/docs';
+import { compile } from '@azx-pbc/axiom-compiler';
+import { FormProvider } from '@azx-pbc/axiom-react';
+import { createAuthoringStore } from '@azx-pbc/axiom-builder';
+
+export function consume(artifact: Parameters<typeof evaluate>[0]) {
+  createAuthoringStore({
+    schemaId: 'entry_consumer',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [],
+    layout: [],
+    messages: {},
+  });
+  const loaded = new MemoryLookupStore([]);
+  return {
+    compiled: compile(JSON.stringify({ schemaId: 'entry_consumer', schemaVersion: 1, exprVersion: 1, fields: [] })),
+    report: evaluate(artifact, { values: {} }, {}),
+    admission: admitOfflineArtifact,
+    format: formatMessage,
+    categories: cardinalCategories('en'),
+    builtins: WALKING_SKELETON_BUILTINS.length,
+    store: loaded,
+    provider: FormProvider,
+  };
+}
+`;
+
+/**
+ * A consumer that binds one control of each hook and names every exported type.
+ *
+ * The hooks are called from a plain function because this file is never rendered: `tsc` is the
+ * proof, and a React tree here would add nothing to the declarations it checks.
+ */
+const CONSUMER = `
+import {
+  AccessSourceError,
+  DEFAULT_OPTION_PAGE_SIZE,
+  FormProvider,
+  getInputHints,
+  seededIdFactory,
+  useAsyncOptions,
+  useBufferedInput,
+  useField,
+  useFieldArray,
+  useFormatMessage,
+  useForm,
+  useFormHandle,
+  useFormState,
+  useGate,
+  useLayout,
+  useLayoutNode,
+  useMessage,
+  useSection,
+  useStep,
+  useWatch,
+  useWizard,
+} from '@azx-pbc/axiom-react';
+import type { OptionValue } from '@azx-pbc/axiom-runtime';
+import type {
+  AccessFieldError,
+  AsyncOptionList,
+  BufferedFormat,
+  BufferedInput,
+  CardinalityFieldError,
+  DeclaredMessageValue,
+  FieldA11y,
+  FieldArray,
+  FieldArrayControls,
+  FieldArrayMutations,
+  FieldArrayView,
+  FieldComputation,
+  FieldError,
+  FieldMessage,
+  FieldProps,
+  FormHandle,
+  FormProviderProps,
+  FormSummary,
+  FormatContract,
+  FormatValue,
+  GateFieldError,
+  GateView,
+  InputHints,
+  InvalidValueFieldError,
+  LayoutSlice,
+  MessageArgument,
+  MessageFormatter,
+  MessageValueKind,
+  NativeAutoCapitalize,
+  NativeInputHints,
+  NativeKeyboardType,
+  NativeTextContentType,
+  OptionBasis,
+  OptionControls,
+  OptionLoader,
+  OptionPageState,
+  OptionRequest,
+  ParseOutcome,
+  PublishTrace,
+  RequiredFieldError,
+  RowRef,
+  RuleFieldError,
+  ScreenFieldError,
+  StepState,
+  ShowErrorsPolicy,
+  WebInputHints,
+  WebInputMode,
+  WebInputType,
+  Wizard,
+} from '@azx-pbc/axiom-react';
+
+export function consume(fieldId: string, rowKey: string): {
+  readonly props: FieldProps;
+  readonly array: FieldArray;
+  readonly buffer: BufferedInput;
+  readonly options: AsyncOptionList;
+  readonly gate: GateView | undefined;
+  readonly layout: readonly import('@azx-pbc/axiom-runtime').LayoutNodeView[];
+  readonly node: LayoutSlice;
+  readonly section: LayoutSlice;
+  readonly wizard: Wizard;
+  readonly step: StepState;
+  readonly message: string;
+  readonly format: MessageFormatter;
+  readonly hints: InputHints;
+} {
+  const form: FormHandle = useForm();
+  const handleAlias: FormHandle = useFormHandle();
+  const value = useWatch(fieldId);
+  const summary: FormSummary = useFormState();
+  const props: FieldProps = useField(fieldId, rowKey);
+  const array: FieldArray = useFieldArray(fieldId);
+  const controls: FieldArrayControls = array;
+  const mutations: FieldArrayMutations = array.mutations;
+  const rows: readonly RowRef[] = array.rows;
+  const view: FieldArrayView = array;
+  const format: BufferedFormat = { kind: 'decimal' };
+  const buffer: BufferedInput = useBufferedInput(fieldId, format, rowKey);
+  const loader: OptionLoader = async (request: OptionRequest) => ({
+    items: [{ value: 'a', labelKey: 'label.a' }],
+    nextCursor: null,
+  });
+  const options: AsyncOptionList = useAsyncOptions(fieldId, rowKey, DEFAULT_OPTION_PAGE_SIZE);
+  const optionControls: OptionControls = options;
+  const pageState: OptionPageState = options;
+  const basis: OptionBasis = { fieldId, sourceId: 's', dependsOn: {}, readable: true, signature: 'x' };
+  const offered: OptionValue = { value: 'a' };
+  const gate: GateView | undefined = useGate();
+  const layout = useLayout();
+  const node: LayoutSlice = useLayoutNode(layout[0]?.nodeId ?? 'layout[0]');
+  const section: LayoutSlice = useSection('sec');
+  const wizard: Wizard = useWizard();
+  const step: StepState = useStep('w_one');
+  const message: string = useMessage('message.key', { count: 1 });
+  const formatMessage: MessageFormatter = useFormatMessage('en', (name, value, kind) =>
+    kind === 'money' ? String(value) : undefined,
+  );
+  const hints: InputHints = getInputHints('decimal');
+  const native: NativeInputHints = hints.native;
+  const nativeAutoCapitalize: NativeAutoCapitalize = native.autoCapitalize;
+  const nativeKeyboard: NativeKeyboardType = native.keyboardType;
+  const nativeTextContent: NativeTextContentType = native.textContentType;
+  const web: WebInputHints = hints.web;
+  const webInputMode: WebInputMode = 'text';
+  const webInputType: WebInputType = web.type;
+  const providerProps: FormProviderProps = {
+    compiled: { schemaId: 'consumer', schemaVersion: 1, exprVersion: 1, fields: [] },
+    initialValues: {},
+    idFactory: seededIdFactory('consumer'),
+    rowManifest: {},
+    optionSources: { s: loader },
+  };
+  const display: ShowErrorsPolicy = 'touched';
+  const errors: readonly FieldError[] = props.errors;
+  const kinds: readonly FieldError['kind'][] = errors.map((error) => error.kind);
+  const cardinality: CardinalityFieldError = {
+    kind: 'cardinality',
+    blocking: true,
+    status: 'FAIL',
+    bound: 'minItems',
+    count: 0,
+    limit: 1,
+  };
+  const a11y: FieldA11y = props.a11y;
+  const computation: FieldComputation = props.computation;
+  const messages: readonly FieldMessage[] = props.messages;
+  const trace: PublishTrace = { bindings: [], arrays: [], ruleEvaluations: {} };
+  const source: AccessSourceError = new AccessSourceError();
+  const declared: DeclaredMessageValue = { value: 'x', descriptor: 'text' };
+  const argument: MessageArgument = declared;
+  const descriptor: MessageValueKind = declared.descriptor;
+  const parsed: ParseOutcome = { kind: 'partial' };
+  const contract: FormatContract = { format: { kind: 'money' }, currency: 'USD', scale: 2 };
+  const port: FormatValue = (name, value, kind) => (kind === 'date' ? String(value) : undefined);
+  void [
+    form, handleAlias, value, summary, controls, mutations, rows, view, loader, optionControls,
+    pageState, basis, gate, node, section, wizard, step, native, web, display, kinds, a11y,
+    computation, messages, trace, source, argument, descriptor, parsed, contract, port, offered,
+    nativeAutoCapitalize, nativeKeyboard, nativeTextContent, webInputMode, webInputType,
+    providerProps, FormProvider, cardinality,
+  ];
+  return {
+    props, array, buffer, options, gate, layout, node, section, wizard, step, message,
+    format: formatMessage, hints,
+  };
+}
+`;
+
+/**
+ * A consumer that authors a document and names every exported builder type.
+ *
+ * It is never rendered or executed: `tsc` is the proof, and every call is written so the declared
+ * types are exercised — the command union, the store's outcomes, the refusal vocabulary, the
+ * translation work list and the opaque preview handle.
+ */
+const BUILDER_CONSUMER = `
+import {
+  AuthoringError,
+  FIELD_PALETTE,
+  HISTORY_LIMIT,
+  compilePreview,
+  createAuthoringStore,
+  createEmptySchema,
+  diagnosticCardField,
+  exportMissingTranslations,
+  fieldCards,
+  importTranslations,
+  documentIndex,
+  emitVisual,
+  projectRule,
+  referencesOf,
+  serializeDocument,
+  suggestFieldId,
+  toVisual,
+  translationGaps,
+  unattachedDiagnostics,
+} from '@azx-pbc/axiom-builder';
+import type {
+  AddFieldSpec,
+  AddOptionSpec,
+  AddRecordArraySpec,
+  AddRuleSpec,
+  AuthoringAnnotations,
+  AuthoringCatalogue,
+  AuthoringCommand,
+  AuthoringDocument,
+  AuthoringField,
+  AuthoringItem,
+  AuthoringLayoutNode,
+  AuthoringOption,
+  AuthoringRefusal,
+  AuthoringRefusalCode,
+  AuthoringRowKey,
+  AuthoringRule,
+  AuthoringRuleKind,
+  AuthoringState,
+  AuthoringStore,
+  AuthoringStoreOptions,
+  CardContext,
+  ClampedField,
+  CreateSchemaOptions,
+  DispatchEffects,
+  DispatchOutcome,
+  FieldCard,
+  FieldPaletteEntry,
+  HistoryOutcome,
+  HistoryRefusal,
+  LayoutPath,
+  MemberFieldSpec,
+  MemberSpec,
+  MissingTranslation,
+  PreviewCandidate,
+  PreviewCompileResult,
+  PreviewEngine,
+  PreviewFieldExplanation,
+  PreviewEngineConfig,
+  PreviewFailure,
+  PreviewOptions,
+  PreviewSuccess,
+  PublishedBaseline,
+  ScalarPrimitive,
+  TranslationEntry,
+  TranslationGap,
+  TranslationImport,
+  VisualExpr,
+} from '@azx-pbc/axiom-builder';
+
+export function consume(): readonly string[] {
+  const options: CreateSchemaOptions = {
+    schemaId: 'measure_form',
+    defaultLocale: 'en',
+    locales: ['en', 'es'],
+  };
+  const document: AuthoringDocument = createEmptySchema(options);
+  const storeOptions: AuthoringStoreOptions = { published: { schemaVersion: 1, fields: [] } };
+  const store: AuthoringStore = createAuthoringStore(document, storeOptions);
+  const field: AddFieldSpec = {
+    fieldId: suggestFieldId('Measure'),
+    label: 'Measure',
+    primitive: 'decimal',
+    control: 'decimal',
+    colSpan: 1,
+    parent: [0] as LayoutPath,
+    annotations: { pii: false } as AuthoringAnnotations,
+  };
+  const command: AuthoringCommand = { kind: 'addField', field };
+  const outcome: DispatchOutcome = store.dispatch(command);
+  const effects: DispatchEffects | undefined = outcome.ok ? outcome.effects : undefined;
+  const clamped: readonly ClampedField[] = effects?.clamped ?? [];
+  const refusal: AuthoringRefusal | undefined = outcome.ok ? undefined : outcome.refusal;
+  const code: AuthoringRefusalCode | undefined = refusal?.code;
+  const state: AuthoringState = store.getState();
+  const undo: HistoryOutcome = store.undo();
+  const reason: HistoryRefusal | undefined = undo.ok ? undefined : undo.reason;
+
+  const option: AddOptionSpec = { code: 'a', label: 'Alpha' };
+  const rule: AddRuleSpec = {
+    ruleId: 'r_positive',
+    kind: 'validate',
+    scope: 'field',
+    fieldId: field.fieldId,
+    expression: { mode: 'advanced', source: 'f_measure > 0' },
+    severity: 'block',
+    message: 'Must be positive',
+  };
+  const memberField: MemberFieldSpec = {
+    fieldId: 'f_code',
+    label: 'Code',
+    primitive: 'string',
+    control: 'text',
+  };
+  const member: MemberSpec = { kind: 'field', field: memberField };
+  const array: AddRecordArraySpec = {
+    fieldId: 'f_grades',
+    rowKey: { mode: 'assigned' } as AuthoringRowKey,
+    members: [member],
+  };
+  const kind: AuthoringRuleKind = rule.kind;
+  const visual: VisualExpr = {
+    kind: 'comparison',
+    op: '>',
+    left: { kind: 'path', path: 'f_measure' },
+    right: { kind: 'literal', domain: 'integer', value: 0 },
+  };
+  const projected = state.document.rules?.[0];
+  const expression = projected === undefined ? undefined : projectRule(projected, documentIndex(state.document));
+  const emitted = emitVisual(visual);
+  const reparsed = toVisual(emitted, documentIndex(state.document));
+  const impact = referencesOf(state.document, 'f_measure');
+  store.dispatch({ kind: 'setRuleExpr', ruleId: 'r_positive', expression: { mode: 'visual', visual } });
+
+  const created: AuthoringField = state.document.fields[0] ?? {
+    fieldId: 'f_none',
+    primitive: 'string' as ScalarPrimitive,
+  };
+  const declaredOption: AuthoringOption | undefined = created.options?.[0];
+  const declaredItem: AuthoringItem | undefined = created.items;
+  const declaredRule: AuthoringRule | undefined = state.document.rules?.[0];
+  const declaredNode: AuthoringLayoutNode | undefined = state.document.layout[0];
+  const catalogue: AuthoringCatalogue = state.document.messages;
+  const text: string = serializeDocument(state.document);
+
+  const gaps: readonly TranslationGap[] = translationGaps(state.document);
+  const work: readonly MissingTranslation[] = exportMissingTranslations(state.document);
+  const batch: readonly TranslationEntry[] = [{ messageKey: 'm', locale: 'es', text: 'M' }];
+  const imported: TranslationImport = importTranslations(state.document, batch);
+
+  const context: CardContext = { diagnostics: state.diagnostics };
+  const cards: readonly FieldCard[] = fieldCards(state.document, context);
+  const placed: string | undefined = diagnosticCardField(
+    state.document,
+    { code: 'SCHEMA_INVALID', path: '$.fields[0]', detail: 'probe' },
+  );
+  const unattached = unattachedDiagnostics(state.document, state.diagnostics);
+
+  const previewOptions: PreviewOptions = { locale: 'es', strict: true, input: { values: {} } };
+  const preview: PreviewCompileResult = compilePreview(state.document, previewOptions);
+  const success: PreviewSuccess | undefined = preview.ok ? preview : undefined;
+  const failure: PreviewFailure | undefined = preview.ok ? undefined : preview;
+  const engineConfig: PreviewEngineConfig = { input: { values: {} } };
+  const engine: PreviewEngine | undefined = success?.createPreviewEngine(engineConfig);
+  const proposed = engine?.preview([]);
+  const candidate: PreviewCandidate | undefined =
+    proposed?.outcome === 'candidate' ? proposed : undefined;
+  const explanation: PreviewFieldExplanation | undefined = engine?.explainField('f_measure');
+
+  const palette: readonly FieldPaletteEntry[] = FIELD_PALETTE;
+  const published: PublishedBaseline = { schemaVersion: 1, fields: [field.fieldId] };
+  const error = new AuthoringError('probe');
+  void [
+    option, memberField, member, array, kind, declaredOption, declaredItem, declaredRule, declaredNode,
+    catalogue, text, gaps, work, imported, cards, placed, unattached, failure, engine, palette,
+    candidate, explanation, published, error, code, clamped, reason, HISTORY_LIMIT,
+    expression, reparsed, impact,
+  ];
+  return [text];
+}
+`;
+
+/**
+ * A consumer of the authoring surfaces: every surviving value named, every surviving type named,
+ * and the three mountable surfaces instantiated through their exported prop types.
+ *
+ * It is never rendered: `tsc` is the proof, and the components are mounted in a function that is
+ * never called so the compile checks a host's real usage — a component whose props do not resolve
+ * from the tarball fails here even though its name appears on the door.
+ */
+const FORM_BUILDER_CONSUMER = `
+import type { ReactElement } from 'react';
+import {
+  ConditionEditor,
+  RULE_TEMPLATES,
+  ReferencePicker,
+  RuleBuilder,
+  RuleList,
+  RuleMessageEditor,
+  ValidationEditor,
+  copyMessageFromDefault,
+  defaultOperatorFor,
+  defaultRuleTemplateDraft,
+  defaultValidationDraft,
+  insertReferenceAtCaret,
+  insertTokenAtCaret,
+  messageRows,
+  missingMessageLocales,
+  referenceIndex,
+  referenceTokenOf,
+  resolveReferenceField,
+  resolveReferenceToken,
+  resolveTokensInSource,
+  ruleSentence,
+  ruleTemplateNeedsMessage,
+  validationExpression,
+  withValidationField,
+  withValidationOperator,
+} from '@azx-pbc/axiom-form-builder';
+import type {
+  EmittedRule,
+  ExpressionProblem,
+  FieldReference,
+  InspectorChange,
+  PaletteColumnDraft,
+  PaletteColumnType,
+  PaletteValidationDraft,
+  PaletteValidationOperator,
+  ReadableRule,
+  ReferableField,
+  ReferencePickerLabels,
+  ReferencePickerProps,
+  RuleBuilderProps,
+  RuleContext,
+  RuleField,
+  RuleListProps,
+  RuleSection,
+  RuleStatus,
+  RuleTemplateDraft,
+  RuleTemplateId,
+  ValidationDraft,
+  ValidationEditorProps,
+  ValidationOperator,
+} from '@azx-pbc/axiom-form-builder';
+
+/** Every surviving value, named so the compiler proves the door and not a README. */
+export const SURFACES = {
+  ConditionEditor,
+  RULE_TEMPLATES,
+  ReferencePicker,
+  RuleBuilder,
+  RuleList,
+  RuleMessageEditor,
+  ValidationEditor,
+  copyMessageFromDefault,
+  defaultOperatorFor,
+  defaultRuleTemplateDraft,
+  defaultValidationDraft,
+  insertReferenceAtCaret,
+  insertTokenAtCaret,
+  messageRows,
+  missingMessageLocales,
+  referenceIndex,
+  referenceTokenOf,
+  resolveReferenceField,
+  resolveReferenceToken,
+  resolveTokensInSource,
+  ruleSentence,
+  ruleTemplateNeedsMessage,
+  validationExpression,
+  withValidationField,
+  withValidationOperator,
+} as const;
+
+/** Every surviving type, named for the same reason. */
+export type SurfaceTypes = readonly [
+  EmittedRule,
+  ExpressionProblem,
+  FieldReference,
+  InspectorChange,
+  PaletteColumnDraft,
+  PaletteColumnType,
+  PaletteValidationDraft,
+  PaletteValidationOperator,
+  ReadableRule,
+  ReferableField,
+  ReferencePickerLabels,
+  ReferencePickerProps,
+  RuleBuilderProps,
+  RuleContext,
+  RuleField,
+  RuleListProps,
+  RuleSection,
+  RuleStatus,
+  RuleTemplateDraft,
+  RuleTemplateId,
+  ValidationDraft,
+  ValidationEditorProps,
+  ValidationOperator,
+];
+
+/** The three surfaces a host mounts, each through its exported prop type. */
+export function RuleSurface(props: RuleBuilderProps): ReactElement {
+  return <RuleBuilder {...props} />;
+}
+
+export function ValidationSurface(props: ValidationEditorProps): ReactElement {
+  return <ValidationEditor {...props} />;
+}
+
+export function ReferenceSurface(props: ReferencePickerProps): ReactElement {
+  return <ReferencePicker {...props} />;
+}
+
+/** The rule list and the condition editor, mounted the same way. */
+export function ListSurface(props: RuleListProps): ReactElement {
+  return <RuleList {...props} />;
+}
+`;
+
+/**
+ * The composition this package deleted, imported by name.
+ *
+ * The compile must refuse it — one diagnostic per removed member — because a host that followed
+ * the old door should learn the shell is its own from `tsc`, not from a note in a changelog.
+ */
+const REMOVED_COMPOSITION_CONSUMER = `
+import {
+  FieldInspector,
+  FieldPalette,
+  FormBuilder,
+  FormCanvas,
+} from '@azx-pbc/axiom-form-builder';
+
+export const REMOVED = [FormBuilder, FormCanvas, FieldPalette, FieldInspector];
+`;

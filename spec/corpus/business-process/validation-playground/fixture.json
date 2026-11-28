@@ -1,0 +1,10 @@
+{
+  "name": "validation-playground",
+  "artifactSha256": "a04d7976a59e6199f1215fcbdf03c5d8044cf7abd60773b032beb1e70e8f9fac",
+  "artifactCanonicalSha256": "e1d4152028a23222cdaaeef5429b4dd0ba36d4fb48ac241a11988d5358a4b38d",
+  "datasets": [
+    {
+      "file": "category-codes.v1.json"
+    }
+  ]
+}

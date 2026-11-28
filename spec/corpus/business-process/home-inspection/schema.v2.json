@@ -1,0 +1,446 @@
+{
+  "schemaId": "s_home_inspection",
+  "schemaVersion": 2,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_closeout",
+  "primaryScreenId": "r_screen_escalate",
+  "context": {
+    "roots": [
+      { "path": "last_inspected_on", "primitive": "date", "nullability": "optional" },
+      { "path": "inspector_ref", "primitive": "string", "nullability": "optional" }
+    ]
+  },
+  "datasets": [
+    { "tableId": "t_jurisdiction_codes", "tableVersion": 1 },
+    { "tableId": "t_severity", "tableVersion": 1 }
+  ],
+  "fields": [
+    {
+      "fieldId": "f_property_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.property_ref"
+    },
+    { "fieldId": "f_visit_date", "primitive": "date", "control": "date", "labelKey": "field.visit_date" },
+    {
+      "fieldId": "f_jurisdiction",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.jurisdiction",
+      "options": [
+        { "code": "metro", "labelKey": "option.jurisdiction.metro" },
+        { "code": "regional", "labelKey": "option.jurisdiction.regional" },
+        { "code": "remote", "labelKey": "option.jurisdiction.remote" }
+      ]
+    },
+    {
+      "fieldId": "f_test_smoke",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.test_smoke"
+    },
+    {
+      "fieldId": "f_test_earth",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.test_earth"
+    },
+    {
+      "fieldId": "f_test_rcbo",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.test_rcbo"
+    },
+    { "fieldId": "f_waiver", "primitive": "boolean", "control": "switch", "labelKey": "field.waiver" },
+    { "fieldId": "f_baseline", "primitive": "decimal", "control": "decimal", "labelKey": "field.baseline" },
+    {
+      "fieldId": "f_measures",
+      "primitive": "array",
+      "rowKey": { "mode": "natural", "fieldId": "f_measure_label" },
+      "labelKey": "field.measures",
+      "fields": [
+        {
+          "fieldId": "f_measure_label",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.measure_label"
+        },
+        {
+          "fieldId": "f_measure_value",
+          "primitive": "decimal",
+          "control": "decimal",
+          "labelKey": "field.measure_value"
+        },
+        {
+          "fieldId": "f_measure_deviation",
+          "primitive": "decimal",
+          "control": "decimal",
+          "labelKey": "field.measure_deviation"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_photos",
+      "primitive": "array",
+      "control": "tags",
+      "rowKey": { "mode": "assigned" },
+      "items": { "primitive": "media_ref" },
+      "labelKey": "field.photos"
+    },
+    { "fieldId": "f_geo_lat", "primitive": "decimal", "control": "decimal", "labelKey": "field.geo_lat" },
+    { "fieldId": "f_geo_lon", "primitive": "decimal", "control": "decimal", "labelKey": "field.geo_lon" },
+    {
+      "fieldId": "f_meter_reading",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.meter_reading"
+    },
+    {
+      "fieldId": "f_finding_code",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.finding_code",
+      "options": [
+        { "code": "clear", "labelKey": "option.finding.clear" },
+        { "code": "monitor", "labelKey": "option.finding.monitor" },
+        { "code": "urgent", "labelKey": "option.finding.urgent" }
+      ]
+    },
+    {
+      "fieldId": "f_reinspect_days",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.reinspect_days"
+    },
+    {
+      "fieldId": "f_readings",
+      "primitive": "record",
+      "labelKey": "field.readings",
+      "fields": [
+        {
+          "fieldId": "f_reading",
+          "primitive": "decimal",
+          "control": "decimal",
+          "labelKey": "field.reading"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_reading_delta",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.reading_delta"
+    },
+    {
+      "fieldId": "f_server_score",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.server_score"
+    },
+    {
+      "fieldId": "f_signature",
+      "primitive": "signature_ref",
+      "control": "signature_capture",
+      "labelKey": "field.signature",
+      "covers": ["f_meter_reading", "f_reading"]
+    },
+    {
+      "fieldId": "f_closeout_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.closeout_note"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_property_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_property_ref",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_smoke_pass",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_test_smoke",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.smoke_pass",
+      "expr": "f_test_smoke == true"
+    },
+    {
+      "ruleId": "r_earth_pass",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_test_earth",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.earth_pass",
+      "expr": "f_test_earth == true"
+    },
+    {
+      "ruleId": "r_rcbo_enabled",
+      "kind": "enabled",
+      "scope": "field",
+      "fieldId": "f_test_rcbo",
+      "evaluateOn": "client",
+      "expr": "f_waiver == false"
+    },
+    {
+      "ruleId": "r_rcbo_pass",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_test_rcbo",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.rcbo_pass",
+      "expr": "f_waiver == true or f_test_rcbo == true"
+    },
+    {
+      "ruleId": "r_geo_range",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_geo_lat",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.geo_range",
+      "expr": "decimal \"-90\" <= f_geo_lat and f_geo_lat <= decimal \"90\" and decimal \"-180\" <= f_geo_lon and f_geo_lon <= decimal \"180\""
+    },
+    {
+      "ruleId": "r_photos_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_photos",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_meter_range",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_meter_reading",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.meter_range",
+      "expr": "0 <= f_meter_reading and f_meter_reading <= 999999"
+    },
+    {
+      "ruleId": "r_prior_visit_gap",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.prior_visit_gap",
+      "expr": "days_between(context.last_inspected_on, f_visit_date) >= 30"
+    },
+    {
+      "ruleId": "r_jurisdiction_published",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_jurisdiction",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.jurisdiction_published",
+      "expr": "in_set(t_jurisdiction_codes, f_jurisdiction)"
+    },
+    {
+      "ruleId": "r_severity_band",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_reinspect_days",
+      "severity": "block",
+      "evaluateOn": "server",
+      "messageKey": "validate.severity_band",
+      "expr": "f_reinspect_days <= sum(r in decide_keys(t_severity, [f_finding_code]): $it.max_days)"
+    },
+    {
+      "ruleId": "r_server_audit",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "server",
+      "messageKey": "validate.server_audit",
+      "expr": "f_meter_reading <= f_baseline * decimal \"1000\""
+    },
+    {
+      "ruleId": "r_signature_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_signature",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_measure_deviation",
+      "kind": "compute",
+      "scope": "item",
+      "fieldId": "f_measures",
+      "targetFieldId": "f_measure_deviation",
+      "evaluateOn": "client",
+      "expr": "$it.f_measure_value - f_baseline"
+    },
+    {
+      "ruleId": "r_reading_delta",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_reading_delta",
+      "evaluateOn": "client",
+      "expr": "f_readings.f_reading - f_baseline"
+    },
+    {
+      "ruleId": "r_server_score",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_server_score",
+      "evaluateOn": "server",
+      "expr": "round_even(f_reading_delta / decimal \"10\", 2)"
+    },
+    {
+      "ruleId": "r_screen_escalate",
+      "kind": "screen",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "screen.escalate",
+      "expr": "f_finding_code != null",
+      "referWhen": "f_finding_code == \"urgent\"",
+      "reasons": [
+        {
+          "code": "URGENT_FINDING",
+          "messageKey": "screen.reason.urgent",
+          "when": "f_finding_code == \"urgent\""
+        }
+      ]
+    },
+    {
+      "ruleId": "r_gate_closeout",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.closeout",
+      "expr": "true",
+      "gate": {
+        "hard": false,
+        "items": [
+          {
+            "itemId": "g_smoke",
+            "messageKey": "gate.item.smoke",
+            "expr": "rule_ok(\"r_smoke_pass\")"
+          },
+          {
+            "itemId": "g_earth",
+            "messageKey": "gate.item.earth",
+            "expr": "rule_ok(\"r_earth_pass\")"
+          },
+          {
+            "itemId": "g_rcbo",
+            "messageKey": "gate.item.rcbo",
+            "expr": "rule_ok(\"r_rcbo_pass\")"
+          },
+          {
+            "itemId": "g_photos",
+            "messageKey": "gate.item.photos",
+            "expr": "rule_ok(\"r_photos_required\")"
+          },
+          {
+            "itemId": "g_geo",
+            "messageKey": "gate.item.geo",
+            "expr": "rule_ok(\"r_geo_range\")"
+          },
+          {
+            "itemId": "g_jurisdiction",
+            "messageKey": "gate.item.jurisdiction",
+            "expr": "rule_ok(\"r_jurisdiction_published\")"
+          },
+          {
+            "itemId": "g_prior_visit",
+            "messageKey": "gate.item.prior_visit",
+            "expr": "rule_ok(\"r_prior_visit_gap\")"
+          },
+          {
+            "itemId": "g_severity",
+            "messageKey": "gate.item.severity",
+            "expr": "rule_ok(\"r_severity_band\")"
+          },
+          {
+            "itemId": "g_audit",
+            "messageKey": "gate.item.audit",
+            "expr": "rule_ok(\"r_server_audit\")"
+          },
+          {
+            "itemId": "g_signature",
+            "messageKey": "gate.item.signature",
+            "expr": "rule_ok(\"r_signature_required\")"
+          }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Home inspection" },
+    "field.property_ref": { "en": "Property reference" },
+    "field.visit_date": { "en": "Visit date" },
+    "field.jurisdiction": { "en": "Jurisdiction" },
+    "field.test_smoke": { "en": "Smoke alarm test passed" },
+    "field.test_earth": { "en": "Earth continuity test passed" },
+    "field.test_rcbo": { "en": "Safety switch test passed" },
+    "field.waiver": { "en": "Safety switch test waived" },
+    "field.baseline": { "en": "Expected meter baseline" },
+    "field.measures": { "en": "Readings" },
+    "field.measure_label": { "en": "Circuit" },
+    "field.measure_value": { "en": "Reading" },
+    "field.measure_deviation": { "en": "Deviation" },
+    "field.photos": { "en": "Photos" },
+    "field.geo_lat": { "en": "Latitude" },
+    "field.geo_lon": { "en": "Longitude" },
+    "field.meter_reading": { "en": "Meter reading" },
+    "field.finding_code": { "en": "Finding" },
+    "field.reinspect_days": { "en": "Days until re-inspection" },
+    "field.reading": { "en": "Test reading" },
+    "field.readings": { "en": "Test readings" },
+    "field.signature": { "en": "Occupant signature" },
+    "field.closeout_note": { "en": "Close-out note" },
+    "option.jurisdiction.metro": { "en": "Metro" },
+    "option.jurisdiction.regional": { "en": "Regional" },
+    "option.jurisdiction.remote": { "en": "Remote" },
+    "option.finding.clear": { "en": "Clear" },
+    "option.finding.monitor": { "en": "Monitor" },
+    "option.finding.urgent": { "en": "Urgent" },
+    "validate.smoke_pass": { "en": "The smoke alarm test did not pass." },
+    "validate.earth_pass": { "en": "The earth continuity test did not pass." },
+    "validate.rcbo_pass": { "en": "The safety switch test did not pass." },
+    "validate.geo_range": { "en": "The recorded position is outside the possible range." },
+    "validate.meter_range": { "en": "The meter reading is outside the meter's range." },
+    "validate.prior_visit_gap": {
+      "en": "The property was inspected less than thirty days before this visit."
+    },
+    "validate.jurisdiction_published": {
+      "en": "This jurisdiction is not in the published list for the visit date."
+    },
+    "validate.severity_band": {
+      "en": "The re-inspection interval is longer than the finding allows."
+    },
+    "validate.server_audit": {
+      "en": "The meter reading is implausible against the expected baseline."
+    },
+    "gate.closeout": { "en": "The inspection is not ready to close out." },
+    "gate.item.smoke": { "en": "The smoke alarm test has not passed." },
+    "gate.item.earth": { "en": "The earth continuity test has not passed." },
+    "gate.item.rcbo": { "en": "The safety switch test has not passed." },
+    "gate.item.photos": { "en": "A photo is missing." },
+    "gate.item.geo": { "en": "The recorded position is out of range." },
+    "gate.item.jurisdiction": { "en": "The jurisdiction is not published." },
+    "gate.item.prior_visit": { "en": "The prior visit is too recent." },
+    "gate.item.severity": { "en": "The re-inspection interval is too long." },
+    "gate.item.audit": { "en": "The server audit has not completed." },
+    "gate.item.signature": { "en": "The occupant signature is missing." },
+    "field.reading_delta": { "en": "Reading above baseline" },
+    "field.server_score": { "en": "Server score" },
+    "screen.escalate": { "en": "The finding needs escalation." },
+    "screen.reason.urgent": { "en": "An urgent finding is escalated before close-out." }
+  }
+}

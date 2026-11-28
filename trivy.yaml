@@ -1,0 +1,42 @@
+# Trivy's licence classification is this repository's licence policy, and it is exclusive for every
+# licence the scanner can name: a licence it classifies is allowed only when `notice` holds it.
+# Every other category is stated empty so a licence Trivy knows but this repository has not allowed
+# falls to `unknown` (severity UNKNOWN), which the audit lane scans and fails on. Leaving a category
+# unstated would keep Trivy's built-in list for it — `permissive` and `unencumbered` are not empty —
+# and those licences would be classified LOW, a severity the lane never looks at.
+#
+# A licence the scanner cannot resolve is outside what this mechanism covers: a manifest with no
+# `license` field, or one whose value names a file (`SEE LICENSE IN LICENSE.txt`) or an SPDX custom
+# reference (`LicenseRef-...`), produces no finding at all, so it neither reaches `unknown` nor fails
+# the lane. Catching that class would take a check outside Trivy's classification, which this
+# repository has decided against, so an addition of that kind is covered by review and Dependabot
+# rather than by this lane. `test/licence-policy.test.ts` pins the behaviour so this paragraph
+# cannot drift into claiming cover it does not have.
+#
+# Emptying `forbidden` and `restricted` does not admit a copyleft licence: it moves that
+# licence from CRITICAL/HIGH to UNKNOWN, and `test/licence-policy.test.ts` pins that AGPL-3.0
+# still fails. A licence that has to be allowed anyway is an entry in
+# `.github/trivyignore.yaml` with a statement and an expiry, so a waiver is reviewed rather
+# than assumed.
+license:
+  notice:
+    - MIT
+    - Apache-2.0
+    - BSD-2-Clause
+    - BSD-3-Clause
+    - ISC
+    - Unicode-DFS-2016
+  forbidden: []
+  restricted: []
+  reciprocal: []
+  permissive: []
+  unencumbered: []
+
+# The licence lane covers the whole installed tree, build tooling included, so a licence that
+# only a compiler or bundler brings in is a visible decision rather than an unexamined one.
+# Dependency discovery reaches every manifest format Trivy reads, Swift's `Package.resolved`
+# included, so a Swift dependency in the tree is in scope; a resolved entry names a source
+# revision rather than an installed manifest, so where its licence is not classifiable from
+# metadata it falls to review the same way the unresolvable ones below do.
+pkg:
+  include-dev-deps: true

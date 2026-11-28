@@ -1,0 +1,39 @@
+{
+  "schemaId": "expr_gate_rule_ok_compute",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    { "fieldId": "f_count", "primitive": "integer", "control": "integer" },
+    { "fieldId": "f_total", "primitive": "integer", "control": "integer" }
+  ],
+  "primaryGateId": "r_gate",
+  "rules": [
+    {
+      "ruleId": "r_compute",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total",
+      "evaluateOn": "client",
+      "expr": "f_count + 1"
+    },
+    {
+      "ruleId": "r_gate",
+      "kind": "gate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.gate",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [{ "itemId": "i_fold", "messageKey": "m.item", "expr": "rule_ok(\"r_compute\")" }]
+      }
+    }
+  ],
+  "messages": {
+    "m.gate": { "en": "Message for m.gate." },
+    "m.item": { "en": "Message for m.item." }
+  }
+}

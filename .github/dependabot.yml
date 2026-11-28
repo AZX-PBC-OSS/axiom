@@ -1,0 +1,48 @@
+version: 2
+
+# A cooldown is the supply-chain defence, not a delay for its own sake: a release that is
+# compromised is usually withdrawn within days, and Dependabot proposing the fixed version is
+# better than proposing the one that was pulled. Security updates ignore the window, because a
+# known advisory is the case where waiting is the risk.
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+      semver-minor-days: 7
+      semver-patch-days: 3
+    groups:
+      npm:
+        patterns:
+          - "*"
+    labels: ["dependencies"]
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    # An action is pinned by commit SHA, so a bump is a new commit rather than a version range.
+    # The same window applies: a tag can be moved or a release withdrawn, and the pin is only as
+    # good as the moment it was read.
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    labels: ["dependencies", "ci"]
+    commit-message:
+      prefix: "chore(ci)"

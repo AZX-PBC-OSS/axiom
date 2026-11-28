@@ -1,0 +1,65 @@
+{
+  "schemaId": "example_context",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_reference",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.reference",
+      "required": true,
+      "requiredMessageKey": "validate.reference_required"
+    }
+  ],
+  "context": {
+    "roots": [
+      {
+        "path": "region",
+        "primitive": "string",
+        "nullability": "required"
+      }
+    ]
+  },
+  "rules": [
+    {
+      "ruleId": "r_region_north",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.region_north",
+      "expr": "context.region == \"north\""
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.reference",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_reference",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "field.reference": {
+      "en": "Reference"
+    },
+    "layout.reference": {
+      "en": "Reference"
+    },
+    "validate.reference_required": {
+      "en": "A reference is required."
+    },
+    "validate.region_north": {
+      "en": "This service is only available in the north region."
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "vectorId": "expr.gate.unknown-item",
+  "description": "an undecided item leaves the gate UNKNOWN and records UNDETERMINED",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_count": 5
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_unknown_item",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "910083591e2356fda12e800ec308894c34fd5dc07f9c077fb7dedfbf720aa5ba",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_count",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_other",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "33b002ab0e297272f2087d234b4b580930f41ab1e70aec23bc367a48e8ff50a5",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.gate",
+        "fields": [
+          {
+            "fieldId": "f_count"
+          },
+          {
+            "fieldId": "f_other"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_missing",
+            "status": "UNKNOWN",
+            "messageKey": "m.item",
+            "fields": [
+              {
+                "fieldId": "f_other"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [
+      {
+        "code": "UNDETERMINED",
+        "severity": "block",
+        "messageKey": "runtime.undetermined",
+        "ruleId": "r_gate"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "88dad2590494dab5d2043edf3e4620536904ad590015544e5e71a6ea51ef2154"
+  }
+}

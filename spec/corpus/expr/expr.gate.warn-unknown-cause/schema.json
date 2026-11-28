@@ -1,0 +1,28 @@
+{
+  "schemaId": "expr_gate_warn_unknown_cause",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [{ "fieldId": "f_reading", "primitive": "integer", "control": "integer" }],
+  "primaryGateId": "r_gate",
+  "rules": [
+    {
+      "ruleId": "r_gate",
+      "kind": "gate",
+      "scope": "record",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "m.gate",
+      "expr": "f_reading > 0",
+      "gate": {
+        "hard": true,
+        "items": [{ "itemId": "i_ok", "messageKey": "m.item", "expr": "true" }]
+      }
+    }
+  ],
+  "messages": {
+    "m.gate": { "en": "Message for m.gate." },
+    "m.item": { "en": "Message for m.item." }
+  }
+}

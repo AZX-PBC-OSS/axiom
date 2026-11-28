@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.ceil.negative",
+  "description": "ceil rounds toward positive infinity, so -2.9 is -2",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_amount": "2.1"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_ceil_negative",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "0a82d299c4ccb98df0a6ac2df88287b09b3a1a8d3713ae6d6b8105bd5788a6b4",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_amount",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "957a388a3fd2c6b9a3f34ced8ee04a5203bad5eb636bdf80a4d2a7db09ca4856",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "7f25030115564e6373aee6a9d8772143dc340b002b2ce855fa930e03fb647168"
+  }
+}

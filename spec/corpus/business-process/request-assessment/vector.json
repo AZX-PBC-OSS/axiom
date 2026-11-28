@@ -1,0 +1,423 @@
+{
+  "vectorId": "workflow.request-assessment",
+  "description": "Request an assessment: applicant identity, a property, a tenure branch that reveals the landlord fields, a garage-appliance array whose rows must all be complete, and an access-notes section that appears only when access is restricted. Bound to spec/corpus/business-process/request-assessment.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_applicant_name": "Marisol Ortega",
+      "f_applicant_email": "marisol@example.com",
+      "f_applicant_phone": "+16175550142",
+      "f_contact_preference": "phone",
+      "f_property_address": "18 Chestnut Street, Springfield",
+      "f_tenure": "owner",
+      "f_garage_appliances": [
+        {
+          "f_appliance_serial": "GA-4471-X",
+          "f_appliance_make": "Craftsman",
+          "f_appliance_model": "CMX-22",
+          "f_appliance_year": 2016,
+          "f_appliance_notes": "Runs loudly."
+        },
+        {
+          "f_appliance_serial": "GA-9930-B",
+          "f_appliance_make": "Ryobi",
+          "f_appliance_model": "RY-18",
+          "f_appliance_year": 2021
+        }
+      ],
+      "f_access_restricted": false
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_request_assessment",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "65382f8389ef88dfe5ee7bdbc5a0cb9c2b66e594de8cdad2f3660067b3273cd5",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_access_restricted",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_applicant_email",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_applicant_name",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_applicant_phone",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_contact_preference",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_garage_appliances",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_property_address",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_tenure",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_email_shape",
+        "ruleHash": "b43d6455d1b2e27f292fe1081f4e625439836dc5993c90631ebfee309b26ab24",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.email_shape",
+        "fields": [
+          {
+            "fieldId": "f_applicant_email"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_access_notes_visible",
+        "ruleHash": "aa8aaf6b80cd06027025506c4e554a6d85a2444a450938bed276b5ce2ab27d1f",
+        "kind": "visible",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "fields": [
+          {
+            "fieldId": "f_access_restricted"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_appliance_make_required",
+        "ruleHash": "32739dbba15df03ad9fa01d699fd47305cc057d274ce46bd4b779dc58ecb8b32",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.appliance_make_required",
+        "rowKey": "GA-4471-X"
+      },
+      {
+        "ruleId": "r_f_appliance_make_required",
+        "ruleHash": "32739dbba15df03ad9fa01d699fd47305cc057d274ce46bd4b779dc58ecb8b32",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.appliance_make_required",
+        "rowKey": "GA-9930-B"
+      },
+      {
+        "ruleId": "r_f_appliance_model_required",
+        "ruleHash": "c19006b66f346830d0493c9a5fdfd451e177aa3bb1b75cea8c5645605ff6b793",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.appliance_model_required",
+        "rowKey": "GA-4471-X"
+      },
+      {
+        "ruleId": "r_f_appliance_model_required",
+        "ruleHash": "c19006b66f346830d0493c9a5fdfd451e177aa3bb1b75cea8c5645605ff6b793",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.appliance_model_required",
+        "rowKey": "GA-9930-B"
+      },
+      {
+        "ruleId": "r_f_appliance_year_maximum",
+        "ruleHash": "14034284ce2092c0ece2e3947bbeb657e500f891bc2a8e0f0782140dd4c684ab",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.appliance_year_maximum",
+        "rowKey": "GA-4471-X",
+        "fields": [
+          {
+            "fieldId": "f_appliance_year",
+            "rowKey": "GA-4471-X"
+          },
+          {
+            "fieldId": "f_garage_appliances"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_appliance_year_maximum",
+        "ruleHash": "14034284ce2092c0ece2e3947bbeb657e500f891bc2a8e0f0782140dd4c684ab",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.appliance_year_maximum",
+        "rowKey": "GA-9930-B",
+        "fields": [
+          {
+            "fieldId": "f_appliance_year",
+            "rowKey": "GA-9930-B"
+          },
+          {
+            "fieldId": "f_garage_appliances"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_appliance_year_minimum",
+        "ruleHash": "5adf1d7fdc67d4dae09e2517841af1a67bff996734221be60f76931fc5884e19",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.appliance_year_minimum",
+        "rowKey": "GA-4471-X",
+        "fields": [
+          {
+            "fieldId": "f_appliance_year",
+            "rowKey": "GA-4471-X"
+          },
+          {
+            "fieldId": "f_garage_appliances"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_appliance_year_minimum",
+        "ruleHash": "5adf1d7fdc67d4dae09e2517841af1a67bff996734221be60f76931fc5884e19",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.appliance_year_minimum",
+        "rowKey": "GA-9930-B",
+        "fields": [
+          {
+            "fieldId": "f_appliance_year",
+            "rowKey": "GA-9930-B"
+          },
+          {
+            "fieldId": "f_garage_appliances"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_appliance_year_required",
+        "ruleHash": "237658ffd9e59e1b457bb4d94216bec5a4a3a726e72a2592f0ee3a39876426fa",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.appliance_year_required",
+        "rowKey": "GA-4471-X"
+      },
+      {
+        "ruleId": "r_f_appliance_year_required",
+        "ruleHash": "237658ffd9e59e1b457bb4d94216bec5a4a3a726e72a2592f0ee3a39876426fa",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.appliance_year_required",
+        "rowKey": "GA-9930-B"
+      },
+      {
+        "ruleId": "r_f_applicant_email_required",
+        "ruleHash": "36d9d9af1acbfc1be857a8c3ab2f1a16669e8dcff494f2432c56478b940f8861",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.applicant_email_required"
+      },
+      {
+        "ruleId": "r_f_applicant_name_required",
+        "ruleHash": "074c19c24c32bf7b764a53f1280c8001edd77dab0171b0024bd34d4b729cab72",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.applicant_name_required"
+      },
+      {
+        "ruleId": "r_f_applicant_phone_required",
+        "ruleHash": "b6d4d95da69de3d06154b1368805e50cf088d07130ccb79558c38d280751a47d",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.f_applicant_phone_required",
+        "fields": [
+          {
+            "fieldId": "f_contact_preference"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_contact_preference_required",
+        "ruleHash": "44b405fa623d5a44063916af74446f5cd2e3561a0daa447246f576d0c2ec4fa6",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.contact_preference_required"
+      },
+      {
+        "ruleId": "r_f_landlord_name_required",
+        "ruleHash": "b6602b8ead66cfe2efa114eeeda9608748587e21422f332266dc84379d751915",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.f_landlord_name_required",
+        "fields": [
+          {
+            "fieldId": "f_tenure"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_landlord_phone_required",
+        "ruleHash": "7516fff151025de503810304fb1df3dfbe402a406edbbd533ea750cb47fead19",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.f_landlord_phone_required",
+        "fields": [
+          {
+            "fieldId": "f_tenure"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_property_address_required",
+        "ruleHash": "7ebc6effb91ecafedd80edc09363c18942f86e678e05cf0edb5d3b31398560d9",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.property_address_required"
+      },
+      {
+        "ruleId": "r_f_tenure_required",
+        "ruleHash": "946621d44a51919f5ff8e29abb3842176ac51e7409debf6fc07d30fbaffdc999",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.tenure_required"
+      },
+      {
+        "ruleId": "r_gate_request",
+        "ruleHash": "a952e1aecde22234470a895b9a00f5a5494b57bfecb14ffbe070ff61603d3a95",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.request"
+      },
+      {
+        "ruleId": "r_landlord_visible",
+        "ruleHash": "3e48d77137ecb23ddbc8a1a9e5a3ca4044bf338a4a0802eb6e73dcd5fddd19c0",
+        "kind": "visible",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "fields": [
+          {
+            "fieldId": "f_tenure"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_phone_shape",
+        "ruleHash": "cfe89ea20dc5b9a2ca8fa481e36aedb5722329eba0c9bdd0b23a9e505b144fad",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.phone_shape",
+        "fields": [
+          {
+            "fieldId": "f_applicant_phone"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_request": {
+        "items": [
+          {
+            "itemId": "g_applicant",
+            "status": "PASS",
+            "messageKey": "gate.item.applicant"
+          },
+          {
+            "itemId": "g_contact",
+            "ruleId": "r_email_shape",
+            "status": "PASS",
+            "messageKey": "gate.item.contact"
+          },
+          {
+            "itemId": "g_landlord",
+            "status": "PASS",
+            "messageKey": "gate.item.landlord"
+          },
+          {
+            "itemId": "g_appliances",
+            "status": "PASS",
+            "messageKey": "gate.item.appliances"
+          },
+          {
+            "itemId": "g_appliance_years",
+            "status": "PASS",
+            "messageKey": "gate.item.appliance_years"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_request",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "52b7bd7cdb0f1fac53af8de91d7d2201bd9dc8c6d096ec4ba0e6972e2faa8840"
+  }
+}

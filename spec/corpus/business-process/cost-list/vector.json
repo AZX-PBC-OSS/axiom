@@ -1,0 +1,137 @@
+{
+  "vectorId": "example.cost-list",
+  "description": "A typed list of money: three AUD amounts, a declared minimum of one, and a computed total. Bound to spec/corpus/business-process/cost-list.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_batch_ref": "BATCH-12",
+      "f_costs": [
+        {
+          "minor": "1250",
+          "currency": "AUD",
+          "scale": 2
+        },
+        {
+          "minor": "899",
+          "currency": "AUD",
+          "scale": 2
+        },
+        {
+          "minor": "4500",
+          "currency": "AUD",
+          "scale": 2
+        }
+      ],
+      "f_total": {
+        "minor": "6649",
+        "currency": "AUD",
+        "scale": 2
+      }
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_cost_list",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "962c0c254c6067974569aca0e6980285de4fb1f171ae9ac2bd6d870088f25f69",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_batch_ref",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_costs",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_total",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_batch_ref_required",
+        "ruleHash": "a023d216b6c1c58a1e9e180f5984171be7f95cb5932f168a0b63034d86cb7952",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.batch_ref_required"
+      },
+      {
+        "ruleId": "r_gate_costs",
+        "ruleHash": "6d91c78b1409231d02ed4735e73ac27222b83c17086ad97ea6d1d03d42a86cd6",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.costs"
+      },
+      {
+        "ruleId": "r_total",
+        "ruleHash": "2a6b3384a332a83c372f27bd0c1b138b74cfa73e8347db76d7f15cff57a18e28",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_costs"
+          }
+        ],
+        "value": {
+          "minor": "6649",
+          "currency": "AUD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_total_matches",
+        "ruleHash": "4a31546f5f30260ab8ee27ac51d2af1cc2dd2a7ce634a4452d7369281de1e7ec",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.total_matches",
+        "fields": [
+          {
+            "fieldId": "f_costs"
+          },
+          {
+            "fieldId": "f_total"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_costs": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_total",
+            "ruleId": "r_total_matches",
+            "status": "PASS",
+            "messageKey": "gate.item.total"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_costs",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "de897608a237d2af5858f31cc7703a2f02d9498d6df92fac0d37a5c8493327a4"
+  }
+}

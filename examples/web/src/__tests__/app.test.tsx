@@ -1,0 +1,366 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { LayoutNode, LayoutNodeView } from '@azx-pbc/axiom-runtime';
+import { evaluatePresentation } from '@azx-pbc/axiom-runtime';
+import { afterEach, describe, expect, it } from 'vitest';
+import { App } from '../App';
+import { openFixture, openSettings } from './open-fixture';
+import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
+import { admitFixture } from '@azx-pbc/example-shared/fixtures';
+import { readArtifact } from '@azx-pbc/example-shared/fixtures';
+
+afterEach(cleanup);
+
+const NAMES = FIXTURES.map((fixture) => fixture.name);
+
+/** Every field the layout places, in the order it places them. */
+function placedFields(nodes: readonly LayoutNode[], found: string[] = []): readonly string[] {
+  for (const node of nodes) {
+    if (node.kind === 'field') {
+      found.push(node.fieldId);
+      continue;
+    }
+    if (node.kind === 'section' || node.kind === 'group' || node.kind === 'step') {
+      placedFields(node.children, found);
+    }
+    if (node.kind === 'wizard') {
+      for (const step of node.children) placedFields(step.children, found);
+    }
+  }
+  return found;
+}
+
+/**
+ * The array each repeating record's member belongs to.
+ *
+ * A layout places the array, not its members, so a member's binding is not in the placed list
+ * itself. The array it belongs to is what the order check compares it by: rows are painted at
+ * the array's position, which is where the document put them.
+ */
+function ownerOf(artifact: ReturnType<typeof readArtifact>): ReadonlyMap<string, string> {
+  const owners = new Map<string, string>();
+  const visit = (fields: readonly ReturnType<typeof readArtifact>['fields'][number][]): void => {
+    for (const field of fields) {
+      if (field.fields === undefined) continue;
+      for (const member of field.fields) owners.set(member.fieldId, field.fieldId);
+      visit(field.fields);
+    }
+  };
+  visit(artifact.fields);
+  return owners;
+}
+
+/** Every control the page painted, in document order. */
+function paintedBindings(): readonly string[] {
+  return [...document.querySelectorAll('[data-binding]')].map(
+    (element) => element.getAttribute('data-binding') ?? '',
+  );
+}
+
+/** The checkpoint one title names, whatever its state. */
+function checkpoint(title: string): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>('[data-stepper-step]')].find((element) =>
+    (element.textContent ?? '').includes(title),
+  );
+}
+
+/**
+ * Reaches one checkpoint the way the bar permits: a completed page is a button, a page ahead is
+ * reached with Next, and a blocked page names why instead of silently refusing.
+ */
+function goToStep(title: string): void {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const target = checkpoint(title);
+    if (target === undefined) break;
+    if (target.dataset['stepState'] === 'current') return;
+    if (target.tagName === 'BUTTON') {
+      fireEvent.click(target);
+      return;
+    }
+    const next = document.querySelector<HTMLElement>('[data-wizard-next]');
+    if (next === null) break;
+    fireEvent.click(next);
+  }
+  throw new Error(`the wizard could not reach ${title}`);
+}
+
+/** Walks to the last page, where Submit replaces Next. */
+function goToLastStep(): void {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const next = document.querySelector<HTMLElement>('[data-wizard-next]');
+    if (next === null) return;
+    fireEvent.click(next);
+  }
+  throw new Error('the wizard could not reach the last page');
+}
+
+/** The accessible name an element exposes, from its label or its aria-label. */
+function accessibleName(element: Element): string {
+  const explicit = element.getAttribute('aria-label');
+  if (explicit !== null && explicit !== '') return explicit;
+  // A checkbox group names each option by wrapping it in its `<label>`; a single control
+  // names it by `for`. Both are a name.
+  const wrapping = element.closest('label');
+  if (wrapping !== null) return wrapping.textContent?.trim() ?? '';
+  const id = element.getAttribute('id');
+  if (id === null) return '';
+  const label = document.querySelector(`label[for="${id}"]`);
+  return label?.textContent?.trim() ?? '';
+}
+
+describe('the served application', () => {
+  it.each(NAMES)('%s renders through the generic renderer', (name) => {
+    render(<App />);
+    openFixture(name);
+
+    const source = FIXTURES.find((fixture) => fixture.name === name);
+    if (source === undefined) throw new Error(`no ${name} fixture`);
+    const artifact = readArtifact(source.artifact, `${name}/artifact.json`);
+    const placed = placedFields(artifact.layout ?? []);
+
+    // The painted bindings that the layout places appear in the layout's order. A repeating
+    // record's member is placed by the array that holds it, so it is compared by that array's
+    // position; a member a section places itself is compared by its own.
+    const owners = ownerOf(artifact);
+    const painted = paintedBindings();
+    expect(painted.length).toBeGreaterThan(0);
+    const positionOf = (fieldId: string): number => {
+      let current: string | undefined = fieldId;
+      while (current !== undefined) {
+        const own = placed.indexOf(current);
+        if (own >= 0) return own;
+        current = owners.get(current);
+      }
+      return -1;
+    };
+    const order = painted.map(positionOf);
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((left, right) => left - right));
+
+    // A section is a level-2 heading, and every control has an accessible name.
+    expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(0);
+    for (const control of document.querySelectorAll('[data-control]')) {
+      const element = control.querySelector('input, select, textarea, output');
+      if (element === null) {
+        // A read-only list — a media array the reference adapter does not capture — has no
+        // native control to name, and a group's caption is its `<legend>` rather than a `<label>`
+        // (a caption must not activate the first option). Either names the control.
+        const label = control.querySelector('label, legend');
+        expect(
+          label?.textContent?.trim() ?? '',
+          control.getAttribute('data-binding') ?? '',
+        ).not.toBe('');
+        continue;
+      }
+      expect(
+        accessibleName(element),
+        `${control.getAttribute('data-binding') ?? ''} ${element.tagName}`,
+      ).not.toBe('');
+    }
+  });
+
+  it.each(NAMES)('%s submits a ready record and states a blocked initial one', async (name) => {
+    render(<App />);
+    openFixture(name);
+    // A wizard offers the forward action on its last page; the checkpoint bar is the host's
+    // pivot, and a page ahead is reached with Next rather than a forward jump.
+    if (document.querySelector('[data-stepper-step]') !== null) goToLastStep();
+    const submit = screen.getByRole('button', { name: 'Submit' });
+    // A record whose committed answers already fail a check is refused rather than submitted:
+    // the configurator fixtures start from exactly such a record, so their claim is the refusal.
+    if (submit.hasAttribute('disabled')) {
+      expect(document.querySelector('[data-readiness]')?.getAttribute('data-readiness')).not.toBe(
+        'SUBMIT',
+      );
+      expect(document.querySelector('[data-error-summary]')?.textContent ?? '').not.toBe('');
+      return;
+    }
+    fireEvent.click(submit);
+    const report = await screen.findByTestId('report', undefined, { timeout: 2000 });
+    expect(report.textContent).toContain('"reportHash"');
+  });
+
+  it.each(NAMES)('%s paints exactly the fields its presentation view shows', (name) => {
+    // The layout is the document's statement of what the screen holds; the presentation view is
+    // that statement after the chrome predicates and the visibility rules decided. A field the
+    // view shows and the page never paints is a capability the artifact declares and the host
+    // lost, and a field the view hides and the page paints is a disclosure. A wizard paints one
+    // step at a time, so every step is visited before the tree is counted.
+    render(<App />);
+    openFixture(name);
+    const source = FIXTURES.find((fixture) => fixture.name === name);
+    if (source === undefined) throw new Error(`no ${name} fixture`);
+    const admission = admitFixture(source);
+    if (admission.kind !== 'ready') throw new Error(`${name} was refused`);
+    const views = evaluatePresentation(admission.artifact, admission.vector.input, {
+      ...admission.vector.env,
+      lookup: admission.store,
+    });
+    const visible: string[] = [];
+    const hidden: string[] = [];
+    const collect = (nodes: readonly LayoutNodeView[]): void => {
+      for (const node of nodes) {
+        if (node.kind === 'field') (node.visible ? visible : hidden).push(node.fieldId);
+        if (node.kind === 'section' || node.kind === 'group' || node.kind === 'step') {
+          collect(node.children);
+        }
+        if (node.kind === 'wizard') collect(node.children);
+      }
+    };
+    collect(views);
+
+    const paintedNow = (): readonly string[] => [
+      ...paintedBindings(),
+      ...[...document.querySelectorAll('[data-records]')].map(
+        (element) => element.getAttribute('data-records') ?? '',
+      ),
+    ];
+    const painted = new Set(paintedNow());
+    // A wizard paints one page at a time, so every page is reached in order before the tree is
+    // counted. The checkpoint bar offers no forward jump; Next is the only way ahead.
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const next = document.querySelector<HTMLElement>('[data-wizard-next]');
+      if (next === null) break;
+      fireEvent.click(next);
+      for (const binding of paintedNow()) painted.add(binding);
+    }
+
+    expect(visible.length).toBeGreaterThan(0);
+    expect(visible.filter((fieldId) => !painted.has(fieldId))).toEqual([]);
+    expect(hidden.filter((fieldId) => painted.has(fieldId))).toEqual([]);
+  });
+
+  it('switches among every declared locale without recompiling the artifact', () => {
+    render(<App />);
+    openFixture('signup');
+    openSettings();
+    for (const [locale, heading] of [
+      ['es', 'Tus datos'],
+      ['pt', 'Os seus dados'],
+      ['fr', 'Vos coordonnées'],
+      ['ar', 'بياناتك'],
+      ['en', 'Your details'],
+    ] as const) {
+      fireEvent.click(screen.getByRole('button', { name: locale }));
+      expect(screen.getByRole('region', { name: heading })).toBeDefined();
+    }
+  });
+
+  it('keeps a required-field failure in the selected locale', async () => {
+    render(<App />);
+    openFixture('signup');
+    openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'es' }));
+    fireEvent.change(screen.getByLabelText(/Nombre completo/), { target: { value: '' } });
+    fireEvent.blur(screen.getByLabelText(/Nombre completo/));
+    const submit = document.querySelector('[data-wizard-submit]');
+    if (!(submit instanceof HTMLElement)) throw new Error('no submit control');
+    fireEvent.click(submit);
+
+    const summary = await screen.findByRole('alert');
+    expect(summary.textContent).toContain('Nombre completo');
+    expect(summary.textContent).not.toContain('is required');
+  });
+
+  it('announces the missing required value and focuses the first invalid control', async () => {
+    render(<App />);
+    openFixture('signup');
+    const name = screen.getByLabelText(/Full name/);
+    fireEvent.change(name, { target: { value: '' } });
+    fireEvent.blur(name);
+    // The submit control is withheld while the verdict is `BLOCKED`, so the refusal path is
+    // exercised the way a form control or an assistive technology can still reach it: the
+    // form's own submit event, which the session refuses and the summary answers.
+    const form = document.querySelector('form');
+    if (form === null) throw new Error('the form was not painted');
+    fireEvent.submit(form);
+    const summary = await screen.findByRole('alert');
+    expect(summary.textContent).toContain('Full name');
+    // The summary is announced, and focus lands on the control that needs the answer rather than
+    // on the summary itself: a keyboard or screen-reader user should be able to type the fix.
+    expect(document.activeElement).toBe(name);
+  });
+
+  it('keeps every fixture behind one renderer: the same component paints two schemas', () => {
+    render(<App />);
+    openFixture('signup');
+    const signupKinds = controlKinds();
+    openFixture('request-info');
+    const requestKinds = controlKinds();
+    expect(signupKinds.has('multiselect')).toBe(true);
+    expect(requestKinds.has('rating')).toBe(true);
+    expect(requestKinds.has('likert')).toBe(true);
+    expect(document.querySelectorAll('[data-render-tree]')).toHaveLength(1);
+  });
+
+  it('blocks a submission the signature coverage cannot carry', async () => {
+    render(<App />);
+    openFixture('request-info');
+    fireEvent.click(screen.getByLabelText(/There is a pet/));
+
+    // The local verdict names the same coverage the server enforces, so Submit is never offered.
+    expect(document.querySelector('[data-coverage-blocked]')?.textContent).toContain(
+      'signature covers',
+    );
+    expect(screen.getByRole('button', { name: 'Submit' }).getAttribute('disabled')).not.toBeNull();
+    expect(screen.queryByTestId('report')).toBeNull();
+  });
+
+  it('keeps control ID references intact when a natural row key contains whitespace', () => {
+    render(<App />);
+    openFixture('home-inspection');
+    for (const step of ['Safety checks', 'Measures']) goToStep(step);
+    const first = document.querySelector('[data-binding="f_measure_label"] input');
+    if (!(first instanceof HTMLInputElement)) throw new Error('no natural key input');
+    fireEvent.change(first, { target: { value: 'kitchen island' } });
+
+    const renamed = document.querySelector('[data-binding="f_measure_label"] input');
+    if (!(renamed instanceof HTMLInputElement)) throw new Error('the renamed row painted no input');
+    expect(renamed.id).not.toMatch(/\s/);
+    expect(renamed.labels?.[0]?.textContent).toContain('Circuit');
+  });
+
+  it('paints writer-owned totals as values, not controls that refuse a keystroke', () => {
+    render(<App />);
+    openFixture('home-inspection');
+    for (const step of ['Safety checks', 'Measures']) goToStep(step);
+
+    for (const fieldId of ['f_reading_delta', 'f_server_score', 'f_measure_deviation']) {
+      const control = document.querySelector(`[data-binding="${fieldId}"]`);
+      expect(control?.querySelector('output'), fieldId).not.toBeNull();
+      expect(control?.querySelector('input'), fieldId).toBeNull();
+    }
+  });
+
+  it('serves a repeating record`s members as writable, the record itself included', () => {
+    // A member is its own field reference: a host that grants write access only to the top-level
+    // declarations leaves every row control read-only, and a keystroke in one is refused with
+    // ACCESS_DENIED — a capability the layout places but the session will not accept.
+    render(<App />);
+    openFixture('home-inspection');
+    for (const step of ['Safety checks', 'Measures']) goToStep(step);
+
+    const members = [...document.querySelectorAll('[data-binding="f_measure_value"] input')];
+    expect(members.length).toBeGreaterThan(0);
+    for (const member of members) {
+      expect(member.getAttribute('disabled')).toBeNull();
+      expect(member.getAttribute('readonly')).toBeNull();
+    }
+
+    const [first] = members;
+    if (!(first instanceof HTMLInputElement)) throw new Error('the member painted no input');
+    fireEvent.change(first, { target: { value: '3.5' } });
+    expect(first.value).toBe('3.5');
+    // The record container itself stays writable, so a row may still be removed.
+    expect(document.querySelectorAll('[data-records] [data-row] button').length).toBeGreaterThan(0);
+  });
+});
+
+/** The control kinds the page painted, which is what distinguishes two schemas. */
+function controlKinds(): ReadonlySet<string> {
+  return new Set(
+    [...document.querySelectorAll('[data-control]')].map(
+      (element) => element.getAttribute('data-control') ?? '',
+    ),
+  );
+}

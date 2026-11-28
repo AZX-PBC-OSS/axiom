@@ -1,0 +1,190 @@
+{
+  "vectorId": "workflow.signup",
+  "description": "Identity and contact capture: capability-gated staff fields, every validation class the form declares, and a four-locale catalogue. Bound to spec/corpus/business-process/signup.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_full_name": "Ada Lovelace",
+      "f_email": "ada@example.com",
+      "f_phone": "+61412345678",
+      "f_site": "https://example.com/ada",
+      "f_plan": "plus",
+      "f_budget": {
+        "minor": "250000",
+        "currency": "AUD",
+        "scale": 2
+      },
+      "f_visits": 6,
+      "f_channels": [
+        "email",
+        "phone"
+      ],
+      "f_staff_ref": "staff-17",
+      "f_staff_notes": "Prefers morning visits."
+    }
+  },
+  "env": {
+    "tier": "client",
+    "capabilities": [
+      "staff_notes"
+    ]
+  },
+  "expectedReport": {
+    "schemaId": "s_signup",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "d5c03bdc389a16a48cdae80025564bbc3e48ddd1e1088dc6d0b6d5b918790b67",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_budget",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_email",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_phone",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_site",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_visits",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_budget_positive",
+        "ruleHash": "a54f10d8b7d68ef74162c0fcb555c3f70461fd3d153b5855a9916cc97c9de5d5",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.budget_positive",
+        "fields": [
+          {
+            "fieldId": "f_budget"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_channels_required",
+        "ruleHash": "af4a2aac45a82956685fd97ff894ecf2ef81a555338f5ce5400140d9fb435483",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_email_required",
+        "ruleHash": "7eda48ea3e38642fc90ef5a9c6d7c69f683ad81ac430ac6255b2895c0b81e786",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_email_shape",
+        "ruleHash": "59e161327a4878a8c2ff4c1e1e7add7a8bff22f1d846afa8005e4bc0dcdbfac3",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.email_shape",
+        "fields": [
+          {
+            "fieldId": "f_email"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_name_required",
+        "ruleHash": "21f131f23739927841ecd3d3fa5c60df146f26ae5d397a5dc7d7f858c9520c9e",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_phone_shape",
+        "ruleHash": "42df4ee12e07777fc2f1042ea5ccad7ab2ab0caf0c0ea2027ffe3b5f51fe1032",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.phone_shape",
+        "fields": [
+          {
+            "fieldId": "f_phone"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_site_shape",
+        "ruleHash": "5cbba6d320ad20e580d8b16f415cbce4d264d0a7df23e54f0c507eb7884417a6",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.site_shape",
+        "fields": [
+          {
+            "fieldId": "f_site"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_staff_notes_required",
+        "ruleHash": "8ec17cd7dc7ce3c2fd8b66db32829f4ad332b85b0c03638a8ef59c2392fc8f5e",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_staff_notes_visible",
+        "ruleHash": "18965055f3c703fd99de974ff8f0791629e3d8562e7758af96dd1d2bb29d9107",
+        "kind": "visible",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_visits_range",
+        "ruleHash": "56bfd419ee35cdeaa945c3f7cdfff4d7b1775c7340409c89ab2e1557770c65a3",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.visits_range",
+        "params": {
+          "visits": 6
+        },
+        "fields": [
+          {
+            "fieldId": "f_visits"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "111e3699bc173740aee90833fccbe3c7cbbbe44f9df04ecd48d59ab1ec36f016"
+  }
+}

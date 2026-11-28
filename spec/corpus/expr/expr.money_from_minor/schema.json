@@ -1,0 +1,32 @@
+{
+  "schemaId": "expr_money_from_minor",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_minor",
+      "primitive": "decimal",
+      "control": "decimal"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "money_minor(money_from_minor(f_minor, \"AUD\", 2, \"half_even\")) == decimal \"256\""
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

@@ -1,0 +1,1844 @@
+{
+  "schemaId": "s_request_assessment",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_applicant_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.applicant_name"
+    },
+    {
+      "fieldId": "f_applicant_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "field.applicant_email"
+    },
+    {
+      "fieldId": "f_applicant_phone",
+      "primitive": "string",
+      "control": "phone",
+      "labelKey": "field.applicant_phone"
+    },
+    {
+      "fieldId": "f_contact_preference",
+      "primitive": "string",
+      "control": "radio",
+      "labelKey": "field.contact_preference",
+      "options": [
+        {
+          "code": "email",
+          "labelKey": "option.contact.email"
+        },
+        {
+          "code": "phone",
+          "labelKey": "option.contact.phone"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_property_address",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.property_address"
+    },
+    {
+      "fieldId": "f_tenure",
+      "primitive": "string",
+      "control": "radio",
+      "labelKey": "field.tenure",
+      "options": [
+        {
+          "code": "owner",
+          "labelKey": "option.tenure.owner"
+        },
+        {
+          "code": "rental",
+          "labelKey": "option.tenure.rental"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_landlord_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.landlord_name"
+    },
+    {
+      "fieldId": "f_landlord_phone",
+      "primitive": "string",
+      "control": "phone",
+      "labelKey": "field.landlord_phone"
+    },
+    {
+      "fieldId": "f_garage_appliances",
+      "primitive": "array",
+      "labelKey": "field.garage_appliances",
+      "fields": [
+        {
+          "fieldId": "f_appliance_serial",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.appliance_serial"
+        },
+        {
+          "fieldId": "f_appliance_make",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.appliance_make"
+        },
+        {
+          "fieldId": "f_appliance_model",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.appliance_model"
+        },
+        {
+          "fieldId": "f_appliance_year",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.appliance_year",
+          "minimum": 1890,
+          "maximum": 2100
+        },
+        {
+          "fieldId": "f_appliance_notes",
+          "primitive": "string",
+          "control": "textarea",
+          "labelKey": "field.appliance_notes",
+          "descriptionKey": "field.appliance_notes.help"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_appliance_serial"
+      }
+    },
+    {
+      "fieldId": "f_access_restricted",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.access_restricted"
+    },
+    {
+      "fieldId": "f_access_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.access_notes",
+      "descriptionKey": "field.access_notes.help"
+    }
+  ],
+  "locales": [
+    "en",
+    "es"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_request",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_applicant",
+          "titleKey": "layout.applicant",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_applicant_name",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_applicant_email",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_applicant_phone",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_contact_preference",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_property_address",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_tenure",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_landlord",
+          "titleKey": "layout.landlord",
+          "hideWhenEmpty": true,
+          "columns": 1,
+          "children": [
+            {
+              "kind": "callout",
+              "tone": "info",
+              "titleKey": "layout.landlord.callout",
+              "textKey": "layout.landlord.callout.text"
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_landlord_name",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_landlord_phone",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_appliances",
+          "titleKey": "layout.appliances",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_garage_appliances",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_access",
+          "titleKey": "layout.access",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_access_restricted",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_access_notes",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_email_shape",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "is_email",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_applicant_email"
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_applicant_email",
+      "messageKey": "validate.email_shape"
+    },
+    {
+      "ruleId": "r_phone_shape",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "is_phone",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_applicant_phone"
+          }
+        ]
+      },
+      "severity": "warn",
+      "fieldId": "f_applicant_phone",
+      "messageKey": "validate.phone_shape"
+    },
+    {
+      "ruleId": "r_landlord_visible",
+      "kind": "visible",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_tenure"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "rental"
+          }
+        ]
+      },
+      "fieldIds": [
+        "f_landlord_name",
+        "f_landlord_phone"
+      ]
+    },
+    {
+      "ruleId": "r_gate_request",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.request",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_applicant",
+            "messageKey": "gate.item.applicant",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_applicant"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_contact",
+            "messageKey": "gate.item.contact",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_email_shape"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_landlord",
+            "messageKey": "gate.item.landlord",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_landlord"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_appliances",
+            "messageKey": "gate.item.appliances",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_appliances"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_appliance_years",
+            "messageKey": "gate.item.appliance_years",
+            "expr": {
+              "kind": "and",
+              "args": [
+                {
+                  "kind": "call",
+                  "op": "rule_ok",
+                  "args": [
+                    {
+                      "kind": "literal",
+                      "domain": "string",
+                      "value": "r_f_appliance_year_minimum"
+                    }
+                  ]
+                },
+                {
+                  "kind": "call",
+                  "op": "rule_ok",
+                  "args": [
+                    {
+                      "kind": "literal",
+                      "domain": "string",
+                      "value": "r_f_appliance_year_maximum"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_applicant_name_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_applicant_name",
+      "messageKey": "validate.applicant_name_required"
+    },
+    {
+      "ruleId": "r_f_applicant_email_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_applicant_email",
+      "messageKey": "validate.applicant_email_required"
+    },
+    {
+      "ruleId": "r_f_applicant_phone_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_contact_preference"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "phone"
+          }
+        ]
+      },
+      "fieldId": "f_applicant_phone",
+      "messageKey": "validate.f_applicant_phone_required"
+    },
+    {
+      "ruleId": "r_f_contact_preference_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_contact_preference",
+      "messageKey": "validate.contact_preference_required"
+    },
+    {
+      "ruleId": "r_f_property_address_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_property_address",
+      "messageKey": "validate.property_address_required"
+    },
+    {
+      "ruleId": "r_f_tenure_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_tenure",
+      "messageKey": "validate.tenure_required"
+    },
+    {
+      "ruleId": "r_f_landlord_name_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_tenure"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "rental"
+          }
+        ]
+      },
+      "fieldId": "f_landlord_name",
+      "messageKey": "validate.f_landlord_name_required"
+    },
+    {
+      "ruleId": "r_f_landlord_phone_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_tenure"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "rental"
+          }
+        ]
+      },
+      "fieldId": "f_landlord_phone",
+      "messageKey": "validate.f_landlord_phone_required"
+    },
+    {
+      "ruleId": "r_f_appliance_make_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_garage_appliances",
+      "targetFieldId": "f_appliance_make",
+      "messageKey": "validate.appliance_make_required"
+    },
+    {
+      "ruleId": "r_f_appliance_model_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_garage_appliances",
+      "targetFieldId": "f_appliance_model",
+      "messageKey": "validate.appliance_model_required"
+    },
+    {
+      "ruleId": "r_f_appliance_year_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_garage_appliances",
+      "targetFieldId": "f_appliance_year",
+      "messageKey": "validate.appliance_year_required"
+    },
+    {
+      "ruleId": "r_f_appliance_year_minimum",
+      "kind": "validate",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_appliance_year"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_appliance_year"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 1890
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_garage_appliances",
+      "targetFieldId": "f_appliance_year",
+      "messageKey": "validate.appliance_year_minimum"
+    },
+    {
+      "ruleId": "r_f_appliance_year_maximum",
+      "kind": "validate",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_appliance_year"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_appliance_year"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 2100
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_garage_appliances",
+      "targetFieldId": "f_appliance_year",
+      "messageKey": "validate.appliance_year_maximum"
+    },
+    {
+      "ruleId": "r_f_access_notes_visible",
+      "kind": "visible",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_access_restricted"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldId": "f_access_notes"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Request a home energy assessment",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Request a home energy assessment"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Solicitar una evaluación energética",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Solicitar una evaluación energética"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Request an assessment",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Request an assessment"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Solicitar una evaluación",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Solicitar una evaluación"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "Tell us who you are, where the property is, and what is in the garage.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tell us who you are, where the property is, and what is in the garage."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Cuéntenos quién es, dónde está la vivienda y qué hay en el garaje.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cuéntenos quién es, dónde está la vivienda y qué hay en el garaje."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.applicant": {
+      "en": {
+        "source": "Applicant and property",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Applicant and property"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Solicitante y vivienda",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Solicitante y vivienda"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.landlord": {
+      "en": {
+        "source": "Landlord",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Landlord"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Arrendador",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Arrendador"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.landlord.callout": {
+      "en": {
+        "source": "Rental property",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rental property"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Vivienda alquilada",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Vivienda alquilada"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.landlord.callout.text": {
+      "en": {
+        "source": "These fields appear only when the property is rented.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "These fields appear only when the property is rented."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Estos campos solo aparecen cuando la vivienda está alquilada.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Estos campos solo aparecen cuando la vivienda está alquilada."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.appliances": {
+      "en": {
+        "source": "Garage appliances",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Garage appliances"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Aparatos del garaje",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Aparatos del garaje"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.access": {
+      "en": {
+        "source": "Access",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Access"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Acceso",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Acceso"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.applicant_name": {
+      "en": {
+        "source": "Full name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Full name"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Nombre completo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Nombre completo"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.applicant_email": {
+      "en": {
+        "source": "Email address",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Email address"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Correo electrónico",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Correo electrónico"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.applicant_phone": {
+      "en": {
+        "source": "Mobile number",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Mobile number"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Número de móvil",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Número de móvil"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.contact_preference": {
+      "en": {
+        "source": "Preferred contact",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Preferred contact"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Contacto preferido",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Contacto preferido"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.property_address": {
+      "en": {
+        "source": "Property address",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Property address"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Dirección de la vivienda",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Dirección de la vivienda"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.tenure": {
+      "en": {
+        "source": "Do you own or rent?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Do you own or rent?"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "¿Es propietario o inquilino?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "¿Es propietario o inquilino?"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.landlord_name": {
+      "en": {
+        "source": "Landlord name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Landlord name"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Nombre del arrendador",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Nombre del arrendador"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.landlord_phone": {
+      "en": {
+        "source": "Landlord phone",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Landlord phone"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Teléfono del arrendador",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Teléfono del arrendador"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.garage_appliances": {
+      "en": {
+        "source": "Appliances",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Appliances"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Aparatos",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Aparatos"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.appliance_serial": {
+      "en": {
+        "source": "Serial number",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Serial number"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Número de serie",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Número de serie"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.appliance_make": {
+      "en": {
+        "source": "Make",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Make"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Marca",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Marca"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.appliance_model": {
+      "en": {
+        "source": "Model",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Model"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Modelo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Modelo"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.appliance_year": {
+      "en": {
+        "source": "Year",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Year"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Año",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Año"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.appliance_notes": {
+      "en": {
+        "source": "Notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Notes"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Notas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Notas"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.appliance_notes.help": {
+      "en": {
+        "source": "Optional: anything the assessor should know.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Optional: anything the assessor should know."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Opcional: cualquier dato que deba conocer el evaluador.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Opcional: cualquier dato que deba conocer el evaluador."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.access_restricted": {
+      "en": {
+        "source": "Is access restricted?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Is access restricted?"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "¿El acceso está restringido?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "¿El acceso está restringido?"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.access_notes": {
+      "en": {
+        "source": "Access notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Access notes"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Notas de acceso",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Notas de acceso"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.access_notes.help": {
+      "en": {
+        "source": "Tell us about gates, keys, pets or parking.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tell us about gates, keys, pets or parking."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Indíquenos portones, llaves, mascotas o aparcamiento.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Indíquenos portones, llaves, mascotas o aparcamiento."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "option.contact.email": {
+      "en": {
+        "source": "Email",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Email"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Correo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Correo"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "option.contact.phone": {
+      "en": {
+        "source": "Phone",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Phone"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Teléfono",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Teléfono"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "option.tenure.owner": {
+      "en": {
+        "source": "Owner",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Owner"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Propietario",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Propietario"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "option.tenure.rental": {
+      "en": {
+        "source": "Rental",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rental"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Alquilada",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Alquilada"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.email_shape": {
+      "en": {
+        "source": "This is not an email address.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "This is not an email address."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Esto no es una dirección de correo.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Esto no es una dirección de correo."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.phone_shape": {
+      "en": {
+        "source": "This is not an international mobile number.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "This is not an international mobile number."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Esto no es un número de móvil internacional.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Esto no es un número de móvil internacional."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "gate.request": {
+      "en": {
+        "source": "The request is not ready to submit.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The request is not ready to submit."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La solicitud no está lista para enviar.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La solicitud no está lista para enviar."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "gate.item.applicant": {
+      "en": {
+        "source": "A required applicant or property field is empty.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required applicant or property field is empty."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Falta un campo obligatorio del solicitante o de la vivienda.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Falta un campo obligatorio del solicitante o de la vivienda."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "gate.item.contact": {
+      "en": {
+        "source": "The email address is not valid.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The email address is not valid."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La dirección de correo no es válida.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La dirección de correo no es válida."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "gate.item.landlord": {
+      "en": {
+        "source": "A landlord field is empty on a rental property.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A landlord field is empty on a rental property."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Falta un dato del arrendador en una vivienda alquilada.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Falta un dato del arrendador en una vivienda alquilada."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "gate.item.appliances": {
+      "en": {
+        "source": "One or more appliance rows are incomplete.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "One or more appliance rows are incomplete."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Una o más filas de aparatos están incompletas.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Una o más filas de aparatos están incompletas."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "gate.item.appliance_years": {
+      "en": {
+        "source": "An appliance year is outside the supported range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "An appliance year is outside the supported range."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "El año de un aparato está fuera del rango admitido.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "El año de un aparato está fuera del rango admitido."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.applicant_name_required": {
+      "en": {
+        "source": "An applicant name is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "An applicant name is required."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Se requiere un nombre de solicitante.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Se requiere un nombre de solicitante."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.applicant_email_required": {
+      "en": {
+        "source": "An email address is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "An email address is required."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Se requiere una dirección de correo.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Se requiere una dirección de correo."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.contact_preference_required": {
+      "en": {
+        "source": "Choose how we should make contact.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose how we should make contact."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Elija cómo debemos contactarle.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Elija cómo debemos contactarle."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.property_address_required": {
+      "en": {
+        "source": "A property address is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A property address is required."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Se requiere la dirección de la vivienda.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Se requiere la dirección de la vivienda."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.tenure_required": {
+      "en": {
+        "source": "Choose the tenure of the property.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose the tenure of the property."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Elija el régimen de tenencia de la vivienda.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Elija el régimen de tenencia de la vivienda."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.f_applicant_phone_required": {
+      "en": {
+        "source": "A phone number is required for phone contact.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A phone number is required for phone contact."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Se requiere un teléfono para el contacto telefónico.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Se requiere un teléfono para el contacto telefónico."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.f_landlord_name_required": {
+      "en": {
+        "source": "A landlord name is required for a rental.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A landlord name is required for a rental."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Se requiere el nombre del arrendador en un alquiler.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Se requiere el nombre del arrendador en un alquiler."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.f_landlord_phone_required": {
+      "en": {
+        "source": "A landlord phone is required for a rental.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A landlord phone is required for a rental."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Se requiere el teléfono del arrendador en un alquiler.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Se requiere el teléfono del arrendador en un alquiler."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.appliance_make_required": {
+      "en": {
+        "source": "Every appliance needs a make.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every appliance needs a make."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Cada aparato necesita una marca.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cada aparato necesita una marca."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.appliance_model_required": {
+      "en": {
+        "source": "Every appliance needs a model.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every appliance needs a model."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Cada aparato necesita un modelo.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cada aparato necesita un modelo."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.appliance_year_required": {
+      "en": {
+        "source": "Every appliance needs a year.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every appliance needs a year."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Cada aparato necesita un año.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cada aparato necesita un año."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.appliance_year_minimum": {
+      "en": {
+        "source": "The appliance year is before the supported range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The appliance year is before the supported range."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "El año del aparato es anterior al rango admitido.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "El año del aparato es anterior al rango admitido."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.appliance_year_maximum": {
+      "en": {
+        "source": "The appliance year is after the supported range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The appliance year is after the supported range."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "El año del aparato es posterior al rango admitido.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "El año del aparato es posterior al rango admitido."
+          }
+        ],
+        "locale": "es"
+      }
+    }
+  },
+  "onHide": "exclude"
+}

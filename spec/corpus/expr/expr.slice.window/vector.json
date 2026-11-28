@@ -1,0 +1,50 @@
+{
+  "vectorId": "expr.slice.window",
+  "description": "slice returns count elements from start, clamped to the list",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_nums": [
+        1,
+        2,
+        3,
+        4
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_slice_window",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "09c68ac151290b965706972f2eb639019ec94f256d1246200d1da746130dafb1",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "86c9b383f92ba6272456ce5cfd27b137baebda2be08e69f71ab099db74c3c934",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "6b5af38c0857d0c6c384cd432cb967749a0782c0face6655bf55ba072f6af3bc"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.context.record-date-absent",
+  "description": "an unsupplied required context root is UNKNOWN, never a clock reading",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_seen": "2026-01-01"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_context_record_date_absent",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "fd280db50d5896590a6f1625f0fbc5b701c9b9c18219cc63165817b3d8e9e6c7",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_seen",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "644679a79566d42fcba139537c1fa9f127c1da4bc737b4f868a17a5a5933acb7",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_seen"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "a9dca8488c665a162cfeb8e7a801d125eea7331e3773050d9a241fd4a3b433eb"
+  }
+}

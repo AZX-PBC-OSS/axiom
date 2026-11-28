@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.replace.all",
+  "description": "replace substitutes every literal occurrence, left to right",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "a-b-a"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_replace_all",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "624b3cf9fc21b0fa3928182cc1217a03ab983223ebbcbf6eca38f382f8e684e7",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "fa62c15cb2b034441a70b8414fbfdb169ee559308257bcfda05aad5a7e23f6e0",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "752319dbb74750ac34bb027c79604041450c00909108b5cada900b5880c058fb"
+  }
+}

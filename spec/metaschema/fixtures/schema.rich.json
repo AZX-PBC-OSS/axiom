@@ -1,0 +1,720 @@
+{
+  "schemaId": "s_demo_record",
+  "schemaVersion": 3,
+  "exprVersion": 1,
+  "titleKey": "schema.demo.title",
+  "context": {
+    "roots": [
+      {
+        "path": "context.subject",
+        "primitive": "record",
+        "nullability": "required"
+      },
+      {
+        "path": "context.subject.region",
+        "primitive": "string",
+        "nullability": "required"
+      },
+      {
+        "path": "context.params",
+        "primitive": "record",
+        "nullability": "optional"
+      },
+      {
+        "path": "context.prior_record",
+        "primitive": "record",
+        "nullability": "optional"
+      },
+      {
+        "path": "context.match",
+        "primitive": "record",
+        "nullability": "optional"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "fieldId": "f_subject_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.subject_name.label",
+      "annotations": {
+        "pii": false,
+        "sectionId": "sec_intake",
+        "mergeClass": "IDENTITY",
+        "retentionClass": "SEVEN_YEAR",
+        "searchable": true,
+        "promote": true,
+        "deprecated": false
+      }
+    },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "textarea"
+    },
+    {
+      "fieldId": "f_contact_method",
+      "primitive": "string",
+      "control": "radio",
+      "options": [
+        {
+          "code": "PHONE",
+          "labelKey": "option.contact.phone"
+        },
+        {
+          "code": "EMAIL",
+          "labelKey": "option.contact.email"
+        },
+        {
+          "code": "IN_PERSON",
+          "labelKey": "option.contact.in_person",
+          "deprecated": true
+        }
+      ]
+    },
+    {
+      "fieldId": "f_tags",
+      "primitive": "array",
+      "control": "multiselect",
+      "items": {
+        "primitive": "string"
+      },
+      "options": [
+        {
+          "code": "ACCESS_ISSUE",
+          "labelKey": "option.tag.access_issue"
+        },
+        {
+          "code": "HOUSEKEEPING",
+          "labelKey": "option.tag.housekeeping"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_category",
+      "primitive": "string",
+      "control": "select",
+      "options": [
+        {
+          "code": "ROUTINE",
+          "labelKey": "option.category.routine"
+        },
+        {
+          "code": "URGENT",
+          "labelKey": "option.category.urgent"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_rating",
+      "primitive": "integer",
+      "control": "integer",
+      "options": [
+        {
+          "code": 1,
+          "labelKey": "option.rating.one"
+        },
+        {
+          "code": 2,
+          "labelKey": "option.rating.two"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_is_primary",
+      "primitive": "boolean",
+      "control": "checkbox"
+    },
+    {
+      "fieldId": "f_reading",
+      "primitive": "decimal",
+      "control": "decimal",
+      "annotations": {
+        "sectionId": "sec_measure"
+      }
+    },
+    {
+      "fieldId": "f_amount",
+      "primitive": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "control": "money",
+      "annotations": {
+        "sectionId": "sec_summary"
+      }
+    },
+    {
+      "fieldId": "f_record_date",
+      "primitive": "date",
+      "control": "date"
+    },
+    {
+      "fieldId": "f_captured_at",
+      "primitive": "instant",
+      "control": "datetime"
+    },
+    {
+      "fieldId": "f_photo",
+      "primitive": "media_ref",
+      "control": "media_capture"
+    },
+    {
+      "fieldId": "f_signature",
+      "primitive": "signature_ref",
+      "control": "signature_capture",
+      "covers": [
+        "f_amount",
+        "f_measures"
+      ],
+      "annotations": {
+        "sectionId": "sec_summary"
+      }
+    },
+    {
+      "fieldId": "f_measures",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_measure_code"
+      },
+      "fields": [
+        {
+          "fieldId": "f_measure_code",
+          "primitive": "string",
+          "control": "select",
+          "options": [
+            {
+              "code": "M01",
+              "labelKey": "option.measure.m01"
+            }
+          ]
+        },
+        {
+          "fieldId": "f_measure_points",
+          "primitive": "integer",
+          "control": "integer"
+        },
+        {
+          "fieldId": "f_measure_note",
+          "primitive": "string",
+          "control": "text"
+        },
+        {
+          "fieldId": "f_measure_points_override",
+          "primitive": "record",
+          "fields": [
+            {
+              "fieldId": "f_override_original",
+              "primitive": "decimal",
+              "control": "decimal"
+            },
+            {
+              "fieldId": "f_override_reason",
+              "primitive": "string",
+              "control": "text"
+            },
+            {
+              "fieldId": "f_override_note",
+              "primitive": "string",
+              "control": "textarea"
+            },
+            {
+              "fieldId": "f_override_by",
+              "primitive": "string",
+              "control": "text"
+            }
+          ]
+        },
+        {
+          "fieldId": "f_measure_photo",
+          "primitive": "media_ref",
+          "control": "media_capture"
+        }
+      ],
+      "annotations": {
+        "sectionId": "sec_measure"
+      },
+      "rowsFrom": "f_rating"
+    },
+    {
+      "fieldId": "f_address",
+      "primitive": "record",
+      "fields": [
+        {
+          "fieldId": "f_street",
+          "primitive": "string",
+          "control": "text"
+        },
+        {
+          "fieldId": "f_postcode",
+          "primitive": "string",
+          "control": "text"
+        }
+      ]
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "section.intake.title"
+    },
+    {
+      "kind": "callout",
+      "textKey": "section.intake.hint"
+    },
+    {
+      "kind": "divider"
+    },
+    {
+      "kind": "sop_block",
+      "sectionId": "sec_measure",
+      "titleKey": "section.measure.title"
+    },
+    {
+      "kind": "summary_card",
+      "sectionId": "sec_summary",
+      "titleKey": "section.summary.title",
+      "fields": [
+        "f_amount",
+        "f_signature"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_validate_amount",
+      "kind": "validate",
+      "scope": "field",
+      "severity": "block",
+      "evaluateOn": "client",
+      "fieldId": "f_amount",
+      "messageKey": "validate.amount.non_negative",
+      "expr": "money_minor(f_amount) >= 0",
+      "params": {
+        "limit": "\"0\""
+      },
+      "testCases": [
+        {
+          "caseId": "c_firing",
+          "values": {
+            "f_amount": {
+              "minor": "-100",
+              "currency": "AUD",
+              "scale": 2
+            }
+          },
+          "expected": "FAIL"
+        },
+        {
+          "caseId": "c_non_firing",
+          "values": {
+            "f_amount": {
+              "minor": "100",
+              "currency": "AUD",
+              "scale": 2
+            }
+          },
+          "expected": "PASS"
+        }
+      ]
+    },
+    {
+      "ruleId": "r_notes_visible",
+      "kind": "visible",
+      "scope": "field",
+      "evaluateOn": "client",
+      "fieldId": "f_notes",
+      "expr": "f_category == \"ROUTINE\" or present(context.prior_record)",
+      "testCases": [
+        {
+          "caseId": "c_visible_routine",
+          "values": {
+            "f_category": "ROUTINE"
+          },
+          "expected": true
+        },
+        {
+          "caseId": "c_visible_prior",
+          "values": {},
+          "context": {
+            "prior_record": {
+              "visits": 2
+            }
+          },
+          "expected": true
+        },
+        {
+          "caseId": "c_hidden",
+          "values": {
+            "f_category": "URGENT"
+          },
+          "expected": false
+        }
+      ]
+    },
+    {
+      "ruleId": "r_signature_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "fieldId": "f_signature",
+      "expr": "money_minor(f_amount) > 0",
+      "testCases": [
+        {
+          "caseId": "c_signed",
+          "values": {
+            "f_amount": {
+              "minor": "125000",
+              "currency": "AUD",
+              "scale": 2
+            },
+            "f_captured_at": "2026-11-20T14:05:00.000Z",
+            "f_record_date": "2026-11-20",
+            "f_reading": "12.25",
+            "f_signature": {
+              "id": "sig_01",
+              "mediaRefId": "media_01",
+              "signerRole": "OPERATOR",
+              "signedAt": "2026-11-20T14:06:00.000Z",
+              "schemaVersion": 3,
+              "coveredTargets": [
+                {
+                  "fieldId": "f_amount"
+                },
+                {
+                  "fieldId": "f_measures",
+                  "rowKey": "f_measure_code"
+                }
+              ],
+              "dataHash": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+              "status": "SIGNED"
+            }
+          },
+          "expected": "PASS"
+        },
+        {
+          "caseId": "c_unsigned",
+          "values": {
+            "f_amount": {
+              "minor": "0",
+              "currency": "AUD",
+              "scale": 2
+            }
+          },
+          "expected": "FAIL"
+        }
+      ]
+    },
+    {
+      "ruleId": "r_photo_enabled",
+      "kind": "enabled",
+      "scope": "item",
+      "evaluateOn": "client",
+      "fieldId": "f_measures",
+      "expr": "present($it.f_measure_photo)",
+      "testCases": [
+        {
+          "caseId": "c_photo_present",
+          "values": {
+            "f_photo": {
+              "id": "media_01",
+              "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+              "mime": "image/jpeg",
+              "byteSize": 204800,
+              "capturedAt": "2026-11-20T14:04:30.000Z",
+              "geo": {
+                "lat": "-33.8688",
+                "lon": "151.2093",
+                "accuracyM": "4.5"
+              },
+              "source": "CAMERA",
+              "tags": [
+                "BEFORE"
+              ],
+              "status": "STORED"
+            },
+            "f_measures": [
+              {
+                "f_measure_code": "M01",
+                "f_measure_photo": {
+                  "id": "media_02",
+                  "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+                  "mime": "image/jpeg",
+                  "byteSize": 102400,
+                  "capturedAt": "2026-11-20T14:04:00.000Z",
+                  "geo": {
+                    "lat": "-33.8688",
+                    "lon": "151.2093",
+                    "accuracyM": "3"
+                  },
+                  "source": "CAMERA",
+                  "tags": [
+                    "BEFORE"
+                  ],
+                  "status": "STORED"
+                }
+              }
+            ]
+          },
+          "redacted": [
+            {
+              "fieldId": "f_notes"
+            }
+          ],
+          "expected": "PASS"
+        },
+        {
+          "caseId": "c_photo_absent",
+          "values": {
+            "f_measures": [
+              {
+                "f_measure_code": "M01"
+              }
+            ]
+          },
+          "expected": "FAIL"
+        }
+      ],
+      "targetFieldId": "f_measure_points"
+    },
+    {
+      "ruleId": "r_total_compute",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "fieldId": "f_reading",
+      "expr": "sum(m in f_measures: m.f_measure_points)"
+    },
+    {
+      "ruleId": "r_default_points",
+      "kind": "defaultCompute",
+      "scope": "item",
+      "evaluateOn": "client",
+      "fieldId": "f_measures",
+      "overrideFieldId": "f_measure_points_override",
+      "expr": "if(present($it.f_measure_code), 1, 0)",
+      "targetFieldId": "f_measure_points"
+    },
+    {
+      "ruleId": "r_closeout_gate",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "server",
+      "severity": "block",
+      "messageKey": "gate.closeout.blocked",
+      "expr": "no_blocking(\"validate\") and present(f_signature)",
+      "gate": {
+        "hard": false,
+        "items": [
+          {
+            "itemId": "g_signature",
+            "expr": "rule_ok(\"r_signature_required\")",
+            "messageKey": "gate.item.signature"
+          },
+          {
+            "itemId": "g_amount",
+            "expr": "rule_ok(\"r_validate_amount\")",
+            "messageKey": "gate.item.amount"
+          }
+        ]
+      },
+      "params": {
+        "count": "len(f_measures)"
+      }
+    },
+    {
+      "ruleId": "r_screen_eligibility",
+      "kind": "screen",
+      "scope": "record",
+      "evaluateOn": "server",
+      "messageKey": "screen.eligibility.refer",
+      "expr": "money_minor(f_amount) >= 1000",
+      "referWhen": "present(context.match)",
+      "reasons": [
+        {
+          "code": "REVIEW_ROLE",
+          "messageKey": "screen.reason.stale_data",
+          "params": {
+            "role": "context.subject.region",
+            "asOf": "f_record_date"
+          },
+          "when": "present(context.match)"
+        }
+      ]
+    },
+    {
+      "ruleId": "r_history_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "warn",
+      "evaluateOn": "server",
+      "messageKey": "validate.history.repeat_visit",
+      "expr": "f_rating > 1"
+    }
+  ],
+  "primaryGateId": "r_closeout_gate",
+  "primaryScreenId": "r_screen_eligibility",
+  "messages": {
+    "schema.demo.title": {
+      "en": "Record"
+    },
+    "field.subject_name.label": {
+      "en": "Subject name"
+    },
+    "option.contact.phone": {
+      "en": "Phone"
+    },
+    "option.contact.email": {
+      "en": "Email"
+    },
+    "option.contact.in_person": {
+      "en": "In person"
+    },
+    "option.tag.access_issue": {
+      "en": "Access issue"
+    },
+    "option.tag.housekeeping": {
+      "en": "Housekeeping"
+    },
+    "option.category.routine": {
+      "en": "Routine"
+    },
+    "option.category.urgent": {
+      "en": "Urgent"
+    },
+    "option.rating.one": {
+      "en": "One"
+    },
+    "option.rating.two": {
+      "en": "Two"
+    },
+    "option.measure.m01": {
+      "en": "Measure M01"
+    },
+    "section.intake.title": {
+      "en": "Intake"
+    },
+    "section.intake.hint": {
+      "en": "Confirm the subject details before continuing."
+    },
+    "section.measure.title": {
+      "en": "Measures"
+    },
+    "section.summary.title": {
+      "en": "Summary"
+    },
+    "gate.item.signature": {
+      "en": "A signature is required."
+    },
+    "gate.item.amount": {
+      "en": "The amount check must pass."
+    },
+    "screen.eligibility.refer": {
+      "en": "Eligibility needs review."
+    },
+    "validate.history.repeat_visit": {
+      "en": "This subject has prior closed visits."
+    },
+    "validate.amount.non_negative": {
+      "en": "Amount must be at least {limit}."
+    },
+    "gate.closeout.blocked": {
+      "en": {
+        "source": "Close-out is blocked by {count, plural, =0 {no items} one {# item} other {# items}}.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Close-out is blocked by "
+          },
+          {
+            "kind": "plural",
+            "name": "count",
+            "offset": 0,
+            "cases": {
+              "=0": [
+                {
+                  "kind": "content",
+                  "value": "no items"
+                }
+              ],
+              "one": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " item"
+                }
+              ],
+              "other": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " items"
+                }
+              ]
+            }
+          },
+          {
+            "kind": "content",
+            "value": "."
+          }
+        ]
+      }
+    },
+    "screen.reason.stale_data": {
+      "en": {
+        "source": "Resolved by {role, select, REVIEWER {a reviewer} other {the duty role}} at {asOf}.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Resolved by "
+          },
+          {
+            "kind": "select",
+            "name": "role",
+            "cases": {
+              "REVIEWER": [
+                {
+                  "kind": "content",
+                  "value": "a reviewer"
+                }
+              ],
+              "other": [
+                {
+                  "kind": "content",
+                  "value": "the duty role"
+                }
+              ]
+            }
+          },
+          {
+            "kind": "content",
+            "value": " at "
+          },
+          {
+            "kind": "argument",
+            "name": "asOf"
+          },
+          {
+            "kind": "content",
+            "value": "."
+          }
+        ]
+      }
+    }
+  },
+  "datasets": [
+    {
+      "tableId": "t_thresholds",
+      "tableVersion": 4
+    },
+    {
+      "tableId": "t_price_lookup",
+      "tableVersion": 2
+    }
+  ]
+}

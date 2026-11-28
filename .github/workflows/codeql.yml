@@ -1,0 +1,55 @@
+name: codeql
+
+# A public repository gets CodeQL code scanning at no cost, and this repository's
+# `security_and_analysis.code_security` is currently `disabled`. This workflow is the scanner for
+# the TypeScript the repository ships: it analyses every push to `main`, every pull request, and
+# once a week so a query pack update is exercised against unchanged code.
+#
+# Default setup is a repository setting, and it would create a second analysis of the same commits.
+# Turning on default setup while this workflow exists is therefore not a shortcut, it is a
+# duplicate: either enable default setup and delete this file, or keep this file and leave default
+# setup disabled. This workflow is the one that is reviewed in-tree, so it is the one that
+# supersedes default setup.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 4 * * 1"
+
+# Every lane reads the repository; the analysis job adds exactly the one write it needs.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A superseded pull request run is wasted work; the push to `main` is the record of what landed.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    # The job name is part of the required status check's context, so it is a stable name rather
+    # than one that changes with a query pack.
+    name: analyse (javascript-typescript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # The only write this lane performs: the SARIF result is uploaded to the repository's
+      # code-scanning alerts. Nothing is published to the registry and no repository file changes.
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: initialise the CodeQL database
+        uses: github/codeql-action/init@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        with:
+          languages: javascript-typescript
+          # JavaScript and TypeScript need no build. Naming `none` makes that explicit: if the
+          # action's default ever moves to autobuild, this workflow does not silently start one.
+          build-mode: none
+      - name: analyse and upload the result
+        uses: github/codeql-action/analyze@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        with:
+          category: "/language:javascript-typescript"

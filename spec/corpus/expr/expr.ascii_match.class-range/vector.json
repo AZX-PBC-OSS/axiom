@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.ascii_match.class-range",
+  "description": "a character class admits a range of code points",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "abc"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_ascii_match_class_range",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "131d81b711041514042e2630078b7bf483291ac3b431a0ea590d4d49e2356a38",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "a7885597e9075cff32e4fb8699796b2f0a5c9b4a2e295f075bffc2cf92dd8f6a",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "8978acda4a191da3fc4d112ae44295355c74dd91fee9638ff42d001a3ba3ce90"
+  }
+}

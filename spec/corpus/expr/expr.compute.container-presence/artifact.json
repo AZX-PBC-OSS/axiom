@@ -1,0 +1,83 @@
+{
+  "schemaId": "expr_compute_container_presence",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_base",
+      "primitive": "decimal",
+      "control": "decimal"
+    },
+    {
+      "fieldId": "f_summary",
+      "primitive": "record",
+      "fields": [
+        {
+          "fieldId": "f_total",
+          "primitive": "decimal",
+          "control": "decimal"
+        }
+      ]
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "+",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_base"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 1
+          }
+        ]
+      },
+      "fieldId": "f_total"
+    },
+    {
+      "ruleId": "r_present",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "present",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_summary"
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.present"
+    }
+  ],
+  "messages": {
+    "m.present": {
+      "en": {
+        "source": "Message for m.present.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.present."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

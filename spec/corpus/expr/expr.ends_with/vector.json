@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.ends_with",
+  "description": "ends_with tests a suffix",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "abc"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_ends_with",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "a208aa21f622f7067d7fa8b390948e7e2049674bcdf669c19d91601e9a270c3d",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "9674174a9e2713473730ce77dfc4d4537ddf9ea787d9194cd321517e7bd9c47e",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "738386ff1c97f03183a37186157cd8a78e5a540563f6d47ddf282fc7602194b9"
+  }
+}

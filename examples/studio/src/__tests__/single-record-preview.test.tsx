@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+import { cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
+import type { WireValue } from '@azx-pbc/axiom-runtime';
+import { StudioPreview } from '../preview-pane.js';
+import { previewDraft } from '../studio/preview.js';
+
+/** The studio preview paints a single record as one group of its members' controls. */
+
+afterEach(cleanup);
+
+const DOCUMENT = {
+  schemaId: 'studio_single_record',
+  schemaVersion: 1,
+  exprVersion: 1,
+  locales: ['en'],
+  defaultLocale: 'en',
+  fields: [
+    { fieldId: 'f_has_vehicle', primitive: 'boolean', control: 'switch', labelKey: 'field.has' },
+    {
+      fieldId: 'f_vehicle',
+      primitive: 'record',
+      labelKey: 'field.vehicle',
+      onHide: 'exclude',
+      fields: [
+        { fieldId: 'f_vin', primitive: 'string', control: 'text', labelKey: 'field.vin' },
+        { fieldId: 'f_plate', primitive: 'string', control: 'text', labelKey: 'field.plate' },
+      ],
+    },
+  ],
+  rules: [
+    {
+      ruleId: 'r_vehicle_visible',
+      kind: 'visible',
+      scope: 'field',
+      fieldId: 'f_vehicle',
+      evaluateOn: 'client',
+      expr: 'f_has_vehicle',
+    },
+  ],
+  layout: [
+    {
+      kind: 'section',
+      titleKey: 'layout.vehicle',
+      children: [{ kind: 'field', fieldId: 'f_vehicle' }],
+    },
+  ],
+  messages: {
+    'field.has': { en: 'Has vehicle' },
+    'field.vehicle': { en: 'Vehicle' },
+    'field.vin': { en: 'VIN' },
+    'field.plate': { en: 'Plate' },
+    'layout.vehicle': { en: 'Vehicle details' },
+  },
+} satisfies AuthoringDocument;
+
+function mount(initialValues: Readonly<Record<string, WireValue>>): Element {
+  const draft = previewDraft(DOCUMENT, { locale: 'en' });
+  if (!draft.artifact.ok) throw new Error('the single-record fixture did not build');
+  return render(
+    <StudioPreview
+      draft={draft}
+      document={DOCUMENT}
+      initialValues={initialValues}
+      locale="en"
+      onValueChange={() => undefined}
+    />,
+  ).container;
+}
+
+describe('the studio preview of a single record', () => {
+  it('paints the group and its members when the record rule passes', () => {
+    const container = mount({
+      f_has_vehicle: true,
+      f_vehicle: { f_vin: 'VIN-1', f_plate: 'PLATE-1' },
+    });
+    const group = container.querySelector('[data-record="f_vehicle"]');
+    expect(group?.querySelector('legend')?.textContent).toBe('Vehicle');
+    expect(container.querySelector('[data-preview-binding="f_vin"]')).not.toBeNull();
+    expect(container.querySelector('[data-preview-binding="f_plate"]')).not.toBeNull();
+  });
+
+  it('paints no member when the record rule fails', () => {
+    const container = mount({
+      f_has_vehicle: false,
+      f_vehicle: { f_vin: 'VIN-1', f_plate: 'PLATE-1' },
+    });
+    expect(container.querySelector('[data-record="f_vehicle"]')).toBeNull();
+    expect(container.querySelector('[data-preview-binding="f_vin"]')).toBeNull();
+    expect(container.querySelector('[data-preview-binding="f_plate"]')).toBeNull();
+  });
+});

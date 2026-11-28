@@ -1,0 +1,10 @@
+{
+  "name": "rate-table",
+  "artifactSha256": "35c3770c919c76089c40a6f2272c94739c88626a3f364de5937f33b9fcc7b860",
+  "artifactCanonicalSha256": "de1b5f27e5ba9f17f01826eda264b65c5855e4a1be9a77a2e7b35430507e4c60",
+  "datasets": [
+    {
+      "file": "rate-card.v1.json"
+    }
+  ]
+}

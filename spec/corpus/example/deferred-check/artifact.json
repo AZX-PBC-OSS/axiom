@@ -1,0 +1,120 @@
+{
+  "schemaId": "example_deferred_check",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_amount",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.amount"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.amount",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_amount",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_server_limit",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "server",
+      "expr": {
+        "kind": "compare",
+        "op": "<=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_amount"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 100
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_amount",
+      "messageKey": "validate.server_limit"
+    },
+    {
+      "ruleId": "r_f_amount_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_amount",
+      "messageKey": "validate.amount_required"
+    }
+  ],
+  "messages": {
+    "field.amount": {
+      "en": {
+        "source": "Amount",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Amount"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.amount": {
+      "en": {
+        "source": "Amount",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Amount"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.amount_required": {
+      "en": {
+        "source": "An amount is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "An amount is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.server_limit": {
+      "en": {
+        "source": "The server records amounts up to 100.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The server records amounts up to 100."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

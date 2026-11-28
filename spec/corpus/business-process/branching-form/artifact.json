@@ -1,0 +1,456 @@
+{
+  "schemaId": "s_branching_form",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_request_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.request_ref"
+    },
+    {
+      "fieldId": "f_follow_up_requested",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.follow_up_requested"
+    },
+    {
+      "fieldId": "f_follow_up",
+      "primitive": "record",
+      "labelKey": "field.follow_up",
+      "fields": [
+        {
+          "fieldId": "f_follow_up_contact",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.follow_up_contact"
+        },
+        {
+          "fieldId": "f_follow_up_notes",
+          "primitive": "string",
+          "control": "textarea",
+          "labelKey": "field.follow_up_notes"
+        }
+      ]
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_request",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_main",
+          "titleKey": "layout.main",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_request_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_follow_up_requested",
+              "colSpan": 1
+            },
+            {
+              "kind": "section",
+              "titleKey": "layout.follow_up",
+              "columns": 1,
+              "hideWhenEmpty": true,
+              "children": [
+                {
+                  "kind": "field",
+                  "fieldId": "f_follow_up_contact",
+                  "colSpan": 1
+                },
+                {
+                  "kind": "field",
+                  "fieldId": "f_follow_up_notes",
+                  "colSpan": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_follow_up",
+          "titleKey": "layout.follow_up_page",
+          "columns": 1,
+          "visibleWhen": {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_follow_up_requested"
+              },
+              {
+                "kind": "literal",
+                "domain": "boolean",
+                "value": true
+              }
+            ]
+          },
+          "children": [
+            {
+              "kind": "callout",
+              "tone": "info",
+              "titleKey": "layout.follow_up_page.callout",
+              "textKey": "layout.follow_up_page.callout.text"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_gate_request",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.request",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_main"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_request_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_request_ref",
+      "messageKey": "validate.request_ref_required"
+    },
+    {
+      "ruleId": "r_f_follow_up_visible",
+      "kind": "visible",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_follow_up_requested"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldId": "f_follow_up"
+    },
+    {
+      "ruleId": "r_f_follow_up_contact_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_follow_up_requested"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldId": "f_follow_up_contact",
+      "messageKey": "validate.follow_up_contact_required"
+    },
+    {
+      "ruleId": "r_f_follow_up_notes_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_follow_up_requested"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldId": "f_follow_up_notes",
+      "messageKey": "validate.follow_up_notes_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Branching form",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Branching form"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Request",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Request"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "The follow-up section and its page appear only when the switch makes them relevant.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The follow-up section and its page appear only when the switch makes them relevant."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.main": {
+      "en": {
+        "source": "Request",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Request"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.follow_up": {
+      "en": {
+        "source": "Follow-up",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Follow-up"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.follow_up_page": {
+      "en": {
+        "source": "Follow-up page",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Follow-up page"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.follow_up_page.callout": {
+      "en": {
+        "source": "The branch is open",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The branch is open"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.follow_up_page.callout.text": {
+      "en": {
+        "source": "This page is declared with visibleWhen, so it is presentation chrome that appears with the branch and never holds data.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "This page is declared with visibleWhen, so it is presentation chrome that appears with the branch and never holds data."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.request_ref": {
+      "en": {
+        "source": "Request reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Request reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.follow_up_requested": {
+      "en": {
+        "source": "Does this need a follow-up?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Does this need a follow-up?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.follow_up": {
+      "en": {
+        "source": "Follow-up details",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Follow-up details"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.follow_up_contact": {
+      "en": {
+        "source": "Who should we contact?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Who should we contact?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.follow_up_notes": {
+      "en": {
+        "source": "Follow-up notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Follow-up notes"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.request_ref_required": {
+      "en": {
+        "source": "The request reference is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The request reference is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.follow_up_contact_required": {
+      "en": {
+        "source": "A follow-up needs a contact.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A follow-up needs a contact."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.follow_up_notes_required": {
+      "en": {
+        "source": "A follow-up needs notes.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A follow-up needs notes."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.request": {
+      "en": {
+        "source": "The request is not ready.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The request is not ready."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required answer is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required answer is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  },
+  "onHide": "exclude"
+}

@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.lower",
+  "description": "lower maps ASCII letters only",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "ABC"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_lower",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "61aa351b6e2f114b61007a05086ca28de65932d12b182bcd655fb0015e630ce4",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "180b17ea49391b3a98404f076e7f7e526bb14c6d783980056ae804fef8d56382",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "f8c98bcd65c59afcfef611fb2097af69ec9a8348e2ad4a55bb4425d2c60263b1"
+  }
+}

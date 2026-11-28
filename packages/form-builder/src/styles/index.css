@@ -1,0 +1,21 @@
+/*
+ * The Axiom authoring surfaces' stylesheet, in one door.
+ *
+ * A host imports this file once:
+ *
+ *   import '@azx-pbc/axiom-form-builder/styles.css';
+ *
+ * The build inlines the two files below into the single `dist/styles.css` the manifest's
+ * `./styles.css` door publishes (`tools/build-package-styles.ts`), so the order here is the
+ * cascade order a host receives: the token contract first, then the rule and reference surfaces.
+ *
+ * `tokens.css` is the whole design system: an adopter may replace it or override a token in
+ * place, and the `.ax-*` class hooks and state attributes stay the same either way. It is not
+ * copied here: the reference renderer owns the token contract, and this build inlines its file,
+ * so the two published stylesheets cannot drift apart.
+ *
+ * The imports must stay before every other rule: CSS hoists them, but a reader should not have to
+ * know that to tell what this file is.
+ */
+@import "../../../web/src/theme/tokens.css";
+@import "./rules.css";

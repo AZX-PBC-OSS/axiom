@@ -1,0 +1,89 @@
+{
+  "schemaId": "example_conditional_required",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_needs_badge",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.needs_badge"
+    },
+    {
+      "fieldId": "f_badge_id",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.badge_id",
+      "requiredWhen": "f_needs_badge == true",
+      "requiredMessageKey": "validate.badge_required"
+    }
+  ],
+  "primaryGateId": "r_gate_badge",
+  "rules": [
+    {
+      "ruleId": "r_gate_badge",
+      "kind": "gate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "gate.badge",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_badge\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_badge",
+          "titleKey": "layout.badge",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_needs_badge",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_badge_id",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "field.needs_badge": {
+      "en": "Does this visitor need a badge?"
+    },
+    "field.badge_id": {
+      "en": "Badge identifier"
+    },
+    "layout.badge": {
+      "en": "Badge"
+    },
+    "validate.badge_required": {
+      "en": "A badge identifier is required when a badge is needed."
+    },
+    "gate.badge": {
+      "en": "The badge page is not complete."
+    },
+    "gate.item.required": {
+      "en": "A required answer is missing."
+    }
+  }
+}

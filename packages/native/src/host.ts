@@ -1,0 +1,102 @@
+import { createContext, useContext } from 'react';
+import type { Context } from 'react';
+import type { WireRecord } from '@azx-pbc/axiom-runtime';
+
+/**
+ * How a host's request for the device's position ended.
+ *
+ * A denial and an absent device are different facts, so the result is a tagged union rather than
+ * `undefined`: a control that collapsed them would tell the reader nothing about why the action
+ * did nothing or whether asking again could help. The adapter owns canonical decimal text; the
+ * host reports the platform's numbers and the instant it read them.
+ */
+export type HostPositionResult =
+  | {
+      readonly outcome: 'granted';
+      /** Decimal degrees, as the platform reports them. The adapter canonicalises the text. */
+      readonly latitude: number;
+      readonly longitude: number;
+      /** The horizontal radius in metres, when the platform reports one. */
+      readonly accuracy?: number;
+      /** The instant the reading was taken, as an ISO 8601 UTC instant. */
+      readonly capturedAt: string;
+    }
+  | { readonly outcome: 'denied' }
+  | { readonly outcome: 'unavailable' }
+  | { readonly outcome: 'timed-out' };
+
+/**
+ * The declared constraints a media capture action must honour before it stores anything.
+ *
+ * The adapter checks the reference it receives, and a host that opens a picker or camera can
+ * honour the same declaration earlier: the picker can filter accepted types, and an oversize
+ * capture can be refused before it crosses the network.
+ */
+export interface MediaCaptureRequest {
+  /** The field's translated label, so a host sheet names what it is capturing for. */
+  readonly label?: string;
+  /** The declaration's `accept` entries, already in their canonical lower-case spelling. */
+  readonly accept?: readonly string[];
+  /** The declaration's lower byte bound, when it states one. */
+  readonly minBytes?: number;
+  /** The declaration's upper byte bound, when it states one. */
+  readonly maxBytes?: number;
+}
+
+/** The label a signature capture action carries, so a host sheet can name the field. */
+export interface SignatureCaptureRequest {
+  readonly label?: string;
+}
+
+/**
+ * The capabilities a host brings to a document the device renderer cannot perform itself.
+ *
+ * A `signature_capture`, `media_capture`, or `map` field depends on host services, permissions,
+ * and storage. A host that supplies a capability declares it here; a host that does not leaves the
+ * port omitted, and the control stays read-only rather than offering a button that could only fail.
+ * Every capability is keyed by the binding it acts on, so the tree needs no knowledge of which
+ * document it paints.
+ */
+export interface HostActions {
+  /**
+   * Signs the record as this page currently shows it, and returns the failure detail when it could
+   * not.
+   *
+   * The values travel through the host's session because a signature binds what its signer was
+   * shown: a branch the screen excluded is not signed.
+   */
+  readonly captureSignature?: (
+    fieldId: string,
+    request?: SignatureCaptureRequest,
+  ) => Promise<string | undefined>;
+  /**
+   * Asks the host for one `media_ref` for a field, usually by opening a camera or file picker.
+   *
+   * The renderer uploads nothing and stores nothing: the host chooses the asset, computes the
+   * reference and digest, and returns the closed `media_ref` record. The adapter writes the answer
+   * (or appends it for a `media_ref[]` field).
+   */
+  readonly captureMedia?: (
+    fieldId: string,
+    request?: MediaCaptureRequest,
+  ) => Promise<WireRecord | undefined>;
+  /**
+   * The preview URI a captured `media_ref` can be displayed from, when the host keeps one.
+   */
+  readonly mediaSrc?: (reference: WireRecord) => string | undefined;
+  /**
+   * Asks the host for the device's current position for a `coordinate` (`map`) field.
+   *
+   * Permission, hardware, and timeouts are the host's policy, and a denial is a stated outcome
+   * rather than an empty promise.
+   */
+  readonly capturePosition?: (fieldId: string) => Promise<HostPositionResult>;
+}
+
+/** The capabilities in force; a device that supplies none keeps capture controls read-only. */
+export const HostActionsContext: Context<HostActions> = createContext<HostActions>({});
+
+/** The host capabilities this screen supplies. */
+export function useHostActions(): HostActions {
+  return useContext(HostActionsContext);
+}

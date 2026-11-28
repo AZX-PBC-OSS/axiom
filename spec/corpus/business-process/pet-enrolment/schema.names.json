@@ -1,0 +1,212 @@
+{
+  "schemaId": "s_pet_enrolment_names",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_pets",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_pet_names",
+      "primitive": "array",
+      "control": "tags",
+      "items": {
+        "primitive": "string"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "minItems": 1,
+      "maxItems": 20,
+      "labelKey": "field.pet_names"
+    },
+    {
+      "fieldId": "f_pets",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_name"
+      },
+      "rowsFrom": "len(f_pet_names)",
+      "maxItems": 20,
+      "labelKey": "field.pets",
+      "fields": [
+        {
+          "fieldId": "f_name",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.name"
+        },
+        {
+          "fieldId": "f_age",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.age",
+          "minimum": 0,
+          "maximum": 120,
+          "minimumMessageKey": "validate.age_min",
+          "maximumMessageKey": "validate.age_max",
+          "required": true,
+          "requiredMessageKey": "validate.age_required"
+        },
+        {
+          "fieldId": "f_kind",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "field.kind",
+          "options": [
+            {
+              "code": "cat",
+              "labelKey": "option.kind.cat"
+            },
+            {
+              "code": "dog",
+              "labelKey": "option.kind.dog"
+            },
+            {
+              "code": "bird",
+              "labelKey": "option.kind.bird"
+            },
+            {
+              "code": "other",
+              "labelKey": "option.kind.other"
+            }
+          ],
+          "required": true,
+          "requiredMessageKey": "validate.kind_required"
+        },
+        {
+          "fieldId": "f_kind_other",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.kind_other",
+          "requiredWhen": "$it.f_kind == \"other\"",
+          "requiredMessageKey": "validate.kind_other_required"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_other_filled",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.other_filled",
+      "expr": "all(p in f_pets: p.f_kind != \"other\" or len(p.f_kind_other ?? \"\") > 0)"
+    },
+    {
+      "ruleId": "r_gate_pets",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.pets",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_step",
+            "messageKey": "gate.item.step",
+            "expr": "no_blocking_in(\"step_pets\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_pets",
+          "titleKey": "layout.pets",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_pet_names"
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_pets"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Pet enrolment"
+    },
+    "layout.pets": {
+      "en": "Pets"
+    },
+    "field.pets": {
+      "en": "Pets"
+    },
+    "field.name": {
+      "en": "Name"
+    },
+    "field.age": {
+      "en": "Age (years)"
+    },
+    "field.kind": {
+      "en": "Kind"
+    },
+    "field.kind_other": {
+      "en": "Other kind"
+    },
+    "option.kind.cat": {
+      "en": "Cat"
+    },
+    "option.kind.dog": {
+      "en": "Dog"
+    },
+    "option.kind.bird": {
+      "en": "Bird"
+    },
+    "option.kind.other": {
+      "en": "Other"
+    },
+    "validate.name_required": {
+      "en": "Every pet needs a name."
+    },
+    "validate.age_required": {
+      "en": "Every pet needs an age."
+    },
+    "validate.age_min": {
+      "en": "An age cannot be negative."
+    },
+    "validate.age_max": {
+      "en": "An age above 120 is not accepted."
+    },
+    "validate.kind_required": {
+      "en": "Every pet needs a kind."
+    },
+    "validate.kind_other_required": {
+      "en": "Describe the other kind."
+    },
+    "gate.pets": {
+      "en": "The pet list is not ready."
+    },
+    "gate.item.step": {
+      "en": "A pet is incomplete."
+    },
+    "field.pet_names": {
+      "en": "Pet names"
+    },
+    "validate.pet_names_required": {
+      "en": "Name at least one pet."
+    },
+    "validate.other_filled": {
+      "en": "Describe the other kind when a pet's kind is other."
+    }
+  }
+}

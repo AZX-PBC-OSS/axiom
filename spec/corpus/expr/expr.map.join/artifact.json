@@ -1,0 +1,92 @@
+{
+  "schemaId": "expr_map_join",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_rows",
+      "primitive": "array",
+      "fields": [
+        {
+          "fieldId": "f_code",
+          "primitive": "string",
+          "control": "text"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_code"
+      }
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "call",
+            "op": "join",
+            "args": [
+              {
+                "kind": "call",
+                "op": "map",
+                "args": [
+                  {
+                    "kind": "comprehension",
+                    "binder": {
+                      "name": "r"
+                    },
+                    "source": {
+                      "kind": "path",
+                      "path": "f_rows"
+                    },
+                    "valueExpr": {
+                      "kind": "path",
+                      "path": "r.f_code"
+                    }
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": ", "
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "A, B"
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.check"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

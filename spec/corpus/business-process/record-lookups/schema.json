@@ -1,0 +1,281 @@
+{
+  "schemaId": "s_lookup_workflow",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_quote",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "datasets": [
+    { "tableId": "t_codes", "tableVersion": 1 },
+    { "tableId": "t_approved_services", "tableVersion": 1 },
+    { "tableId": "t_rates", "tableVersion": 1 }
+  ],
+  "fields": [
+    {
+      "fieldId": "f_request_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.request_ref",
+      "required": true,
+      "requiredMessageKey": "validate.request_ref_required"
+    },
+    {
+      "fieldId": "f_region",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.region",
+      "options": [
+        { "code": "metro", "labelKey": "option.region.metro" },
+        { "code": "regional", "labelKey": "option.region.regional" }
+      ],
+      "required": true,
+      "requiredMessageKey": "validate.region_required"
+    },
+    {
+      "fieldId": "f_service",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.service",
+      "descriptionKey": "field.service.help",
+      "optionSource": {
+        "kind": "host",
+        "sourceId": "services",
+        "dependsOn": ["f_region"]
+      },
+      "required": true,
+      "requiredMessageKey": "validate.service_required"
+    },
+    {
+      "fieldId": "f_band",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.band",
+      "options": [
+        { "code": "standard", "labelKey": "option.band.standard" },
+        { "code": "priority", "labelKey": "option.band.priority" }
+      ],
+      "required": true,
+      "requiredMessageKey": "validate.band_required"
+    },
+    {
+      "fieldId": "f_code",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.code",
+      "descriptionKey": "field.code.help",
+      "required": true,
+      "requiredMessageKey": "validate.code_required"
+    },
+    {
+      "fieldId": "f_hours",
+      "primitive": "quantity",
+      "control": "quantity",
+      "units": ["hour"],
+      "scale": 0,
+      "labelKey": "field.hours",
+      "required": true,
+      "requiredMessageKey": "validate.hours_required"
+    },
+    {
+      "fieldId": "f_rate",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "field.rate",
+      "descriptionKey": "field.rate.help"
+    },
+    {
+      "fieldId": "f_fee",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "field.fee",
+      "descriptionKey": "field.fee.help"
+    },
+    {
+      "fieldId": "f_contact_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.contact_note"
+    },
+    {
+      "fieldId": "f_note_override",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.note_override"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_code_published",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_code",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.code_published",
+      "expr": "in_set(t_codes, f_code, date \"2026-06-01\")"
+    },
+    {
+      "ruleId": "r_rate",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_rate",
+      "evaluateOn": "client",
+      "expr": "decide_keys(t_rates, [f_region, f_band], date \"2026-03-01\").rate"
+    },
+    {
+      "ruleId": "r_rate_positive",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_rate",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.rate_positive",
+      "expr": "money_minor(f_rate) > 0"
+    },
+    {
+      "ruleId": "r_fee",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_fee",
+      "evaluateOn": "client",
+      "expr": "money_from_minor(money_minor(f_rate) * f_hours.value, \"AUD\", 2, \"half_up\")"
+    },
+    {
+      "ruleId": "r_default_note",
+      "kind": "defaultCompute",
+      "scope": "field",
+      "fieldId": "f_contact_note",
+      "overrideFieldId": "f_note_override",
+      "evaluateOn": "client",
+      "expr": "\"Quoted from the published rate card\""
+    },
+    {
+      "ruleId": "r_service_approved",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_service",
+      "severity": "block",
+      "evaluateOn": "server",
+      "messageKey": "validate.service_approved",
+      "expr": "in_set(t_approved_services, f_service)"
+    },
+    {
+      "ruleId": "r_gate_quote",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.quote",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_quote\")"
+          },
+          {
+            "itemId": "g_code",
+            "messageKey": "gate.item.code",
+            "expr": "rule_ok(\"r_code_published\")"
+          },
+          {
+            "itemId": "g_rate",
+            "messageKey": "gate.item.rate",
+            "expr": "rule_ok(\"r_rate_positive\")"
+          },
+          {
+            "itemId": "g_service",
+            "messageKey": "gate.item.service",
+            "expr": "rule_ok(\"r_service_approved\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_quote",
+          "titleKey": "layout.quote",
+          "children": [
+            { "kind": "field", "fieldId": "f_request_ref", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_region", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_service", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_band", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_code", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_hours", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_contact_note", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_note_override", "colSpan": 1 }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary",
+      "readouts": [
+        { "labelKey": "layout.summary.rate", "value": "f_rate" },
+        { "labelKey": "layout.summary.fee", "value": "f_fee" }
+      ],
+      "fields": ["f_rate", "f_fee"]
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Price the service" },
+    "layout.heading": { "en": "Look up the price" },
+    "layout.heading.text": {
+      "en": "The service list is loaded for the chosen region, the code is checked against the published list, and the rate is read from the published rate card for the quoted date."
+    },
+    "layout.quote": { "en": "Request" },
+    "layout.summary": { "en": "Price" },
+    "layout.summary.rate": { "en": "Rate" },
+    "layout.summary.fee": { "en": "Fee" },
+    "field.request_ref": { "en": "Request reference" },
+    "field.region": { "en": "Region" },
+    "field.service": { "en": "Service" },
+    "field.service.help": { "en": "The services offered in the region you chose." },
+    "field.band": { "en": "Band" },
+    "field.code": { "en": "Job code" },
+    "field.code.help": { "en": "A code published on the current job list." },
+    "field.hours": { "en": "Hours" },
+    "field.rate": { "en": "Rate" },
+    "field.rate.help": { "en": "The hourly rate for the region and band on the quoted date." },
+    "field.fee": { "en": "Fee" },
+    "field.fee.help": { "en": "The rate multiplied by the hours recorded." },
+    "field.contact_note": { "en": "Contact note" },
+    "field.note_override": { "en": "Contact note override" },
+    "option.region.metro": { "en": "Metro" },
+    "option.region.regional": { "en": "Regional" },
+    "option.band.standard": { "en": "Standard" },
+    "option.band.priority": { "en": "Priority" },
+    "validate.request_ref_required": { "en": "The request reference is required." },
+    "validate.region_required": { "en": "Choose a region." },
+    "validate.service_required": { "en": "Choose a service." },
+    "validate.band_required": { "en": "Choose a band." },
+    "validate.code_required": { "en": "The job code is required." },
+    "validate.hours_required": { "en": "Record the hours the service took." },
+    "validate.code_published": { "en": "This job code is not on the published list for the quoted date." },
+    "validate.rate_positive": { "en": "The rate card must resolve a rate above zero." },
+    "validate.service_approved": { "en": "This service is not approved for the region." },
+    "gate.quote": { "en": "The quote is not ready." },
+    "gate.item.required": { "en": "A required answer is missing." },
+    "gate.item.code": { "en": "The job code is not on the published list." },
+    "gate.item.rate": { "en": "The rate card did not resolve a rate above zero." },
+    "gate.item.service": { "en": "The service approval has not been decided." }
+  }
+}

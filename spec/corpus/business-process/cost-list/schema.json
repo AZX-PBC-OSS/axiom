@@ -1,0 +1,164 @@
+{
+  "schemaId": "s_cost_list",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_costs",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_batch_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.batch_ref",
+      "required": true,
+      "requiredMessageKey": "validate.batch_ref_required"
+    },
+    {
+      "fieldId": "f_costs",
+      "primitive": "array",
+      "control": "tags",
+      "items": {
+        "primitive": "money",
+        "currency": "AUD",
+        "scale": 2
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "minItems": 1,
+      "labelKey": "field.costs",
+      "descriptionKey": "field.costs.help"
+    },
+    {
+      "fieldId": "f_total",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "field.total"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total",
+      "evaluateOn": "client",
+      "expr": "sum(c in f_costs: c)"
+    },
+    {
+      "ruleId": "r_total_matches",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_total",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.total_matches",
+      "expr": "f_total == sum(c in f_costs: c)"
+    },
+    {
+      "ruleId": "r_gate_costs",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.costs",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_costs\")"
+          },
+          {
+            "itemId": "g_total",
+            "messageKey": "gate.item.total",
+            "expr": "rule_ok(\"r_total_matches\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_costs",
+          "titleKey": "layout.costs",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_batch_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_costs",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_total",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Cost list"
+    },
+    "layout.heading": {
+      "en": "Record the costs"
+    },
+    "layout.heading.text": {
+      "en": "A list of amounts, each in the same currency, that adds itself up."
+    },
+    "layout.costs": {
+      "en": "Costs"
+    },
+    "field.batch_ref": {
+      "en": "Batch reference"
+    },
+    "field.costs": {
+      "en": "Costs (AUD)"
+    },
+    "field.costs.help": {
+      "en": "Each amount is stored as integer minor units in AUD at two decimal places; the host formats it for display."
+    },
+    "field.total": {
+      "en": "Total (AUD)"
+    },
+    "validate.batch_ref_required": {
+      "en": "The batch reference is required."
+    },
+    "validate.total_matches": {
+      "en": "The total does not match the costs."
+    },
+    "gate.costs": {
+      "en": "The cost list is not ready."
+    },
+    "gate.item.required": {
+      "en": "A required value is missing."
+    },
+    "gate.item.total": {
+      "en": "The total does not match the costs."
+    }
+  }
+}

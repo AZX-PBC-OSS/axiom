@@ -1,0 +1,131 @@
+{
+  "vectorId": "workflow.pet-branch",
+  "description": "The product owner’s pet case: “do you have a pet?” → yes → a closed multiselect of declared pet kinds plus an “other” option, and a conditional text field revealed only while “other” is selected. Bound to spec/corpus/business-process/pet-branch.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_has_pet": true,
+      "f_pet_kinds": [
+        "dog",
+        "other"
+      ],
+      "f_pet_other": "Bearded dragon"
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_pet_branch",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "3c9fc50af828dc3913f8864f84f00abde9b90435bf5a10fb88eabb98da96fc5b",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_has_pet",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_pet_kinds",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_pet_other",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_pet_kinds_required",
+        "ruleHash": "a7786b0ae4e81d9b9358648dbeba41ff10630c30666bdbb0d6f8d6c27b198fee",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.pet_kinds_required",
+        "fields": [
+          {
+            "fieldId": "f_has_pet"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_pet_kinds_visible",
+        "ruleHash": "d60917bee5b289f5b83018c5146a780be3948bc016b85707ba78116a348b8ff2",
+        "kind": "visible",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_has_pet"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_pet_other_required",
+        "ruleHash": "0b9dc9c71377ef8a399a59d26e08824bab68dfaa4d1f975f5d4457ff58db8f9c",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.pet_other_required",
+        "fields": [
+          {
+            "fieldId": "f_has_pet"
+          },
+          {
+            "fieldId": "f_pet_kinds"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_pet_other_visible",
+        "ruleHash": "53d2957ee096163cc0753db027e2d98b2145ffab9ba89f0b1da40e9d92648bdf",
+        "kind": "visible",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_has_pet"
+          },
+          {
+            "fieldId": "f_pet_kinds"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_gate_pet",
+        "ruleHash": "d43f765e654fac3d078c482e39f47b830a6b01672acdcd1cfe784a3cb2a2f1a6",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.pet"
+      }
+    ],
+    "gates": {
+      "r_gate_pet": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_pet",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "d2ba096c674504a054aa6d9a5a6c5a1d5ebbcd4aefd46b594402a074c2908173"
+  }
+}

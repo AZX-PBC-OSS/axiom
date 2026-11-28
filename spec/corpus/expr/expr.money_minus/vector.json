@@ -1,0 +1,61 @@
+{
+  "vectorId": "expr.money_minus",
+  "description": "`-` subtracts within one currency and scale",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": {
+        "minor": "1250",
+        "currency": "AUD",
+        "scale": 2
+      },
+      "f_b": {
+        "minor": "750",
+        "currency": "AUD",
+        "scale": 2
+      }
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_money_minus",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "9537dbf5050d352ac1317e34dacc041dd326d4df21aff54180ab704f5bf5df94",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_b",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "9647539936bbb740fe95fc8c120cba9d9fd15f77680c6b5aeaeafe549d2ae475",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "f8960bf94c82f5092fae680caf4f96bfcbfbaa9debbc0a256d90ff8af0cf68c7"
+  }
+}

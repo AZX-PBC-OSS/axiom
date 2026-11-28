@@ -1,0 +1,15 @@
+{
+  "tables": [
+    {
+      "tableId": "t_category_codes",
+      "tableVersion": 1,
+      "binding": "behavior",
+      "kind": "set",
+      "values": [
+        "alpha",
+        "beta",
+        "gamma"
+      ]
+    }
+  ]
+}

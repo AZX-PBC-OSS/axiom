@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.arithmetic.null-multiply",
+  "description": "multiplication of a null reading is UNKNOWN, never substituted",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": null
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_arithmetic_null_multiply",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "d033d00deb73f8abecd7fdbc00aba736d2bdd205b973890a495edaf65766f315",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "be96100b0f7bbe9cd7723ea5cb76c1179d1b11f4dc8b5331a97925b7ed10e4fe",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "4863c7394504002cf66984ba7cbd27c95bb18c27961c1388d80307a81698b553"
+  }
+}

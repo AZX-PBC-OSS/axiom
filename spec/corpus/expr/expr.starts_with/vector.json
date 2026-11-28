@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.starts_with",
+  "description": "starts_with tests a prefix",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "abc"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_starts_with",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "d14a8832514aba361b83466126150aaf0664b6aad17e5bfaaa3be15a241127e0",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "1a2bb98d67b9fa5a4cfbadc371407e386413abb7f184bf90879520bc7a8af0e2",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "cf8a79b75881e35779b4348e895c2aca1c5c8309c3406e9abab9f51a6e19a02d"
+  }
+}

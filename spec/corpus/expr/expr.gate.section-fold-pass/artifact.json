@@ -1,0 +1,130 @@
+{
+  "schemaId": "expr_gate_section_fold_pass",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_a",
+      "primitive": "string",
+      "control": "text",
+      "annotations": {
+        "sectionId": "s_review"
+      }
+    }
+  ],
+  "primaryGateId": "r_gate",
+  "layout": [
+    {
+      "kind": "section",
+      "sectionId": "s_review",
+      "titleKey": "section.review",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_a",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_a",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "fieldId": "f_a",
+      "messageKey": "m.a"
+    },
+    {
+      "ruleId": "r_gate",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "m.gate",
+      "gate": {
+        "hard": false,
+        "items": [
+          {
+            "itemId": "g_review",
+            "messageKey": "m.item",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "s_review"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "m.a": {
+      "en": {
+        "source": "A.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "m.gate": {
+      "en": {
+        "source": "Gate.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Gate."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "m.item": {
+      "en": {
+        "source": "Item.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Item."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "section.review": {
+      "en": {
+        "source": "Review",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Review"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "vectorId": "expr.median.even",
+  "description": "median of an even count is the exact midpoint of the two middle values",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_nums": [
+        "1",
+        "2"
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_median_even",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "5ad1ab53ef5874731d5e147f2bb3c6bc768dd3102b24fa147a4c89de31d7c070",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "5f949fe067fc3f44ef0a2a4bfc9cb1d7fadccc20d3755c664d896d94e370a884",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "247b745951ceee66ce906f8579dceb59cdde37f731975cc98087a2593033ea98"
+  }
+}

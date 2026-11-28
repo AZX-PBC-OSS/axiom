@@ -1,0 +1,75 @@
+{
+  "vectorId": "expr.gate.activeWhen-deferred-is-in-force",
+  "description": "A deferred condition leaves the gate in force, and a decided false switches it off.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_count": 5,
+      "f_hold": "yes"
+    },
+    "redacted": [
+      {
+        "fieldId": "f_hold"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_active_hen_deferred_is_in_force",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "b331d4e39338b15f6a3e17b311a32b93d4f16ad9448a8973ec6935152dfde3e5",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_count",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_hold",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "f3b5d3e3a5bf9de6948b03d47833b460e40ac211ed76ae08e742f9b5009f51fe",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.gate",
+        "fields": [
+          {
+            "fieldId": "f_count"
+          },
+          {
+            "fieldId": "f_hold"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_count",
+            "status": "FAIL",
+            "messageKey": "m.item",
+            "fields": [
+              {
+                "fieldId": "f_count"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "cb78c7c8a75be763254ea95d5fdc498d28982687c8557ee377aade7b9ca04c50"
+  }
+}

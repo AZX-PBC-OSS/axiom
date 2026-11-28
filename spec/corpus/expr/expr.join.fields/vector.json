@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.join.fields",
+  "description": "join of a list literal of two fields is the direct name spelling",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_first": "Ada",
+      "f_last": "Lovelace"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_join_fields",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "4f59f71da1c5e7eca7ef300e97f6d6d5c1695ac69dabdac1c45f51fae0db01d5",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_first",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_last",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "c0a236dcb6abcac4d9e86134d29afb7480efb58464aa07a18b324ed89906abb8",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_first"
+          },
+          {
+            "fieldId": "f_last"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "0a5363db40b7520750573ac10422e2c444142a020cbd95ccd1d13c88bcc9007c"
+  }
+}

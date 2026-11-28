@@ -1,0 +1,101 @@
+{
+  "name": "@azx-pbc/axiom-runtime",
+  "version": "0.0.1",
+  "description": "A target-neutral evaluator for a compiled artifact: exact decimal arithmetic, civil dates and restricted canonical hashing, so Node, a browser and Hermes reach the same verdict.",
+  "license": "MIT",
+  "author": "AZX, PBC",
+  "homepage": "https://github.com/AZX-PBC-OSS/axiom",
+  "bugs": {
+    "url": "https://github.com/AZX-PBC-OSS/axiom/issues"
+  },
+  "keywords": [
+    "axiom",
+    "rules-engine",
+    "expression-language",
+    "json-schema",
+    "canonical-json",
+    "validation"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AZX-PBC-OSS/axiom.git",
+    "directory": "packages/runtime"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "react-native": "./dist/index.js",
+      "browser": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./evaluate": {
+      "types": "./dist/evaluate.d.ts",
+      "react-native": "./dist/evaluate.js",
+      "browser": "./dist/evaluate.js",
+      "default": "./dist/evaluate.js"
+    },
+    "./lookup": {
+      "types": "./dist/lookup/index.d.ts",
+      "react-native": "./dist/lookup/index.js",
+      "browser": "./dist/lookup/index.js",
+      "default": "./dist/lookup/index.js"
+    },
+    "./cache": {
+      "types": "./dist/cache/index.d.ts",
+      "react-native": "./dist/cache/index.js",
+      "browser": "./dist/cache/index.js",
+      "default": "./dist/cache/index.js"
+    },
+    "./messages": {
+      "types": "./dist/expr/messages.d.ts",
+      "react-native": "./dist/expr/messages.js",
+      "browser": "./dist/expr/messages.js",
+      "default": "./dist/expr/messages.js"
+    },
+    "./messages/categories": {
+      "types": "./dist/expr/plural-categories.d.ts",
+      "react-native": "./dist/expr/plural-categories.js",
+      "browser": "./dist/expr/plural-categories.js",
+      "default": "./dist/expr/plural-categories.js"
+    },
+    "./docs": {
+      "types": "./dist/expr/builtin-docs.d.ts",
+      "react-native": "./dist/expr/builtin-docs.js",
+      "browser": "./dist/expr/builtin-docs.js",
+      "default": "./dist/expr/builtin-docs.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "react-native": "./dist/testing.js",
+      "browser": "./dist/testing.js",
+      "default": "./dist/testing.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@noble/hashes": "catalog:",
+    "decimal.js": "catalog:",
+    "make-plural": "catalog:"
+  },
+  "devDependencies": {
+    "@cfworker/json-schema": "catalog:",
+    "fast-check": "catalog:",
+    "vitest": "catalog:"
+  },
+  "scripts": {
+    "check:publish": "publint && attw --pack . --profile esm-only"
+  }
+}

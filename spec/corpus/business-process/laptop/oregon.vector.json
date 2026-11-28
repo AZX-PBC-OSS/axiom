@@ -1,0 +1,363 @@
+{
+  "vectorId": "form.laptop.oregon",
+  "description": "An Oregon order: the 972 prefix resolves a zero rate, so the tax is zero and the total is the subtotal plus the free standard shipping. A zero rate is a row that resolved, not a missing row, so nothing blocks.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_chassis": "chassis_13",
+      "f_cpu": "core_24",
+      "f_ram": 16,
+      "f_storage": "storage_512",
+      "f_state": "OR",
+      "f_zip": "97201",
+      "f_shipping": "standard"
+    },
+    "overlay": {
+      "accessVersion": 1,
+      "defaultAccess": "read_write",
+      "rules": []
+    }
+  },
+  "env": {
+    "tier": "client",
+    "recordDate": "2026-03-15"
+  },
+  "expectedReport": {
+    "schemaId": "s_laptop_configurator",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "69e16971dc2bc33e93b4cc7b8c64fdd497e0d5562dbaa1b779fdf7799ccd683d",
+    "status": "PASS",
+    "accessVersion": 1,
+    "access": [
+      {
+        "fieldId": "f_chassis",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_cpu",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_ram",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_shipping",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_shipping_cost",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_state",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_storage",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_subtotal",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_tax",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_tax_rate",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_total",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_zip",
+        "access": "read_write"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_chassis_required",
+        "ruleHash": "80ec6def65f60cc0ce6a8a3ae8fd1db241d54e6e27d2e1cc09224dd62bde52d8",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.chassis_required"
+      },
+      {
+        "ruleId": "r_f_cpu_required",
+        "ruleHash": "b41cea6ac99d92905634e0b0416a68785de48c5c3c0504db72438be882720524",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.cpu_required"
+      },
+      {
+        "ruleId": "r_f_ram_required",
+        "ruleHash": "3614dde18fba130cea91dd302b1582a9974dabccb6bf01b7864da7967e6ab97b",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.ram_required"
+      },
+      {
+        "ruleId": "r_f_shipping_required",
+        "ruleHash": "7fa7ce0a1a68142dfe2d7145ab562413b3e992a06c67db461a0cf5cc679f498a",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.shipping_required"
+      },
+      {
+        "ruleId": "r_f_state_required",
+        "ruleHash": "a590139b000e0a9c5e6c05db90e386084c01562ce98a66e793ddb72a245f621e",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.state_required"
+      },
+      {
+        "ruleId": "r_f_storage_required",
+        "ruleHash": "91733d8fc4287bf5d4af8eb517bc52a3a49ba9f822e2bad011916319763aa79d",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.storage_required"
+      },
+      {
+        "ruleId": "r_f_zip_max_length",
+        "ruleHash": "3e5e473d32ce49629b6dc2a264a9d89a9d881c05b41b6b512c4d2536285ddef7",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.zip_length",
+        "fields": [
+          {
+            "fieldId": "f_zip"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_zip_min_length",
+        "ruleHash": "965639478ce1d7c781027d6659353cc3b7087de9e4843d6a674994ea6a3d089a",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.zip_length",
+        "fields": [
+          {
+            "fieldId": "f_zip"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_zip_required",
+        "ruleHash": "d60c92de556df0e7850a394898830a4bbdb6b94dc2bb6d50da341a9d9cf0d74f",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.zip_required"
+      },
+      {
+        "ruleId": "r_shipping_cost",
+        "ruleHash": "5c537e7467fc87cdcf90f776af45274a4a4b718685fe4614de215ee01a1511da",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_shipping"
+          }
+        ],
+        "value": {
+          "minor": "0",
+          "currency": "USD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_shipping_serves_state",
+        "ruleHash": "c032cbb01ae422cf368a973b23bdd98dd791697bfd4afbc0c55edc4f57a8fa1e",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.shipping_unavailable",
+        "fields": [
+          {
+            "fieldId": "f_shipping"
+          },
+          {
+            "fieldId": "f_state"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_subtotal",
+        "ruleHash": "23f4b2e1252dd7e8252fbdaa57b453fe5981262809bfa8f75be75f443fe00f31",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_chassis"
+          },
+          {
+            "fieldId": "f_cpu"
+          },
+          {
+            "fieldId": "f_ram"
+          },
+          {
+            "fieldId": "f_storage"
+          }
+        ],
+        "value": {
+          "minor": "144800",
+          "currency": "USD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_tax",
+        "ruleHash": "d369af6cae0b0fb4516aa7d8a692715e006e8059f710929d67d9c2c41c1b5dc1",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_subtotal"
+          },
+          {
+            "fieldId": "f_tax_rate"
+          }
+        ],
+        "value": {
+          "minor": "0",
+          "currency": "USD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_tax_rate",
+        "ruleHash": "58393a436273c9e03e93c091f05d5cb5c1fa666f44439523a5aa3e61a4f16efb",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_zip"
+          }
+        ],
+        "value": "0"
+      },
+      {
+        "ruleId": "r_total",
+        "ruleHash": "6ff2a7399add972d1387693dc983be2717eeeeb9ea44ea60dbac69b4bce932af",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_shipping_cost"
+          },
+          {
+            "fieldId": "f_subtotal"
+          },
+          {
+            "fieldId": "f_tax"
+          }
+        ],
+        "value": {
+          "minor": "144800",
+          "currency": "USD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_zip_five_digits",
+        "ruleHash": "724b05f6dfac81d768989e1450cb7d27a43908f2aea39b4efe6bf81ed314a8b9",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.zip_length",
+        "fields": [
+          {
+            "fieldId": "f_zip"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_zip_in_table",
+        "ruleHash": "cad726bd16803363cfbf29cb804750098dcc8138faa57c7e5b3330b09d34bf47",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.zip_not_in_table",
+        "params": {
+          "zip": "97201"
+        },
+        "fields": [
+          {
+            "fieldId": "f_tax_rate"
+          },
+          {
+            "fieldId": "f_zip"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [
+      {
+        "tableId": "t_zip_tax_rates",
+        "tableVersion": 1,
+        "tableSha256": "e9243f1981dadc9542080a5f06c81bc03b95308ade58333c3530ab15d54d38a9",
+        "asOfDate": "2026-03-15",
+        "key": [
+          "972"
+        ],
+        "hit": true,
+        "matchedRowId": "row_972"
+      }
+    ],
+    "reportHash": "f849e8b82c6b5c16a076abc7719a1b5ee32f434c9de276abaa79113931151f2a"
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "vectorId": "example.coordinate-capture",
+  "description": "A coordinate: canonical decimal latitude and longitude in their geographic ranges, an optional non-negative accuracy, and intrinsic member reads for both. Capture is host-owned and may be offline; no distance is computed. Bound to spec/corpus/business-process/coordinate-capture.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_here": {
+        "latitude": "-41.2866",
+        "longitude": "174.7756",
+        "accuracy": "12.5"
+      }
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_coordinate_capture",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "c311f61693b7313dba39f420be6e4f8986d6a00acd6c04d9f7711674f31cd349",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_acc",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_here",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_lat",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_acc",
+        "ruleHash": "24029022ef3eb3636acae8a0221d79a155988e8af3163ec20b11d83d57203b88",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "accuracy"
+          },
+          {
+            "fieldId": "f_here"
+          }
+        ],
+        "value": "12.5"
+      },
+      {
+        "ruleId": "r_f_here_required",
+        "ruleHash": "95e348817174cacbf70330200c875336640f5875ba6f4d1da76671dc5aab5fea",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.here_required"
+      },
+      {
+        "ruleId": "r_lat",
+        "ruleHash": "57a577d25141a6b725c51ad9296d68862a25c91bc4d3575f9fe104b17667ed71",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_here"
+          },
+          {
+            "fieldId": "latitude"
+          }
+        ],
+        "value": "-41.2866"
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "f7e9593fda1f04f246394e455fd98ed50ac520e279d242beb306896b19097455"
+  }
+}

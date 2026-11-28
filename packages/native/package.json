@@ -1,0 +1,81 @@
+{
+  "name": "@azx-pbc/axiom-native",
+  "version": "0.0.1",
+  "description": "The reference React Native renderer for a compiled artifact: layout containers, all 31 controls, nine-locale copy, theme tokens, and capture action ports over @azx-pbc/axiom-react.",
+  "license": "MIT",
+  "author": "AZX, PBC",
+  "homepage": "https://github.com/AZX-PBC-OSS/axiom",
+  "bugs": {
+    "url": "https://github.com/AZX-PBC-OSS/axiom/issues"
+  },
+  "keywords": [
+    "axiom",
+    "react",
+    "react-native",
+    "expo",
+    "forms",
+    "renderer",
+    "accessibility",
+    "theming"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AZX-PBC-OSS/axiom.git",
+    "directory": "packages/native"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "react-native": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./copy": {
+      "types": "./dist/copy.d.ts",
+      "react-native": "./dist/copy.js",
+      "default": "./dist/copy.js"
+    },
+    "./projection": {
+      "types": "./dist/render/native.d.ts",
+      "react-native": "./dist/render/native.js",
+      "default": "./dist/render/native.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-native": ">=0.78.0",
+    "expo": ">=53.0.0"
+  },
+  "peerDependenciesMeta": {
+    "expo": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "@azx-pbc/axiom-react": "workspace:*",
+    "@azx-pbc/axiom-runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "react": "catalog:",
+    "react-native": "catalog:",
+    "vitest": "catalog:"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "check:publish": "publint && attw --pack . --profile esm-only"
+  }
+}

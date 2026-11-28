@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.null-is-not-absent",
+  "description": "an explicit null is a value; an absent one is UNKNOWN",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": null
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_null_is_not_absent",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "5e726071fef5126012be3372879f1eb70fbae7132c5c0fb90e4c62c58b9dc908",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "a279735921c76ba6d2e29698625edfef6b09fce6682eb60247b03e6483e038d9",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "e9e293b5515acd31af693cd116c1ed87261ceed9b5b39aa8fc14275847125a5d"
+  }
+}

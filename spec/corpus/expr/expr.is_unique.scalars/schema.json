@@ -1,0 +1,38 @@
+{
+  "schemaId": "expr_is_unique_scalars",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_tags",
+      "primitive": "array",
+      "control": "tags",
+      "items": {
+        "primitive": "string"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "is_unique(f_tags)"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

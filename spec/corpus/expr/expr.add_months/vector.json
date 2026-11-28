@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.add_months",
+  "description": "add_months clamps to the target month length",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_date": "2026-01-31"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_add_months",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "2f00be8cc95da0c4f2c32455099555bd24af7c89014e65a2514cfc3c7a5621ae",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "664776dcbab05d4ce2344d46fd73bb32e2f7392bacccd1d8f8e4c065b70d5016",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_date"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "83da328821e74afe3930929171381525f53b303913c9897da24448da63842a92"
+  }
+}

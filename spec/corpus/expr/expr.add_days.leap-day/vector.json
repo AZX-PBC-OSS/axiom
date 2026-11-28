@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.add_days.leap-day",
+  "description": "a leap year keeps 29 February",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_date": "2024-02-28"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_add_days_leap_day",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "e7f750f26c9fcbdf7c7156bbd6f59e6ba02d9ab31cbce946ea4ea70a74f9614c",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "5656f4a903ed44b4c011b1425c80960395e5da0ce6bccb640fbce9a238cc652f",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_date"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "ed52c6d022bbd09eb662cc6f0c39210499d04a6478f04f94c2263595886e53a1"
+  }
+}

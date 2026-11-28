@@ -1,0 +1,125 @@
+{
+  "schemaId": "story_columns",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "target": "client",
+  "fields": [
+    {
+      "fieldId": "f_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "layout.name"
+    },
+    {
+      "fieldId": "f_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "layout.email"
+    },
+    {
+      "fieldId": "f_phone",
+      "primitive": "string",
+      "control": "phone",
+      "labelKey": "layout.phone"
+    },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "layout.notes"
+    }
+  ],
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.columns",
+      "columns": 3,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_name",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_email",
+          "colSpan": 2
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_phone",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_notes",
+          "colSpan": 2
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "layout.columns": {
+      "en": {
+        "source": "Three columns",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Three columns"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.name": {
+      "en": {
+        "source": "Full name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Full name"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.email": {
+      "en": {
+        "source": "Email address",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Email address"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.phone": {
+      "en": {
+        "source": "Phone number",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Phone number"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.notes": {
+      "en": {
+        "source": "Notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Notes"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

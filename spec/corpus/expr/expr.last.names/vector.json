@@ -1,0 +1,48 @@
+{
+  "vectorId": "expr.last.names",
+  "description": "last returns the last element of a text list",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_names": [
+        "a",
+        "b"
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_last_names",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "b394c8c96f3cb84c1daff054defffeac9d5ee90e3a52f645ae8329731393e5a3",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_names",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "3e5248e9d8b79639d5b867da00efd6a923fba1b005b1d5a65680ecb88967b1a1",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_names"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "63ace37163a401c2d663ab435d8b67b7d63b82fd20d3e9d249a65d7632e5a181"
+  }
+}

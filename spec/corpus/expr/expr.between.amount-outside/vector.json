@@ -1,0 +1,61 @@
+{
+  "vectorId": "expr.between.amount-outside",
+  "description": "between excludes a value just outside the upper bound",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_amount": "200.01",
+      "f_low": "100",
+      "f_high": "200"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_between_amount_outside",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "476507c103d194135a0e241521fc069ff41a5b6dd6a0b68acd17c44d6ef32f5e",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_amount",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_high",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_low",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "7be3f92feaa5ecfa4aca96c6a97a4e3d4af6c4fc23d409052a5b5a0e22685a83",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          },
+          {
+            "fieldId": "f_high"
+          },
+          {
+            "fieldId": "f_low"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "7645440b156b32ab487deddfeefd3b68f054efb7a984edf8101626af517b53a5"
+  }
+}

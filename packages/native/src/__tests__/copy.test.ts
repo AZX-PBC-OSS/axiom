@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import type { BufferRefusalReason } from '@azx-pbc/axiom-react';
+import type { FieldAccess } from '@azx-pbc/axiom-runtime';
+import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
+import { HOST_COPY_LOCALES, hostCopy } from '@azx-pbc/axiom-native/copy';
+import type { ExtraBufferReason } from '@azx-pbc/axiom-native/copy';
+
+const ALL_BUFFER_REASONS: readonly (BufferRefusalReason | ExtraBufferReason)[] = [
+  'buffer.decimal.one_point',
+  'buffer.decimal.digits',
+  'buffer.decimal.fraction_digits',
+  'buffer.decimal.not_canonical',
+  'buffer.integer.digits',
+  'buffer.integer.no_point',
+  'buffer.integer.not_safe',
+  'buffer.money.not_amount',
+  'buffer.money.scale_exceeded',
+  'buffer.quantity.scale_exceeded',
+  'buffer.percentage.digits',
+  'buffer.percentage.no_point',
+  'buffer.percentage.not_safe',
+  'buffer.integer.minimum',
+  'buffer.integer.maximum',
+  'buffer.integer.range',
+  'buffer.integer.step',
+  'buffer.phone.e164',
+  'buffer.date.nonexistent_day',
+  'buffer.date.format',
+];
+
+const ALL_ACCESS: readonly FieldAccess[] = [
+  'masked',
+  'hidden',
+  'write_only',
+  'read_only',
+  'read_write',
+];
+
+const ALL_OFFLINE_REFUSALS: readonly OfflineRefusal[] = [
+  { kind: 'refused', reason: 'artifact_hash', expected: 'a', actual: 'b' },
+  { kind: 'refused', reason: 'no_record_date', tables: ['t_rates'] },
+  {
+    kind: 'refused',
+    reason: 'table_digest_missing',
+    tables: [{ tableId: 't_rates', tableVersion: 1 }],
+  },
+  {
+    kind: 'refused',
+    reason: 'table_digest_mismatch',
+    tables: [{ tableId: 't_rates', tableVersion: 1, expected: 'a', actual: 'b' }],
+  },
+  { kind: 'refused', reason: 'table_missing', missing: [], stale: [] },
+  { kind: 'refused', reason: 'table_stale', missing: [], stale: [] },
+];
+
+const ALL_PUBLISH_REFUSALS: readonly PublishRefusal[] = [
+  { kind: 'refused', reason: 'artifact_digest_mismatch', expected: 'a', actual: 'b' },
+  {
+    kind: 'refused',
+    reason: 'artifact_conflict',
+    artifactId: 'a',
+    artifactVersion: 1,
+    held: 'x',
+    offered: 'y',
+  },
+  {
+    kind: 'refused',
+    reason: 'dataset_digest_mismatch',
+    tables: [{ tableId: 't_rates', tableVersion: 1, expected: 'a', actual: 'b' }],
+  },
+  {
+    kind: 'refused',
+    reason: 'dataset_conflict',
+    tables: [{ tableId: 't_rates', tableVersion: 1, expected: 'a', actual: 'b' }],
+  },
+  {
+    kind: 'refused',
+    reason: 'dataset_unpinned',
+    tables: [{ tableId: 't_rates', tableVersion: 1 }],
+  },
+];
+
+describe('the shipped nine-locale native host copy catalogue', () => {
+  it.each(HOST_COPY_LOCALES)('produces non-empty sentences for every branch in %s', (locale) => {
+    const copy = hostCopy(locale);
+
+    expect(copy.required('Amount').length).toBeGreaterThan(0);
+    expect(copy.required('Amount', 'Row 1').length).toBeGreaterThan(0);
+
+    // Cardinality across zero, singular, dual, few, many, and plural counts.
+    expect(copy.cardinality('Items', 'minItems', 0, 0)).toBeUndefined();
+    for (const count of [0, 1, 2, 3, 5, 11, 21]) {
+      expect(
+        copy.cardinality('Items', 'minItems', count, count === 0 ? 1 : count)?.length,
+      ).toBeGreaterThan(0);
+      expect(
+        copy.cardinality('Items', 'maxItems', count, count === 0 ? 1 : count)?.length,
+      ).toBeGreaterThan(0);
+    }
+
+    // Media constraints across accept (extensions, known MIME nouns, unknown MIME, scalar), minBytes, and maxBytes.
+    expect(
+      copy.mediaConstraint(
+        'Photo',
+        'accept',
+        ['.jpg', 'image/png', 'audio/mpeg', 'video/mp4', 'application/pdf', 'application/x-custom'],
+        'image/avif',
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      copy.mediaConstraint('Photo', 'accept', ['image/jpeg'], 'application/octet-stream').length,
+    ).toBeGreaterThan(0);
+    expect(copy.mediaConstraint('Photo', 'accept', 100, 'audio/wav').length).toBeGreaterThan(0);
+    expect(copy.mediaConstraint('Photo', 'minBytes', 512, 128).length).toBeGreaterThan(0);
+    expect(copy.mediaConstraint('Photo', 'minBytes', 2_500, 1_000).length).toBeGreaterThan(0);
+    expect(copy.mediaConstraint('Photo', 'maxBytes', 5_000_000, 12_500_000).length).toBeGreaterThan(
+      0,
+    );
+    expect(copy.mediaConstraint('Photo', 'maxBytes', ['5 MB'], '12 MB').length).toBeGreaterThan(0);
+
+    // Row count across expected/actual, ceiling (with & without explicit ceiling), integer, and negative.
+    for (const n of [0, 1, 2, 3, 5, 11, 21]) {
+      expect(copy.rowCount('Lines', n, n, 'Count').length).toBeGreaterThan(0);
+    }
+    expect(copy.rowCount('Lines', 5, 6, 'Count', 'ceiling', 10).length).toBeGreaterThan(0);
+    expect(copy.rowCount('Lines', 5, 6, 'Count', 'ceiling').length).toBeGreaterThan(0);
+    expect(copy.rowCount('Lines', 5, 6, 'Count', 'integer').length).toBeGreaterThan(0);
+    expect(copy.rowCount('Lines', 5, 6, 'Count', 'negative').length).toBeGreaterThan(0);
+
+    expect(copy.invalidValue('Plan').length).toBeGreaterThan(0);
+    expect(copy.unavailableOption('Plan').length).toBeGreaterThan(0);
+    expect(copy.emptyOptions().length).toBeGreaterThan(0);
+    expect(copy.optionsNeedDependencies([]).length).toBeGreaterThan(0);
+    expect(copy.optionsNeedDependencies(['State', 'County']).length).toBeGreaterThan(0);
+    expect(copy.undeterminedOption('Plan', 'Gold', 'deferred').length).toBeGreaterThan(0);
+    expect(copy.undeterminedOption('Plan', 'Gold', 'unknown').length).toBeGreaterThan(0);
+    expect(copy.loadMoreOptions().length).toBeGreaterThan(0);
+    expect(copy.deferredValue().length).toBeGreaterThan(0);
+
+    for (const access of ALL_ACCESS) {
+      expect(copy.notEditable('SSN', access).length).toBeGreaterThan(0);
+    }
+
+    expect(copy.rowKey('Code').length).toBeGreaterThan(0);
+    expect(copy.rowKey('Code', 'A-1').length).toBeGreaterThan(0);
+
+    expect(copy.sectionToggle(undefined, true).length).toBeGreaterThan(0);
+    expect(copy.sectionToggle(undefined, false).length).toBeGreaterThan(0);
+    expect(copy.sectionToggle('Details', true).length).toBeGreaterThan(0);
+    expect(copy.sectionToggle('Details', false).length).toBeGreaterThan(0);
+
+    expect(copy.rowsEmpty().length).toBeGreaterThan(0);
+    expect(copy.nestedListRefused().length).toBeGreaterThan(0);
+    for (const remaining of [0, 1, 2, 3, 5, 11, 21]) {
+      expect(copy.rowRemoved(remaining).length).toBeGreaterThan(0);
+    }
+    expect(copy.rowAtPosition(1).length).toBeGreaterThan(0);
+    expect(copy.addRow().length).toBeGreaterThan(0);
+    expect(copy.removeRow('Row 1').length).toBeGreaterThan(0);
+    expect(copy.rowRemoveFailed().length).toBeGreaterThan(0);
+    expect(copy.rowAddFailed().length).toBeGreaterThan(0);
+    expect(copy.rowRefused().length).toBeGreaterThan(0);
+
+    expect(copy.captureSignature('Consent').length).toBeGreaterThan(0);
+    expect(copy.captureFailed().length).toBeGreaterThan(0);
+    expect(copy.signerFailed().length).toBeGreaterThan(0);
+    expect(copy.attachMedia().length).toBeGreaterThan(0);
+    expect(copy.removeMedia('a.pdf').length).toBeGreaterThan(0);
+    expect(copy.mediaFailed().length).toBeGreaterThan(0);
+
+    expect(copy.positionCapture('Site').length).toBeGreaterThan(0);
+    expect(copy.positionRequesting().length).toBeGreaterThan(0);
+    expect(copy.positionDenied().length).toBeGreaterThan(0);
+    expect(copy.positionUnavailable().length).toBeGreaterThan(0);
+    expect(copy.positionTimedOut().length).toBeGreaterThan(0);
+    expect(copy.positionFailed().length).toBeGreaterThan(0);
+    expect(copy.positionInvalidReading().length).toBeGreaterThan(0);
+
+    expect(copy.screenUnavailable('screen_1').length).toBeGreaterThan(0);
+
+    // Buffer refusals both with explicit params and with undefined params (fallback branches).
+    const sampleParams = { maxScale: 2, minimum: 1, maximum: 10, step: 2 };
+    for (const reason of ALL_BUFFER_REASONS) {
+      expect(copy.buffer(reason, sampleParams).length).toBeGreaterThan(0);
+      expect(copy.buffer(reason, undefined).length).toBeGreaterThan(0);
+    }
+
+    // Value display: booleans, lists (including null & scalar items), and fallthrough to undefined.
+    expect(copy.display(true)?.length).toBeGreaterThan(0);
+    expect(copy.display(false)?.length).toBeGreaterThan(0);
+    expect(copy.display([true, false, null, 'x'])?.length).toBeGreaterThan(0);
+    expect(copy.display('plain')).toBeUndefined();
+
+    // Offline cache and publish screens.
+    expect(copy.cacheLoading().length).toBeGreaterThan(0);
+    expect(copy.cacheOpenFailed().length).toBeGreaterThan(0);
+    expect(copy.cacheOpenFailedDetail().length).toBeGreaterThan(0);
+    expect(copy.cacheOffline().length).toBeGreaterThan(0);
+    expect(copy.cacheRetry().length).toBeGreaterThan(0);
+    expect(copy.cacheSubmit().length).toBeGreaterThan(0);
+    expect(copy.cacheSubmitWriteFailed().length).toBeGreaterThan(0);
+    expect(copy.cacheSubmitInvalid().length).toBeGreaterThan(0);
+    expect(copy.cacheSavedQueued().length).toBeGreaterThan(0);
+    expect(copy.cacheSavedExisting().length).toBeGreaterThan(0);
+    expect(copy.cacheDraftTitle().length).toBeGreaterThan(0);
+    expect(copy.cacheDraftBody('2026-11-27T12:00:00Z').length).toBeGreaterThan(0);
+    expect(copy.cacheDraftResume().length).toBeGreaterThan(0);
+    expect(copy.cacheDraftDiscard().length).toBeGreaterThan(0);
+    expect(copy.signatureUnavailable('Consent').length).toBeGreaterThan(0);
+
+    for (const refusal of ALL_OFFLINE_REFUSALS) {
+      expect(copy.cacheRefusal(refusal).length).toBeGreaterThan(0);
+    }
+    for (const refusal of ALL_PUBLISH_REFUSALS) {
+      expect(copy.cachePublishRefusal(refusal).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('falls back to English when locale is undefined or unrecognised', () => {
+    expect(hostCopy(undefined)).toBe(hostCopy('en'));
+    expect(hostCopy('')).toBe(hostCopy('en'));
+    expect(hostCopy('sv-SE')).toBe(hostCopy('en'));
+  });
+
+  it('localizes media byte sizes, display values, requiredMarker, and draft timestamps without Intl', () => {
+    expect(hostCopy('fr').mediaConstraint('Photo', 'maxBytes', 1_500_000, 2_500_000)).toContain(
+      '2,5 Mo',
+    );
+    expect(hostCopy('fr').mediaConstraint('Photo', 'minBytes', 5_000, 2_500)).toContain('2,5 ko');
+    expect(hostCopy('fr').mediaConstraint('Photo', 'maxBytes', 500, 120)).toContain('120 o');
+    expect(hostCopy('ru').mediaConstraint('Фото', 'maxBytes', 1_500_000, 2_500_000)).toContain(
+      '2,5 МБ',
+    );
+    expect(hostCopy('ar').mediaConstraint('صورة', 'maxBytes', 1_500_000, 2_500_000)).toContain(
+      '2.5 ميغابايت',
+    );
+    expect(hostCopy('zh').mediaConstraint('照片', 'maxBytes', 500, 120)).toContain('120 字节');
+
+    expect(hostCopy('en').display('2026')).toBeUndefined();
+    expect(hostCopy('en').display('2026', 'string')).toBeUndefined();
+    expect(hostCopy('en').display('1234.5', 'decimal')).toBe('1,234.5');
+    expect(hostCopy('de').display('1234.5', 'decimal')).toBe('1.234,5');
+    expect(hostCopy('de').display({ value: '1234.5', unit: 'sqm' })).toBe('1.234,5 sqm');
+    expect(hostCopy('ru').display({ amount: 2, unit: 'hours' })).toBe('2 часа');
+    expect(hostCopy('ar').display({ amount: 2, unit: 'minutes' })).toBe('دقيقتان');
+    expect(hostCopy('de').display('2026-03-04')).toBe('4. März 2026');
+    expect(hostCopy('de').display('2026-03-04T09:30:00.000Z')).toBe('4. März 2026, 09:30 UTC');
+
+    expect(hostCopy('es').requiredMarker()).toBe('obligatorio');
+    expect(hostCopy('fr').requiredMarker()).toBe('obligatoire');
+    expect(hostCopy('de').cacheDraftBody('2026-03-04T09:30:00.000Z')).toContain(
+      '4. März 2026, 09:30 UTC',
+    );
+  });
+});

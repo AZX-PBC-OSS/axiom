@@ -1,0 +1,64 @@
+{
+  "schemaId": "example_localisation",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en", "es"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_count",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.count",
+      "required": true,
+      "requiredMessageKey": "validate.count_required"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_count_limit",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_count",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "count.rows",
+      "params": {
+        "count": "f_count"
+      },
+      "expr": "f_count <= 1"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.count",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_count",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "field.count": {
+      "en": "Rows",
+      "es": "Filas"
+    },
+    "layout.count": {
+      "en": "Rows",
+      "es": "Filas"
+    },
+    "validate.count_required": {
+      "en": "A count is required.",
+      "es": "Se requiere un recuento."
+    },
+    "count.rows": {
+      "en": "{count, plural, one {# row exceeds the limit} other {# rows exceed the limit}}",
+      "es": "{count, plural, one {# fila supera el límite} other {# filas superan el límite}}"
+    }
+  }
+}

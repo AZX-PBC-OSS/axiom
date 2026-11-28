@@ -1,0 +1,177 @@
+{
+  "vectorId": "example.slider-range",
+  "description": "An integer and a decimal slider carry their declared bounds and step onto the compiled field; the bounds are also compiled rules, and a date and an instant field expose the same minima and maxima to a native input. Bound to spec/corpus/business-process/slider-range.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_score": 7,
+      "f_weight": "62.5",
+      "f_visit_on": "2026-04-02",
+      "f_arrive_at": "2026-04-02T09:15:00.000Z"
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_slider_range",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "6e1f08b6d31a122b7b1e7d2d77c8df46c61cf98422f3b1d93c71b08210e208dd",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_arrive_at",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_score",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_visit_on",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_weight",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_arrive_at_maximum",
+        "ruleHash": "3b346d6e5ad2cc52041f5f4ff80dafe2a08efb9906872fa67b282afc618e9f02",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.arrive_max",
+        "fields": [
+          {
+            "fieldId": "f_arrive_at"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_arrive_at_minimum",
+        "ruleHash": "14168a76a50a5ff530ec63530f706c9396e9867d3b5bd7fe4a8a589ca7303ba9",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.arrive_min",
+        "fields": [
+          {
+            "fieldId": "f_arrive_at"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_score_maximum",
+        "ruleHash": "9f7e246cea35eb97ce1cfa9491214686bf4b12f6cabf10caf83d65085bb85ad0",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.score_max",
+        "fields": [
+          {
+            "fieldId": "f_score"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_score_minimum",
+        "ruleHash": "a47f79fa634a04911f6460d015a95ae1f55e3ba694cb8be93f6f0d6b56336685",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.score_min",
+        "fields": [
+          {
+            "fieldId": "f_score"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_score_required",
+        "ruleHash": "7c7c5a028c288c4688121ee03434d3e45c512f6bd8700567c0a4aa41bed2bbc7",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.score_required"
+      },
+      {
+        "ruleId": "r_f_visit_on_maximum",
+        "ruleHash": "080a846c44f7fa67e29be3b125ed3b56b14f80728f82252e9d15a1c190d4957d",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.visit_max",
+        "fields": [
+          {
+            "fieldId": "f_visit_on"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_visit_on_minimum",
+        "ruleHash": "317c57d2403fd66354611f34983e01840bbd6af2ea64ad9f822f3ebc26538b36",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.visit_min",
+        "fields": [
+          {
+            "fieldId": "f_visit_on"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_weight_maximum",
+        "ruleHash": "4ed10f2dca2365dfa110755c499cd6e54f701663e60aa2cce9b93388a542dd92",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.weight_max",
+        "fields": [
+          {
+            "fieldId": "f_weight"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_weight_minimum",
+        "ruleHash": "03643ffca9a9281540a9e973d5961a4e1c2301d45caafd19e844604ff4421895",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.weight_min",
+        "fields": [
+          {
+            "fieldId": "f_weight"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "f1731aea92929337ce6f42e0869f985e13e7b90e81b789f0c76e6d5ee8e0105c"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.sum.null-operand",
+  "description": "a null list is undetermined rather than empty",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_nums": null
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_sum_null_operand",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "6e8e6f7eba9a6bdeeee15095aab01304d50a2263c54f51572a60ae32d661bdea",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "e9b98aa807518fe36cb95ee390e5cce399c219e71bcb46c008c1c76bb1573393",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "c59b1db8872416332e7dd8f609fa6d90eb328a9cc293182faa13403f8ee2b62b"
+  }
+}

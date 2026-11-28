@@ -1,0 +1,48 @@
+{
+  "vectorId": "expr.mode.canonical-order",
+  "description": "mode breaks a numeric tie by exact decimal value, so 2 is smaller than 10",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_nums": [
+        "2",
+        "10"
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_mode_canonical_order",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "ec21a9e4fee5b9635c019fde8926cdc25e442f3242fb88410ce9db953e22c794",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "4501b40f34808853c669c13acbda3f173e0126cea656bcdea37b7d84ede39244",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "458d377ea96b85aa22b9e1dfcf988c3423560d619fbd84c48db7d18f7b70abbb"
+  }
+}

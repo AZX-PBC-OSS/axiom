@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.is_email",
+  "description": "is_email requires a dot-atom address with a registered-shaped domain",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "user@example.com"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_is_email",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "9adc791921431dd9e7ab6e3d7af847d79d521f1fcb88d763ab6e7e21d1a75419",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "a28a8021fb3b0afc0783aa7d546f0fb48a0088f0c02ca3bbda4beeaad9a2beaf",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "cb69095963f3f2185978b39f9c64bc24762a907684758a22690d95272c3be1ef"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.sum.empty-list",
+  "description": "an empty numeric list sums to zero, which is a decided value",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_nums": []
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_sum_empty_list",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "7672da787a8c3146d8e1f0d106af53c99b8532250dbeeffa79f2359327ce1552",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "e9b98aa807518fe36cb95ee390e5cce399c219e71bcb46c008c1c76bb1573393",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "1dad5d54202ee6b2e29e05f2c4368dd939d8fc5e101baf692964d9c529907ac3"
+  }
+}

@@ -1,0 +1,556 @@
+{
+  "schemaId": "s_slider_range",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_score",
+      "primitive": "integer",
+      "control": "slider",
+      "labelKey": "field.score",
+      "descriptionKey": "field.score.help",
+      "minimum": 0,
+      "maximum": 10,
+      "step": 1
+    },
+    {
+      "fieldId": "f_weight",
+      "primitive": "decimal",
+      "control": "slider",
+      "labelKey": "field.weight",
+      "minimum": "0",
+      "maximum": "100",
+      "step": "0.5"
+    },
+    {
+      "fieldId": "f_visit_on",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.visit_on",
+      "minimum": "2026-01-01",
+      "maximum": "2026-12-31"
+    },
+    {
+      "fieldId": "f_arrive_at",
+      "primitive": "instant",
+      "control": "datetime",
+      "labelKey": "field.arrive_at",
+      "minimum": "2026-01-01T00:00:00.000Z",
+      "maximum": "2026-12-31T23:59:59.999Z"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "rules": [
+    {
+      "ruleId": "r_f_score_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_score",
+      "messageKey": "validate.score_required"
+    },
+    {
+      "ruleId": "r_f_score_minimum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_score"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_score"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_score",
+      "messageKey": "validate.score_min"
+    },
+    {
+      "ruleId": "r_f_score_maximum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_score"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_score"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 10
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_score",
+      "messageKey": "validate.score_max"
+    },
+    {
+      "ruleId": "r_f_weight_minimum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_weight"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_weight"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "0"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_weight",
+      "messageKey": "validate.weight_min"
+    },
+    {
+      "ruleId": "r_f_weight_maximum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_weight"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_weight"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "100"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_weight",
+      "messageKey": "validate.weight_max"
+    },
+    {
+      "ruleId": "r_f_visit_on_minimum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_visit_on"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_visit_on"
+              },
+              {
+                "kind": "literal",
+                "domain": "date",
+                "value": "2026-01-01"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_visit_on",
+      "messageKey": "validate.visit_min"
+    },
+    {
+      "ruleId": "r_f_visit_on_maximum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_visit_on"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_visit_on"
+              },
+              {
+                "kind": "literal",
+                "domain": "date",
+                "value": "2026-12-31"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_visit_on",
+      "messageKey": "validate.visit_max"
+    },
+    {
+      "ruleId": "r_f_arrive_at_minimum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_arrive_at"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_arrive_at"
+              },
+              {
+                "kind": "literal",
+                "domain": "instant",
+                "value": "2026-01-01T00:00:00.000Z"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_arrive_at",
+      "messageKey": "validate.arrive_min"
+    },
+    {
+      "ruleId": "r_f_arrive_at_maximum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_arrive_at"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_arrive_at"
+              },
+              {
+                "kind": "literal",
+                "domain": "instant",
+                "value": "2026-12-31T23:59:59.999Z"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_arrive_at",
+      "messageKey": "validate.arrive_max"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Slider range",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Slider range"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.score": {
+      "en": {
+        "source": "Score",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Score"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.score.help": {
+      "en": {
+        "source": "A slider paints the declared range; the bounds are still validated by compiled rules.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A slider paints the declared range; the bounds are still validated by compiled rules."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.weight": {
+      "en": {
+        "source": "Weight",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Weight"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.visit_on": {
+      "en": {
+        "source": "Visit date",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visit date"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.arrive_at": {
+      "en": {
+        "source": "Arrival",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Arrival"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.score_min": {
+      "en": {
+        "source": "The score is below the slider's range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The score is below the slider's range."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.score_max": {
+      "en": {
+        "source": "The score is above the slider's range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The score is above the slider's range."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.score_required": {
+      "en": {
+        "source": "A score is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A score is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.weight_min": {
+      "en": {
+        "source": "The weight is below the slider's range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The weight is below the slider's range."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.weight_max": {
+      "en": {
+        "source": "The weight is above the slider's range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The weight is above the slider's range."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.visit_min": {
+      "en": {
+        "source": "The visit date is earlier than the declared range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The visit date is earlier than the declared range."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.visit_max": {
+      "en": {
+        "source": "The visit date is later than the declared range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The visit date is later than the declared range."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.arrive_min": {
+      "en": {
+        "source": "The arrival is earlier than the declared range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The arrival is earlier than the declared range."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.arrive_max": {
+      "en": {
+        "source": "The arrival is later than the declared range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The arrival is later than the declared range."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

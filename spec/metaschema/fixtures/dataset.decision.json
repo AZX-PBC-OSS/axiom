@@ -1,0 +1,35 @@
+{
+  "tableId": "t_thresholds",
+  "tableVersion": 4,
+  "binding": "data",
+  "kind": "decision_table",
+  "effectiveFrom": "2026-01-01",
+  "effectiveTo": "2027-01-01",
+  "columns": [
+    { "columnId": "region", "primitive": "string", "role": "key" },
+    { "columnId": "points", "primitive": "integer", "role": "output" },
+    { "columnId": "band", "primitive": "string", "role": "output" }
+  ],
+  "hitPolicy": "COLLECT",
+  "collectLimit": 50,
+  "rows": [
+    {
+      "rowId": "row_metro",
+      "key": ["METRO"],
+      "outcome": "PASS",
+      "output": { "points": 3, "band": "HIGH" }
+    },
+    {
+      "rowId": "row_regional",
+      "key": ["REGIONAL"],
+      "outcome": "FAIL",
+      "output": { "points": 1, "band": "LOW" }
+    },
+    {
+      "rowId": "row_remote",
+      "key": ["REMOTE"],
+      "outcome": "DEFERRED",
+      "output": { "points": 0, "band": "UNREVIEWED" }
+    }
+  ]
+}

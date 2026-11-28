@@ -1,0 +1,78 @@
+{
+  "schemaId": "s_photo_constraints",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_photo",
+      "primitive": "media_ref",
+      "control": "media_capture",
+      "labelKey": "field.photo",
+      "descriptionKey": "field.photo.help",
+      "accept": ["image/*"],
+      "minBytes": 1024,
+      "maxBytes": 5000000,
+      "required": true,
+      "requiredMessageKey": "validate.photo_required"
+    },
+    {
+      "fieldId": "f_evidence",
+      "primitive": "array",
+      "control": "tags",
+      "items": {
+        "primitive": "media_ref"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "accept": ["image/*", ".pdf"],
+      "maxBytes": 5000000,
+      "minItems": 1,
+      "labelKey": "field.evidence"
+    },
+    {
+      "fieldId": "f_note",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.note"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_evidence_count",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_evidence",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.evidence_count",
+      "expr": "len(f_evidence) >= 1"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Constrained photo"
+    },
+    "field.photo": {
+      "en": "Cover photo"
+    },
+    "field.photo.help": {
+      "en": "An image of at least one kilobyte and at most five megabytes."
+    },
+    "field.evidence": {
+      "en": "Evidence"
+    },
+    "field.note": {
+      "en": "Note"
+    },
+    "validate.photo_required": {
+      "en": "The cover photo is required."
+    },
+    "validate.evidence_count": {
+      "en": "Attach at least one piece of evidence."
+    }
+  }
+}

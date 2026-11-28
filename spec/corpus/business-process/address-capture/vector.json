@@ -1,0 +1,85 @@
+{
+  "vectorId": "example.address-capture",
+  "description": "A structural address: the four required members are non-empty, the country is an upper-case ISO alpha-2 code, no other member is admitted, and an intrinsic member read returns the captured text. Bound to spec/corpus/business-process/address-capture.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_home": {
+        "line1": "1 Main Street",
+        "city": "Wellington",
+        "postalCode": "6011",
+        "country": "NZ"
+      },
+      "f_same": true
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_address_capture",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "8eb24ba9aafe4790fbe3caddc5f73c8eb7c3399ad82ad6863bf7315494f720e1",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_country",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_home",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_country",
+        "ruleHash": "7921ef1ce3b8085b0d632a1320d52c0e18eeb1bfbe9861941a4102c7e95b3aec",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "country"
+          },
+          {
+            "fieldId": "f_home"
+          }
+        ],
+        "value": "NZ"
+      },
+      {
+        "ruleId": "r_f_home_required",
+        "ruleHash": "f63ecc7293bf410ca34623021579464d093e674189cd5e8f8a30f081ee979e7e",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.home_required"
+      },
+      {
+        "ruleId": "r_same",
+        "ruleHash": "7cdff895084ab9de6f22949865f4864e6bea16ead52644deaa8ed02cbff2a5a9",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.same",
+        "fields": [
+          {
+            "fieldId": "f_home"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "44af948d929088482569cdc2edd5e38197b0e6803c015aa8e16d572892d9c567"
+  }
+}

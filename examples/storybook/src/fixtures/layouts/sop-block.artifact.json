@@ -1,0 +1,85 @@
+{
+  "schemaId": "story_sop_block",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "target": "client",
+  "fields": [
+    {
+      "fieldId": "f_assessor",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "layout.assessor"
+    }
+  ],
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "sop_block",
+      "titleKey": "layout.sop.title",
+      "textKey": "layout.sop.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.section",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_assessor",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "layout.sop.title": {
+      "en": {
+        "source": "Standard operating procedure",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Standard operating procedure"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.sop.text": {
+      "en": {
+        "source": "Verify photo identification and site access approval before recording readings on the meter.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Verify photo identification and site access approval before recording readings on the meter."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.section": {
+      "en": {
+        "source": "Verification",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Verification"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.assessor": {
+      "en": {
+        "source": "Assessor name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Assessor name"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "vectorId": "expr.access.write-only-stored",
+  "description": "a write_only field this session did not write is unreadable",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_secret": "x"
+    },
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "write_only"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_access_write_only_stored",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "3181b29dc03de725c605ed0c42e9230d48579ac871fb81f65c19d760bab4d09c",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "write_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "0a296bbd99d117e44272ad5c5955da313ecf8374550635f02f6177c75c2b7252",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_secret"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "ACCESS_DENIED",
+        "severity": "warn",
+        "messageKey": "runtime.access_denied",
+        "fieldId": "f_secret"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "52fc988d7fb274e5006acf67d709c4171cf209af22a08ed3f5216bec087ebea4"
+  }
+}

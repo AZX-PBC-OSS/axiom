@@ -1,0 +1,355 @@
+{
+  "vectorId": "form.bug-report.blocker-impact",
+  "description": "The blocker record for the bug report: `f_severity` is `blocker` and `f_actual` is 35 code points, so `r_blocker_impact` fails and the rule's two authored alternatives are evaluated against this held record — lower the severity, or extend the actual result with the missing user impact. Bound to spec/corpus/business-process/bug-report.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_title": "Checkout hangs on the payment step",
+      "f_severity": "blocker",
+      "f_environment": [
+        "web",
+        "ios"
+      ],
+      "f_version": "3.4.1",
+      "f_steps": [
+        {
+          "f_step_ref": "S1",
+          "f_action": "Open the cart with one item",
+          "f_expected": "The cart opens and lists the item"
+        },
+        {
+          "f_step_ref": "S2",
+          "f_action": "Press Checkout",
+          "f_expected": "The payment page opens"
+        }
+      ],
+      "f_actual": "Checkout fails at the payment step.",
+      "f_attachment": {
+        "id": "m_screen_1",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "mime": "image/png",
+        "byteSize": 48213,
+        "tags": [],
+        "status": "CAPTURED"
+      },
+      "f_reporter_email": "qa@example.com",
+      "f_affected_users": 1200,
+      "f_reproduce_rate": 100
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_bug_report",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "d90bf5a0b213e4044d14d31432f51dc5a775b6574123012265fbbb80d61ff5a6",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_actual",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_affected_users",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_reporter_email",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_reproduce_rate",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_severity",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_steps",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_title",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_version",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_blocker_impact",
+        "ruleHash": "a7c5e965d5f68788e958be89e1abf40b8754ba331623df4c02353c902a9f7bdd",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.blocker_impact",
+        "fields": [
+          {
+            "fieldId": "f_actual"
+          },
+          {
+            "fieldId": "f_severity"
+          }
+        ],
+        "suggestions": [
+          {
+            "labelKey": "suggest.severity_major",
+            "operations": [
+              {
+                "kind": "value",
+                "ref": {
+                  "fieldId": "f_severity"
+                },
+                "value": "major"
+              }
+            ],
+            "disabledReason": "read_only"
+          },
+          {
+            "labelKey": "suggest.actual_impact",
+            "operations": [
+              {
+                "kind": "value",
+                "ref": {
+                  "fieldId": "f_actual"
+                },
+                "value": "Checkout fails at the payment step. It stops every signed-in user on the affected platform from finishing checkout."
+              }
+            ],
+            "disabledReason": "read_only"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_action_required",
+        "ruleHash": "25ef5917c4e4c8add833cb44ff5be63c74dcb4bbd6705bc61bab93332ee724ad",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.action_required",
+        "rowKey": "S1"
+      },
+      {
+        "ruleId": "r_f_action_required",
+        "ruleHash": "25ef5917c4e4c8add833cb44ff5be63c74dcb4bbd6705bc61bab93332ee724ad",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.action_required",
+        "rowKey": "S2"
+      },
+      {
+        "ruleId": "r_f_actual_min_length",
+        "ruleHash": "1d734cb9a35982f75558684132c322ab4731b5dee775d2d72ba1606bf41592c9",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.actual_min_length",
+        "fields": [
+          {
+            "fieldId": "f_actual"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_actual_required",
+        "ruleHash": "ebd7213372139d985f3aad0c936b69c611d0aea128d49413532e0da4c4aa6829",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.actual_required"
+      },
+      {
+        "ruleId": "r_f_affected_users_minimum",
+        "ruleHash": "f81f2a67e541f4eb1ba6cc0cedfac48fbed116626e8acd9cd28ac16636055d50",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.affected_users_minimum",
+        "fields": [
+          {
+            "fieldId": "f_affected_users"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_environment_required",
+        "ruleHash": "40e8e4d1bdd37a55a0ff5403a89617ddadb345e5141e8bb78f8259d0ea16928a",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.environment_required"
+      },
+      {
+        "ruleId": "r_f_expected_required",
+        "ruleHash": "daeb0d30062600620be145b359a96fdbfaa725c3d1fe4a1244808820dc167b75",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.expected_required",
+        "rowKey": "S1"
+      },
+      {
+        "ruleId": "r_f_expected_required",
+        "ruleHash": "daeb0d30062600620be145b359a96fdbfaa725c3d1fe4a1244808820dc167b75",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.expected_required",
+        "rowKey": "S2"
+      },
+      {
+        "ruleId": "r_f_reporter_email_required",
+        "ruleHash": "cb9c09044b5c37fb91dc12cd1bc8afb4017bfd109f12be2a31ccabdf7f9ddaf1",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.reporter_email_required"
+      },
+      {
+        "ruleId": "r_f_reproduce_rate_maximum",
+        "ruleHash": "14eb7f5e292993ec3f881ce3fa449b765f5534d295b433130b328a8fd6da0a6f",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.reproduce_rate_maximum",
+        "fields": [
+          {
+            "fieldId": "f_reproduce_rate"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_reproduce_rate_minimum",
+        "ruleHash": "bca703f10c951f40fe2515e3bd78ef2de25b053c72d96eea318c65d1aa132ce0",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.reproduce_rate_minimum",
+        "fields": [
+          {
+            "fieldId": "f_reproduce_rate"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_severity_required",
+        "ruleHash": "9e95ed994253fe8029962cbfa0ac9b05c2edc5a3e52903f1d6f6ae2e128793db",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.severity_required"
+      },
+      {
+        "ruleId": "r_f_steps_required",
+        "ruleHash": "f9c98101c17630f1c69052ae65533d1f2eb8a1b1453e9e29455bf78e9e459f70",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.steps_required"
+      },
+      {
+        "ruleId": "r_f_title_min_length",
+        "ruleHash": "8a9209056f3598ba12f3be69a6a39b26df96d94bdcf1886a5aa2788e7e572876",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.title_min_length",
+        "fields": [
+          {
+            "fieldId": "f_title"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_title_required",
+        "ruleHash": "24ae08d8ac24fbcb779676266e7ad37084c4555fd3cc6aefb6134208f46937d6",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.title_required"
+      },
+      {
+        "ruleId": "r_f_version_required",
+        "ruleHash": "4a8141c1cb8986f84fdcb9f2dd90ac1dafa0770a6451af330654e775629d1355",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.version_required"
+      },
+      {
+        "ruleId": "r_reporter_email_shape",
+        "ruleHash": "1baf0468f7a61bad3a92e1c0bf3ab9e7673bd380c139a43c389d654dea521c14",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.reporter_email_shape",
+        "fields": [
+          {
+            "fieldId": "f_reporter_email"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_version_shape",
+        "ruleHash": "1fbe4f5edf1e883d9629c26f9bc0091b760662c59a7d00379ac7f99a5336fbaf",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.version_shape",
+        "fields": [
+          {
+            "fieldId": "f_version"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "00949191dc2560e1e36dd45f371e0057b11abe01c578550778ee977221ee1d23"
+  }
+}

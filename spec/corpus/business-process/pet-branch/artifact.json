@@ -1,0 +1,464 @@
+{
+  "schemaId": "s_pet_branch",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_has_pet",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.has_pet"
+    },
+    {
+      "fieldId": "f_pet_kinds",
+      "primitive": "array",
+      "control": "multiselect",
+      "labelKey": "field.pet_kinds",
+      "options": [
+        {
+          "code": "dog",
+          "labelKey": "option.pet.dog"
+        },
+        {
+          "code": "cat",
+          "labelKey": "option.pet.cat"
+        },
+        {
+          "code": "lizard",
+          "labelKey": "option.pet.lizard"
+        },
+        {
+          "code": "bird",
+          "labelKey": "option.pet.bird"
+        },
+        {
+          "code": "other",
+          "labelKey": "option.pet.other"
+        }
+      ],
+      "items": {
+        "primitive": "string"
+      }
+    },
+    {
+      "fieldId": "f_pet_other",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.pet_other",
+      "descriptionKey": "field.pet_other.help",
+      "onHide": "exclude"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_pet",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_pet",
+          "titleKey": "layout.pet",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_has_pet",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_pet_kinds",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_pet_other",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_gate_pet",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.pet",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_pet"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_pet_kinds_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_has_pet"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldId": "f_pet_kinds",
+      "messageKey": "m.pet_kinds_required"
+    },
+    {
+      "ruleId": "r_f_pet_kinds_visible",
+      "kind": "visible",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_has_pet"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldId": "f_pet_kinds"
+    },
+    {
+      "ruleId": "r_f_pet_other_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "and",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_has_pet"
+              },
+              {
+                "kind": "literal",
+                "domain": "boolean",
+                "value": true
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "in",
+            "args": [
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "other"
+              },
+              {
+                "kind": "path",
+                "path": "f_pet_kinds"
+              }
+            ]
+          }
+        ]
+      },
+      "fieldId": "f_pet_other",
+      "messageKey": "m.pet_other_required"
+    },
+    {
+      "ruleId": "r_f_pet_other_visible",
+      "kind": "visible",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "and",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_has_pet"
+              },
+              {
+                "kind": "literal",
+                "domain": "boolean",
+                "value": true
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "in",
+            "args": [
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "other"
+              },
+              {
+                "kind": "path",
+                "path": "f_pet_kinds"
+              }
+            ]
+          }
+        ]
+      },
+      "fieldId": "f_pet_other"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Pets on the property",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Pets on the property"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Do you have a pet?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Do you have a pet?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "A pet is welcome. Tell us what lives with you so the visit is planned for it.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A pet is welcome. Tell us what lives with you so the visit is planned for it."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.pet": {
+      "en": {
+        "source": "Your pet",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your pet"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.has_pet": {
+      "en": {
+        "source": "Do you have a pet?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Do you have a pet?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.pet_kinds": {
+      "en": {
+        "source": "What kind of pet?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "What kind of pet?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.pet_other": {
+      "en": {
+        "source": "Which other kind?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Which other kind?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.pet_other.help": {
+      "en": {
+        "source": "Tell us in your own words; this answer is kept beside the declared choices.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tell us in your own words; this answer is kept beside the declared choices."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.pet.dog": {
+      "en": {
+        "source": "Dog",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Dog"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.pet.cat": {
+      "en": {
+        "source": "Cat",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cat"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.pet.lizard": {
+      "en": {
+        "source": "Lizard",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Lizard"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.pet.bird": {
+      "en": {
+        "source": "Bird",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Bird"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.pet.other": {
+      "en": {
+        "source": "Other",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Other"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.pet": {
+      "en": {
+        "source": "The pet answer is not complete.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The pet answer is not complete."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "Choose at least one kind and name the other one.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose at least one kind and name the other one."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "m.pet_kinds_required": {
+      "en": {
+        "source": "Choose at least one kind.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose at least one kind."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "m.pet_other_required": {
+      "en": {
+        "source": "Name the other kind of pet.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Name the other kind of pet."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

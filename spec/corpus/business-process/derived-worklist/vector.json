@@ -1,0 +1,323 @@
+{
+  "vectorId": "workflow.derived-worklist",
+  "description": "A form of derived civil dates and instants, a computed default with an override companion at field and row scope, two enabled rules, and a gate that folds the step. Bound to spec/corpus/business-process/derived-worklist.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_case_ref": "CASE-77",
+      "f_intake_on": "2026-01-15",
+      "f_started_at": "2026-01-15T09:00:00.000Z",
+      "f_hold": false,
+      "f_items": [
+        {
+          "f_item_code": "alpha",
+          "f_item_owner": "Rae",
+          "f_item_effort": 3,
+          "f_item_blocked": false
+        },
+        {
+          "f_item_code": "beta",
+          "f_item_owner": "Sol",
+          "f_item_effort": 2,
+          "f_item_blocked": true
+        }
+      ]
+    },
+    "context": {
+      "reviewer_active": true
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_derived_worklist",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "3e1d99d3545180acf1ff515f4e9832057149da4c65b68bd75336ff48096b47a0",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_case_ref",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_grace_until",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_hold",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_intake_on",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_item_default",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_items",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_next_contact",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_note",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_note_override",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_review_due",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_started_at",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_default_note",
+        "ruleHash": "eeafeb64b72c7ee8055a1f59c8605998f2fc7e6aa1ede62bfbf462c59145c018",
+        "kind": "defaultCompute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "value": "Standard handling note"
+      },
+      {
+        "ruleId": "r_f_case_ref_required",
+        "ruleHash": "db7de5f4187444a4204a0534a6cc49fa50361e724dc1c20fac84bb1e7920de92",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.case_ref_required"
+      },
+      {
+        "ruleId": "r_f_intake_on_required",
+        "ruleHash": "a3db46e1b976debcaee59531558a7ee4e04c8ffa7f518a6caa9b917c199db5d0",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.intake_on_required"
+      },
+      {
+        "ruleId": "r_gate_worklist",
+        "ruleHash": "76ffdfa3e92510285b7453fbe6e4c8ed0277471237baedb986fce7ccfeca601a",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.worklist"
+      },
+      {
+        "ruleId": "r_grace_until",
+        "ruleHash": "a50ff7764361b38c4faf68962189c8cca4b0341e91d598684ea4480120fc330f",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_intake_on"
+          }
+        ],
+        "value": "2026-01-25"
+      },
+      {
+        "ruleId": "r_item_default",
+        "ruleHash": "d2503a41c69cc0411450e0031af1ad290d64ea2bb9b056281dea13d76b659e50",
+        "kind": "defaultCompute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "alpha",
+        "value": "pending"
+      },
+      {
+        "ruleId": "r_item_default",
+        "ruleHash": "d2503a41c69cc0411450e0031af1ad290d64ea2bb9b056281dea13d76b659e50",
+        "kind": "defaultCompute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "beta",
+        "value": "pending"
+      },
+      {
+        "ruleId": "r_next_contact",
+        "ruleHash": "0dd92d5229de48635514efb5927fa83e0cb9adf0c3a714582b7c3381f6cb8c8e",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_started_at"
+          }
+        ],
+        "value": "2026-01-15T10:00:00.000Z"
+      },
+      {
+        "ruleId": "r_next_contact_check",
+        "ruleHash": "7680cd6aacbfa94fa256db0fd8aceb4c24b4667a55fdfd014de4f1209e27cd86",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.next_contact_check",
+        "fields": [
+          {
+            "fieldId": "f_next_contact"
+          },
+          {
+            "fieldId": "f_started_at"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_note_enabled",
+        "ruleHash": "363f491745d1b239e25636d5f328254bec943e14b4756bf680eb2268f7731536",
+        "kind": "enabled",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_hold"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_owner_enabled",
+        "ruleHash": "8ee3695876e8644abaff670eee21020de3409c69d64ff339c33a57d62cc4f5bc",
+        "kind": "enabled",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "alpha",
+        "fields": [
+          {
+            "fieldId": "f_item_blocked",
+            "rowKey": "alpha"
+          },
+          {
+            "fieldId": "f_items"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_owner_enabled",
+        "ruleHash": "8ee3695876e8644abaff670eee21020de3409c69d64ff339c33a57d62cc4f5bc",
+        "kind": "enabled",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "rowKey": "beta",
+        "fields": [
+          {
+            "fieldId": "f_item_blocked",
+            "rowKey": "beta"
+          },
+          {
+            "fieldId": "f_items"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_review_due",
+        "ruleHash": "8ef62d21c1508b2acc947be917fb9c9dfb1c25fb058641a109e003d58fe29699",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_intake_on"
+          }
+        ],
+        "value": "2026-02-15"
+      },
+      {
+        "ruleId": "r_review_due_check",
+        "ruleHash": "f0a53292a3364690c9984ec440a6dd2eb1bca81404848265076b88b902e6c9c8",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.review_due_check",
+        "fields": [
+          {
+            "fieldId": "f_intake_on"
+          },
+          {
+            "fieldId": "f_review_due"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_reviewer_required",
+        "ruleHash": "c98c0d7ec32f638611f605bc8dc33de333622de5592f054aa0f9545e366225d4",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      }
+    ],
+    "gates": {
+      "r_gate_worklist": {
+        "items": [
+          {
+            "itemId": "g_intake",
+            "status": "PASS",
+            "messageKey": "gate.item.intake"
+          },
+          {
+            "itemId": "g_step_ok",
+            "status": "PASS",
+            "messageKey": "gate.item.step_ok"
+          },
+          {
+            "itemId": "g_clear",
+            "status": "PASS",
+            "messageKey": "gate.item.clear"
+          },
+          {
+            "itemId": "g_step_clear",
+            "status": "PASS",
+            "messageKey": "gate.item.step_clear"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_worklist",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "c6b4693e5870e90aadc45883ebd4ed24238f8e62fcbb9af7bd41e01f5a00087c"
+  }
+}

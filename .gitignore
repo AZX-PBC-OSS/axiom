@@ -46,6 +46,7 @@ web_modules/
 
 # TypeScript cache
 *.tsbuildinfo
+*.tsbuildinfo.*
 
 # Optional npm cache directory
 .npm
@@ -130,6 +131,11 @@ dist
 
 # pnpm
 .pnpm-store
+.pnpm-debug.log
+
+# Expo and Hermes build artifacts
+.expo/
+*.hbc
 
 # yarn v3
 .pnp.*
@@ -155,3 +161,62 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# ShipWright local workspace state
+.shipwright/
+
+# Local review references (audits, blueprints) are working input, never tracked content.
+# Anchored to the repository root so a source or documentation directory that happens to be
+# named `references` deeper in the tree stays trackable.
+/references/
+
+
+# Mutation testing
+reports
+.stryker-tmp
+
+# Playwright output (traces, screenshots, reports) is generated per run
+playwright-report
+test-results
+# The Storybook review surface's static build; `storybook build` recreates it.
+storybook-static
+
+# Generated scratch and reports. Every entry below is recreated by a command, so tracking one
+# would only add churn. This file is a gate input, not only a git setting: Biome, oxlint and Knip
+# all honour it, and Vitest's and tsc's equivalent lists mirror it — so a pattern missing here
+# turns a gate red for a reason no author can fix, which is how everyone learns to ignore the gate.
+
+# Coverage lanes choose their own output directory (`--coverage.reportsDirectory`), so a run can
+# land outside the `coverage` entry above. The harness lanes that measure a single package use a
+# dotted prefix.
+/coverage-*/
+/.harness-*/
+
+# The packed-consumer and integration-guide proofs install a throwaway tree under the Web example
+# so Node resolves that app's `node_modules`; an interrupted run leaves it behind. Adopter audits
+# write the same kind of scratch. The ladder gate builds one consumer per rung at the repository
+# root for the same resolution reason.
+.packed-consumer-*
+.integration-docs-*
+.adopter-*
+/.ladder-*
+
+# Probe files a lane leaves at the repository root while measuring a question. They are anchored
+# to the root: a source file that merely begins with `tmp-` deeper in the tree stays visible.
+/tmp-*
+/_probe*
+/zz-*
+
+# The same scratch one directory down: a lane probing the Studio's pixels leaves numbered
+# Playwright scripts beside the app rather than at the root. They are not sources, and the lint
+# walk honours this file.
+/examples/studio/probe*.mjs
+
+# A lane measuring the media capture or the demo's layout writes `probe.<name>.mjs` at the root.
+# Unnamed probes turned the format gate red for a file nobody intended to commit, which is the
+# reason this list exists: a gate that fails for a stray scratch file teaches people to ignore it.
+/probe*.mjs

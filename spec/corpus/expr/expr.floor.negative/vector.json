@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.floor.negative",
+  "description": "floor rounds toward negative infinity, so -2.1 is -3",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_amount": "2.9"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_floor_negative",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "b632ea5f157aad18677b9992ab58876d51f5d6de59f0798c1bfdb04db30eb3f4",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_amount",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "d2fb6e4d5b1f3292d56f529a319e54b9def2afd0b9d00ff9be362f263feece70",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "29810b8ac3d445cfaf49cec9325372063520a89f8a26c5e7ae55cc9cf373ebeb"
+  }
+}

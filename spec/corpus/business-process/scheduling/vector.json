@@ -1,0 +1,290 @@
+{
+  "vectorId": "workflow.scheduling",
+  "description": "A callout booked into a visit window: a timeslot bound to the requested dates, a service catalogue resolved at the host record date, a case-pinned price floor resolved through a decision row, site photos and a customer signature.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_customer_name": "Ada",
+      "f_site_address": "12 Mill Lane",
+      "f_start_date": "2026-09-01",
+      "f_end_date": "2026-09-05",
+      "f_slot": {
+        "slotId": "slot_1",
+        "localDate": "2026-09-02",
+        "start": "2026-09-02T09:00:00.000Z",
+        "end": "2026-09-02T11:00:00.000Z"
+      },
+      "f_service": "repair",
+      "f_price": {
+        "minor": "12000",
+        "currency": "AUD",
+        "scale": 2
+      },
+      "f_photos": [
+        {
+          "id": "m1",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "mime": "image/jpeg",
+          "byteSize": 2048,
+          "capturedAt": "2026-09-02T09:15:00.000Z",
+          "tags": [
+            "switchboard"
+          ],
+          "status": "CAPTURED"
+        }
+      ],
+      "f_acceptance": true,
+      "f_signature": {
+        "id": "sig_1",
+        "mediaRefId": "m2",
+        "signerRole": "CUSTOMER",
+        "signedAt": "2026-09-02T11:00:00.000Z",
+        "schemaVersion": 1,
+        "coveredTargets": [
+          {
+            "fieldId": "f_customer_name"
+          },
+          {
+            "fieldId": "f_acceptance"
+          }
+        ],
+        "dataHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "status": "SIGNED"
+      }
+    }
+  },
+  "env": {
+    "tier": "server",
+    "recordDate": "2026-09-01"
+  },
+  "expectedReport": {
+    "schemaId": "s_scheduling",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "8054ae2e0f546091fe80b224771e159e80e576d25ac00f765fc140a171ea96bc",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_end_date",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_price",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_service",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_slot",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_start_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_address_required",
+        "ruleHash": "11cc819be96a9ce409876a34cbb7d527ef2d8d79e04ac786623d3957e7761b30",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_gate_bookable",
+        "ruleHash": "b5c0a445152aeb2eda6c9dd2d33f1cebdc528578a383af6c2cd52548345fafe1",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.bookable"
+      },
+      {
+        "ruleId": "r_name_required",
+        "ruleHash": "0b789dac3bec8895c0c3276a2978c663934e4a348696dd2fc67b2c5804b9b1bf",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_photos_required",
+        "ruleHash": "97beb8be70a2d30ac10a9a81ffd8f09360dde370154eb4bc11dba010dd28af6f",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_price_floor",
+        "ruleHash": "bf87884a6a9d1262d1e3b7372428c3796d4533b4183f76e21e4cad035cece956",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "server",
+        "status": "PASS",
+        "messageKey": "validate.price_floor",
+        "fields": [
+          {
+            "fieldId": "f_price"
+          },
+          {
+            "fieldId": "f_service"
+          },
+          {
+            "fieldId": "floor_minor"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_service_published",
+        "ruleHash": "7a57c1023b763cc7e3e7410f803ed9c7be97d4b961e12091c9f23f02b77b0cee",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.service_published",
+        "fields": [
+          {
+            "fieldId": "f_service"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_signature_required",
+        "ruleHash": "39eddf1be0e16ccab58474a9d4803d66b5637254576bbafaa1940c97fd550216",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_slot_in_window",
+        "ruleHash": "64d8a9b3e0f6e2c6b237a1d01ba290dd6f0de5f00ee3b687af23722e7649ac7c",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.slot_in_window",
+        "fields": [
+          {
+            "fieldId": "f_end_date"
+          },
+          {
+            "fieldId": "f_slot"
+          },
+          {
+            "fieldId": "f_start_date"
+          },
+          {
+            "fieldId": "localDate"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_window_ordered",
+        "ruleHash": "8caa708038810512b1eb2791fffd6ae38241e6c262e9a903f8f345913f128234",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.window_ordered",
+        "params": {
+          "start": "2026-09-01",
+          "end": "2026-09-05"
+        },
+        "fields": [
+          {
+            "fieldId": "f_end_date"
+          },
+          {
+            "fieldId": "f_start_date"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_bookable": {
+        "items": [
+          {
+            "itemId": "g_window",
+            "ruleId": "r_window_ordered",
+            "status": "PASS",
+            "messageKey": "gate.item.window"
+          },
+          {
+            "itemId": "g_slot",
+            "ruleId": "r_slot_in_window",
+            "status": "PASS",
+            "messageKey": "gate.item.slot"
+          },
+          {
+            "itemId": "g_service",
+            "ruleId": "r_service_published",
+            "status": "PASS",
+            "messageKey": "gate.item.service"
+          },
+          {
+            "itemId": "g_photos",
+            "ruleId": "r_photos_required",
+            "status": "PASS",
+            "messageKey": "gate.item.photos"
+          },
+          {
+            "itemId": "g_signature",
+            "ruleId": "r_signature_required",
+            "status": "PASS",
+            "messageKey": "gate.item.signature"
+          },
+          {
+            "itemId": "g_price",
+            "ruleId": "r_price_floor",
+            "status": "PASS",
+            "messageKey": "gate.item.price"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_bookable",
+    "diagnostics": [],
+    "lookups": [
+      {
+        "tableId": "t_service_catalogue",
+        "tableVersion": 1,
+        "tableSha256": "8fad7bed2bc677c7ff194208397babe0600ba4ce052053d0b2448dd64318618a",
+        "asOfDate": "2026-09-01",
+        "key": [
+          "repair"
+        ],
+        "hit": true,
+        "matchedRowId": null
+      },
+      {
+        "tableId": "t_service_floor",
+        "tableVersion": 1,
+        "tableSha256": "4d707e1e79c2113657eb27d2f34dae57a784945e622cf57a5cc16053a89ecf30",
+        "key": [
+          "repair"
+        ],
+        "hit": true,
+        "matchedRowId": [
+          "row_repair"
+        ]
+      }
+    ],
+    "reportHash": "edbaf0ab1e69360a9378de3d82354d92950aac7ae77bb8e48fbc05eb5ad5f71b"
+  }
+}

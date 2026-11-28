@@ -1,0 +1,65 @@
+{
+  "vectorId": "expr.compute.shadows-input",
+  "description": "a computed value shadows the submitted one",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": 2,
+      "f_total": 99
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_compute_shadows_input",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "35d156318c907103c9b476f02bc8b664cda4e6c2a2026d4abc98209927ccd889",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_total",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check_value",
+        "ruleHash": "3e64ee0ec32eb36657587ba02fea1c54f99f2188ec4dc5358c7598cb1652fcab",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_total"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_total",
+        "ruleHash": "88b33b9c393a4a2b0a2dbdc13ec0ba7be2a6bb959aca9b6b8bd7e31ac233c963",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          }
+        ],
+        "value": 3
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "a2a9733bde0ac0fd07615b26ffa209587a6acbf70b95ff56d1490885a6dd9afd"
+  }
+}

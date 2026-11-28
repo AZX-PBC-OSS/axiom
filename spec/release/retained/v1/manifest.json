@@ -1,0 +1,16 @@
+{
+  "comment": "The retained Expr v1 artifact. It is frozen on purpose: a future change must keep evaluating these bytes to this report, and a change that moves the answer is a compatibility break rather than a reason to regenerate the file.",
+  "schemaFile": "schema.json",
+  "datasetFile": "dataset.json",
+  "recordFile": "record.json",
+  "artifactFile": "artifact.json",
+  "expectedReportFile": "expected-report.json",
+  "exprVersion": 1,
+  "schemaVersion": 1,
+  "producerVersion": "0.0.1",
+  "artifactSha256": "0640ee5644d4b5cea61f2e4be531f24689cfb9d7d91c9bdd372d60d9902abefc",
+  "artifactCanonicalSha256": "17711cf602147960bcaf78a20c16b383d655a60801862583ba370639e45d0adb",
+  "behaviorHash": "2530ca6d7acc362fb2d6b54c11b41d3dc09d431345932c02bcb5f71b68458346",
+  "reportHash": "ecf88d79d78f9a25135b6ed411cc3efcd346e354476416eb813777153fc164e3",
+  "expectedReportSha256": "0e11c40a6b09cd4e92932ddb34828db894a3584bf403df3cd015f8d26fb7e34c"
+}

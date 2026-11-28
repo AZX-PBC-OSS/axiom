@@ -1,0 +1,488 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { parse } from '@babel/parser';
+import { describe, expect, it } from 'vitest';
+import * as compilerRoot from '@azx-pbc/axiom-compiler';
+import * as formBuilderRoot from '@azx-pbc/axiom-form-builder';
+import * as nativeCopyDoor from '@azx-pbc/axiom-native/copy';
+import * as nativeProjectionDoor from '@azx-pbc/axiom-native/projection';
+import * as reactRoot from '@azx-pbc/axiom-react';
+import * as webRoot from '@azx-pbc/axiom-web';
+import * as compilerTesting from '@azx-pbc/axiom-compiler/testing';
+import * as runtimeRoot from '@azx-pbc/axiom-runtime';
+import * as runtimeEvaluate from '@azx-pbc/axiom-runtime/evaluate';
+import * as runtimeTesting from '@azx-pbc/axiom-runtime/testing';
+
+/**
+ * The non-host test surface has its own door, and a host door states no part of it.
+ *
+ * `@azx-pbc/axiom-runtime/testing` and `@azx-pbc/axiom-compiler/testing` publish the parity oracle,
+ * the process-lifetime counters and the compiler's message-slot walk. None of them is a host API:
+ * their shape follows this repository's own gates and benches, so they carry no compatibility
+ * guarantee and must not reach a device entry. `./evaluate` is the narrow door a Hermes host takes
+ * to avoid the root graph, so a counter there is cost on the door chosen for cost.
+ *
+ * The compiler root's reviewed surface is an explicit allow-list: a new export is a deliberate
+ * edit to this file, not a name that appears on the door unnoticed. The runtime doors are pinned
+ * the same way in `test/runtime-entry-split.test.ts`; this table repeats the absence check because
+ * a name moved from `./testing` back to the root must fail in both packages for the same reason.
+ */
+
+/** Names the source marks as a test oracle, a measurement hook or the compiler's own walk. */
+const INSTRUMENTATION = [
+  'MESSAGE_SLOTS',
+  'artifactBehaviourDerivations',
+  'artifactStaticDerivations',
+  'availabilityConditionsEvaluated',
+  'availabilityMapCopies',
+  'blockerIdentityBuilds',
+  'declarationDiagnostics',
+  'deliveryIndexWalks',
+  'evaluateAllNaive',
+  'metaschemaValidations',
+  'overlayRowRuleComparisons',
+  'projectionWithheldComparisons',
+  'restrictedCanonicalizations',
+  'rowTemplateMemberWalks',
+  'sealsPerformed',
+  'wireValidations',
+  'writerComparisons',
+] as const;
+
+/**
+ * The authoring surfaces' door, reviewed as a closed set.
+ *
+ * A UI package is the easiest place for an accidental export to appear: a helper a panel needs,
+ * a palette constant, a hook that only one component calls. Each one enlarges the surface a host
+ * must treat as API, so the door is pinned by name.
+ *
+ * What is here is the authoring *surfaces*: the rule builder, the rule list, the condition and
+ * validation editors, the reference picker, the token mapping a host stores in its expressions,
+ * and the sentence and catalogue projections those surfaces render. What is deliberately absent
+ * is the editor shell — there is no `FormBuilder`, `FormCanvas`, `FieldPalette` or
+ * `FieldInspector`: a tray, a canvas and a selected-row rail are the host's own components over
+ * the builder's store, because a host brings its own design system and this package refuses to
+ * take one. `InspectorChange` and the validation drafts beside it are the vocabulary such a rail
+ * speaks, not a component. The removal is proved by name here and by compile in
+ * `test/packed-consumer.test.ts`.
+ */
+const FORM_BUILDER_EXPORTS = [
+  'ConditionEditor',
+  'DEFAULT_RULE_SENTENCE_LABELS',
+  'RULE_TEMPLATES',
+  'ReferencePicker',
+  'RuleBuilder',
+  'RuleList',
+  'RuleMessageEditor',
+  'ValidationEditor',
+  'capabilityRuleId',
+  'commandsForInspectorChange',
+  'commandsForRule',
+  'copyMessageFromDefault',
+  'defaultOperatorFor',
+  'defaultRuleTemplateDraft',
+  'defaultValidationDraft',
+  'freshRuleId',
+  'insertReferenceAtCaret',
+  'insertTokenAtCaret',
+  'messageRows',
+  'missingMessageLocales',
+  'readableRulesOf',
+  'referenceIndex',
+  'referenceTokenOf',
+  'renameMessageKey',
+  'resolveReferenceField',
+  'resolveReferenceToken',
+  'resolveTokensInSource',
+  'ruleContextOf',
+  'ruleSentence',
+  'ruleTemplateNeedsMessage',
+  'validationExpression',
+  'withValidationField',
+  'withValidationOperator',
+] as const;
+
+/**
+ * The React host door, reviewed as a closed set.
+ *
+ * A host package is the easiest place for an accidental export to appear: a helper a hook
+ * needs, a test seam, a constant one story uses. Each one enlarges the surface a host must
+ * treat as API, so the door is pinned by name to values only: the provider, the hooks, the
+ * render helpers and the vocabulary they speak. Types name no runtime member, so none is
+ * listed. What is deliberately absent is the session itself: `FormSession`, `FormStore`,
+ * `FormCandidate` and `useFormSession` stay module members, because the package map exposes
+ * only this entry and a packed host reaches no deeper door. The tuple is the door as shipped,
+ * so a name added to the entry is added here in the same change.
+ */
+const REACT_ROOT_EXPORTS = [
+  'AccessSourceError',
+  'DEFAULT_OPTION_PAGE_SIZE',
+  'FormProvider',
+  'UNDECIDED_VALUE_TEXT',
+  'errorKey',
+  'fieldDescriptionId',
+  'fieldDomId',
+  'fieldErrorId',
+  'freeNaturalKey',
+  'getInputHints',
+  'parseBindingKey',
+  'renderDisplayText',
+  'renderErrorSummary',
+  'renderFieldText',
+  'renderLayout',
+  'renderRowName',
+  'renderValueText',
+  'seededIdFactory',
+  'useAsyncOptions',
+  'useBufferedInput',
+  'useDirection',
+  'useField',
+  'useFieldArray',
+  'useFieldValue',
+  'useFields',
+  'useForm',
+  'useFormHandle',
+  'useFormState',
+  'useFormatMessage',
+  'useGate',
+  'useIdPrefix',
+  'useLayout',
+  'useLayoutNode',
+  'useLocaleAttributes',
+  'useMessage',
+  'useSchema',
+  'useSection',
+  'useStep',
+  'useWatch',
+  'useWizard',
+] as const;
+
+/**
+ * The web reference renderer's host door, reviewed as a closed set.
+ *
+ * Every published export on `@azx-pbc/axiom-web` is part of the host semver surface, so the door
+ * is pinned by name just like the React, form-builder, compiler and runtime roots. Test-only
+ * helpers such as `resetCaptureMemory` stay off this door.
+ */
+const WEB_ROOT_EXPORTS: readonly string[] = [
+  'CAPTURE_COPY_LOCALES',
+  'CaptureRefusedError',
+  'Control',
+  'ControlComponentsContext',
+  'DEFAULT_CAPTURE_MESSAGES',
+  'DEFAULT_DIGIT_POLICY',
+  'DIGIT_POLICIES',
+  'DatePicker',
+  'ERROR_SUMMARY_SUFFIX',
+  'ErrorSummary',
+  'FORM_COPY_LOCALES',
+  'FormCopyContext',
+  'HostActionsContext',
+  'LOCALES',
+  'LayoutComponentsContext',
+  'LayoutTree',
+  'LocaleContext',
+  'MEDIA_BYTE_BASE',
+  'MediaCapture',
+  'RenderedForm',
+  'ScheduleField',
+  'SchedulePicker',
+  'SignatureCapture',
+  'THEME_ATTRIBUTES',
+  'THEME_DENSITIES',
+  'THEME_SCHEMES',
+  'TimeSegments',
+  'WizardCheckpoints',
+  'applyBrandAccent',
+  'applyTheme',
+  'browserCapturePlatform',
+  'browserDefer',
+  'cameraCount',
+  'captureKinds',
+  'captureMessages',
+  'civilDate',
+  'civilKey',
+  'classifyCaptureError',
+  'clockMinutes',
+  'constraintsFor',
+  'durationLabel',
+  'elapsedText',
+  'fileAccept',
+  'forgetCaptureOutcome',
+  'formCopy',
+  'formatCivilDate',
+  'formatDecimal',
+  'formatMoney',
+  'friendlyMediaType',
+  'hasLiveSource',
+  'humanSize',
+  'isCanonicalMoneyText',
+  'isCivilDateString',
+  'isCurrencyCode',
+  'isDecimalString',
+  'isImageMedia',
+  'isTimeslotValue',
+  'kindNoun',
+  'mediaBytes',
+  'mediaDisplayLine',
+  'mediaId',
+  'mediaLine',
+  'mediaMime',
+  'mediaName',
+  'rangeLabel',
+  'rememberCaptureOutcome',
+  'rememberedCaptureOutcome',
+  'requestDevice',
+  'resolveLocale',
+  'scheduleText',
+  'slotOf',
+  'stopStream',
+  'timeLabel',
+  'toArabicIndicDigits',
+  'truncateMiddle',
+  'useFormCopy',
+  'useHostActions',
+  'useHostCopy',
+  'useIssueList',
+  'useLocale',
+];
+
+/**
+ * The React Native renderer's host doors, reviewed as closed sets.
+ *
+ * The root door imports `react-native`, whose Flow entry cannot be evaluated directly in Node;
+ * its emitted `dist/index.js` export specifiers are parsed through `@babel/parser`, while the
+ * platform-free `./copy` and `./projection` doors are imported directly in Node.
+ */
+const NATIVE_ROOT_EXPORTS: readonly string[] = [
+  'Control',
+  'ControlComponentsContext',
+  'ErrorSummary',
+  'HOST_COPY_LOCALES',
+  'HostActionsContext',
+  'HostCopyContext',
+  'LayoutComponentsContext',
+  'LayoutTree',
+  'NativeConfigurator',
+  'NativeThemeContext',
+  'NativeThemeProvider',
+  'RenderedForm',
+  'columnStyle',
+  'controlA11yProps',
+  'createNativeTheme',
+  'declaresAlternatives',
+  'hostCopy',
+  'theme',
+  'toNativeProps',
+  'useConfirmationStage',
+  'useControlComponents',
+  'useHostActions',
+  'useHostCopy',
+  'useLayoutComponents',
+  'useNativeTheme',
+];
+
+const NATIVE_COPY_EXPORTS: readonly string[] = [
+  'HOST_COPY_LOCALES',
+  'HostCopyContext',
+  'hostCopy',
+  'useHostCopy',
+];
+
+const NATIVE_PROJECTION_EXPORTS: readonly string[] = [
+  'columnStyle',
+  'controlA11yProps',
+  'toNativeProps',
+];
+
+/** Every named runtime export declared in one emitted ES module, sorted. */
+function exportedNamesFromModule(relativePath: string): readonly string[] {
+  const absolute = path.resolve(import.meta.dirname, '..', relativePath);
+  const ast = parse(readFileSync(absolute, 'utf8'), { sourceType: 'module' });
+  const names: string[] = [];
+  for (const statement of ast.program.body) {
+    if (statement.type !== 'ExportNamedDeclaration') continue;
+    for (const specifier of statement.specifiers) {
+      if (specifier.type === 'ExportSpecifier') {
+        const exported = specifier.exported;
+        names.push(exported.type === 'Identifier' ? exported.name : exported.value);
+      }
+    }
+  }
+  return names.sort();
+}
+
+/** The compiler root door, reviewed as a closed set. */
+const COMPILER_ROOT_EXPORTS = [
+  'CHOOSER_CONTROLS',
+  'CONTROLS_BY_PRIMITIVE',
+  'DATASET_DIAGNOSTIC_CODES',
+  'LAYOUT_KINDS',
+  'LAYOUT_MEMBERS',
+  'LAYOUT_TONES',
+  'LOCALE_TAG_PATTERN',
+  'OPTION_BOUND_CONTROLS',
+  'SCHEMA_DIAGNOSTIC_CODES',
+  'canonicalLocale',
+  'captureScenario',
+  'checkSchema',
+  'classifyArtifactDiff',
+  'closedShapeErrors',
+  'compile',
+  'compileDataset',
+  'compileDatasetInstallation',
+  'compileDocument',
+  'compileExpr',
+  'compileInspected',
+  'compileOverlay',
+  'compileYaml',
+  'controlsFor',
+  'datasetDiagnosticRepair',
+  'declaredRuleOrigins',
+  'diffDatasets',
+  'documentFormatOf',
+  'exportScenarioCsv',
+  'inspectSchemaDocument',
+  'inspectYamlDocument',
+  'isLocaleTag',
+  'layoutShapeContext',
+  'layoutShapeErrors',
+  'mergeRevisionMigrations',
+  'missingTranslations',
+  'narrowCsvDatasetDeclaration',
+  'parseDocumentPath',
+  'parseExpr',
+  'parseScenarioCsv',
+  'parseScenarioSuite',
+  'printExpr',
+  'publishReport',
+  'readLayout',
+  'requiresControl',
+  'revisionRequirements',
+  'runEmbeddedVectors',
+  'runScenarioSuite',
+  'schemaDiagnosticRepair',
+  'verifyPublishReadiness',
+] as const;
+
+/** The compiler's non-host door, reviewed as a closed set. */
+const COMPILER_TESTING_EXPORTS = [
+  'MESSAGE_SLOTS',
+  'builtinArity',
+  'declarationDiagnostics',
+  'metaschemaValidations',
+  'writerComparisons',
+] as const;
+
+/** The runtime's non-host door, reviewed as a closed set. */
+const RUNTIME_TESTING_EXPORTS = [
+  'BudgetExceededError',
+  'artifactBehaviourDerivations',
+  'artifactStaticDerivations',
+  'availabilityConditionsEvaluated',
+  'availabilityMapCopies',
+  'blockerIdentityBuilds',
+  'createEvaluationState',
+  'deliveryIndexWalks',
+  'evaluateAllNaive',
+  'evaluateSuggestions',
+  'evaluationInputOf',
+  'evaluatorFor',
+  'overlayRowRuleComparisons',
+  'parsedAccessOf',
+  'projectionWithheldComparisons',
+  'readArtifactVersion',
+  'restrictedCanonicalizations',
+  'rowTemplateMemberWalks',
+  'sealsPerformed',
+  'wireValidations',
+] as const;
+
+/** Every name `exported` states that `allowed` does not, sorted so a report reads as a list. */
+function unexpectedNames(
+  exported: readonly string[],
+  allowed: readonly string[],
+): readonly string[] {
+  const permitted = new Set(allowed);
+  return exported.filter((name) => !permitted.has(name)).sort();
+}
+
+describe('the authoring surfaces door', () => {
+  it('publishes the authoring surfaces and exactly the pieces they compose', () => {
+    expect(Object.keys(formBuilderRoot).sort()).toEqual([...FORM_BUILDER_EXPORTS]);
+  });
+
+  it('planted extra export: a helper added to the door is reported by name', () => {
+    expect(unexpectedNames([...FORM_BUILDER_EXPORTS, 'slug'], FORM_BUILDER_EXPORTS)).toEqual([
+      'slug',
+    ]);
+  });
+});
+
+describe('the react host door', () => {
+  it('publishes exactly the reviewed host exports', () => {
+    expect(Object.keys(reactRoot).sort()).toEqual([...REACT_ROOT_EXPORTS]);
+  });
+
+  it('planted extra export: a helper added to the door is reported by name', () => {
+    expect(unexpectedNames([...REACT_ROOT_EXPORTS, 'slug'], REACT_ROOT_EXPORTS)).toEqual(['slug']);
+  });
+});
+
+describe('the web host door', () => {
+  it('publishes exactly the reviewed host exports and excludes test-only helpers', () => {
+    const exported = Object.keys(webRoot).sort();
+    expect(exported).toEqual([...WEB_ROOT_EXPORTS]);
+    expect(exported).not.toContain('resetCaptureMemory');
+  });
+
+  it('planted extra export: a helper added to the door is reported by name', () => {
+    expect(unexpectedNames([...WEB_ROOT_EXPORTS, 'resetCaptureMemory'], WEB_ROOT_EXPORTS)).toEqual([
+      'resetCaptureMemory',
+    ]);
+  });
+});
+
+describe('the native host doors', () => {
+  it('publishes exactly the reviewed exports on root, ./copy, and ./projection', () => {
+    const rootExported = exportedNamesFromModule('packages/native/dist/index.js');
+    expect(rootExported).toEqual([...NATIVE_ROOT_EXPORTS]);
+    expect(Object.keys(nativeCopyDoor).sort()).toEqual([...NATIVE_COPY_EXPORTS]);
+    expect(Object.keys(nativeProjectionDoor).sort()).toEqual([...NATIVE_PROJECTION_EXPORTS]);
+    for (const name of INSTRUMENTATION) {
+      expect(rootExported).not.toContain(name);
+    }
+  });
+
+  it('planted extra export: a helper added to the native door is reported by name', () => {
+    expect(
+      unexpectedNames([...NATIVE_ROOT_EXPORTS, 'internalHelper'], NATIVE_ROOT_EXPORTS),
+    ).toEqual(['internalHelper']);
+  });
+});
+
+describe('the non-host test doors', () => {
+  it('publishes exactly the reviewed compiler root exports', () => {
+    expect(Object.keys(compilerRoot).sort()).toEqual([...COMPILER_ROOT_EXPORTS]);
+  });
+
+  it('publishes exactly the reviewed names on each testing door', () => {
+    expect(Object.keys(compilerTesting).sort()).toEqual([...COMPILER_TESTING_EXPORTS]);
+    expect(Object.keys(runtimeTesting).sort()).toEqual([...RUNTIME_TESTING_EXPORTS]);
+  });
+
+  it('keeps every test oracle, counter and compiler walk off the host doors', () => {
+    for (const door of [runtimeRoot, runtimeEvaluate, compilerRoot]) {
+      for (const name of INSTRUMENTATION) expect(Object.keys(door)).not.toContain(name);
+    }
+  });
+
+  it('planted instrumentation: a counter added to a host door is reported by name', () => {
+    expect(
+      unexpectedNames([...COMPILER_ROOT_EXPORTS, 'metaschemaValidations'], COMPILER_ROOT_EXPORTS),
+    ).toEqual(['metaschemaValidations']);
+    expect(
+      unexpectedNames([...Object.keys(runtimeRoot), 'sealsPerformed'], Object.keys(runtimeRoot)),
+    ).toEqual(['sealsPerformed']);
+  });
+});

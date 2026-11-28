@@ -1,0 +1,7 @@
+{
+  "tableId": "t_approved_services",
+  "tableVersion": 1,
+  "binding": "behavior",
+  "kind": "set",
+  "values": ["boiler_service", "heat_pump_service", "solar_check"]
+}

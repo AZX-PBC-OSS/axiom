@@ -1,0 +1,43 @@
+{
+  "vectorId": "expr.is_email.unknown-operand",
+  "description": "is_email propagates an absent operand as UNKNOWN",
+  "schema": "artifact.json",
+  "input": {
+    "values": {}
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_is_email_unknown_operand",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "a70e730840503dab7f61e8652c1eede52761c21003f015a014b6627d48e9ffad",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "a28a8021fb3b0afc0783aa7d546f0fb48a0088f0c02ca3bbda4beeaad9a2beaf",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "28e37ec3c3cbbd60e23d03277c9078a39d22ccd08e5b1ddc62f950e573024e33"
+  }
+}

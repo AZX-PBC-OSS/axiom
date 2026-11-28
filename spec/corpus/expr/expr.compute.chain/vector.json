@@ -1,0 +1,83 @@
+{
+  "vectorId": "expr.compute.chain",
+  "description": "a computed value reads the value another compute produced",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": 3
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_compute_chain",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "642e16942b286ebd679169740f06fa57957a625b272b341fb7ed5da472adea4f",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_end",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_mid",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check_value",
+        "ruleHash": "def53a875de680487d7c843489f090e924e6fc60319682149856694e88b44f13",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_end"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_end",
+        "ruleHash": "9f17a498a6b20d98a6e5c826497a7c292cc07f082ed2fce2fd3a432d28386fca",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_mid"
+          }
+        ],
+        "value": 7
+      },
+      {
+        "ruleId": "r_mid",
+        "ruleHash": "3d020deb2b95e2b4ee41a9d694893cc87bc58fa942dfd17595dc19e7727c2135",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          }
+        ],
+        "value": 6
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "9643e4d7d3b066cec87f258f1aeba04aa9e4c4d4053759ab60c5c811022b3375"
+  }
+}

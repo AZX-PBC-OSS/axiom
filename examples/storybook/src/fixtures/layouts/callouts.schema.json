@@ -1,0 +1,62 @@
+{
+  "schemaId": "story_callouts",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "messages": {
+    "layout.section": { "en": "Callout tones" },
+    "layout.info.title": { "en": "Information" },
+    "layout.info.text": {
+      "en": "Use the info tone for neutral guidance that helps complete a step."
+    },
+    "layout.warning.title": { "en": "Check availability" },
+    "layout.warning.text": {
+      "en": "Time slots are confirmed by the server when the request is submitted."
+    },
+    "layout.danger.title": { "en": "Action required" },
+    "layout.danger.text": {
+      "en": "Work cannot begin until an accredited inspector signs off the hazard check."
+    },
+    "layout.success.title": { "en": "Ready to proceed" },
+    "layout.success.text": { "en": "All prerequisite checks have passed for this site." },
+    "layout.notes": { "en": "Acknowledgement notes" }
+  },
+  "fields": [
+    { "fieldId": "f_notes", "primitive": "string", "control": "text", "labelKey": "layout.notes" }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.section",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "callout",
+          "tone": "info",
+          "titleKey": "layout.info.title",
+          "textKey": "layout.info.text"
+        },
+        {
+          "kind": "callout",
+          "tone": "warning",
+          "titleKey": "layout.warning.title",
+          "textKey": "layout.warning.text"
+        },
+        {
+          "kind": "callout",
+          "tone": "danger",
+          "titleKey": "layout.danger.title",
+          "textKey": "layout.danger.text"
+        },
+        {
+          "kind": "callout",
+          "tone": "success",
+          "titleKey": "layout.success.title",
+          "textKey": "layout.success.text"
+        },
+        { "kind": "field", "fieldId": "f_notes", "colSpan": 1 }
+      ]
+    }
+  ]
+}

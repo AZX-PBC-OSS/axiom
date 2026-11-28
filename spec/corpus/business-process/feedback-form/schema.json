@@ -1,0 +1,331 @@
+{
+  "schemaId": "s_feedback_form",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_feedback",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_rating",
+      "primitive": "integer",
+      "control": "rating",
+      "labelKey": "field.rating",
+      "options": [
+        {
+          "code": 1,
+          "labelKey": "option.rating.one"
+        },
+        {
+          "code": 2,
+          "labelKey": "option.rating.two"
+        },
+        {
+          "code": 3,
+          "labelKey": "option.rating.three"
+        },
+        {
+          "code": 4,
+          "labelKey": "option.rating.four"
+        },
+        {
+          "code": 5,
+          "labelKey": "option.rating.five"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_topics",
+      "primitive": "array",
+      "control": "multiselect",
+      "items": {
+        "primitive": "string"
+      },
+      "labelKey": "field.topics",
+      "options": [
+        {
+          "code": "cleanliness",
+          "labelKey": "option.topic.cleanliness"
+        },
+        {
+          "code": "punctuality",
+          "labelKey": "option.topic.punctuality"
+        },
+        {
+          "code": "communication",
+          "labelKey": "option.topic.communication"
+        },
+        {
+          "code": "value",
+          "labelKey": "option.topic.value"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_comment",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.comment"
+    },
+    {
+      "fieldId": "f_may_contact",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.may_contact"
+    },
+    {
+      "fieldId": "f_contact_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "field.contact_email",
+      "onHide": "exclude"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_rating_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_rating",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_rating_range",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_rating",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.rating_range",
+      "expr": "between(f_rating, 1, 5)"
+    },
+    {
+      "ruleId": "r_topics_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_topics",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_comment_length",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_comment",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.comment_length",
+      "expr": "len(f_comment ?? \"\") <= 500"
+    },
+    {
+      "ruleId": "r_low_rating_comment",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.low_rating_comment",
+      "expr": "f_rating >= 3 or (f_rating <= 2 and len(f_comment ?? \"\") > 0)"
+    },
+    {
+      "ruleId": "r_contact_visible",
+      "kind": "visible",
+      "scope": "record",
+      "fieldIds": [
+        "f_contact_email"
+      ],
+      "evaluateOn": "client",
+      "expr": "f_may_contact == true"
+    },
+    {
+      "ruleId": "r_contact_email_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_contact_email",
+      "evaluateOn": "client",
+      "expr": "f_may_contact == true"
+    },
+    {
+      "ruleId": "r_contact_email_shape",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_contact_email",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.contact_email_shape",
+      "expr": "not f_may_contact or is_email(f_contact_email ?? \"\")"
+    },
+    {
+      "ruleId": "r_gate_feedback",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.feedback",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_feedback\")"
+          },
+          {
+            "itemId": "g_rating",
+            "messageKey": "gate.item.rating",
+            "expr": "rule_ok(\"r_rating_range\")"
+          },
+          {
+            "itemId": "g_comment",
+            "messageKey": "gate.item.comment",
+            "expr": "rule_ok(\"r_comment_length\")"
+          },
+          {
+            "itemId": "g_low_rating",
+            "messageKey": "gate.item.low_rating",
+            "expr": "rule_ok(\"r_low_rating_comment\")"
+          },
+          {
+            "itemId": "g_contact_email",
+            "messageKey": "gate.item.contact_email",
+            "expr": "rule_ok(\"r_contact_email_shape\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_feedback",
+          "titleKey": "layout.feedback",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_rating",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_topics",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_comment",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_may_contact",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_contact_email",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "How did we do?"
+    },
+    "layout.heading": {
+      "en": "Tell us about the visit"
+    },
+    "layout.heading.text": {
+      "en": "Two minutes now helps the next visit go better."
+    },
+    "layout.feedback": {
+      "en": "Your feedback"
+    },
+    "field.rating": {
+      "en": "Overall rating"
+    },
+    "field.topics": {
+      "en": "What should we look at?"
+    },
+    "field.comment": {
+      "en": "Your comment"
+    },
+    "field.may_contact": {
+      "en": "May we contact you about this?"
+    },
+    "field.contact_email": {
+      "en": "Contact email"
+    },
+    "option.rating.one": {
+      "en": "1 star"
+    },
+    "option.rating.two": {
+      "en": "2 stars"
+    },
+    "option.rating.three": {
+      "en": "3 stars"
+    },
+    "option.rating.four": {
+      "en": "4 stars"
+    },
+    "option.rating.five": {
+      "en": "5 stars"
+    },
+    "option.topic.cleanliness": {
+      "en": "Cleanliness"
+    },
+    "option.topic.punctuality": {
+      "en": "Punctuality"
+    },
+    "option.topic.communication": {
+      "en": "Communication"
+    },
+    "option.topic.value": {
+      "en": "Value for money"
+    },
+    "validate.rating_range": {
+      "en": "Choose a rating from one to five."
+    },
+    "validate.comment_length": {
+      "en": "Keep the comment to 500 characters or fewer."
+    },
+    "validate.low_rating_comment": {
+      "en": "A one- or two-star rating needs a comment."
+    },
+    "validate.contact_email_shape": {
+      "en": "Enter a valid contact email address."
+    },
+    "gate.feedback": {
+      "en": "The feedback is not ready to send."
+    },
+    "gate.item.required": {
+      "en": "A required answer is empty."
+    },
+    "gate.item.rating": {
+      "en": "The rating is outside the scale."
+    },
+    "gate.item.comment": {
+      "en": "The comment is too long."
+    },
+    "gate.item.low_rating": {
+      "en": "A low rating needs a comment."
+    },
+    "gate.item.contact_email": {
+      "en": "The contact email is not valid."
+    }
+  }
+}

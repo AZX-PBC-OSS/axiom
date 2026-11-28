@@ -1,0 +1,37 @@
+{
+  "schemaId": "expr_sum_money_mixed_currency",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_currency",
+      "primitive": "string",
+      "control": "text"
+    },
+    {
+      "fieldId": "f_other",
+      "primitive": "string",
+      "control": "text"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "money_minor(sum([money_from_minor(decimal \"1000\", f_currency, 2, \"half_up\"), money_from_minor(decimal \"500\", f_other, 2, \"half_up\")])) == decimal \"1500\""
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [{ "path": "../runtime" }, { "path": "../compiler" }],
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    // Incremental state lives outside `dist/`, so the packed tarball (`files: ["dist"]`)
+    // cannot ship it.
+    "tsBuildInfoFile": ".tsbuildinfo",
+    // The store runs in a browser preview and on a server, so this program declares no host
+    // types at all: a Node global or built-in reaching it is a type error, not a lint finding.
+    "types": [],
+    // The same floor as the packages it composes, so a browser- or Hermes-only API that the
+    // runtime cannot use does not arrive through the builder either.
+    "lib": ["es2023"]
+  },
+  "include": ["src/**/*.ts"],
+  // Tests and their fixtures are typechecked by the tools project, never emitted into `dist`.
+  "exclude": ["src/__tests__/**"]
+}

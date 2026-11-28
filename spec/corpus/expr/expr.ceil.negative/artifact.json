@@ -1,0 +1,88 @@
+{
+  "schemaId": "expr_ceil_negative",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_amount",
+      "primitive": "decimal",
+      "control": "decimal"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "and",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "call",
+                "op": "ceil",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_amount"
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "call",
+                "op": "ceil",
+                "args": [
+                  {
+                    "kind": "literal",
+                    "domain": "decimal",
+                    "value": "-2.9"
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": -2
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.check"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

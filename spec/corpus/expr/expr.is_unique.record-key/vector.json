@@ -1,0 +1,57 @@
+{
+  "vectorId": "expr.is_unique.record-key",
+  "description": "is_unique over records compares one declared member of each row.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_rows": [
+        {
+          "f_row": "r1",
+          "f_code": "A"
+        },
+        {
+          "f_row": "r2",
+          "f_code": "A"
+        }
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_is_unique_record_key",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "2373c71d1fc020f285654cc56a1712783db5f4df773e606b0e54b1dfe5fcbf83",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_rows",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "95a319215ab3052c76809f9d5eca3f25bd4d94c2d7f7c17d2b50845cb5fd7ea6",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_code"
+          },
+          {
+            "fieldId": "f_rows"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "7fa0b0c64e035d8f5ef5a90098289b245c2f6084cbaa60fe1ba8069fe8600129"
+  }
+}

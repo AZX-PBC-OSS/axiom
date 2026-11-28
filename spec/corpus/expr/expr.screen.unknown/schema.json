@@ -1,0 +1,33 @@
+{
+  "schemaId": "expr_screen_unknown",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_amount",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "primaryScreenId": "r_screen",
+  "rules": [
+    {
+      "ruleId": "r_screen",
+      "kind": "screen",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.screen",
+      "expr": "f_amount > 0"
+    }
+  ],
+  "messages": {
+    "m.screen": {
+      "en": "Message for m.screen."
+    }
+  }
+}

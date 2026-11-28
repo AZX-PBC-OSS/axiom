@@ -1,0 +1,83 @@
+{
+  "vectorId": "example.duration-wait",
+  "description": "A duration with a declared unit and a closed set of positive amounts; `duration_minutes` and `duration_seconds` are the only conversions. Bound to spec/corpus/business-process/duration-wait.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_wait": {
+        "amount": 90,
+        "unit": "minutes"
+      }
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_duration_wait",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "eb85a4d67cbbdf454690a860fbce3f43832d12d3dbbcf71164b6f4ce808cdf43",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_minutes",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_seconds",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_wait",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_wait_required",
+        "ruleHash": "527e3564d94eb9e9a78a88834d3e40458458790794f9154b0458b8fc034d30a2",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.wait_required"
+      },
+      {
+        "ruleId": "r_minutes",
+        "ruleHash": "8c72bb30d1ca5aea9ffc7271c8fe6f445ca41e849711d058463c0a797ed6c041",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_wait"
+          }
+        ],
+        "value": 90
+      },
+      {
+        "ruleId": "r_seconds",
+        "ruleHash": "661f0f2caa8f437ce95f831d8a3950f31971b4c6c5dd29936077e52a3ff32faa",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_wait"
+          }
+        ],
+        "value": 5400
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "13bac7d427466a0a7a783cda7c8cebb3c639fc0048b1b81ac18c9946e831558a"
+  }
+}

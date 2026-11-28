@@ -1,0 +1,821 @@
+{
+  "schemaId": "example_tax_and_totals",
+  "schemaVersion": 2,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_invoice_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.reference"
+    },
+    {
+      "fieldId": "f_postal_code",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.postal_code",
+      "descriptionKey": "field.postal_code.help"
+    },
+    {
+      "fieldId": "f_line_items",
+      "primitive": "array",
+      "labelKey": "field.line_items",
+      "fields": [
+        {
+          "fieldId": "f_item_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.item_code"
+        },
+        {
+          "fieldId": "f_description",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.description"
+        },
+        {
+          "fieldId": "f_quantity",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.quantity",
+          "minimum": 1
+        },
+        {
+          "fieldId": "f_unit_price",
+          "primitive": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "control": "money",
+          "labelKey": "field.unit_price"
+        },
+        {
+          "fieldId": "f_line_total",
+          "primitive": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "control": "money",
+          "labelKey": "field.line_total"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_item_code"
+      }
+    },
+    {
+      "fieldId": "f_subtotal",
+      "primitive": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "control": "money",
+      "labelKey": "field.subtotal"
+    },
+    {
+      "fieldId": "f_tax_rate",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.tax_rate"
+    },
+    {
+      "fieldId": "f_tax_source",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.tax_source"
+    },
+    {
+      "fieldId": "f_tax",
+      "primitive": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "control": "money",
+      "labelKey": "field.tax"
+    },
+    {
+      "fieldId": "f_total",
+      "primitive": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "control": "money",
+      "labelKey": "field.total"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.details",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_invoice_ref",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_postal_code",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_line_items",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_subtotal",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_tax_rate",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_tax_source",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_tax",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_total",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_line_total",
+      "kind": "compute",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "money_from_minor",
+        "args": [
+          {
+            "kind": "call",
+            "op": "*",
+            "args": [
+              {
+                "kind": "call",
+                "op": "to_decimal",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "$it.f_quantity"
+                  }
+                ]
+              },
+              {
+                "kind": "call",
+                "op": "money_minor",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "$it.f_unit_price"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "AUD"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 2
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "half_up"
+          }
+        ]
+      },
+      "fieldId": "f_line_items",
+      "targetFieldId": "f_line_total"
+    },
+    {
+      "ruleId": "r_subtotal",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "sum",
+        "args": [
+          {
+            "kind": "comprehension",
+            "binder": {
+              "name": "l"
+            },
+            "source": {
+              "kind": "path",
+              "path": "f_line_items"
+            },
+            "valueExpr": {
+              "kind": "path",
+              "path": "l.f_line_total"
+            }
+          }
+        ]
+      },
+      "fieldId": "f_subtotal"
+    },
+    {
+      "ruleId": "r_tax_rate",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "member",
+        "args": [
+          {
+            "kind": "call",
+            "op": "lookup",
+            "args": [
+              {
+                "kind": "path",
+                "path": "t_tax_rates"
+              },
+              {
+                "kind": "list",
+                "items": [
+                  {
+                    "kind": "path",
+                    "path": "f_postal_code"
+                  }
+                ]
+              },
+              {
+                "kind": "path",
+                "path": "context.record_date"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "rate"
+          }
+        ]
+      },
+      "fieldId": "f_tax_rate"
+    },
+    {
+      "ruleId": "r_tax_source",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "if",
+        "args": [
+          {
+            "kind": "compare",
+            "op": ">",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_tax_rate"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "0"
+              }
+            ]
+          },
+          {
+            "kind": "call",
+            "op": "+",
+            "args": [
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "t_tax_rates as of "
+              },
+              {
+                "kind": "call",
+                "op": "to_string",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "context.record_date"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "null",
+            "value": null
+          }
+        ]
+      },
+      "fieldId": "f_tax_source"
+    },
+    {
+      "ruleId": "r_tax",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "money_from_minor",
+        "args": [
+          {
+            "kind": "call",
+            "op": "*",
+            "args": [
+              {
+                "kind": "call",
+                "op": "money_minor",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_subtotal"
+                  }
+                ]
+              },
+              {
+                "kind": "path",
+                "path": "f_tax_rate"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "AUD"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 2
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "half_up"
+          }
+        ]
+      },
+      "fieldId": "f_tax"
+    },
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "+",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_subtotal"
+          },
+          {
+            "kind": "path",
+            "path": "f_tax"
+          }
+        ]
+      },
+      "fieldId": "f_total"
+    },
+    {
+      "ruleId": "r_tax_known",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_tax_rate"
+          },
+          {
+            "kind": "literal",
+            "domain": "decimal",
+            "value": "0"
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_tax_rate",
+      "messageKey": "validate.tax_known",
+      "params": {
+        "postalCode": {
+          "kind": "path",
+          "path": "f_postal_code"
+        }
+      }
+    },
+    {
+      "ruleId": "r_f_invoice_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_invoice_ref",
+      "messageKey": "validate.invoice_ref_required"
+    },
+    {
+      "ruleId": "r_f_postal_code_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_postal_code",
+      "messageKey": "validate.postal_code_required"
+    },
+    {
+      "ruleId": "r_f_description_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_line_items",
+      "targetFieldId": "f_description",
+      "messageKey": "validate.description_required"
+    },
+    {
+      "ruleId": "r_f_quantity_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_line_items",
+      "targetFieldId": "f_quantity",
+      "messageKey": "validate.quantity_required"
+    },
+    {
+      "ruleId": "r_f_quantity_minimum",
+      "kind": "validate",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_quantity"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_quantity"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_line_items",
+      "targetFieldId": "f_quantity",
+      "messageKey": "validate.quantity_minimum"
+    },
+    {
+      "ruleId": "r_f_unit_price_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_line_items",
+      "targetFieldId": "f_unit_price",
+      "messageKey": "validate.unit_price_required"
+    }
+  ],
+  "messages": {
+    "field.reference": {
+      "en": {
+        "source": "Reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.postal_code": {
+      "en": {
+        "source": "Postal code (ZIP)",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Postal code (ZIP)"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.postal_code.help": {
+      "en": {
+        "source": "The tax rate is resolved from this code and the record date.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The tax rate is resolved from this code and the record date."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.line_items": {
+      "en": {
+        "source": "Line items",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Line items"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.item_code": {
+      "en": {
+        "source": "Item code",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Item code"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.description": {
+      "en": {
+        "source": "Description",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Description"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.quantity": {
+      "en": {
+        "source": "Quantity",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Quantity"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.unit_price": {
+      "en": {
+        "source": "Unit price",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Unit price"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.line_total": {
+      "en": {
+        "source": "Line total",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Line total"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.subtotal": {
+      "en": {
+        "source": "Subtotal",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Subtotal"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.tax_rate": {
+      "en": {
+        "source": "Tax rate",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tax rate"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.tax_source": {
+      "en": {
+        "source": "Tax rate source",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tax rate source"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.tax": {
+      "en": {
+        "source": "Tax",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tax"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.total": {
+      "en": {
+        "source": "Total",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Total"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.details": {
+      "en": {
+        "source": "Details",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Details"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.invoice_ref_required": {
+      "en": {
+        "source": "A reference is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A reference is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.postal_code_required": {
+      "en": {
+        "source": "A postal code is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A postal code is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.description_required": {
+      "en": {
+        "source": "A description is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A description is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.quantity_required": {
+      "en": {
+        "source": "A quantity is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A quantity is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.unit_price_required": {
+      "en": {
+        "source": "A unit price is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A unit price is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.quantity_minimum": {
+      "en": {
+        "source": "The quantity must be at least one.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The quantity must be at least one."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.tax_known": {
+      "en": {
+        "source": "We do not have a tax rate for postal code {postalCode}. Check the postal code, or contact support with the reference.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "We do not have a tax rate for postal code "
+          },
+          {
+            "kind": "argument",
+            "name": "postalCode"
+          },
+          {
+            "kind": "content",
+            "value": ". Check the postal code, or contact support with the reference."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  },
+  "datasets": [
+    {
+      "tableId": "t_tax_rates",
+      "tableVersion": 2,
+      "sha256": "bc241e9d10c2664896710fa2448dd77da2a690b4a54e3f30601d144678654471"
+    }
+  ]
+}

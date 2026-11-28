@@ -1,0 +1,12 @@
+{
+  "name": "project",
+  "artifactSha256": "0cc1ac1138e992b1a547d943fa33291d25890b9b14bdbf40e2025943df74de3e",
+  "artifactCanonicalSha256": "c0b814b0ce983e6dfcebf2917a7448ad3b74a5273b28c61e9ec4b13e81b5f7a8",
+  "datasets": [],
+  "successor": {
+    "source": "version-2/schema.json",
+    "artifact": "version-2/artifact.json",
+    "artifactSha256": "5c5ca6707e9bbdcf0bf61730a7cd6bf7f54eb6fe7e6e41460a4666e5896dcd8f",
+    "artifactCanonicalSha256": "06e566f6f093a47f09e9edf1ff8785e24a0dc7dbe489cdf4fabecd35003bcd26"
+  }
+}

@@ -1,0 +1,192 @@
+{
+  "schemaId": "s_duration_wait",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_wait",
+      "primitive": "duration",
+      "unit": "minutes",
+      "control": "select",
+      "labelKey": "field.wait",
+      "options": [
+        {
+          "code": 15,
+          "labelKey": "option.wait.short"
+        },
+        {
+          "code": 30,
+          "labelKey": "option.wait.medium"
+        },
+        {
+          "code": 90,
+          "labelKey": "option.wait.long"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_minutes",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.minutes"
+    },
+    {
+      "fieldId": "f_seconds",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.seconds"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "rules": [
+    {
+      "ruleId": "r_minutes",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "duration_minutes",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_wait"
+          }
+        ]
+      },
+      "fieldId": "f_minutes"
+    },
+    {
+      "ruleId": "r_seconds",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "duration_seconds",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_wait"
+          }
+        ]
+      },
+      "fieldId": "f_seconds"
+    },
+    {
+      "ruleId": "r_f_wait_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_wait",
+      "messageKey": "validate.wait_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Waiting time",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Waiting time"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.wait": {
+      "en": {
+        "source": "Wait",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Wait"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.minutes": {
+      "en": {
+        "source": "Whole minutes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Whole minutes"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.seconds": {
+      "en": {
+        "source": "Whole seconds",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Whole seconds"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.wait.short": {
+      "en": {
+        "source": "15 minutes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "15 minutes"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.wait.medium": {
+      "en": {
+        "source": "30 minutes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "30 minutes"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.wait.long": {
+      "en": {
+        "source": "90 minutes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "90 minutes"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.wait_required": {
+      "en": {
+        "source": "A waiting time is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A waiting time is required."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "schemaId": "expr_gate_inactive",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_count",
+      "primitive": "integer",
+      "control": "integer"
+    },
+    {
+      "fieldId": "f_waived",
+      "primitive": "boolean",
+      "control": "switch"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate",
+  "rules": [
+    {
+      "ruleId": "r_gate",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_count"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 0
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.gate",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "i_ten",
+            "messageKey": "m.item",
+            "expr": {
+              "kind": "compare",
+              "op": ">",
+              "args": [
+                {
+                  "kind": "path",
+                  "path": "f_count"
+                },
+                {
+                  "kind": "literal",
+                  "domain": "integer",
+                  "value": 10
+                }
+              ]
+            }
+          }
+        ],
+        "activeWhen": {
+          "kind": "not",
+          "args": [
+            {
+              "kind": "path",
+              "path": "f_waived"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "messages": {
+    "m.gate": {
+      "en": {
+        "source": "Message for m.gate.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.gate."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "m.item": {
+      "en": {
+        "source": "Message for m.item.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.item."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

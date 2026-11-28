@@ -1,0 +1,88 @@
+{
+  "schemaId": "s_catalog_probe",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "producerVersion": "0.0.1",
+  "fields": [
+    {
+      "fieldId": "f_measure",
+      "primitive": "string",
+      "control": "combobox",
+      "labelKey": "field.measure",
+      "descriptionKey": "field.measure.help",
+      "optionSource": {
+        "kind": "host",
+        "sourceId": "catalog"
+      }
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "catalog.title",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "catalog.section",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_measure",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "catalog.title": {
+      "en": {
+        "source": "Catalog probe",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Catalog probe"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "catalog.section": {
+      "en": {
+        "source": "The measure catalog",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The measure catalog"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.measure": {
+      "en": {
+        "source": "Measure",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Measure"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.measure.help": {
+      "en": {
+        "source": "Type to search the host's 500 measures, then choose the one this assessment installs.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Type to search the host's 500 measures, then choose the one this assessment installs."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "vectorId": "expr.add_days.beyond-year-range",
+  "description": "a date outside the four-digit range is an engine error",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_date": "9999-12-31"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_add_days_beyond_year_range",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "a8875b3677250a61e1ac288960be1d310fd00ed4e373a4a56c4fe37d07f10b94",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "c6234a9e10b3f4ee09e0771dfcf3beed4087f3f67cf4462209e70e315fdddcd2",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check"
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "ENGINE_ERROR",
+        "severity": "block",
+        "messageKey": "runtime.engine_error",
+        "ruleId": "r_check",
+        "params": {
+          "detail": "civil date year 10000 is outside 0..9999",
+          "operation": "validate"
+        }
+      }
+    ],
+    "lookups": [],
+    "reportHash": "a4cfff741faf5c6dc6ae2ef8607d699ec63a2742cb8082d4e8afc606bcb5ec09"
+  }
+}

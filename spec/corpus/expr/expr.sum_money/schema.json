@@ -1,0 +1,41 @@
+{
+  "schemaId": "expr_sum_money",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_a",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2
+    },
+    {
+      "fieldId": "f_b",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "money_minor(sum([f_a, f_b])) == decimal \"1500\""
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

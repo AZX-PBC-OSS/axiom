@@ -1,0 +1,51 @@
+{
+  "vectorId": "expr.add_minutes.overflow",
+  "description": "add_minutes past the four-digit year ceiling is one loud engine error",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_at": "9999-12-31T23:59:00.000Z"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_add_minutes_overflow",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "53d9b1501fa032dff7533b4fb68c9c895a5cc652236dac841e04ea65baa8d609",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_at",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "62d898e19f5eb023c8b3b7aba05ff14f8e36955221ae974a44f3f8efb32c5650",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check"
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "ENGINE_ERROR",
+        "severity": "block",
+        "messageKey": "runtime.engine_error",
+        "ruleId": "r_check",
+        "params": {
+          "detail": "instant result is outside the four-digit year range",
+          "operation": "validate"
+        }
+      }
+    ],
+    "lookups": [],
+    "reportHash": "ca4ba2317f7d328aefe84219431b9e29099a700eb8b314abea77259358cc8d0f"
+  }
+}

@@ -1,0 +1,131 @@
+{
+  "schemaId": "story_error_summary",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "target": "client",
+  "fields": [
+    {
+      "fieldId": "f_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "layout.name"
+    },
+    {
+      "fieldId": "f_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "layout.email"
+    }
+  ],
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.details",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_name",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_email",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_f_name_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_name",
+      "messageKey": "validate.name"
+    },
+    {
+      "ruleId": "r_f_email_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_email",
+      "messageKey": "validate.email"
+    }
+  ],
+  "messages": {
+    "layout.details": {
+      "en": {
+        "source": "Contact details",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Contact details"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.name": {
+      "en": {
+        "source": "Full name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Full name"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.email": {
+      "en": {
+        "source": "Email address",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Email address"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.name": {
+      "en": {
+        "source": "Enter your full name.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Enter your full name."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.email": {
+      "en": {
+        "source": "Enter an email address so we can reply.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Enter an email address so we can reply."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

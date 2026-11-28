@@ -1,0 +1,55 @@
+{
+  "vectorId": "expr.filter.kept",
+  "description": "filter keeps the elements the predicate passes",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_rows": [
+        {
+          "f_code": "A"
+        },
+        {
+          "f_code": "B"
+        }
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_filter_kept",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "da97b119db28aec67a5b58ddea871a88699cf93549abe6f92c56fb9b5a050ce2",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_rows",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "3c1faad307f2932b23c2220e2c11c0568d6854241f1dc1ce973d0171eab58a49",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_code"
+          },
+          {
+            "fieldId": "f_rows"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "6cefd5c3a34988920427cc4037e9ae31857079ed0e1317de9acf88e968a36b39"
+  }
+}

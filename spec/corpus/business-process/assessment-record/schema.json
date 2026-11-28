@@ -1,0 +1,804 @@
+{
+  "schemaId": "s_assessment_record",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_closeout",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "datasets": [
+    {
+      "tableId": "t_measure_cost",
+      "tableVersion": 1
+    }
+  ],
+  "fields": [
+    {
+      "fieldId": "f_case_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.case_ref",
+      "annotations": {
+        "sectionId": "s_identity"
+      },
+      "required": true,
+      "requiredMessageKey": "validate.case_ref_required"
+    },
+    {
+      "fieldId": "f_occupant_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.occupant_name",
+      "annotations": {
+        "pii": true
+      },
+      "required": true,
+      "requiredMessageKey": "validate.occupant_name_required"
+    },
+    {
+      "fieldId": "f_contact_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "field.contact_email",
+      "required": true,
+      "requiredMessageKey": "validate.contact_email_required"
+    },
+    {
+      "fieldId": "f_contact_phone",
+      "primitive": "string",
+      "control": "phone",
+      "labelKey": "field.contact_phone",
+      "required": true,
+      "requiredMessageKey": "validate.contact_phone_required"
+    },
+    {
+      "fieldId": "f_visit_date",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.visit_date",
+      "required": true,
+      "requiredMessageKey": "validate.visit_date_required"
+    },
+    {
+      "fieldId": "f_arrival_window",
+      "primitive": "timeslot",
+      "control": "timeslot",
+      "labelKey": "field.arrival_window",
+      "optionSource": {
+        "kind": "host",
+        "sourceId": "arrival_window",
+        "dependsOn": [
+          "f_visit_date"
+        ]
+      },
+      "required": true,
+      "requiredMessageKey": "validate.arrival_window_required"
+    },
+    {
+      "fieldId": "f_measures",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_measure_code"
+      },
+      "minItems": 1,
+      "labelKey": "field.measures",
+      "fields": [
+        {
+          "fieldId": "f_measure_code",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "field.measure_code",
+          "options": [
+            {
+              "code": "attic_insulation",
+              "labelKey": "option.measure.attic_insulation"
+            },
+            {
+              "code": "air_sealing",
+              "labelKey": "option.measure.air_sealing"
+            },
+            {
+              "code": "heating",
+              "labelKey": "option.measure.heating"
+            },
+            {
+              "code": "lighting",
+              "labelKey": "option.measure.lighting"
+            }
+          ]
+        },
+        {
+          "fieldId": "f_quantity",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.quantity",
+          "minimum": 1,
+          "minimumMessageKey": "validate.quantity_min"
+        },
+        {
+          "fieldId": "f_unit",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.unit"
+        },
+        {
+          "fieldId": "f_unit_cost",
+          "primitive": "money",
+          "control": "money",
+          "currency": "USD",
+          "scale": 2,
+          "labelKey": "field.unit_cost"
+        },
+        {
+          "fieldId": "f_line_total",
+          "primitive": "money",
+          "control": "money",
+          "currency": "USD",
+          "scale": 2,
+          "labelKey": "field.line_total"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_measure_total",
+      "primitive": "money",
+      "control": "money",
+      "currency": "USD",
+      "scale": 2,
+      "labelKey": "field.measure_total"
+    },
+    {
+      "fieldId": "f_has_readings",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.has_readings"
+    },
+    {
+      "fieldId": "f_readings",
+      "primitive": "record",
+      "labelKey": "field.readings",
+      "visibleWhen": "f_has_readings == true",
+      "fields": [
+        {
+          "fieldId": "f_pressure_before",
+          "primitive": "decimal",
+          "control": "decimal",
+          "labelKey": "field.pressure_before",
+          "minimum": "0",
+          "maximum": "200",
+          "minimumMessageKey": "validate.pressure_low",
+          "maximumMessageKey": "validate.pressure_high",
+          "requiredWhen": "f_has_readings == true",
+          "requiredMessageKey": "validate.pressure_before_required"
+        },
+        {
+          "fieldId": "f_pressure_after",
+          "primitive": "decimal",
+          "control": "decimal",
+          "labelKey": "field.pressure_after",
+          "minimum": "0",
+          "maximum": "200",
+          "minimumMessageKey": "validate.pressure_low",
+          "maximumMessageKey": "validate.pressure_high",
+          "requiredWhen": "f_has_readings == true",
+          "requiredMessageKey": "validate.pressure_after_required"
+        },
+        {
+          "fieldId": "f_pressure_change",
+          "primitive": "decimal",
+          "control": "decimal",
+          "labelKey": "field.pressure_change"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_safety",
+      "primitive": "record",
+      "labelKey": "field.safety",
+      "fields": [
+        {
+          "fieldId": "f_safety_checked",
+          "primitive": "boolean",
+          "control": "switch",
+          "labelKey": "field.safety_checked",
+          "required": true,
+          "requiredMessageKey": "validate.safety_checked_required"
+        },
+        {
+          "fieldId": "f_source_reading",
+          "primitive": "decimal",
+          "control": "decimal",
+          "labelKey": "field.source_reading",
+          "minimum": "0",
+          "maximum": "100",
+          "minimumMessageKey": "validate.reading_low",
+          "maximumMessageKey": "validate.reading_high"
+        },
+        {
+          "fieldId": "f_vent_reading",
+          "primitive": "decimal",
+          "control": "decimal",
+          "labelKey": "field.vent_reading",
+          "minimum": "0",
+          "maximum": "100",
+          "minimumMessageKey": "validate.reading_low",
+          "maximumMessageKey": "validate.reading_high"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_photos",
+      "primitive": "array",
+      "control": "tags",
+      "items": {
+        "primitive": "media_ref"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "minItems": 1,
+      "labelKey": "field.photos"
+    },
+    {
+      "fieldId": "f_stage",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.stage",
+      "options": [
+        {
+          "code": "intake",
+          "labelKey": "option.stage.intake"
+        },
+        {
+          "code": "measured",
+          "labelKey": "option.stage.measured"
+        },
+        {
+          "code": "signed",
+          "labelKey": "option.stage.signed"
+        },
+        {
+          "code": "closed",
+          "labelKey": "option.stage.closed"
+        }
+      ],
+      "required": true,
+      "requiredMessageKey": "validate.stage_required"
+    },
+    {
+      "fieldId": "f_certify",
+      "primitive": "boolean",
+      "control": "checkbox",
+      "labelKey": "field.certify",
+      "requiredWhen": "f_stage == \"closed\"",
+      "requiredMessageKey": "validate.certify_required"
+    },
+    {
+      "fieldId": "f_signature",
+      "primitive": "signature_ref",
+      "control": "signature_capture",
+      "labelKey": "field.signature",
+      "covers": [
+        "f_occupant_name",
+        "f_measure_total",
+        "f_stage"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_unit",
+      "kind": "compute",
+      "scope": "item",
+      "fieldId": "f_measures",
+      "targetFieldId": "f_unit",
+      "evaluateOn": "client",
+      "expr": "lookup(t_measure_cost, [$it.f_measure_code]).unit"
+    },
+    {
+      "ruleId": "r_unit_cost",
+      "kind": "compute",
+      "scope": "item",
+      "fieldId": "f_measures",
+      "targetFieldId": "f_unit_cost",
+      "evaluateOn": "client",
+      "expr": "lookup(t_measure_cost, [$it.f_measure_code]).unit_cost"
+    },
+    {
+      "ruleId": "r_line_total",
+      "kind": "compute",
+      "scope": "item",
+      "fieldId": "f_measures",
+      "targetFieldId": "f_line_total",
+      "evaluateOn": "client",
+      "expr": "money_from_minor(money_minor($it.f_unit_cost) * $it.f_quantity, \"USD\", 2, \"half_up\")"
+    },
+    {
+      "ruleId": "r_measure_total",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_measure_total",
+      "evaluateOn": "client",
+      "expr": "sum(m in f_measures: m.f_line_total)"
+    },
+    {
+      "ruleId": "r_total_matches",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_measure_total",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.total_matches",
+      "expr": "f_measure_total == sum(m in f_measures: m.f_line_total)"
+    },
+    {
+      "ruleId": "r_pressure_change",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_pressure_change",
+      "evaluateOn": "client",
+      "expr": "f_readings.f_pressure_before - f_readings.f_pressure_after"
+    },
+    {
+      "ruleId": "r_pressure_direction",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_pressure_change",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.pressure_direction",
+      "expr": "f_has_readings == false or f_readings.f_pressure_change >= decimal \"0\""
+    },
+    {
+      "ruleId": "r_reading_bounded",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_safety",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.reading_bounded",
+      "expr": "between(f_safety.f_source_reading, decimal \"0\", decimal \"100\") and between(f_safety.f_vent_reading, decimal \"0\", decimal \"100\")"
+    },
+    {
+      "ruleId": "r_photo_min",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_photos",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.photo_min",
+      "expr": "len(f_photos) >= 1"
+    },
+    {
+      "ruleId": "r_signature_valid",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_signature",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.signature_valid",
+      "expr": "digest([f_occupant_name, f_measure_total, f_stage], context.schema_version) == f_signature.dataHash"
+    },
+    {
+      "ruleId": "r_gate_closeout",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.closeout",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_identity",
+            "messageKey": "gate.item.identity",
+            "expr": "required_in(\"step_identity\")"
+          },
+          {
+            "itemId": "g_measures",
+            "messageKey": "gate.item.measures",
+            "expr": "required_in(\"step_measures\")"
+          },
+          {
+            "itemId": "g_safety",
+            "messageKey": "gate.item.safety",
+            "expr": "required_in(\"step_safety\")"
+          },
+          {
+            "itemId": "g_evidence",
+            "messageKey": "gate.item.evidence",
+            "expr": "rule_ok(\"r_photo_min\")"
+          },
+          {
+            "itemId": "g_signature",
+            "messageKey": "gate.item.signature",
+            "expr": "rule_ok(\"r_signature_valid\")"
+          },
+          {
+            "itemId": "g_total",
+            "messageKey": "gate.item.total",
+            "params": {
+              "total": "f_measure_total"
+            },
+            "expr": "rule_ok(\"r_total_matches\")"
+          },
+          {
+            "itemId": "g_stage",
+            "messageKey": "gate.item.stage",
+            "expr": "f_stage == \"closed\""
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_identity",
+          "titleKey": "layout.identity",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_case_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_occupant_name",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_contact_email",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_contact_phone",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_visit_date",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_arrival_window",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_measures",
+          "titleKey": "layout.measures",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_measures",
+              "colSpan": 2
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_measure_total",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_safety",
+          "titleKey": "layout.safety",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "callout",
+              "tone": "danger",
+              "titleKey": "layout.safety.callout",
+              "textKey": "layout.safety.callout.text"
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_safety",
+              "colSpan": 2
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_has_readings",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_readings",
+              "colSpan": 2
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_evidence",
+          "titleKey": "layout.evidence",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_photos",
+              "colSpan": 2
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_stage",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_certify",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary",
+      "readouts": [
+        {
+          "labelKey": "layout.summary.total",
+          "value": "f_measure_total"
+        },
+        {
+          "labelKey": "layout.summary.change",
+          "value": "f_readings.f_pressure_change"
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "sectionId": "s_identity",
+      "titleKey": "layout.signature",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_signature",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Assessment record"
+    },
+    "layout.identity": {
+      "en": "Identity and visit"
+    },
+    "layout.measures": {
+      "en": "Measures"
+    },
+    "layout.safety": {
+      "en": "Safety readings"
+    },
+    "layout.safety.callout": {
+      "en": "Record every bounded reading"
+    },
+    "layout.safety.callout.text": {
+      "en": "A reading outside the stated range is a blocking failure, not a corrected value."
+    },
+    "layout.evidence": {
+      "en": "Evidence and stage"
+    },
+    "layout.summary": {
+      "en": "Summary"
+    },
+    "layout.summary.total": {
+      "en": "Measure total (USD)"
+    },
+    "layout.summary.change": {
+      "en": "Pressure change"
+    },
+    "layout.signature": {
+      "en": "Sign-off"
+    },
+    "field.case_ref": {
+      "en": "Case reference"
+    },
+    "field.occupant_name": {
+      "en": "Occupant name"
+    },
+    "field.contact_email": {
+      "en": "Contact email"
+    },
+    "field.contact_phone": {
+      "en": "Contact phone"
+    },
+    "field.visit_date": {
+      "en": "Visit date"
+    },
+    "field.arrival_window": {
+      "en": "Arrival window"
+    },
+    "field.measures": {
+      "en": "Measures"
+    },
+    "field.measure_code": {
+      "en": "Measure"
+    },
+    "field.quantity": {
+      "en": "Quantity"
+    },
+    "field.unit": {
+      "en": "Unit"
+    },
+    "field.unit_cost": {
+      "en": "Unit cost (USD)"
+    },
+    "field.line_total": {
+      "en": "Line total (USD)"
+    },
+    "field.measure_total": {
+      "en": "Measure total (USD)"
+    },
+    "field.has_readings": {
+      "en": "Record pressure readings"
+    },
+    "field.readings": {
+      "en": "Pressure pair"
+    },
+    "field.pressure_before": {
+      "en": "Pressure before"
+    },
+    "field.pressure_after": {
+      "en": "Pressure after"
+    },
+    "field.pressure_change": {
+      "en": "Pressure change"
+    },
+    "field.safety": {
+      "en": "Safety checks"
+    },
+    "field.safety_checked": {
+      "en": "Safety checks completed"
+    },
+    "field.source_reading": {
+      "en": "Source reading"
+    },
+    "field.vent_reading": {
+      "en": "Vent reading"
+    },
+    "field.photos": {
+      "en": "Photos"
+    },
+    "field.stage": {
+      "en": "Stage"
+    },
+    "field.certify": {
+      "en": "I confirm the record is complete"
+    },
+    "field.signature": {
+      "en": "Signature"
+    },
+    "option.measure.attic_insulation": {
+      "en": "Attic insulation"
+    },
+    "option.measure.air_sealing": {
+      "en": "Air sealing"
+    },
+    "option.measure.heating": {
+      "en": "Heating"
+    },
+    "option.measure.lighting": {
+      "en": "Lighting"
+    },
+    "option.stage.intake": {
+      "en": "Intake"
+    },
+    "option.stage.measured": {
+      "en": "Measured"
+    },
+    "option.stage.signed": {
+      "en": "Signed"
+    },
+    "option.stage.closed": {
+      "en": "Closed"
+    },
+    "validate.case_ref_required": {
+      "en": "A case reference is required."
+    },
+    "validate.occupant_name_required": {
+      "en": "An occupant name is required."
+    },
+    "validate.contact_email_required": {
+      "en": "A contact email is required."
+    },
+    "validate.contact_phone_required": {
+      "en": "A contact phone is required."
+    },
+    "validate.visit_date_required": {
+      "en": "A visit date is required."
+    },
+    "validate.arrival_window_required": {
+      "en": "Choose an arrival window."
+    },
+    "validate.quantity_min": {
+      "en": "A quantity must be at least one."
+    },
+    "validate.pressure_low": {
+      "en": "A pressure reading cannot be below zero."
+    },
+    "validate.pressure_high": {
+      "en": "A pressure reading cannot exceed two hundred."
+    },
+    "validate.pressure_before_required": {
+      "en": "A pressure reading before the test is required."
+    },
+    "validate.pressure_after_required": {
+      "en": "A pressure reading after the test is required."
+    },
+    "validate.safety_checked_required": {
+      "en": "Confirm the safety checks."
+    },
+    "validate.reading_low": {
+      "en": "A reading cannot be below zero."
+    },
+    "validate.reading_high": {
+      "en": "A reading cannot exceed one hundred."
+    },
+    "validate.stage_required": {
+      "en": "Choose the stage."
+    },
+    "validate.certify_required": {
+      "en": "Confirm the record before closing it."
+    },
+    "validate.total_matches": {
+      "en": "The stored total does not match the measure lines."
+    },
+    "validate.pressure_direction": {
+      "en": "The pressure did not fall across the test."
+    },
+    "validate.reading_bounded": {
+      "en": "A safety reading is outside its range."
+    },
+    "validate.photo_min": {
+      "en": "At least one photo is required."
+    },
+    "validate.signature_valid": {
+      "en": "The signature does not bind the covered values."
+    },
+    "gate.closeout": {
+      "en": "The assessment is not ready to close."
+    },
+    "gate.item.identity": {
+      "en": "The identity step still has a required value missing."
+    },
+    "gate.item.measures": {
+      "en": "The measures step still has a required value missing."
+    },
+    "gate.item.safety": {
+      "en": "The safety step still has a required value missing."
+    },
+    "gate.item.evidence": {
+      "en": "The photo minimum is not met."
+    },
+    "gate.item.signature": {
+      "en": "The signature is not valid."
+    },
+    "gate.item.total": {
+      "en": "The total does not match the lines: {total}."
+    },
+    "gate.item.stage": {
+      "en": "The record is not at the closed stage."
+    }
+  }
+}

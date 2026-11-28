@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.months_between",
+  "description": "months_between counts completed months",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_from": "2026-01-31",
+      "f_to": "2026-03-01"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_months_between",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "b46d1ef173d1119e9c42a2cd352e7df4a82539a6a78b57ac219fe0434dd50122",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_from",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_to",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "bec3531a803423ec451304c148370c4df425ac8583526c2efd10e711e82b5c7c",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_from"
+          },
+          {
+            "fieldId": "f_to"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "0850cd38589778f9064be9ead6eaae96eb448aa8f323bb91e9c347eb0a119de8"
+  }
+}

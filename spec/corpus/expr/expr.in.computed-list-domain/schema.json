@@ -1,0 +1,37 @@
+{
+  "schemaId": "expr_in_computed_list_domain",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_int",
+      "primitive": "integer",
+      "control": "integer"
+    },
+    {
+      "fieldId": "f_flag",
+      "primitive": "boolean",
+      "control": "switch"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "f_int in if(f_flag, [decimal \"1\"], [])"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

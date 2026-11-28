@@ -1,0 +1,80 @@
+{
+  "name": "@azx-pbc/axiom-web",
+  "version": "0.0.1",
+  "description": "The reference React 19 renderer for a compiled artifact: layout containers and controls with accessible markup, the copy and theme contracts a host overrides, over @azx-pbc/axiom-react.",
+  "license": "MIT",
+  "author": "AZX, PBC",
+  "homepage": "https://github.com/AZX-PBC-OSS/axiom",
+  "bugs": {
+    "url": "https://github.com/AZX-PBC-OSS/axiom/issues"
+  },
+  "keywords": [
+    "axiom",
+    "react",
+    "forms",
+    "renderer",
+    "accessibility",
+    "theming"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AZX-PBC-OSS/axiom.git",
+    "directory": "packages/web"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "browser": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./format": {
+      "types": "./dist/format/index.d.ts",
+      "browser": "./dist/format/index.js",
+      "default": "./dist/format/index.js"
+    },
+    "./styles.css": "./dist/styles.css",
+    "./tokens.css": "./dist/tokens.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "dependencies": {
+    "@azx-pbc/axiom-react": "workspace:*",
+    "@azx-pbc/axiom-runtime": "workspace:*",
+    "date-fns": "catalog:",
+    "react-day-picker": "catalog:",
+    "signature_pad": "catalog:"
+  },
+  "devDependencies": {
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "vitest": "catalog:"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "prepack": "tsx ../../tools/build-package-styles.ts",
+    "check:publish": "publint && attw --pack . --profile esm-only --exclude-entrypoints ./styles.css ./tokens.css"
+  }
+}

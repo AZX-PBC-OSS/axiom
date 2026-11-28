@@ -1,0 +1,316 @@
+{
+  "schemaId": "s_scheduling",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_bookable",
+  "datasets": [
+    { "tableId": "t_service_catalogue", "tableVersion": 1 },
+    { "tableId": "t_service_floor", "tableVersion": 1 }
+  ],
+  "fields": [
+    {
+      "fieldId": "f_customer_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.customer_name"
+    },
+    {
+      "fieldId": "f_site_address",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.site_address"
+    },
+    {
+      "fieldId": "f_start_date",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.start_date"
+    },
+    {
+      "fieldId": "f_end_date",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.end_date"
+    },
+    {
+      "fieldId": "f_slot",
+      "primitive": "timeslot",
+      "control": "timeslot",
+      "labelKey": "field.slot",
+      "optionSource": {
+        "kind": "host",
+        "sourceId": "s_availability",
+        "dependsOn": ["f_start_date", "f_end_date"]
+      }
+    },
+    {
+      "fieldId": "f_service",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.service",
+      "options": [
+        { "code": "repair", "labelKey": "option.service.repair" },
+        { "code": "install", "labelKey": "option.service.install" },
+        { "code": "survey", "labelKey": "option.service.survey" }
+      ]
+    },
+    {
+      "fieldId": "f_price",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "field.price"
+    },
+    {
+      "fieldId": "f_photos",
+      "primitive": "array",
+      "control": "tags",
+      "items": { "primitive": "media_ref" },
+      "rowKey": { "mode": "assigned" },
+      "labelKey": "field.photos"
+    },
+    {
+      "fieldId": "f_acceptance",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.acceptance"
+    },
+    {
+      "fieldId": "f_signature",
+      "primitive": "signature_ref",
+      "control": "signature_capture",
+      "labelKey": "field.signature",
+      "covers": ["f_customer_name", "f_acceptance"]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_name_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_customer_name",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_address_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_site_address",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_window_ordered",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_end_date",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.window_ordered",
+      "params": { "start": "f_start_date", "end": "f_end_date" },
+      "expr": "f_start_date <= f_end_date"
+    },
+    {
+      "ruleId": "r_slot_in_window",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_slot",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.slot_in_window",
+      "expr": "f_start_date <= f_slot.localDate and f_slot.localDate <= f_end_date"
+    },
+    {
+      "ruleId": "r_service_published",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_service",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.service_published",
+      "expr": "in_set(t_service_catalogue, f_service)"
+    },
+    {
+      "ruleId": "r_price_floor",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_price",
+      "severity": "block",
+      "evaluateOn": "server",
+      "messageKey": "validate.price_floor",
+      "expr": "f_price >= money_from_minor(sum(r in decide_keys(t_service_floor, [f_service]): $it.floor_minor), \"AUD\", 2, \"half_up\")"
+    },
+    {
+      "ruleId": "r_photos_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_photos",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_signature_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_signature",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_gate_bookable",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.bookable",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_window",
+            "messageKey": "gate.item.window",
+            "expr": "rule_ok(\"r_window_ordered\")"
+          },
+          {
+            "itemId": "g_slot",
+            "messageKey": "gate.item.slot",
+            "expr": "rule_ok(\"r_slot_in_window\")"
+          },
+          {
+            "itemId": "g_service",
+            "messageKey": "gate.item.service",
+            "expr": "rule_ok(\"r_service_published\")"
+          },
+          {
+            "itemId": "g_photos",
+            "messageKey": "gate.item.photos",
+            "expr": "rule_ok(\"r_photos_required\")"
+          },
+          {
+            "itemId": "g_signature",
+            "messageKey": "gate.item.signature",
+            "expr": "rule_ok(\"r_signature_required\")"
+          },
+          {
+            "itemId": "g_price",
+            "messageKey": "gate.item.price",
+            "expr": "rule_ok(\"r_price_floor\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.booking"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.customer",
+      "columns": 2,
+      "children": [
+        { "kind": "field", "fieldId": "f_customer_name", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_site_address", "colSpan": 1 }
+      ]
+    },
+    {
+      "kind": "group",
+      "titleKey": "layout.window",
+      "columns": 2,
+      "children": [
+        { "kind": "field", "fieldId": "f_start_date", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_end_date", "colSpan": 1 }
+      ]
+    },
+    {
+      "kind": "callout",
+      "tone": "warning",
+      "titleKey": "layout.availability",
+      "textKey": "layout.availability.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.slot",
+      "columns": 1,
+      "children": [{ "kind": "field", "fieldId": "f_slot", "colSpan": 1 }]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.service",
+      "columns": 2,
+      "children": [
+        { "kind": "field", "fieldId": "f_service", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_price", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_photos", "colSpan": 2 }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary",
+      "readouts": [{ "labelKey": "layout.summary.price", "value": "f_price" }],
+      "fields": ["f_service"]
+    },
+    { "kind": "divider" },
+    {
+      "kind": "section",
+      "titleKey": "layout.accept",
+      "columns": 1,
+      "children": [
+        { "kind": "field", "fieldId": "f_acceptance", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_signature", "colSpan": 1 }
+      ]
+    }
+  ],
+  "messages": {
+    "layout.booking": { "en": "Book a visit" },
+    "layout.customer": { "en": "Who and where" },
+    "layout.window": { "en": "Requested window" },
+    "layout.availability": { "en": "Availability" },
+    "layout.availability.text": {
+      "en": "Slots are offered from the published availability for the window you request."
+    },
+    "layout.slot": { "en": "Your slot" },
+    "layout.service": { "en": "The work" },
+    "layout.summary": { "en": "Summary" },
+    "layout.summary.price": { "en": "Quoted price" },
+    "layout.accept": { "en": "Accept the quote" },
+    "form.title": { "en": "Book a callout" },
+    "field.customer_name": { "en": "Customer name" },
+    "field.site_address": { "en": "Site address" },
+    "field.start_date": { "en": "Earliest date" },
+    "field.end_date": { "en": "Latest date" },
+    "field.slot": { "en": "Visit window" },
+    "field.service": { "en": "Service" },
+    "field.price": { "en": "Quoted price" },
+    "field.photos": { "en": "Site photos" },
+    "field.acceptance": { "en": "The customer accepted the quote" },
+    "field.signature": { "en": "Customer signature" },
+    "option.service.repair": { "en": "Repair" },
+    "option.service.install": { "en": "Install" },
+    "option.service.survey": { "en": "Survey" },
+    "validate.window_ordered": {
+      "en": "The latest date {end} is before the earliest date {start}."
+    },
+    "validate.slot_in_window": {
+      "en": "The chosen window is outside the requested range."
+    },
+    "validate.service_published": {
+      "en": "This service is not published in the current catalogue."
+    },
+    "validate.price_floor": {
+      "en": "The quoted price is below the floor the case table states."
+    },
+    "gate.bookable": { "en": "The booking is not ready to close." },
+    "gate.item.window": { "en": "The requested window is out of order." },
+    "gate.item.slot": { "en": "The visit window is outside the requested range." },
+    "gate.item.service": { "en": "The service is not published." },
+    "gate.item.photos": { "en": "A site photo is missing." },
+    "gate.item.signature": { "en": "The customer signature is missing." },
+    "gate.item.price": { "en": "The quoted price is under the floor." }
+  }
+}

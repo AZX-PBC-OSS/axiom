@@ -1,0 +1,48 @@
+{
+  "vectorId": "expr.sort.numeric",
+  "description": "sort orders decimals numerically: 9 before 10, not as text",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_nums": [
+        "10",
+        "9"
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_sort_numeric",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "315530acb938ae61f409e09eb0780db6471d05dc6e87f2f5ea56d97f11892e19",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "c55113063a15ec5465efcdf52d0362971e6413de346335fd4ce49a9361ab61a4",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "34a921d4d56459297edf4a3fe8bf282a16257893131907cdce02d620012d50cc"
+  }
+}

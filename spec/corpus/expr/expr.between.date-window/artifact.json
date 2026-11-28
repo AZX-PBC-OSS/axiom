@@ -1,0 +1,68 @@
+{
+  "schemaId": "expr_between_date_window",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_slot",
+      "primitive": "date",
+      "control": "date"
+    },
+    {
+      "fieldId": "f_start",
+      "primitive": "date",
+      "control": "date"
+    },
+    {
+      "fieldId": "f_end",
+      "primitive": "date",
+      "control": "date"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "between",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_slot"
+          },
+          {
+            "kind": "path",
+            "path": "f_start"
+          },
+          {
+            "kind": "path",
+            "path": "f_end"
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.check"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

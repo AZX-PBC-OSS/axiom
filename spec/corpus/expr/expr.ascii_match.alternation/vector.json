@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.ascii_match.alternation",
+  "description": "a group alternates and a quantifier repeats the whole group",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "abcd"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_ascii_match_alternation",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "a1071113e6b24919f87c2f920db671080ae0486c2cee3b2ae45ea4e19a2bf4fb",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "f28fe17a4ba627be34a045b189c865ee7d652d4bfb725a6eb77099be9d77c842",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "092490af87950cc9f00dac0a0449d45236a6377f8939779d0d8934d5b2ce4ffd"
+  }
+}

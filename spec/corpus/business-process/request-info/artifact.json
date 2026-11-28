@@ -1,0 +1,2669 @@
+{
+  "schemaId": "s_request_info",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_response_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.response_ref"
+    },
+    {
+      "fieldId": "f_visit_rating",
+      "primitive": "integer",
+      "control": "rating",
+      "labelKey": "field.visit_rating",
+      "options": [
+        {
+          "code": 1,
+          "labelKey": "option.rating.one"
+        },
+        {
+          "code": 2,
+          "labelKey": "option.rating.two"
+        },
+        {
+          "code": 3,
+          "labelKey": "option.rating.three"
+        },
+        {
+          "code": 4,
+          "labelKey": "option.rating.four"
+        },
+        {
+          "code": 5,
+          "labelKey": "option.rating.five"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_wait_likert",
+      "primitive": "integer",
+      "control": "likert",
+      "labelKey": "field.wait_likert",
+      "options": [
+        {
+          "code": 1,
+          "labelKey": "option.likert.strongly_disagree"
+        },
+        {
+          "code": 2,
+          "labelKey": "option.likert.disagree"
+        },
+        {
+          "code": 3,
+          "labelKey": "option.likert.agree"
+        },
+        {
+          "code": 4,
+          "labelKey": "option.likert.strongly_agree"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_value_likert",
+      "primitive": "integer",
+      "control": "likert",
+      "labelKey": "field.value_likert",
+      "options": [
+        {
+          "code": 1,
+          "labelKey": "option.likert.strongly_disagree"
+        },
+        {
+          "code": 2,
+          "labelKey": "option.likert.disagree"
+        },
+        {
+          "code": 3,
+          "labelKey": "option.likert.neutral"
+        },
+        {
+          "code": 4,
+          "labelKey": "option.likert.agree"
+        },
+        {
+          "code": 5,
+          "labelKey": "option.likert.strongly_agree"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_has_pet",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.has_pet"
+    },
+    {
+      "fieldId": "f_pet_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.pet_name",
+      "onHide": "exclude"
+    },
+    {
+      "fieldId": "f_pet_document",
+      "primitive": "array",
+      "control": "tags",
+      "labelKey": "field.pet_document",
+      "items": {
+        "primitive": "media_ref"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "onHide": "exclude"
+    },
+    {
+      "fieldId": "f_favourites",
+      "primitive": "array",
+      "control": "tags",
+      "labelKey": "field.favourites",
+      "items": {
+        "primitive": "string"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      }
+    },
+    {
+      "fieldId": "f_ranking",
+      "primitive": "array",
+      "control": "rank",
+      "labelKey": "field.ranking",
+      "optionSource": {
+        "kind": "field",
+        "fieldId": "f_favourites"
+      },
+      "items": {
+        "primitive": "string"
+      }
+    },
+    {
+      "fieldId": "f_reviewer_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.reviewer_note"
+    },
+    {
+      "fieldId": "f_signature",
+      "primitive": "signature_ref",
+      "control": "signature_capture",
+      "labelKey": "field.signature",
+      "covers": [
+        "f_visit_rating",
+        "f_pet_name"
+      ]
+    }
+  ],
+  "locales": [
+    "en",
+    "es",
+    "pt",
+    "fr"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_signoff",
+  "titleKey": "form.title",
+  "context": {
+    "roots": [
+      {
+        "path": "oid",
+        "primitive": "string",
+        "nullability": "optional"
+      },
+      {
+        "path": "sub",
+        "primitive": "string",
+        "nullability": "optional"
+      },
+      {
+        "path": "role",
+        "primitive": "string",
+        "nullability": "optional"
+      }
+    ]
+  },
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.response",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_response_ref",
+          "colSpan": 1
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.feedback",
+      "columns": 2,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_visit_rating",
+          "colSpan": 2
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_wait_likert",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_value_likert",
+          "colSpan": 1
+        }
+      ]
+    },
+    {
+      "kind": "callout",
+      "tone": "info",
+      "titleKey": "layout.pet.callout",
+      "textKey": "layout.pet.callout.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.pet",
+      "columns": 2,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_has_pet",
+          "colSpan": 2
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_pet_name",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_pet_document",
+          "colSpan": 1
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.documents",
+      "columns": 2,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_favourites",
+          "colSpan": 2
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_ranking",
+          "colSpan": 2
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary",
+      "readouts": [
+        {
+          "labelKey": "layout.summary.rating",
+          "value": {
+            "kind": "path",
+            "path": "f_visit_rating"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "divider"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.review",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_reviewer_note",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_signature",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_response_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_response_ref"
+    },
+    {
+      "ruleId": "r_identity_bound",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "and",
+        "args": [
+          {
+            "kind": "call",
+            "op": "present",
+            "args": [
+              {
+                "kind": "path",
+                "path": "context.oid"
+              }
+            ]
+          },
+          {
+            "kind": "call",
+            "op": "present",
+            "args": [
+              {
+                "kind": "path",
+                "path": "context.sub"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "validate.identity_bound"
+    },
+    {
+      "ruleId": "r_rating_range",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "and",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 1
+              },
+              {
+                "kind": "path",
+                "path": "f_visit_rating"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_visit_rating"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 5
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_visit_rating",
+      "messageKey": "validate.rating_range"
+    },
+    {
+      "ruleId": "r_wait_range",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "and",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 1
+              },
+              {
+                "kind": "path",
+                "path": "f_wait_likert"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_wait_likert"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 4
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_wait_likert",
+      "messageKey": "validate.wait_range"
+    },
+    {
+      "ruleId": "r_pet_visible",
+      "kind": "visible",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_has_pet"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldId": "f_pet_name"
+    },
+    {
+      "ruleId": "r_pet_document_visible",
+      "kind": "visible",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_has_pet"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldId": "f_pet_document"
+    },
+    {
+      "ruleId": "r_pet_name_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_has_pet"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldId": "f_pet_name"
+    },
+    {
+      "ruleId": "r_pet_document_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_has_pet"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldId": "f_pet_document"
+    },
+    {
+      "ruleId": "r_ranking_within_favourites",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "<=",
+        "args": [
+          {
+            "kind": "call",
+            "op": "len",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_ranking"
+              }
+            ]
+          },
+          {
+            "kind": "call",
+            "op": "len",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_favourites"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_ranking",
+      "messageKey": "validate.ranking_within_favourites"
+    },
+    {
+      "ruleId": "r_reviewer_note_visible",
+      "kind": "visible",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "context.role"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "REVIEWER"
+          }
+        ]
+      },
+      "fieldId": "f_reviewer_note"
+    },
+    {
+      "ruleId": "r_signature_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_signature"
+    },
+    {
+      "ruleId": "r_server_crosscheck",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "server",
+      "expr": {
+        "kind": "compare",
+        "op": "<=",
+        "args": [
+          {
+            "kind": "call",
+            "op": "+",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_visit_rating"
+              },
+              {
+                "kind": "path",
+                "path": "f_value_likert"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 10
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "validate.server_crosscheck"
+    },
+    {
+      "ruleId": "r_gate_signoff",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.signoff",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_identity",
+            "messageKey": "gate.item.identity",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_identity_bound"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_rating",
+            "messageKey": "gate.item.rating",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_rating_range"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_wait",
+            "messageKey": "gate.item.wait",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_wait_range"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_ranking",
+            "messageKey": "gate.item.ranking",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_ranking_within_favourites"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_signature",
+            "messageKey": "gate.item.signature",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_signature_required"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_crosscheck",
+            "messageKey": "gate.item.crosscheck",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_server_crosscheck"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "layout.response": {
+      "en": {
+        "source": "Your response",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your response"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Tu respuesta",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tu respuesta"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "A sua resposta",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A sua resposta"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Votre réponse",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Votre réponse"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "layout.feedback": {
+      "en": {
+        "source": "Your feedback",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your feedback"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Tu opinión",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tu opinión"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "A sua opinião",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A sua opinião"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Votre avis",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Votre avis"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "layout.pet": {
+      "en": {
+        "source": "Your pet",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your pet"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Tu mascota",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tu mascota"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "O seu animal",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "O seu animal"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Votre animal",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Votre animal"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "layout.pet.callout": {
+      "en": {
+        "source": "Only what the visit needs",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Only what the visit needs"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Solo lo que necesita la visita",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Solo lo que necesita la visita"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Apenas o que a visita precisa",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Apenas o que a visita precisa"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Uniquement ce dont la visite a besoin",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Uniquement ce dont la visite a besoin"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "layout.pet.callout.text": {
+      "en": {
+        "source": "If you have a pet, its name and vaccination record are requested; otherwise they are left out of the submission.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "If you have a pet, its name and vaccination record are requested; otherwise they are left out of the submission."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Si tienes mascota, se piden su nombre y su cartilla; si no, se omiten del envío.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Si tienes mascota, se piden su nombre y su cartilla; si no, se omiten del envío."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Se tem um animal, pedimos o nome e o boletim de vacinas; caso contrário, ficam fora da submissão.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Se tem um animal, pedimos o nome e o boletim de vacinas; caso contrário, ficam fora da submissão."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Si vous avez un animal, son nom et son carnet de vaccination sont demandés ; sinon ils sont omis de l'envoi.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Si vous avez un animal, son nom et son carnet de vaccination sont demandés ; sinon ils sont omis de l'envoi."
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "layout.documents": {
+      "en": {
+        "source": "Documents and ranking",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Documents and ranking"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Documentos y clasificación",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Documentos y clasificación"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Documentos e classificação",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Documentos e classificação"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Documents et classement",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Documents et classement"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "layout.summary": {
+      "en": {
+        "source": "Summary",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Summary"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Resumen",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Resumen"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Resumo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Resumo"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Résumé",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Résumé"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "layout.summary.rating": {
+      "en": {
+        "source": "Your rating",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your rating"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Tu valoración",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tu valoración"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "A sua avaliação",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A sua avaliação"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Votre note",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Votre note"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "layout.review": {
+      "en": {
+        "source": "Review and sign",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Review and sign"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Revisar y firmar",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Revisar y firmar"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Rever e assinar",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rever e assinar"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Vérifier et signer",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Vérifier et signer"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "form.title": {
+      "en": {
+        "source": "Tell us about the visit",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tell us about the visit"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Cuéntenos sobre la visita",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cuéntenos sobre la visita"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Conte-nos sobre a visita",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Conte-nos sobre a visita"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Parlez-nous de la visite",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Parlez-nous de la visite"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "field.response_ref": {
+      "en": {
+        "source": "Response reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Response reference"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Referencia de la respuesta",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Referencia de la respuesta"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Referência da resposta",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Referência da resposta"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Référence de la réponse",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Référence de la réponse"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "field.visit_rating": {
+      "en": {
+        "source": "Overall rating",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Overall rating"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Valoración general",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Valoración general"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Avaliação geral",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Avaliação geral"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Note globale",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Note globale"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "field.wait_likert": {
+      "en": {
+        "source": "The wait was acceptable",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The wait was acceptable"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La espera fue aceptable",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La espera fue aceptable"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "A espera foi aceitável",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A espera foi aceitável"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "L'attente était acceptable",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "L'attente était acceptable"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "field.value_likert": {
+      "en": {
+        "source": "The visit was good value",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The visit was good value"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La visita tuvo buena relación calidad-precio",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La visita tuvo buena relación calidad-precio"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "A visita teve uma boa relação qualidade-preço",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A visita teve uma boa relação qualidade-preço"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "La visite était un bon rapport qualité-prix",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La visite était un bon rapport qualité-prix"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "field.has_pet": {
+      "en": {
+        "source": "There is a pet on the property",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "There is a pet on the property"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Hay una mascota en la propiedad",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Hay una mascota en la propiedad"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Há um animal de estimação na propriedade",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Há um animal de estimação na propriedade"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Il y a un animal sur la propriété",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Il y a un animal sur la propriété"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "field.pet_name": {
+      "en": {
+        "source": "Pet name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Pet name"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Nombre de la mascota",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Nombre de la mascota"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Nome do animal",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Nome do animal"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Nom de l'animal",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Nom de l'animal"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "field.pet_document": {
+      "en": {
+        "source": "Pet addendum photo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Pet addendum photo"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Foto del anexo de mascota",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Foto del anexo de mascota"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Fotografia do aditamento do animal",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Fotografia do aditamento do animal"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Photo de l'avenant animal",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Photo de l'avenant animal"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "field.favourites": {
+      "en": {
+        "source": "Three things you liked",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Three things you liked"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Tres cosas que le gustaron",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tres cosas que le gustaron"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Três coisas de que gostou",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Três coisas de que gostou"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Trois choses qui vous ont plu",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Trois choses qui vous ont plu"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "field.ranking": {
+      "en": {
+        "source": "Rank them",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rank them"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Ordénelas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Ordénelas"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Ordene-as",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Ordene-as"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Classez-les",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Classez-les"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "field.reviewer_note": {
+      "en": {
+        "source": "Reviewer note",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reviewer note"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Nota del revisor",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Nota del revisor"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Nota do revisor",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Nota do revisor"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Note du réviseur",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Note du réviseur"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "field.signature": {
+      "en": {
+        "source": "Signature",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Signature"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Firma",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Firma"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Assinatura",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Assinatura"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Signature",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Signature"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "option.rating.one": {
+      "en": {
+        "source": "1 star",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "1 star"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "1 estrella",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "1 estrella"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "1 estrela",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "1 estrela"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "1 étoile",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "1 étoile"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "option.rating.two": {
+      "en": {
+        "source": "2 stars",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "2 stars"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "2 estrellas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "2 estrellas"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "2 estrelas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "2 estrelas"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "2 étoiles",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "2 étoiles"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "option.rating.three": {
+      "en": {
+        "source": "3 stars",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "3 stars"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "3 estrellas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "3 estrellas"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "3 estrelas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "3 estrelas"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "3 étoiles",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "3 étoiles"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "option.rating.four": {
+      "en": {
+        "source": "4 stars",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "4 stars"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "4 estrellas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "4 estrellas"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "4 estrelas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "4 estrelas"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "4 étoiles",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "4 étoiles"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "option.rating.five": {
+      "en": {
+        "source": "5 stars",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "5 stars"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "5 estrellas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "5 estrellas"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "5 estrelas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "5 estrelas"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "5 étoiles",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "5 étoiles"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "option.likert.strongly_disagree": {
+      "en": {
+        "source": "Strongly disagree",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Strongly disagree"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Totalmente en desacuerdo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Totalmente en desacuerdo"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Discordo totalmente",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Discordo totalmente"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Pas du tout d'accord",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Pas du tout d'accord"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "option.likert.disagree": {
+      "en": {
+        "source": "Disagree",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Disagree"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "En desacuerdo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "En desacuerdo"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Discordo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Discordo"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Pas d'accord",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Pas d'accord"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "option.likert.neutral": {
+      "en": {
+        "source": "Neither agree nor disagree",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Neither agree nor disagree"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Ni de acuerdo ni en desacuerdo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Ni de acuerdo ni en desacuerdo"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Nem concordo nem discordo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Nem concordo nem discordo"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Ni d'accord ni pas d'accord",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Ni d'accord ni pas d'accord"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "option.likert.agree": {
+      "en": {
+        "source": "Agree",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Agree"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "De acuerdo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "De acuerdo"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Concordo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Concordo"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "D'accord",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "D'accord"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "option.likert.strongly_agree": {
+      "en": {
+        "source": "Strongly agree",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Strongly agree"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Totalmente de acuerdo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Totalmente de acuerdo"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Concordo totalmente",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Concordo totalmente"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Tout à fait d'accord",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tout à fait d'accord"
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "validate.identity_bound": {
+      "en": {
+        "source": "This response is not bound to an identity yet.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "This response is not bound to an identity yet."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Esta respuesta aún no está vinculada a una identidad.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Esta respuesta aún no está vinculada a una identidad."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Esta resposta ainda não está associada a uma identidade.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Esta resposta ainda não está associada a uma identidade."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Cette réponse n'est pas encore liée à une identité.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cette réponse n'est pas encore liée à une identité."
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "validate.rating_range": {
+      "en": {
+        "source": "The rating is outside the scale.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The rating is outside the scale."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La valoración está fuera de la escala.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La valoración está fuera de la escala."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "A avaliação está fora da escala.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A avaliação está fora da escala."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "La note est hors de l'échelle.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La note est hors de l'échelle."
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "validate.wait_range": {
+      "en": {
+        "source": "The answer is outside the scale.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The answer is outside the scale."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La respuesta está fuera de la escala.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La respuesta está fuera de la escala."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "A resposta está fora da escala.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A resposta está fora da escala."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "La réponse est hors de l'échelle.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La réponse est hors de l'échelle."
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "validate.ranking_within_favourites": {
+      "en": {
+        "source": "Rank only what you listed.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rank only what you listed."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Ordene solo lo que enumeró.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Ordene solo lo que enumeró."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Ordene apenas o que indicou.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Ordene apenas o que indicou."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Classez seulement ce que vous avez listé.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Classez seulement ce que vous avez listé."
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "validate.server_crosscheck": {
+      "en": {
+        "source": "The answers disagree with the server record.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The answers disagree with the server record."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Las respuestas no coinciden con el registro del servidor.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Las respuestas no coinciden con el registro del servidor."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "As respostas não coincidem com o registo do servidor.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "As respostas não coincidem com o registo do servidor."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Les réponses ne concordent pas avec le dossier du serveur.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Les réponses ne concordent pas avec le dossier du serveur."
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "gate.signoff": {
+      "en": {
+        "source": "The response is not ready to sign off.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The response is not ready to sign off."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La respuesta no está lista para firmarse.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La respuesta no está lista para firmarse."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "A resposta não está pronta para assinatura.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A resposta não está pronta para assinatura."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "La réponse n'est pas prête à être validée.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La réponse n'est pas prête à être validée."
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "gate.item.identity": {
+      "en": {
+        "source": "The identity is not bound.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The identity is not bound."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La identidad no está vinculada.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La identidad no está vinculada."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "A identidade não está associada.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A identidade não está associada."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "L'identité n'est pas liée.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "L'identité n'est pas liée."
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "gate.item.rating": {
+      "en": {
+        "source": "The rating is out of range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The rating is out of range."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La valoración está fuera de rango.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La valoración está fuera de rango."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "A avaliação está fora do intervalo.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A avaliação está fora do intervalo."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "La note est hors plage.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La note est hors plage."
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "gate.item.wait": {
+      "en": {
+        "source": "The wait answer is out of range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The wait answer is out of range."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La respuesta sobre la espera está fuera de rango.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La respuesta sobre la espera está fuera de rango."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "A resposta sobre a espera está fora do intervalo.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A resposta sobre a espera está fora do intervalo."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "La réponse sur l'attente est hors plage.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La réponse sur l'attente est hors plage."
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "gate.item.ranking": {
+      "en": {
+        "source": "The ranking is longer than the list.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The ranking is longer than the list."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "El orden es más largo que la lista.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "El orden es más largo que la lista."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "A ordenação é maior do que a lista.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A ordenação é maior do que a lista."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Le classement est plus long que la liste.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Le classement est plus long que la liste."
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "gate.item.signature": {
+      "en": {
+        "source": "The signature is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The signature is missing."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Falta la firma.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Falta la firma."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Falta a assinatura.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Falta a assinatura."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "La signature manque.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La signature manque."
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "gate.item.crosscheck": {
+      "en": {
+        "source": "The server cross-check has not completed.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The server cross-check has not completed."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La verificación del servidor no ha terminado.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La verificación del servidor no ha terminado."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "A verificação do servidor não terminou.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A verificação do servidor não terminou."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "La vérification du serveur n'est pas terminée.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La vérification du serveur n'est pas terminée."
+          }
+        ],
+        "locale": "fr"
+      }
+    },
+    "count.things": {
+      "en": {
+        "source": "{count, plural, one {# thing} other {# things}}",
+        "nodes": [
+          {
+            "kind": "plural",
+            "name": "count",
+            "offset": 0,
+            "cases": {
+              "one": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " thing"
+                }
+              ],
+              "other": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " things"
+                }
+              ]
+            }
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "{count, plural, one {# cosa} other {# cosas}}",
+        "nodes": [
+          {
+            "kind": "plural",
+            "name": "count",
+            "offset": 0,
+            "cases": {
+              "one": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " cosa"
+                }
+              ],
+              "other": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " cosas"
+                }
+              ]
+            }
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "{count, plural, one {# coisa} other {# coisas}}",
+        "nodes": [
+          {
+            "kind": "plural",
+            "name": "count",
+            "offset": 0,
+            "cases": {
+              "one": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " coisa"
+                }
+              ],
+              "other": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " coisas"
+                }
+              ]
+            }
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "{count, plural, one {# chose} other {# choses}}",
+        "nodes": [
+          {
+            "kind": "plural",
+            "name": "count",
+            "offset": 0,
+            "cases": {
+              "one": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " chose"
+                }
+              ],
+              "other": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " choses"
+                }
+              ]
+            }
+          }
+        ],
+        "locale": "fr"
+      }
+    }
+  }
+}

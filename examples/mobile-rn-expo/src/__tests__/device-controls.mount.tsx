@@ -1,0 +1,2161 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ComponentProps, ReactElement } from 'react';
+import { FormProvider, seededIdFactory, useField, useForm } from '@azx-pbc/axiom-react';
+import type { OptionLoader, RenderTranslate } from '@azx-pbc/axiom-react';
+import type {
+  AccessEntry,
+  CompiledField,
+  CompiledRule,
+  CompiledSchema,
+  WireValue,
+} from '@azx-pbc/axiom-runtime';
+import { HostActionsContext, HostCopyContext, RenderedForm, hostCopy } from '@azx-pbc/axiom-native';
+import type { HostActions } from '@azx-pbc/axiom-native';
+
+/**
+ * The native controls, mounted and driven over hand-built declarations.
+ *
+ * `react-native` resolves to `react-native-web` for this lane, so `fields.tsx` executes against
+ * the platform's own `TextInput`, `Pressable` and `Switch`. The declarations below are the pairs
+ * the defect list names: a hint on a foreign primitive, a list domain that is another field's
+ * value, and the scalar domains the adapter used to print as static text.
+ */
+
+afterEach(() => {
+  cleanup();
+});
+
+const LABELS: Readonly<Record<string, string>> = {
+  'l.pick': 'Pick one',
+  'l.on': 'On',
+  'l.off': 'Off',
+  'l.tags': 'Tags',
+  'l.when': 'Starts at',
+  'l.wait': 'Wait time',
+  'l.site': 'Site address',
+  'l.phone': 'Phone',
+  'l.source': 'Source values',
+  'l.rank': 'Priority order',
+  'l.first': 'First',
+  'l.second': 'Second',
+  'l.unavailable': 'Not available with this record',
+  'l.note': 'Note',
+  'l.price': 'Price',
+  'l.qty': 'Quantity',
+  'l.photo': 'Site photo',
+  'l.location': 'Site location',
+};
+
+const translate: RenderTranslate = (key) => LABELS[key] ?? key;
+
+function schemaOf(fields: readonly CompiledField[]): CompiledSchema {
+  return {
+    schemaId: 's_device_controls',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields,
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.section',
+        columns: 1,
+        children: fields.map((field) => ({
+          kind: 'field' as const,
+          fieldId: field.fieldId,
+          colSpan: 1,
+        })),
+      },
+    ],
+  };
+}
+
+/** One binding's committed value as canonical text, so a write can be asserted. */
+function Probe({ fieldId }: { readonly fieldId: string }): ReactElement {
+  const field = useField(fieldId);
+  return <span data-testid={`probe:${fieldId}`}>{JSON.stringify(field.value ?? null)}</span>;
+}
+
+function mount(
+  fields: readonly CompiledField[],
+  initialValues: Readonly<Record<string, WireValue>>,
+  probeFieldId: string,
+  optionSources?: Readonly<Record<string, OptionLoader>>,
+  actions: HostActions = {},
+): void {
+  const compiled = schemaOf(fields);
+  const access: AccessEntry[] = fields.map((field) => ({
+    fieldId: field.fieldId,
+    access: 'read_write',
+  }));
+  render(
+    <HostActionsContext.Provider value={actions}>
+      <FormProvider
+        compiled={compiled}
+        initialValues={initialValues}
+        access={access}
+        idFactory={seededIdFactory(compiled.schemaId)}
+        showErrors="touched"
+        {...(optionSources === undefined ? {} : { optionSources })}
+      >
+        <RenderedForm fields={compiled.fields} translate={translate} />
+        <Probe fieldId={probeFieldId} />
+      </FormProvider>
+    </HostActionsContext.Provider>,
+  );
+}
+
+function controlOf(fieldId: string): HTMLElement {
+  return screen.getByTestId(`control:${fieldId}:`);
+}
+
+function inputOf(fieldId: string): HTMLInputElement {
+  const input = controlOf(fieldId).querySelector('input, textarea');
+  if (!(input instanceof HTMLInputElement)) throw new Error(`no text entry for ${fieldId}`);
+  return input;
+}
+
+function valueOf(fieldId: string): string {
+  return screen.getByTestId(`probe:${fieldId}`).textContent ?? '';
+}
+
+describe('a control hint on a foreign primitive', () => {
+  it('writes the JSON boolean a select on a boolean field holds', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_pick',
+          primitive: 'boolean',
+          control: 'select',
+          labelKey: 'l.pick',
+          options: [
+            { code: 'true', labelKey: 'l.on' },
+            { code: 'false', labelKey: 'l.off' },
+          ],
+        },
+      ],
+      {},
+      'f_pick',
+    );
+
+    // A code is not the value: the entry must convert the chosen `"true"` code back to `true`
+    // rather than writing the string the wire refuses out of the press handler.
+    expect(() => fireEvent.click(screen.getByText('On'))).not.toThrow();
+    expect(valueOf('f_pick')).toBe('true');
+  });
+});
+
+describe('a freeform string list', () => {
+  it('keeps the typed line across commas and commits both entries on blur', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_tags',
+          primitive: 'array',
+          control: 'tags',
+          items: { primitive: 'string' },
+          labelKey: 'l.tags',
+        },
+      ],
+      { f_tags: [] },
+      'f_tags',
+    );
+
+    const input = inputOf('f_tags');
+    fireEvent.change(input, { target: { value: 'A,' } });
+    // A value derived from the committed array would have dropped the comma on this keystroke,
+    // making a second entry impossible to type.
+    expect(input.value).toBe('A,');
+    fireEvent.change(input, { target: { value: 'A, B' } });
+    expect(input.value).toBe('A, B');
+
+    fireEvent.blur(input);
+    expect(valueOf('f_tags')).toBe('["A","B"]');
+    expect(input.value).toBe('A, B');
+  });
+});
+
+describe('the scalar domains the adapter used to print', () => {
+  it('paints an input for a datetime field and writes the instant', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_when',
+          primitive: 'instant',
+          control: 'datetime',
+          labelKey: 'l.when',
+        },
+      ],
+      {},
+      'f_when',
+    );
+
+    const input = inputOf('f_when');
+    fireEvent.change(input, { target: { value: '2026-09-01T09:30:00.000Z' } });
+    expect(valueOf('f_when')).toBe('"2026-09-01T09:30:00.000Z"');
+  });
+
+  it('writes a duration as the declared amount and unit', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_wait',
+          primitive: 'duration',
+          control: 'duration',
+          unit: 'minutes',
+          labelKey: 'l.wait',
+        },
+      ],
+      {},
+      'f_wait',
+    );
+
+    const input = inputOf('f_wait');
+    fireEvent.change(input, { target: { value: '90' } });
+    expect(valueOf('f_wait')).toBe('{"amount":90,"unit":"minutes"}');
+  });
+
+  it('writes a complete address as its closed record', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_site',
+          primitive: 'address',
+          control: 'address',
+          labelKey: 'l.site',
+        },
+      ],
+      {},
+      'f_site',
+    );
+
+    const line1 = screen.getByTestId('address:f_site:line1');
+    const city = screen.getByTestId('address:f_site:city');
+    const postalCode = screen.getByTestId('address:f_site:postalCode');
+    const country = screen.getByTestId('address:f_site:country');
+    fireEvent.change(line1, { target: { value: '1 Main St' } });
+    // A half-typed address is a draft: the record is written only when every required member is
+    // present and the country is a well-formed code.
+    expect(valueOf('f_site')).toBe('null');
+    fireEvent.change(city, { target: { value: 'Springfield' } });
+    fireEvent.change(postalCode, { target: { value: '12345' } });
+    fireEvent.change(country, { target: { value: 'US' } });
+    fireEvent.blur(country);
+    expect(valueOf('f_site')).toBe(
+      '{"line1":"1 Main St","city":"Springfield","postalCode":"12345","country":"US"}',
+    );
+  });
+
+  it('preserves line2 and region on focus+blur without writing and persists edits to all six members', () => {
+    const initial = {
+      line1: '1 Main St',
+      line2: 'Apt 4B',
+      city: 'Springfield',
+      region: 'IL',
+      postalCode: '12345',
+      country: 'US',
+    };
+    const field: CompiledField = {
+      fieldId: 'f_site',
+      primitive: 'address',
+      control: 'address',
+      labelKey: 'l.site',
+    };
+    const compiled = schemaOf([field]);
+    function DirtyProbe(): ReactElement {
+      const bound = useField('f_site');
+      return (
+        <>
+          <span data-testid="probe:f_site">{JSON.stringify(bound.value ?? null)}</span>
+          <span data-testid="dirty:f_site">{String(bound.dirty)}</span>
+        </>
+      );
+    }
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{ f_site: initial }}
+        access={[{ fieldId: 'f_site', access: 'read_write' }]}
+        idFactory={seededIdFactory('addr-six')}
+      >
+        <RenderedForm fields={compiled.fields} translate={translate} />
+        <DirtyProbe />
+      </FormProvider>,
+    );
+
+    const line1 = screen.getByTestId('address:f_site:line1');
+    const line2 = screen.getByTestId('address:f_site:line2');
+    const region = screen.getByTestId('address:f_site:region');
+    fireEvent.focus(line1);
+    fireEvent.blur(line1);
+    expect(JSON.parse(valueOf('f_site'))).toEqual(initial);
+    expect(screen.getByTestId('dirty:f_site').textContent).toBe('false');
+
+    fireEvent.change(line2, { target: { value: 'Suite 9' } });
+    fireEvent.change(region, { target: { value: 'TX' } });
+    fireEvent.blur(region);
+    expect(JSON.parse(valueOf('f_site'))).toEqual({
+      ...initial,
+      line2: 'Suite 9',
+      region: 'TX',
+    });
+    expect(screen.getByTestId('dirty:f_site').textContent).toBe('true');
+  });
+});
+
+describe('a phone control', () => {
+  it('keeps a national spelling rather than refusing it as non-E.164', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_phone',
+          primitive: 'string',
+          control: 'phone',
+          labelKey: 'l.phone',
+        },
+      ],
+      {},
+      'f_phone',
+    );
+
+    const input = inputOf('f_phone');
+    fireEvent.change(input, { target: { value: '(415) 555-0123' } });
+    expect(valueOf('f_phone')).toBe('"(415) 555-0123"');
+    expect(controlOf('f_phone').textContent ?? '').not.toContain('international');
+  });
+});
+
+describe('a list whose domain is another field', () => {
+  it('paints one pressable per source value and no freeform text entry for a rank', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_source',
+          primitive: 'array',
+          control: 'tags',
+          items: { primitive: 'string' },
+          labelKey: 'l.source',
+        },
+        {
+          fieldId: 'f_rank',
+          primitive: 'array',
+          control: 'rank',
+          items: { primitive: 'string' },
+          optionSource: { kind: 'field', fieldId: 'f_source' },
+          labelKey: 'l.rank',
+        },
+      ],
+      { f_source: ['Alpha', 'Beta'] },
+      'f_rank',
+    );
+
+    const rank = controlOf('f_rank');
+    const options = [...rank.querySelectorAll('[role="checkbox"]')];
+    expect(options.map((option) => option.textContent)).toEqual(['Alpha', 'Beta']);
+    expect(rank.querySelector('input, textarea')).toBeNull();
+
+    const beta = options[1];
+    const alpha = options[0];
+    if (beta === undefined || alpha === undefined) throw new Error('the rank lost its options');
+    fireEvent.click(beta);
+    expect(valueOf('f_rank')).toBe('["Beta"]');
+    fireEvent.click(alpha);
+    // Respondent press order is preserved (MODEL-3.1.6), rather than rewriting to source order.
+    expect(valueOf('f_rank')).toBe('["Beta","Alpha"]');
+
+    // Reordering up/down and removing items update the ranked sequence.
+    fireEvent.click(screen.getByLabelText('Move Alpha up'));
+    expect(valueOf('f_rank')).toBe('["Alpha","Beta"]');
+    fireEvent.click(screen.getByLabelText('Move Alpha down'));
+    expect(valueOf('f_rank')).toBe('["Beta","Alpha"]');
+    fireEvent.click(screen.getByLabelText('Remove Beta'));
+    expect(valueOf('f_rank')).toBe('["Alpha"]');
+  });
+});
+
+describe('a declared multiple selection', () => {
+  it('paints the availability reason beside an unavailable option', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_pick',
+          primitive: 'array',
+          control: 'multiselect',
+          items: { primitive: 'string' },
+          labelKey: 'l.pick',
+          options: [
+            {
+              code: 'Alpha',
+              labelKey: 'l.first',
+              availableWhen: { kind: 'literal', domain: 'boolean', value: false },
+              unavailableMessageKey: 'l.unavailable',
+            },
+          ],
+        },
+      ],
+      { f_pick: [] },
+      'f_pick',
+    );
+
+    expect(screen.getByText('First').parentElement?.textContent).toContain(
+      'Not available with this record',
+    );
+  });
+});
+
+describe('a list whose domain a host pages', () => {
+  it('states when the host resolves an empty domain', async () => {
+    mount(
+      [
+        {
+          fieldId: 'f_pick',
+          primitive: 'array',
+          control: 'multiselect',
+          items: { primitive: 'string' },
+          optionSource: { kind: 'host', sourceId: 's_choices' },
+          labelKey: 'l.pick',
+        },
+      ],
+      { f_pick: [] },
+      'f_pick',
+      { s_choices: async () => ({ items: [], nextCursor: null }) },
+    );
+
+    expect(await screen.findByText('This field has no options.')).toBeDefined();
+  });
+
+  it('loads further options and preserves held values outside the painted page', async () => {
+    const loader: OptionLoader = async (request) =>
+      request.cursor === null
+        ? {
+            items: [{ value: 'Alpha', labelKey: 'Alpha' }],
+            nextCursor: 'page-2',
+          }
+        : {
+            items: [{ value: 'Beta', labelKey: 'Beta' }],
+            nextCursor: null,
+          };
+    mount(
+      [
+        {
+          fieldId: 'f_pick',
+          primitive: 'array',
+          control: 'multiselect',
+          items: { primitive: 'string' },
+          optionSource: { kind: 'host', sourceId: 's_choices' },
+          labelKey: 'l.pick',
+        },
+      ],
+      { f_pick: ['Held elsewhere'] },
+      'f_pick',
+      { s_choices: loader },
+    );
+
+    expect(await screen.findByText('Alpha')).toBeDefined();
+    fireEvent.click(screen.getByLabelText('Load more options'));
+    fireEvent.click(await screen.findByText('Beta'));
+
+    expect(valueOf('f_pick')).toBe('["Held elsewhere","Beta"]');
+    expect(controlOf('f_pick').querySelector('input, textarea')).toBeNull();
+  });
+});
+
+describe('the application frame', () => {
+  it('keeps taps through the keyboard and puts the scroll view inside the safe area', async () => {
+    const recorded: { readonly keyboardShouldPersistTaps?: unknown }[] = [];
+    vi.resetModules();
+    vi.doMock('react-native', async (importOriginal) => {
+      const react = await import('react');
+      const actual = await importOriginal<typeof import('react-native')>();
+      const ScrollView = actual.ScrollView;
+      function RecordingScrollView(props: ComponentProps<typeof ScrollView>): ReactElement {
+        recorded.push(props);
+        return react.createElement(ScrollView, props);
+      }
+      return { ...actual, ScrollView: RecordingScrollView };
+    });
+    try {
+      const { default: App } = await import('../../App');
+      render(<App />);
+
+      expect(recorded.at(-1)?.keyboardShouldPersistTaps).toBe('handled');
+      const safeArea = screen.getByTestId('screen-safe-area');
+      const keyboard = screen.getByTestId('screen-keyboard');
+      const scroll = screen.getByTestId('screen-scroll');
+      expect(safeArea.contains(keyboard)).toBe(true);
+      expect(keyboard.contains(scroll)).toBe(true);
+    } finally {
+      vi.doUnmock('react-native');
+      vi.resetModules();
+    }
+  });
+});
+
+describe('touch targets', () => {
+  it('paints option chips at least 44pt tall and wide', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_pick',
+          primitive: 'boolean',
+          control: 'select',
+          labelKey: 'l.pick',
+          options: [
+            { code: 'true', labelKey: 'l.on' },
+            { code: 'false', labelKey: 'l.off' },
+          ],
+        },
+      ],
+      {},
+      'f_pick',
+    );
+
+    const option = screen.getByText('On').closest('[role="radio"]');
+    if (!(option instanceof HTMLElement)) throw new Error('no option chip');
+    // The floor lives once in the shared option styles, so one chip proves every toggle that
+    // rides them: choice, boolean choice, multiselect, source list and quantity units.
+    expect(getComputedStyle(option).minHeight).toBe('44px');
+    expect(getComputedStyle(option).minWidth).toBe('44px');
+  });
+
+  it('paints quantity unit chips at the same floor', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_qty',
+          primitive: 'quantity',
+          control: 'quantity',
+          units: ['kg', 'g'],
+          scale: 0,
+          labelKey: 'l.qty',
+        },
+      ],
+      {},
+      'f_qty',
+    );
+
+    const unit = screen.getByText('kg').closest('[role="radio"]');
+    if (!(unit instanceof HTMLElement)) throw new Error('no unit chip');
+    expect(getComputedStyle(unit).minHeight).toBe('44px');
+    expect(getComputedStyle(unit).minWidth).toBe('44px');
+  });
+});
+
+describe('the return key', () => {
+  it('moves focus to the next control and blurs the last one', () => {
+    mount(
+      [
+        { fieldId: 'f_first', primitive: 'string', control: 'text', labelKey: 'l.first' },
+        { fieldId: 'f_second', primitive: 'string', control: 'text', labelKey: 'l.second' },
+      ],
+      {},
+      'f_first',
+    );
+
+    const first = inputOf('f_first');
+    const second = inputOf('f_second');
+    expect(first.getAttribute('enterkeyhint')).toBe('next');
+    expect(second.getAttribute('enterkeyhint')).toBe('next');
+
+    first.focus();
+    fireEvent.keyDown(first, { key: 'Enter' });
+    expect(document.activeElement).toBe(second);
+
+    fireEvent.keyDown(second, { key: 'Enter' });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('commits the tags draft on submit without waiting for blur', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_tags',
+          primitive: 'array',
+          control: 'tags',
+          items: { primitive: 'string' },
+          labelKey: 'l.tags',
+        },
+      ],
+      { f_tags: [] },
+      'f_tags',
+    );
+
+    const input = inputOf('f_tags');
+    fireEvent.change(input, { target: { value: 'A, B' } });
+    // The draft is local state: nothing reaches the record until the entry is committed.
+    expect(valueOf('f_tags')).toBe('[]');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(valueOf('f_tags')).toBe('["A","B"]');
+  });
+});
+
+describe('a money entry', () => {
+  it('shows the currency beside the input without renaming it, and writes the same wire value', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_price',
+          primitive: 'money',
+          control: 'money',
+          currency: 'EUR',
+          scale: 2,
+          labelKey: 'l.price',
+        },
+      ],
+      {},
+      'f_price',
+    );
+
+    const control = controlOf('f_price');
+    const adornment = control.querySelector('[aria-hidden="true"]');
+    expect(adornment?.textContent).toBe('EUR');
+    // The adornment sits outside the accessible name: the input is still just its label.
+    const input = screen.getByRole('textbox', { name: 'Price' });
+    if (!(input instanceof HTMLInputElement)) throw new Error('no money input');
+
+    fireEvent.change(input, { target: { value: '12.50' } });
+    fireEvent.blur(input);
+    expect(JSON.parse(valueOf('f_price'))).toEqual({
+      minor: '1250',
+      currency: 'EUR',
+      scale: 2,
+    });
+  });
+
+  it('commits on submit and advances focus without waiting for blur', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_price',
+          primitive: 'money',
+          control: 'money',
+          currency: 'EUR',
+          scale: 2,
+          labelKey: 'l.price',
+        },
+        { fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' },
+      ],
+      {},
+      'f_price',
+    );
+
+    const amount = inputOf('f_price');
+    fireEvent.change(amount, { target: { value: '12.50' } });
+    fireEvent.keyDown(amount, { key: 'Enter' });
+    expect(JSON.parse(valueOf('f_price'))).toEqual({
+      minor: '1250',
+      currency: 'EUR',
+      scale: 2,
+    });
+    expect(document.activeElement).toBe(inputOf('f_note'));
+  });
+});
+
+describe('typed host capture action ports', () => {
+  it('captures and clears a media_ref through HostActions.captureMedia', async () => {
+    const captured = {
+      id: 'm_photo_1',
+      mime: 'image/jpeg',
+      byteSize: 2048,
+      sha256: 'a'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const captureMedia = vi.fn(async () => captured);
+    mount(
+      [
+        {
+          fieldId: 'f_photo',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          accept: ['image/jpeg'],
+          maxBytes: 5_000_000,
+          labelKey: 'l.photo',
+        },
+      ],
+      {},
+      'f_photo',
+      undefined,
+      { captureMedia },
+    );
+
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    await waitFor(() => {
+      expect(captureMedia).toHaveBeenCalledWith('f_photo', {
+        label: 'Site photo',
+        accept: ['image/jpeg'],
+        maxBytes: 5_000_000,
+      });
+      expect(JSON.parse(valueOf('f_photo'))).toEqual(captured);
+    });
+
+    fireEvent.click(screen.getByLabelText('Remove Site photo'));
+    expect(valueOf('f_photo')).toBe('null');
+  });
+
+  it('captures a canonical coordinate through HostActions.capturePosition and reports denial', async () => {
+    const capturePosition = vi
+      .fn<NonNullable<HostActions['capturePosition']>>()
+      .mockResolvedValueOnce({
+        outcome: 'granted',
+        latitude: 42.3601,
+        longitude: -71.0589,
+        accuracy: 12.5,
+        capturedAt: '2026-09-01T09:30:00.000Z',
+      })
+      .mockResolvedValueOnce({ outcome: 'denied' });
+
+    mount(
+      [
+        {
+          fieldId: 'f_location',
+          primitive: 'coordinate',
+          control: 'map',
+          labelKey: 'l.location',
+        },
+      ],
+      {},
+      'f_location',
+      undefined,
+      { capturePosition },
+    );
+
+    fireEvent.click(screen.getByLabelText('Use my location for Site location'));
+    await waitFor(() => {
+      expect(JSON.parse(valueOf('f_location'))).toEqual({
+        latitude: '42.3601',
+        longitude: '-71.0589',
+        accuracy: '12.5',
+      });
+    });
+
+    fireEvent.click(screen.getByLabelText('Use my location for Site location'));
+    expect(await screen.findByText(/Location permission was denied/u)).toBeDefined();
+  });
+
+  it.each(['select', 'radio', 'combobox'] as const)(
+    'routes duration %s option matching and writes through optionCodeValue',
+    (control) => {
+      mount(
+        [
+          {
+            fieldId: 'f_wait',
+            primitive: 'duration',
+            control,
+            unit: 'minutes',
+            labelKey: 'l.wait',
+            options: [
+              { code: 15, labelKey: 'l.first' },
+              { code: 30, labelKey: 'l.second' },
+            ],
+          },
+        ],
+        { f_wait: { amount: 15, unit: 'minutes' } },
+        'f_wait',
+      );
+
+      const radios = [...controlOf('f_wait').querySelectorAll('[role="radio"]')];
+      expect(radios[0]?.getAttribute('aria-checked')).toBe('true');
+      expect(radios[1]?.getAttribute('aria-checked')).toBe('false');
+
+      fireEvent.click(screen.getByText('Second'));
+      expect(JSON.parse(valueOf('f_wait'))).toEqual({ amount: 30, unit: 'minutes' });
+    },
+  );
+
+  it('routes duration[] multiselect options through optionCodeValue', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_waits',
+          primitive: 'array',
+          control: 'multiselect',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'duration', unit: 'minutes' },
+          labelKey: 'l.wait',
+          options: [
+            { code: 15, labelKey: 'l.first' },
+            { code: 30, labelKey: 'l.second' },
+          ],
+        },
+      ],
+      { f_waits: [{ amount: 15, unit: 'minutes' }] },
+      'f_waits',
+    );
+
+    const boxes = [...controlOf('f_waits').querySelectorAll('[role="checkbox"]')];
+    expect(boxes[0]?.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByText('Second'));
+    expect(JSON.parse(valueOf('f_waits'))).toEqual([
+      { amount: 15, unit: 'minutes' },
+      { amount: 30, unit: 'minutes' },
+    ]);
+  });
+
+  it('routes media_ref[] tags fields to MediaEntry so items can be appended and removed', async () => {
+    const first = {
+      id: 'm_doc_1',
+      mime: 'application/pdf',
+      byteSize: 1024,
+      sha256: 'a'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const second = {
+      id: 'm_doc_2',
+      mime: 'application/pdf',
+      byteSize: 2048,
+      sha256: 'b'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const captureMedia = vi
+      .fn<NonNullable<HostActions['captureMedia']>>()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second);
+
+    mount(
+      [
+        {
+          fieldId: 'f_pet_document',
+          primitive: 'array',
+          control: 'tags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'media_ref' },
+          accept: ['application/pdf'],
+          maxBytes: 5_000_000,
+          labelKey: 'l.photo',
+        },
+      ],
+      { f_pet_document: [] },
+      'f_pet_document',
+      undefined,
+      { captureMedia },
+    );
+
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    await waitFor(() => expect(JSON.parse(valueOf('f_pet_document'))).toEqual([first]));
+
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    await waitFor(() => expect(JSON.parse(valueOf('f_pet_document'))).toEqual([first, second]));
+
+    fireEvent.click(screen.getByLabelText('Remove m_doc_1'));
+    expect(JSON.parse(valueOf('f_pet_document'))).toEqual([second]);
+  });
+
+  it('refuses captured media_ref outside declared accept/minBytes/maxBytes before writing', async () => {
+    const oversized = {
+      id: 'm_big',
+      mime: 'image/jpeg',
+      byteSize: 2_500_000,
+      sha256: 'c'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const wrongType = {
+      id: 'm_gif',
+      mime: 'image/gif',
+      byteSize: 1024,
+      sha256: 'd'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const captureMedia = vi
+      .fn<NonNullable<HostActions['captureMedia']>>()
+      .mockResolvedValueOnce(oversized)
+      .mockResolvedValueOnce(wrongType);
+
+    mount(
+      [
+        {
+          fieldId: 'f_photo',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          accept: ['image/jpeg'],
+          minBytes: 500,
+          maxBytes: 1_500_000,
+          labelKey: 'l.photo',
+        },
+      ],
+      {},
+      'f_photo',
+      undefined,
+      { captureMedia },
+    );
+
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    expect(await screen.findByText(/2\.5 MB/u)).toBeDefined();
+    expect(valueOf('f_photo')).toBe('null');
+
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    expect(await screen.findByText(/Site photo takes/u)).toBeDefined();
+    expect(valueOf('f_photo')).toBe('null');
+  });
+
+  it('uses field.visibleErrors verbatim so deferred rules are never painted as control failures', () => {
+    const rules: readonly CompiledRule[] = [
+      {
+        ruleId: 'r_req',
+        kind: 'required',
+        scope: 'field',
+        fieldId: 'f_note',
+        evaluateOn: 'client',
+        expr: { kind: 'literal', domain: 'boolean', value: true },
+      },
+      {
+        ruleId: 'r_server',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_note',
+        evaluateOn: 'server',
+        severity: 'block',
+        expr: { kind: 'literal', domain: 'boolean', value: false },
+        messageKey: 'l.server_only',
+      },
+    ];
+    const compiled: CompiledSchema = {
+      ...schemaOf([
+        { fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' },
+      ]),
+      rules,
+    };
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{}}
+        access={[{ fieldId: 'f_note', access: 'read_write' }]}
+        showErrors="always"
+        idFactory={seededIdFactory('deferred-err')}
+      >
+        <RenderedForm
+          fields={compiled.fields}
+          translate={(key) =>
+            key === 'l.server_only' ? 'SERVER_DEFERRED_SENTINEL' : translate(key)
+          }
+        />
+      </FormProvider>,
+    );
+
+    const control = controlOf('f_note');
+    expect(control.textContent).toContain('Note is required');
+    expect(control.textContent).not.toContain('SERVER_DEFERRED_SENTINEL');
+  });
+
+  it('gates SignatureEntry to read-only display when disabled or not read_write', () => {
+    const captureSignature = vi.fn(async () => undefined);
+    const sigField: CompiledField = {
+      fieldId: 'f_sig',
+      primitive: 'signature_ref',
+      control: 'signature_capture',
+      labelKey: 'l.note',
+    };
+    const compiled: CompiledSchema = {
+      ...schemaOf([sigField]),
+      rules: [
+        {
+          ruleId: 'r_disabled',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_sig',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: false },
+        },
+      ],
+    };
+    render(
+      <HostActionsContext.Provider value={{ captureSignature }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_sig', access: 'read_write' }]}
+          idFactory={seededIdFactory('sig-disabled')}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(controlOf('f_sig').textContent).not.toContain('cannot be signed');
+  });
+
+  it('isolates the return-key focus chain per rendered form tree when two forms share fieldIds', () => {
+    const compiled = schemaOf([
+      { fieldId: 'f_first', primitive: 'string', control: 'text', labelKey: 'l.first' },
+      { fieldId: 'f_second', primitive: 'string', control: 'text', labelKey: 'l.second' },
+    ]);
+    const access: AccessEntry[] = [
+      { fieldId: 'f_first', access: 'read_write' },
+      { fieldId: 'f_second', access: 'read_write' },
+    ];
+    const { container } = render(
+      <>
+        <div data-testid="form-a">
+          <FormProvider compiled={compiled} initialValues={{}} access={access} idPrefix="a">
+            <RenderedForm fields={compiled.fields} translate={translate} />
+          </FormProvider>
+        </div>
+        <div data-testid="form-b">
+          <FormProvider compiled={compiled} initialValues={{}} access={access} idPrefix="b">
+            <RenderedForm fields={compiled.fields} translate={translate} />
+          </FormProvider>
+        </div>
+      </>,
+    );
+    const formAInputs = [
+      ...container.querySelectorAll<HTMLInputElement>('[data-testid="form-a"] input'),
+    ];
+    const formBInputs = [
+      ...container.querySelectorAll<HTMLInputElement>('[data-testid="form-b"] input'),
+    ];
+    expect(formAInputs).toHaveLength(2);
+    expect(formBInputs).toHaveLength(2);
+    const [aFirst, aSecond] = formAInputs;
+    const [bFirst] = formBInputs;
+    if (aFirst === undefined || aSecond === undefined || bFirst === undefined) {
+      throw new Error('missing form inputs');
+    }
+    aFirst.focus();
+    fireEvent.keyDown(aFirst, { key: 'Enter' });
+    expect(document.activeElement).toBe(aSecond);
+
+    fireEvent.keyDown(aSecond, { key: 'Enter' });
+    // Last field of form A must blur rather than jumping focus into form B.
+    expect(document.activeElement).not.toBe(bFirst);
+  });
+
+  it('announces localized requiredMarker in accessibilityLabel rather than English (required)', () => {
+    const compiled: CompiledSchema = {
+      ...schemaOf([
+        { fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' },
+      ]),
+      rules: [
+        {
+          ruleId: 'r_req',
+          kind: 'required',
+          scope: 'field',
+          fieldId: 'f_note',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+        },
+      ],
+    };
+    render(
+      <HostCopyContext.Provider value={hostCopy('es')}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_note', access: 'read_write' }]}
+          idFactory={seededIdFactory('es-req')}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+    const input = inputOf('f_note');
+    expect(input.getAttribute('aria-label')).toBe('Note (obligatorio)');
+  });
+
+  it('paints read_only controls as static text while keeping enabled=false controls disabled', () => {
+    const fields: readonly CompiledField[] = [
+      { fieldId: 'f_bool', primitive: 'boolean', control: 'switch', labelKey: 'l.on' },
+      {
+        fieldId: 'f_choice',
+        primitive: 'string',
+        control: 'radio',
+        labelKey: 'l.pick',
+        options: [{ code: 'a', labelKey: 'l.first' }],
+      },
+      { fieldId: 'f_slider', primitive: 'integer', control: 'slider', labelKey: 'l.price' },
+      {
+        fieldId: 'f_dur',
+        primitive: 'duration',
+        control: 'duration',
+        unit: 'minutes',
+        labelKey: 'l.wait',
+      },
+      {
+        fieldId: 'f_list',
+        primitive: 'array',
+        control: 'multiselect',
+        items: { primitive: 'string' },
+        labelKey: 'l.tags',
+        options: [{ code: 'a', labelKey: 'l.first' }],
+      },
+    ];
+    const readOnlySchema = schemaOf(fields);
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={readOnlySchema}
+          initialValues={{
+            f_bool: true,
+            f_choice: 'a',
+            f_slider: 7,
+            f_dur: { amount: 15, unit: 'minutes' },
+            f_list: ['a'],
+          }}
+          access={fields.map((field) => ({ fieldId: field.fieldId, access: 'read_only' as const }))}
+          valueDisplay={hostCopy('en').display}
+          idFactory={seededIdFactory('ro-l5')}
+        >
+          <RenderedForm fields={readOnlySchema.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+    expect(controlOf('f_bool').querySelector('input')).toBeNull();
+    expect(controlOf('f_bool').textContent).toContain('Yes');
+    expect(controlOf('f_choice').querySelectorAll('[role="radio"]')).toHaveLength(0);
+    expect(controlOf('f_slider').querySelector('input')).toBeNull();
+    expect(controlOf('f_slider').textContent).toContain('7');
+    expect(controlOf('f_dur').querySelector('input')).toBeNull();
+    expect(controlOf('f_dur').textContent).toContain('15 minutes');
+    expect(controlOf('f_list').querySelectorAll('[role="checkbox"]')).toHaveLength(0);
+
+    cleanup();
+
+    // When read_write but enabled=false, interactive disabled controls remain rendered.
+    const disabledSchema: CompiledSchema = {
+      ...readOnlySchema,
+      rules: fields.map((field) => ({
+        ruleId: `r_off_${field.fieldId}`,
+        kind: 'enabled' as const,
+        scope: 'field' as const,
+        fieldId: field.fieldId,
+        evaluateOn: 'client' as const,
+        expr: { kind: 'literal' as const, domain: 'boolean' as const, value: false },
+      })),
+    };
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={disabledSchema}
+          initialValues={{ f_bool: false, f_choice: 'a' }}
+          access={fields.map((field) => ({
+            fieldId: field.fieldId,
+            access: 'read_write' as const,
+          }))}
+          idFactory={seededIdFactory('dis-l5')}
+        >
+          <RenderedForm fields={disabledSchema.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+    const sw = controlOf('f_bool').querySelector('input');
+    expect(sw instanceof HTMLInputElement && sw.disabled).toBe(true);
+    const radios = [...controlOf('f_choice').querySelectorAll('[role="radio"]')];
+    expect(radios).toHaveLength(1);
+    expect(radios[0]?.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('renders read_only address, coordinate, and computed money with hostCopy display rather than undecided dash', () => {
+    const fields: readonly CompiledField[] = [
+      { fieldId: 'f_site', primitive: 'address', control: 'address', labelKey: 'l.site' },
+      {
+        fieldId: 'f_location',
+        primitive: 'coordinate',
+        control: 'map',
+        labelKey: 'l.location',
+      },
+      {
+        fieldId: 'f_price',
+        primitive: 'money',
+        control: 'money',
+        currency: 'USD',
+        scale: 2,
+        labelKey: 'l.price',
+      },
+    ];
+    const compiled: CompiledSchema = {
+      ...schemaOf(fields),
+      rules: [
+        {
+          ruleId: 'r_price',
+          kind: 'compute',
+          scope: 'field',
+          fieldId: 'f_price',
+          evaluateOn: 'client',
+          expr: {
+            kind: 'literal',
+            domain: 'money',
+            value: { minor: '125000', currency: 'USD', scale: 2 },
+          },
+        },
+      ],
+    };
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{
+            f_site: {
+              line1: '12 Main St',
+              city: 'Austin',
+              region: 'TX',
+              postalCode: '78701',
+              country: 'US',
+            },
+            f_location: { latitude: '42.3601', longitude: '-71.0589', accuracy: '12.5' },
+          }}
+          access={fields.map((field) => ({
+            fieldId: field.fieldId,
+            access: 'read_only' as const,
+          }))}
+          valueDisplay={hostCopy('en').display}
+          idFactory={seededIdFactory('ro-composite')}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    expect(controlOf('f_site').textContent).toContain('12 Main St, Austin, TX, 78701, US');
+    expect(controlOf('f_site').textContent).not.toContain('—');
+    expect(controlOf('f_location').textContent).toContain('42.3601, -71.0589 ±12.5 m');
+    expect(controlOf('f_location').textContent).not.toContain('—');
+    expect(controlOf('f_price').textContent).toContain('$1,250.00');
+  });
+
+  it('prevents overlapping captureMedia races and reads latest committed media_ref[] before appending', async () => {
+    let resolveFirst: ((value: Record<string, WireValue> | undefined) => void) | undefined;
+    const first = {
+      id: 'm_first',
+      mime: 'application/pdf',
+      byteSize: 1024,
+      sha256: 'a'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const concurrent = {
+      id: 'm_concurrent',
+      mime: 'application/pdf',
+      byteSize: 1536,
+      sha256: 'b'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const second = {
+      id: 'm_second',
+      mime: 'application/pdf',
+      byteSize: 2048,
+      sha256: 'c'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const captureMedia = vi
+      .fn<NonNullable<HostActions['captureMedia']>>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(second);
+
+    const compiled = schemaOf([
+      {
+        fieldId: 'f_docs',
+        primitive: 'array',
+        control: 'tags',
+        rowKey: { mode: 'assigned' },
+        items: { primitive: 'media_ref' },
+        accept: ['application/pdf'],
+        maxBytes: 5_000_000,
+        labelKey: 'l.photo',
+      },
+    ]);
+
+    function ExternalWriter(): ReactElement {
+      const docs = useField('f_docs');
+      return (
+        <button
+          type="button"
+          data-testid="inject-media"
+          onClick={() => docs.setValue([concurrent])}
+        >
+          Inject
+        </button>
+      );
+    }
+
+    render(
+      <HostActionsContext.Provider value={{ captureMedia }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{ f_docs: [] }}
+          access={[{ fieldId: 'f_docs', access: 'read_write' }]}
+          idFactory={seededIdFactory('media-concurrent')}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+          <ExternalWriter />
+          <Probe fieldId="f_docs" />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    const attachButton = screen.getByLabelText('Attach file');
+    // Double-tap while first capture is in-flight: button is disabled and second tap is ignored.
+    fireEvent.click(attachButton);
+    expect(attachButton.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(attachButton);
+    expect(captureMedia).toHaveBeenCalledTimes(1);
+
+    // While first capture is still in-flight, another attachment commits to the array.
+    fireEvent.click(screen.getByTestId('inject-media'));
+    expect(JSON.parse(valueOf('f_docs'))).toEqual([concurrent]);
+
+    // Resolving the first capture appends onto the latest committed array without dropping `concurrent`.
+    resolveFirst?.(first);
+    await waitFor(() => {
+      expect(JSON.parse(valueOf('f_docs'))).toEqual([concurrent, first]);
+    });
+
+    // Once settled, a subsequent capture appends cleanly as well.
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    await waitFor(() => {
+      expect(JSON.parse(valueOf('f_docs'))).toEqual([concurrent, first, second]);
+    });
+  });
+
+  it('chains Return navigation across repeating rows (qty -> dur -> next row qty -> dur) and survives removing row 0', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 's_repeating_chain',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_code' },
+          labelKey: 'l.items',
+          fields: [
+            { fieldId: 'f_code', primitive: 'string', control: 'text', labelKey: 'l.first' },
+            {
+              fieldId: 'f_qty',
+              primitive: 'quantity',
+              control: 'quantity',
+              units: ['kg', 'g'],
+              scale: 0,
+              labelKey: 'l.qty',
+            },
+            {
+              fieldId: 'f_dur',
+              primitive: 'duration',
+              control: 'duration',
+              unit: 'minutes',
+              labelKey: 'l.wait',
+            },
+            {
+              fieldId: 'f_addr',
+              primitive: 'address',
+              control: 'address',
+              labelKey: 'l.site',
+            },
+          ],
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_rows', colSpan: 1 }],
+        },
+      ],
+    };
+    const access: AccessEntry[] = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_code', access: 'read_write' },
+      { fieldId: 'f_qty', access: 'read_write' },
+      { fieldId: 'f_dur', access: 'read_write' },
+      { fieldId: 'f_addr', access: 'read_write' },
+    ];
+
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{
+          f_rows: [
+            {
+              f_code: 'r0',
+              f_qty: { value: '1', unit: 'kg' },
+              f_dur: { amount: 10, unit: 'minutes' },
+            },
+            {
+              f_code: 'r1',
+              f_qty: { value: '2', unit: 'kg' },
+              f_dur: { amount: 20, unit: 'minutes' },
+            },
+          ],
+        }}
+        access={access}
+        idFactory={seededIdFactory('row-chain')}
+      >
+        <RenderedForm fields={compiled.fields} translate={translate} />
+      </FormProvider>,
+    );
+
+    // Repeating-row AddressMemberInput testIDs include rowKey so rows never collide.
+    expect(screen.getByTestId('address:f_addr:r0:line1')).toBeDefined();
+    expect(screen.getByTestId('address:f_addr:r1:line1')).toBeDefined();
+
+    const rowInput = (fieldId: string, rowKey: string): HTMLInputElement => {
+      const input = screen.getByTestId(`control:${fieldId}:${rowKey}`).querySelector('input');
+      if (!(input instanceof HTMLInputElement)) {
+        throw new Error(`missing input for ${fieldId}:${rowKey}`);
+      }
+      return input;
+    };
+
+    const r0Qty = rowInput('f_qty', 'r0');
+    const r0Dur = rowInput('f_dur', 'r0');
+    const r1Code = rowInput('f_code', 'r1');
+    const r1Qty = rowInput('f_qty', 'r1');
+    const r1Dur = rowInput('f_dur', 'r1');
+
+    // Enter advances through row0.qty -> row0.dur.
+    r0Qty.focus();
+    fireEvent.keyDown(r0Qty, { key: 'Enter' });
+    expect(document.activeElement).toBe(r0Dur);
+
+    // Continuing through row0's address members reaches row1.code -> row1.qty -> row1.dur.
+    const r0Country = screen.getByTestId('address:f_addr:r0:country');
+    r0Country.focus();
+    fireEvent.keyDown(r0Country, { key: 'Enter' });
+    expect(document.activeElement).toBe(r1Code);
+    fireEvent.keyDown(r1Code, { key: 'Enter' });
+    expect(document.activeElement).toBe(r1Qty);
+    fireEvent.keyDown(r1Qty, { key: 'Enter' });
+    expect(document.activeElement).toBe(r1Dur);
+
+    // Removing row 0 must leave row 1's Return chain intact (no shared key unregistered).
+    fireEvent.click(screen.getByLabelText('Remove row r0'));
+    const survivingQty = rowInput('f_qty', 'r1');
+    const survivingDur = rowInput('f_dur', 'r1');
+    survivingQty.focus();
+    fireEvent.keyDown(survivingQty, { key: 'Enter' });
+    expect(document.activeElement).toBe(survivingDur);
+  });
+
+  it('normalizes lowercase address country codes and clears stale incomplete drafts on external setValue/reset', () => {
+    const compiled = schemaOf([
+      { fieldId: 'f_site', primitive: 'address', control: 'address', labelKey: 'l.site' },
+    ]);
+
+    function ExternalAddressControls(): ReactElement {
+      const form = useForm();
+      return (
+        <>
+          <button
+            type="button"
+            data-testid="external-set-addr"
+            onClick={() =>
+              form.setValue('f_site', {
+                line1: '99 Oak Ave',
+                city: 'Boston',
+                postalCode: '02101',
+                country: 'US',
+              })
+            }
+          >
+            Set address
+          </button>
+          <button type="button" data-testid="external-reset-addr" onClick={() => form.reset({})}>
+            Reset
+          </button>
+        </>
+      );
+    }
+
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{}}
+        access={[{ fieldId: 'f_site', access: 'read_write' }]}
+        idFactory={seededIdFactory('addr-norm-reset')}
+      >
+        <RenderedForm fields={compiled.fields} translate={translate} />
+        <ExternalAddressControls />
+        <Probe fieldId="f_site" />
+      </FormProvider>,
+    );
+
+    const inputByTestId = (testId: string): HTMLInputElement => {
+      const element = screen.getByTestId(testId);
+      if (!(element instanceof HTMLInputElement)) {
+        throw new Error(`expected HTMLInputElement for ${testId}`);
+      }
+      return element;
+    };
+    const line1 = inputByTestId('address:f_site:line1');
+    const city = inputByTestId('address:f_site:city');
+    const postalCode = inputByTestId('address:f_site:postalCode');
+    const country = inputByTestId('address:f_site:country');
+
+    // Typing lowercase "us" normalizes and commits "US".
+    fireEvent.change(line1, { target: { value: '1 Main St' } });
+    fireEvent.change(city, { target: { value: 'Austin' } });
+    fireEvent.change(postalCode, { target: { value: '78701' } });
+    fireEvent.change(country, { target: { value: 'us' } });
+    expect(JSON.parse(valueOf('f_site'))).toEqual({
+      line1: '1 Main St',
+      city: 'Austin',
+      postalCode: '78701',
+      country: 'US',
+    });
+
+    // Start an incomplete draft (clears city -> writes null, leaves line1 typed locally).
+    fireEvent.change(line1, { target: { value: 'Stale Draft St' } });
+    fireEvent.change(city, { target: { value: '' } });
+    expect(line1.value).toBe('Stale Draft St');
+
+    // External setValue replaces the stale incomplete draft immediately.
+    fireEvent.click(screen.getByTestId('external-set-addr'));
+    expect(line1.value).toBe('99 Oak Ave');
+    expect(city.value).toBe('Boston');
+
+    // Another incomplete edit followed by external reset also clears immediately.
+    fireEvent.change(line1, { target: { value: 'Unsaved' } });
+    fireEvent.change(city, { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('external-reset-addr'));
+    expect(line1.value).toBe('');
+    expect(city.value).toBe('');
+  });
+
+  it('preserves localized (obligatorio) requiredMarker across every required control family in Spanish', () => {
+    const fields: readonly CompiledField[] = [
+      { fieldId: 'f_text', primitive: 'string', control: 'text', labelKey: 'l.note' },
+      {
+        fieldId: 'f_radio',
+        primitive: 'string',
+        control: 'radio',
+        labelKey: 'l.pick',
+        options: [
+          { code: 'a', labelKey: 'l.first' },
+          { code: 'b', labelKey: 'l.second' },
+        ],
+      },
+      {
+        fieldId: 'f_select',
+        primitive: 'boolean',
+        control: 'select',
+        labelKey: 'l.on',
+        options: [
+          { code: 'true', labelKey: 'l.first' },
+          { code: 'false', labelKey: 'l.second' },
+        ],
+      },
+      { fieldId: 'f_bool', primitive: 'boolean', control: 'switch', labelKey: 'l.off' },
+      {
+        fieldId: 'f_multi',
+        primitive: 'array',
+        control: 'multiselect',
+        items: { primitive: 'string' },
+        labelKey: 'l.tags',
+        options: [{ code: 'a', labelKey: 'l.first' }],
+      },
+      {
+        fieldId: 'f_tags',
+        primitive: 'array',
+        control: 'tags',
+        items: { primitive: 'string' },
+        labelKey: 'l.source',
+      },
+      {
+        fieldId: 'f_rank',
+        primitive: 'array',
+        control: 'rank',
+        items: { primitive: 'string' },
+        labelKey: 'l.rank',
+        options: [
+          { code: 'a', labelKey: 'l.first' },
+          { code: 'b', labelKey: 'l.second' },
+        ],
+      },
+      { fieldId: 'f_addr', primitive: 'address', control: 'address', labelKey: 'l.site' },
+      {
+        fieldId: 'f_qty',
+        primitive: 'quantity',
+        control: 'quantity',
+        units: ['kg', 'g'],
+        scale: 0,
+        labelKey: 'l.qty',
+      },
+      {
+        fieldId: 'f_dur',
+        primitive: 'duration',
+        control: 'duration',
+        unit: 'minutes',
+        labelKey: 'l.wait',
+      },
+    ];
+    const compiled: CompiledSchema = {
+      ...schemaOf(fields),
+      rules: fields.map((field) => ({
+        ruleId: `r_req_${field.fieldId}`,
+        kind: 'required' as const,
+        scope: 'field' as const,
+        fieldId: field.fieldId,
+        evaluateOn: 'client' as const,
+        expr: { kind: 'literal' as const, domain: 'boolean' as const, value: true },
+      })),
+    };
+
+    render(
+      <HostCopyContext.Provider value={hostCopy('es')}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={fields.map((field) => ({
+            fieldId: field.fieldId,
+            access: 'read_write' as const,
+          }))}
+          idFactory={seededIdFactory('es-req-matrix')}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    const checkControlHasRequiredLabel = (fieldId: string): void => {
+      const container = controlOf(fieldId);
+      const labelled = [...container.querySelectorAll('[aria-label]')].map(
+        (el) => el.getAttribute('aria-label') ?? '',
+      );
+      expect(
+        labelled.some((label) => label.includes('(obligatorio)')),
+        `${fieldId} labels: ${JSON.stringify(labelled)}`,
+      ).toBe(true);
+    };
+
+    for (const field of fields) {
+      checkControlHasRequiredLabel(field.fieldId);
+    }
+
+    // Address members scope under the field label and mark required members, not optional ones.
+    expect(screen.getByTestId('address:f_addr:line1').getAttribute('aria-label')).toBe(
+      'Site address: Línea 1 (obligatorio)',
+    );
+    expect(screen.getByTestId('address:f_addr:line2').getAttribute('aria-label')).toBe(
+      'Site address: Línea 2',
+    );
+  });
+
+  it('preserves existing items when appending media_ref[] nested inside a record container', async () => {
+    const existing = {
+      id: 'existing_1',
+      mime: 'image/jpeg',
+      byteSize: 1024,
+      sha256: 'a'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const captured = {
+      id: 'photo_new',
+      mime: 'image/jpeg',
+      byteSize: 2048,
+      sha256: 'b'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const captureMedia = vi
+      .fn<NonNullable<HostActions['captureMedia']>>()
+      .mockResolvedValueOnce(captured);
+
+    const compiled: CompiledSchema = {
+      schemaId: 's_nested_record_media',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_section',
+          primitive: 'record',
+          labelKey: 'l.section',
+          fields: [
+            {
+              fieldId: 'f_photos',
+              primitive: 'array',
+              control: 'tags',
+              rowKey: { mode: 'assigned' },
+              items: { primitive: 'media_ref' },
+              accept: ['image/jpeg'],
+              maxBytes: 5_000_000,
+              labelKey: 'l.photo',
+            },
+          ],
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_section', colSpan: 1 }],
+        },
+      ],
+    };
+
+    render(
+      <HostActionsContext.Provider value={{ captureMedia }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{ f_section: { f_photos: [existing] } }}
+          access={[
+            { fieldId: 'f_section', access: 'read_write' },
+            { fieldId: 'f_photos', access: 'read_write' },
+          ]}
+          idFactory={seededIdFactory('nested-media')}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+          <Probe fieldId="f_photos" />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    expect(JSON.parse(valueOf('f_photos'))).toEqual([existing]);
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    await waitFor(() => {
+      expect(JSON.parse(valueOf('f_photos'))).toEqual([existing, captured]);
+    });
+  });
+
+  it('ignores a same-tick synchronous double-press on MediaEntry attach before React commits pending', async () => {
+    let resolveCapture: ((value: Record<string, WireValue> | undefined) => void) | undefined;
+    const captured = {
+      id: 'm_once',
+      mime: 'image/jpeg',
+      byteSize: 1024,
+      sha256: 'e'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const captureMedia = vi.fn<NonNullable<HostActions['captureMedia']>>(
+      () =>
+        new Promise((resolve) => {
+          resolveCapture = resolve;
+        }),
+    );
+
+    mount(
+      [
+        {
+          fieldId: 'f_photo',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          accept: ['image/jpeg'],
+          maxBytes: 5_000_000,
+          labelKey: 'l.photo',
+        },
+      ],
+      {},
+      'f_photo',
+      undefined,
+      { captureMedia },
+    );
+
+    const attachButton = screen.getByLabelText('Attach file');
+    // Dispatch two synchronous clicks inside one act batch so React has not re-rendered pending=true
+    // between the first and second press.
+    act(() => {
+      attachButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      attachButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(captureMedia).toHaveBeenCalledTimes(1);
+
+    resolveCapture?.(captured);
+    await waitFor(() => {
+      expect(JSON.parse(valueOf('f_photo'))).toEqual(captured);
+    });
+  });
+
+  it('walks Return focus in visual order through dynamically appended repeating rows before a trailing field', () => {
+    const compiled: CompiledSchema = {
+      schemaId: 's_appended_row_chain',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          labelKey: 'l.items',
+          fields: [
+            { fieldId: 'f_a', primitive: 'string', control: 'text', labelKey: 'l.first' },
+            { fieldId: 'f_b', primitive: 'string', control: 'text', labelKey: 'l.second' },
+          ],
+        },
+        { fieldId: 'f_after', primitive: 'string', control: 'text', labelKey: 'l.note' },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [
+            { kind: 'field', fieldId: 'f_rows', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_after', colSpan: 1 },
+          ],
+        },
+      ],
+    };
+    const access: AccessEntry[] = [
+      { fieldId: 'f_rows', access: 'read_write' },
+      { fieldId: 'f_a', access: 'read_write' },
+      { fieldId: 'f_b', access: 'read_write' },
+      { fieldId: 'f_after', access: 'read_write' },
+    ];
+
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{ f_rows: [{ f_a: 'r1a', f_b: 'r1b' }] }}
+        access={access}
+        idFactory={seededIdFactory('appended-chain')}
+      >
+        <RenderedForm fields={compiled.fields} translate={translate} />
+      </FormProvider>,
+    );
+
+    // Append Row 2 after the trailing field f_after is already mounted.
+    fireEvent.click(screen.getByLabelText('Add row'));
+
+    const allRowA = screen.getAllByTestId(/^control:f_a:/u);
+    const allRowB = screen.getAllByTestId(/^control:f_b:/u);
+    expect(allRowA).toHaveLength(2);
+    expect(allRowB).toHaveLength(2);
+
+    const extractInput = (container: HTMLElement | undefined): HTMLInputElement => {
+      const input = container?.querySelector('input');
+      if (!(input instanceof HTMLInputElement)) throw new Error('missing text input');
+      return input;
+    };
+
+    const row1A = extractInput(allRowA[0]);
+    const row1B = extractInput(allRowB[0]);
+    const row2A = extractInput(allRowA[1]);
+    const row2B = extractInput(allRowB[1]);
+    const after = inputOf('f_after');
+
+    row1A.focus();
+    fireEvent.keyDown(row1A, { key: 'Enter' });
+    expect(document.activeElement).toBe(row1B);
+
+    fireEvent.keyDown(row1B, { key: 'Enter' });
+    expect(document.activeElement).toBe(row2A);
+
+    fireEvent.keyDown(row2A, { key: 'Enter' });
+    expect(document.activeElement).toBe(row2B);
+
+    fireEvent.keyDown(row2B, { key: 'Enter' });
+    expect(document.activeElement).toBe(after);
+
+    fireEvent.keyDown(after, { key: 'Enter' });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('clears an incomplete draft on an initially empty AddressEntry after form.reset({})', () => {
+    const compiled = schemaOf([
+      { fieldId: 'f_site', primitive: 'address', control: 'address', labelKey: 'l.site' },
+    ]);
+
+    function ResetButton(): ReactElement {
+      const form = useForm();
+      return (
+        <button type="button" data-testid="reset-empty-addr" onClick={() => form.reset({})}>
+          Reset empty
+        </button>
+      );
+    }
+
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{}}
+        access={[{ fieldId: 'f_site', access: 'read_write' }]}
+        idFactory={seededIdFactory('addr-empty-reset')}
+      >
+        <RenderedForm fields={compiled.fields} translate={translate} />
+        <ResetButton />
+        <Probe fieldId="f_site" />
+      </FormProvider>,
+    );
+
+    const line1El = screen.getByTestId('address:f_site:line1');
+    const cityEl = screen.getByTestId('address:f_site:city');
+    if (!(line1El instanceof HTMLInputElement) || !(cityEl instanceof HTMLInputElement)) {
+      throw new Error('missing address inputs');
+    }
+
+    // Type an incomplete draft while field.value remains undefined, and verify blur keeps it.
+    fireEvent.change(line1El, { target: { value: '42 Draft Ln' } });
+    fireEvent.blur(line1El);
+    expect(line1El.value).toBe('42 Draft Ln');
+    expect(valueOf('f_site')).toBe('null');
+
+    fireEvent.change(cityEl, { target: { value: 'Denver' } });
+    expect(cityEl.value).toBe('Denver');
+
+    // Resetting the form to {} keeps field.value === undefined, yet clears the local draft.
+    fireEvent.click(screen.getByTestId('reset-empty-addr'));
+    expect(line1El.value).toBe('');
+    expect(cityEl.value).toBe('');
+    expect(valueOf('f_site')).toBe('null');
+  });
+
+  it('retires stale incomplete AddressEntry drafts across external setValue(valid) -> setValue(null) and removeValue', () => {
+    const compiled = schemaOf([
+      { fieldId: 'f_site', primitive: 'address', control: 'address', labelKey: 'l.site' },
+    ]);
+    const validAddr = {
+      line1: '99 Oak Ave',
+      city: 'Boston',
+      postalCode: '02101',
+      country: 'US',
+    };
+
+    function AddressDriver(): ReactElement {
+      const form = useForm();
+      return (
+        <>
+          <button
+            type="button"
+            data-testid="addr-set-valid"
+            onClick={() => form.setValue('f_site', validAddr)}
+          >
+            Set valid
+          </button>
+          <button
+            type="button"
+            data-testid="addr-set-null"
+            onClick={() => form.setValue('f_site', null)}
+          >
+            Set null
+          </button>
+          <button
+            type="button"
+            data-testid="addr-remove"
+            onClick={() => form.removeValue('f_site')}
+          >
+            Remove
+          </button>
+          <button type="button" data-testid="addr-reset" onClick={() => form.reset({})}>
+            Reset
+          </button>
+        </>
+      );
+    }
+
+    // Case 1: Incomplete draft on null -> setValue(validAddr) -> setValue(null) must not resurrect ghost draft.
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{ f_site: null }}
+        access={[{ fieldId: 'f_site', access: 'read_write' }]}
+        idFactory={seededIdFactory('addr-ghost-null')}
+      >
+        <RenderedForm fields={compiled.fields} translate={translate} />
+        <AddressDriver />
+        <Probe fieldId="f_site" />
+      </FormProvider>,
+    );
+
+    const getLine1 = (): HTMLInputElement => {
+      const el = screen.getByTestId('address:f_site:line1');
+      if (!(el instanceof HTMLInputElement)) throw new Error('missing line1 input');
+      return el;
+    };
+
+    fireEvent.change(getLine1(), { target: { value: 'Ghost Null St' } });
+    fireEvent.blur(getLine1());
+    // Normal typing + blur still preserves an incomplete draft.
+    expect(getLine1().value).toBe('Ghost Null St');
+
+    fireEvent.click(screen.getByTestId('addr-set-valid'));
+    expect(getLine1().value).toBe('99 Oak Ave');
+
+    fireEvent.click(screen.getByTestId('addr-set-null'));
+    expect(getLine1().value).toBe('');
+    expect(valueOf('f_site')).toBe('null');
+
+    cleanup();
+
+    // Case 2: Incomplete draft on undefined -> setValue(validAddr) -> removeValue('f_site') must not resurrect ghost draft.
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{}}
+        access={[{ fieldId: 'f_site', access: 'read_write' }]}
+        idFactory={seededIdFactory('addr-ghost-undef')}
+      >
+        <RenderedForm fields={compiled.fields} translate={translate} />
+        <AddressDriver />
+        <Probe fieldId="f_site" />
+      </FormProvider>,
+    );
+
+    fireEvent.change(getLine1(), { target: { value: 'Ghost Undef Rd' } });
+    fireEvent.blur(getLine1());
+    expect(getLine1().value).toBe('Ghost Undef Rd');
+
+    fireEvent.click(screen.getByTestId('addr-set-valid'));
+    expect(getLine1().value).toBe('99 Oak Ave');
+
+    fireEvent.click(screen.getByTestId('addr-remove'));
+    expect(getLine1().value).toBe('');
+    expect(valueOf('f_site')).toBe('null');
+
+    // Typing a fresh incomplete draft and resetting still clears cleanly.
+    fireEvent.change(getLine1(), { target: { value: 'Fresh Draft' } });
+    fireEvent.blur(getLine1());
+    expect(getLine1().value).toBe('Fresh Draft');
+    fireEvent.click(screen.getByTestId('addr-reset'));
+    expect(getLine1().value).toBe('');
+  });
+
+  it('removes both items cleanly on same-tick double-remove in MediaEntry without resurrecting the first', () => {
+    const m1 = {
+      id: 'm_1',
+      mime: 'application/pdf',
+      byteSize: 1024,
+      sha256: '1'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const m2 = {
+      id: 'm_2',
+      mime: 'application/pdf',
+      byteSize: 2048,
+      sha256: '2'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const m3 = {
+      id: 'm_3',
+      mime: 'application/pdf',
+      byteSize: 3072,
+      sha256: '3'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const captureMedia = vi.fn<NonNullable<HostActions['captureMedia']>>(async () => undefined);
+
+    mount(
+      [
+        {
+          fieldId: 'f_docs',
+          primitive: 'array',
+          control: 'tags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'media_ref' },
+          accept: ['application/pdf'],
+          maxBytes: 5_000_000,
+          labelKey: 'l.photo',
+        },
+      ],
+      { f_docs: [m1, m2, m3] },
+      'f_docs',
+      undefined,
+      { captureMedia },
+    );
+
+    const remove1 = screen.getByLabelText('Remove m_1');
+    const remove2 = screen.getByLabelText('Remove m_2');
+
+    // Dispatch both remove clicks synchronously inside one act batch before React re-renders.
+    act(() => {
+      remove1.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      remove2.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(JSON.parse(valueOf('f_docs'))).toEqual([m3]);
+
+    cleanup();
+
+    // Duplicate identical items remove one copy per same-tick press.
+    mount(
+      [
+        {
+          fieldId: 'f_docs',
+          primitive: 'array',
+          control: 'tags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'media_ref' },
+          accept: ['application/pdf'],
+          maxBytes: 5_000_000,
+          labelKey: 'l.photo',
+        },
+      ],
+      { f_docs: [m1, m1, m3] },
+      'f_docs',
+      undefined,
+      { captureMedia },
+    );
+
+    const dupRemoves = screen.getAllByLabelText('Remove m_1');
+    expect(dupRemoves).toHaveLength(2);
+    const firstDup = dupRemoves[0];
+    const secondDup = dupRemoves[1];
+    if (firstDup === undefined || secondDup === undefined) {
+      throw new Error('missing duplicate remove buttons');
+    }
+
+    act(() => {
+      firstDup.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      secondDup.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(JSON.parse(valueOf('f_docs'))).toEqual([m3]);
+  });
+
+  it('removes the clicked duplicate row index and guards same-tick double-tap on one Remove button in MediaEntry', () => {
+    const m1 = {
+      id: 'm_1',
+      mime: 'application/pdf',
+      byteSize: 1024,
+      sha256: '1'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const m2 = {
+      id: 'm_2',
+      mime: 'application/pdf',
+      byteSize: 2048,
+      sha256: '2'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const captureMedia = vi.fn<NonNullable<HostActions['captureMedia']>>(async () => undefined);
+    const docsField: CompiledField = {
+      fieldId: 'f_docs',
+      primitive: 'array',
+      control: 'tags',
+      rowKey: { mode: 'assigned' },
+      items: { primitive: 'media_ref' },
+      accept: ['application/pdf'],
+      maxBytes: 5_000_000,
+      labelKey: 'l.photo',
+    };
+
+    // On [m1, m2, m1], clicking Remove on the second m1 (index 2) leaves [m1, m2].
+    mount([docsField], { f_docs: [m1, m2, m1] }, 'f_docs', undefined, { captureMedia });
+    const removeM1Buttons = screen.getAllByLabelText('Remove m_1');
+    expect(removeM1Buttons).toHaveLength(2);
+    const secondM1Button = removeM1Buttons[1];
+    if (secondM1Button === undefined) throw new Error('missing second m1 remove button');
+    fireEvent.click(secondM1Button);
+    expect(JSON.parse(valueOf('f_docs'))).toEqual([m1, m2]);
+
+    cleanup();
+
+    // On [m1, m1, m2], double-tapping the first Remove button synchronously in one tick removes only ONE copy.
+    mount([docsField], { f_docs: [m1, m1, m2] }, 'f_docs', undefined, { captureMedia });
+    const dupM1Buttons = screen.getAllByLabelText('Remove m_1');
+    expect(dupM1Buttons).toHaveLength(2);
+    const firstM1Button = dupM1Buttons[0];
+    if (firstM1Button === undefined) throw new Error('missing first m1 remove button');
+    act(() => {
+      firstM1Button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      firstM1Button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(JSON.parse(valueOf('f_docs'))).toEqual([m1, m2]);
+  });
+});

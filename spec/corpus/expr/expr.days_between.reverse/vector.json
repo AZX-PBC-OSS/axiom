@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.days_between.reverse",
+  "description": "days_between is signed, so a reversed pair is negative",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_from": "2024-03-01",
+      "f_to": "2024-02-01"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_days_between_reverse",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "a15fb8b5e6b8f058cce12a8e106fff8b7d183e87656dd1a535e467e165d025ce",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_from",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_to",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "5b0da2e31de4570fc8e165bbf25eb65f964faeb17a1b971b8c57370d0b590dcb",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_from"
+          },
+          {
+            "fieldId": "f_to"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "ee0c98caba14bada3b3b7ce53912e69c2687a674cfe6752aa9ac352742a7d3dd"
+  }
+}

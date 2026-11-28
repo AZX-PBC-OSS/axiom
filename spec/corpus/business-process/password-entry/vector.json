@@ -1,0 +1,58 @@
+{
+  "vectorId": "example.password-entry",
+  "description": "A string field with the presentation-only password control; the validate rule reads the value as a string. Bound to spec/corpus/business-process/password-entry.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_secret": "correct horse",
+      "f_label": "vault"
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_password_entry",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "ea09576f55b6c37927e493004164fa49b258cf85bbf18891dcf818589000ffd3",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_secret_required",
+        "ruleHash": "380eb8350dc7a27efac22d4272517bf0aee2ef042471263a417c261580673ed6",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.secret_required"
+      },
+      {
+        "ruleId": "r_secret_length",
+        "ruleHash": "16c1a140f9b7153a5aa0c7d7e80fc5509f6f9128292cf2ffb1d3d95f423c782b",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.secret_length",
+        "fields": [
+          {
+            "fieldId": "f_secret"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "463eb0072ca108812381dec0859d417e0243cd493b7b3c18188b8e11b9a49317"
+  }
+}

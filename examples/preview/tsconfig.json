@@ -1,0 +1,24 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [
+    { "path": "../../packages/runtime" },
+    { "path": "../../packages/compiler" },
+    { "path": "../../packages/react" },
+    { "path": "../../packages/web" }
+  ],
+  "compilerOptions": {
+    // One project for the Node entry and the browser entry: a development aid is small enough
+    // that two ambient type sets would cost more than they explain.
+    "composite": true,
+    "noEmit": true,
+    "isolatedDeclarations": false,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": ["node"],
+    // The example package still owns the committed fixtures, which are source this project reads.
+    "resolveJsonModule": true
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "../shared/src/fixtures/**/*.ts"]
+}

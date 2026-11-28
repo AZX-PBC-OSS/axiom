@@ -1,0 +1,34 @@
+{
+  "schemaId": "expr_default_ompute_override",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_override",
+      "primitive": "string",
+      "control": "text"
+    },
+    {
+      "fieldId": "f_value",
+      "primitive": "string",
+      "control": "text"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_default",
+      "kind": "defaultCompute",
+      "scope": "field",
+      "fieldId": "f_value",
+      "overrideFieldId": "f_override",
+      "severity": "block",
+      "evaluateOn": "client",
+      "expr": "\"computed\""
+    }
+  ],
+  "messages": {}
+}

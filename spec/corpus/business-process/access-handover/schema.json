@@ -1,0 +1,155 @@
+{
+  "schemaId": "s_access_handover",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_client_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.client_name",
+      "descriptionKey": "field.client_name.help",
+      "required": true,
+      "requiredMessageKey": "validate.client_name_required"
+    },
+    {
+      "fieldId": "f_case_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.case_ref",
+      "descriptionKey": "field.case_ref.help",
+      "required": true,
+      "requiredMessageKey": "validate.case_ref_required"
+    },
+    {
+      "fieldId": "f_triage_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.triage_note",
+      "descriptionKey": "field.triage_note.help",
+      "required": true,
+      "requiredMessageKey": "validate.triage_note_required"
+    },
+    {
+      "fieldId": "f_summary",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.summary",
+      "descriptionKey": "field.summary.help",
+      "required": true,
+      "requiredMessageKey": "validate.summary_required"
+    },
+    {
+      "fieldId": "f_staff_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.staff_ref"
+    },
+    {
+      "fieldId": "f_staff_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.staff_notes"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_case_ref_format",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_case_ref",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.case_ref_format",
+      "expr": "matches(f_case_ref, \"^CASE-[0-9]{4}$\")"
+    },
+    {
+      "ruleId": "r_eligibility",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_summary",
+      "severity": "block",
+      "evaluateOn": "server",
+      "messageKey": "validate.eligibility",
+      "expr": "not (contains(f_summary, \"duplicate\"))"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.client",
+      "columns": 1,
+      "children": [
+        { "kind": "field", "fieldId": "f_client_name", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_case_ref", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_summary", "colSpan": 1 }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.internal",
+      "columns": 1,
+      "children": [
+        { "kind": "field", "fieldId": "f_triage_note", "colSpan": 1 },
+        {
+          "kind": "section",
+          "titleKey": "layout.staff",
+          "columns": 1,
+          "collapsible": true,
+          "defaultExpanded": false,
+          "visibleWhen": "has_cap(\"staff_notes\")",
+          "children": [
+            { "kind": "field", "fieldId": "f_staff_ref", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_staff_notes", "colSpan": 1 }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Hand a case to the assessment team" },
+    "layout.heading": { "en": "Case handover" },
+    "layout.heading.text": {
+      "en": "Part of this record belongs to the server. The page states each value it did not receive instead of showing an empty box."
+    },
+    "layout.client": { "en": "The client" },
+    "layout.internal": { "en": "Internal notes" },
+    "layout.staff": { "en": "Staff review" },
+    "field.client_name": { "en": "Client name" },
+    "field.client_name.help": {
+      "en": "Held by the case system. The server settles it when this record is submitted."
+    },
+    "field.case_ref": { "en": "Case reference" },
+    "field.case_ref.help": {
+      "en": "Masked for this page. The server confirms the format when the case is recorded."
+    },
+    "field.triage_note": { "en": "Triage note" },
+    "field.triage_note.help": {
+      "en": "Accepted by the case system and never sent back to this device."
+    },
+    "field.summary": { "en": "What does the client need?" },
+    "field.summary.help": {
+      "en": "The person handing the case on writes this. An empty box is the one gap the page can fix."
+    },
+    "field.staff_ref": { "en": "Staff reference" },
+    "field.staff_notes": { "en": "Staff review note" },
+    "validate.client_name_required": { "en": "The case needs a client name." },
+    "validate.case_ref_required": { "en": "The case needs a reference." },
+    "validate.triage_note_required": { "en": "Write the triage note before handing the case on." },
+    "validate.summary_required": { "en": "Describe what the client needs." },
+    "validate.case_ref_format": {
+      "en": "A case reference reads CASE- and four digits."
+    },
+    "validate.eligibility": {
+      "en": "The server could not match this handover to an open case."
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "vectorId": "expr.sum_money.unknown-operand",
+  "description": "`sum` propagates an absent money list operand as UNKNOWN",
+  "schema": "artifact.json",
+  "input": {
+    "values": {}
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_sum_money_unknown_operand",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "f7ab0e0ac2f251e790d5a3ea73da2a21c6330dea5aa826619c163d301dc42204",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "85ed37e10eec31e6b1ca3f62879c0f097e9d927846bee0a111b2a7b9c98b7bbf",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "19cef9755c59999a0936ccc3cb316dec7beec2ce0b9b116e6c20ac720fd6b293"
+  }
+}

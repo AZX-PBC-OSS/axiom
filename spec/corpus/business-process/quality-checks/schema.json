@@ -1,0 +1,608 @@
+{
+  "schemaId": "s_quality_checks",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_checks",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_reference",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.reference",
+      "annotations": {
+        "sectionId": "s_shape"
+      },
+      "required": true,
+      "requiredMessageKey": "validate.reference_required"
+    },
+    {
+      "fieldId": "f_label_text",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.label_text"
+    },
+    {
+      "fieldId": "f_region_code",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.region_code"
+    },
+    {
+      "fieldId": "f_count_text",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.count_text"
+    },
+    {
+      "fieldId": "f_count",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.count"
+    },
+    {
+      "fieldId": "f_rate_text",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.rate_text"
+    },
+    {
+      "fieldId": "f_rate",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.rate"
+    },
+    {
+      "fieldId": "f_scores",
+      "primitive": "array",
+      "control": "tags",
+      "items": {
+        "primitive": "integer"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "minItems": 1,
+      "maxItems": 5,
+      "labelKey": "field.scores"
+    },
+    {
+      "fieldId": "f_checks",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_check_code"
+      },
+      "minItems": 1,
+      "labelKey": "field.checks",
+      "fields": [
+        {
+          "fieldId": "f_check_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.check_code"
+        },
+        {
+          "fieldId": "f_check_ok",
+          "primitive": "boolean",
+          "control": "switch",
+          "labelKey": "field.check_ok"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_fee",
+      "primitive": "money",
+      "control": "money",
+      "currency": "USD",
+      "scale": 2,
+      "labelKey": "field.fee"
+    },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.notes"
+    },
+    {
+      "fieldId": "f_optional_code",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.optional_code"
+    },
+    {
+      "fieldId": "f_started",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.started"
+    },
+    {
+      "fieldId": "f_window_end",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.window_end",
+      "minimum": "2026-01-01",
+      "minimumMessageKey": "validate.window_min"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_label_lower",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_label_text",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.label_lower",
+      "expr": "lower(f_label_text) == f_label_text"
+    },
+    {
+      "ruleId": "r_label_trim",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_label_text",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.label_trim",
+      "expr": "trim(f_label_text) == f_label_text"
+    },
+    {
+      "ruleId": "r_region_upper",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_region_code",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.region_upper",
+      "expr": "upper(f_region_code) == f_region_code"
+    },
+    {
+      "ruleId": "r_reference_prefix",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_reference",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.reference_prefix",
+      "expr": "starts_with(f_reference, \"REF-\")"
+    },
+    {
+      "ruleId": "r_reference_suffix",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_reference",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.reference_suffix",
+      "expr": "ends_with(f_reference, \"-ALPHA\")"
+    },
+    {
+      "ruleId": "r_reference_token",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_reference",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.reference_token",
+      "expr": "contains(f_reference, \"Q\")"
+    },
+    {
+      "ruleId": "r_reference_shape",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_reference",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.reference_shape",
+      "expr": "ascii_match(f_reference, \"^[A-Z0-9-]+$\")"
+    },
+    {
+      "ruleId": "r_count_text",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_count",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.count_text",
+      "expr": "to_string(f_count) == f_count_text"
+    },
+    {
+      "ruleId": "r_count_parse",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_count",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.count_parse",
+      "expr": "parse_integer(f_count_text) == f_count"
+    },
+    {
+      "ruleId": "r_rate_parse",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_rate",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.rate_parse",
+      "expr": "parse_decimal(f_rate_text) == f_rate"
+    },
+    {
+      "ruleId": "r_rate_round",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_rate",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.rate_round",
+      "expr": "round_even(f_rate, 2) == f_rate"
+    },
+    {
+      "ruleId": "r_rate_pow",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_rate",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.rate_pow",
+      "expr": "round(pow(f_rate, 2), 2) <= f_rate"
+    },
+    {
+      "ruleId": "r_divmod",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_count",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.divmod",
+      "expr": "f_count // 3 * 3 + f_count % 3 == f_count"
+    },
+    {
+      "ruleId": "r_min_score",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_scores",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.min_score",
+      "expr": "min(f_scores) >= 0"
+    },
+    {
+      "ruleId": "r_max_score",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_scores",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.max_score",
+      "expr": "max(f_scores) <= 10"
+    },
+    {
+      "ruleId": "r_any_check",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_checks",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.any_check",
+      "expr": "any(c in f_checks: c.f_check_ok == true)"
+    },
+    {
+      "ruleId": "r_notes_empty",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_notes",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.notes_empty",
+      "expr": "empty(f_notes) == false"
+    },
+    {
+      "ruleId": "r_notes_relevant",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_notes",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.notes_relevant",
+      "expr": "is_relevant(f_notes)"
+    },
+    {
+      "ruleId": "r_optional_absent",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_optional_code",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "validate.optional_absent",
+      "expr": "absent(f_optional_code)"
+    },
+    {
+      "ruleId": "r_currency",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_fee",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.currency",
+      "expr": "money_currency(f_fee) == \"USD\""
+    },
+    {
+      "ruleId": "r_scale",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_fee",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.scale",
+      "expr": "money_scale(f_fee) == 2"
+    },
+    {
+      "ruleId": "r_window",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_window_end",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.window",
+      "expr": "days_between(f_started, f_window_end) == 30"
+    },
+    {
+      "ruleId": "r_gate_checks",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.checks",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_shape\")"
+          },
+          {
+            "itemId": "g_prefix",
+            "messageKey": "gate.item.prefix",
+            "expr": "rule_ok(\"r_reference_prefix\")"
+          },
+          {
+            "itemId": "g_clear",
+            "messageKey": "gate.item.clear",
+            "expr": "no_blocking(\"validate\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_shape",
+          "titleKey": "layout.shape",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_reference",
+              "colSpan": 2
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_label_text",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_region_code",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_count_text",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_count",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_rate_text",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_rate",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_scores",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_checks",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_fee",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_notes",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_optional_code",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_started",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_window_end",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Quality checks"
+    },
+    "layout.shape": {
+      "en": "Shape and arithmetic checks"
+    },
+    "field.reference": {
+      "en": "Reference"
+    },
+    "field.label_text": {
+      "en": "Label text"
+    },
+    "field.region_code": {
+      "en": "Region code"
+    },
+    "field.count_text": {
+      "en": "Count as text"
+    },
+    "field.count": {
+      "en": "Count"
+    },
+    "field.rate_text": {
+      "en": "Rate as text"
+    },
+    "field.rate": {
+      "en": "Rate"
+    },
+    "field.scores": {
+      "en": "Scores"
+    },
+    "field.checks": {
+      "en": "Checks"
+    },
+    "field.check_code": {
+      "en": "Check code"
+    },
+    "field.check_ok": {
+      "en": "Check passed"
+    },
+    "field.fee": {
+      "en": "Fee (USD)"
+    },
+    "field.notes": {
+      "en": "Notes"
+    },
+    "field.optional_code": {
+      "en": "Optional code"
+    },
+    "field.started": {
+      "en": "Started"
+    },
+    "field.window_end": {
+      "en": "Window end"
+    },
+    "validate.reference_required": {
+      "en": "A reference is required."
+    },
+    "validate.label_lower": {
+      "en": "The label must be lower case."
+    },
+    "validate.label_trim": {
+      "en": "The label must not start or end with a space."
+    },
+    "validate.region_upper": {
+      "en": "The region code must be upper case."
+    },
+    "validate.reference_prefix": {
+      "en": "The reference must start with REF-."
+    },
+    "validate.reference_suffix": {
+      "en": "The reference must end with -ALPHA."
+    },
+    "validate.reference_token": {
+      "en": "The reference must contain Q."
+    },
+    "validate.reference_shape": {
+      "en": "The reference may hold only upper-case letters, digits and dashes."
+    },
+    "validate.count_text": {
+      "en": "The count does not match its text spelling."
+    },
+    "validate.count_parse": {
+      "en": "The text does not parse as the count."
+    },
+    "validate.rate_parse": {
+      "en": "The text does not parse as the rate."
+    },
+    "validate.rate_round": {
+      "en": "The rate has more than two fraction digits."
+    },
+    "validate.rate_pow": {
+      "en": "The squared rate exceeds the rate."
+    },
+    "validate.divmod": {
+      "en": "Division and remainder do not reconstruct the count."
+    },
+    "validate.min_score": {
+      "en": "A score is below zero."
+    },
+    "validate.max_score": {
+      "en": "A score is above ten."
+    },
+    "validate.any_check": {
+      "en": "No check passed."
+    },
+    "validate.notes_empty": {
+      "en": "Notes are required."
+    },
+    "validate.notes_relevant": {
+      "en": "Notes are not relevant."
+    },
+    "validate.optional_absent": {
+      "en": "An optional code was stated."
+    },
+    "validate.currency": {
+      "en": "The fee is not in USD."
+    },
+    "validate.scale": {
+      "en": "The fee does not carry two minor-unit digits."
+    },
+    "validate.window": {
+      "en": "The window is not thirty days."
+    },
+    "gate.checks": {
+      "en": "The checks are not ready."
+    },
+    "gate.item.required": {
+      "en": "A required value is missing."
+    },
+    "gate.item.prefix": {
+      "en": "The reference prefix is invalid."
+    },
+    "gate.item.clear": {
+      "en": "A validation still blocks."
+    },
+    "validate.window_min": {
+      "en": "The window cannot start before the first of January."
+    }
+  }
+}

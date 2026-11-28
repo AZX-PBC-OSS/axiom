@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.to_decimal",
+  "description": "to_decimal renders the canonical decimal text of an integer",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_int": 7
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_to_decimal",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "30f14bdc57577e357eb9c4f530aab36001617a1b4c7828ba20dc7f9f9768fafb",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_int",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "17788a2b787d75f169ae6ae9aab44deda1935f8f626ab9bd386b2cf5a78e1071",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_int"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "a3cafcd4702ff66fb1453310c21181c5d982992a4b2f1e98e48d0276bba50296"
+  }
+}

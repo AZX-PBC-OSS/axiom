@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.empty.blank-text-is-empty",
+  "description": "empty text has no content, so empty answers true",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": ""
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_empty_blank_text_is_empty",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "6c14a571f2cc8355a5d23d9ecaed15c628917dc494ffd32cc2993a49e26ff7ff",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "325ddf81959d0385e73b12ce8ad6e32c1f5210e3bd35581cf69cdd03afd56549",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "134e76642c733a605dfc0a1ebb8e7d2d2ebb759cf223ac026401874a339e07fd"
+  }
+}

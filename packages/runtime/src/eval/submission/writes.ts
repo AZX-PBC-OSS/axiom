@@ -1,0 +1,306 @@
+import { fieldKey, projectAccess, resolveProjectedAccess } from '../access/projection.js';
+import type { AccessProjection } from '../access/projection.js';
+import { checkWrite, permitsUserWrite, writeRefusalRepair } from '../access/write.js';
+import type { WriteRefusal } from '../access/write.js';
+import { isRecord } from '../../model/guards.js';
+import { ruleTargets } from '../../model/types.js';
+import type {
+  CompiledField,
+  CompiledRule,
+  EvaluationReport,
+  FieldAccess,
+  FieldRef,
+  RuleResult,
+} from '../../model/types.js';
+import { rowKeyOfItem } from '../addressing.js';
+import { rowKeyToken } from '../../model/wire.js';
+import type { AccessEntry } from '../../model/access.js';
+import type { CompiledSchema } from '../../model/schema.js';
+import { bindingOf, writeCause } from './refusals.js';
+import type { SubmissionRefusal } from './refusals.js';
+
+/**
+ * Write authority at the submission door.
+ *
+ * The door's body is closed to the host's access answer, so the caller states the projection it
+ * resolved (`trust: { kind: 'access', entries }`) and every value the body carries is judged by
+ * the same `checkWrite` the interactive session uses. A `read_only`, `masked` or `hidden` binding
+ * is `ACCESS_DENIED`; an `enabled` rule that is not passing is `DISABLED`; a `signature_ref` is
+ * never a user write and is audited by the signature check instead.
+ *
+ * The projection defaults to `read_only` for a reference it does not mention, so an access
+ * stance that omits a field the body carries refuses that value rather than assuming a grant.
+ * The refusal names the binding (`fieldId` or `fieldId@rowKey`) and the access it resolved, and
+ * its `cause` carries the predicate's own `WriteRefusal` so a host branches on one vocabulary.
+ *
+ * The door audits in two passes because the two answers need different facts. `auditClaims`
+ * decides access before any rule runs: an unauthorised value needs no report, and refusing it
+ * first keeps the server's held record from being overridden by a claim it never authorised.
+ * `auditWrites` decides `enabled` after the report exists, and repeats the access answer so it
+ * is safe to call on its own.
+ */
+
+/** The access answer one call stated, resolved once at the boundary. */
+export interface WriteAuthority {
+  readonly projection: AccessProjection;
+  readonly sessionWrites: ReadonlySet<string>;
+}
+
+/**
+ * Resolves the caller's entries into the projection the audit reads.
+ *
+ * `toSubmissionTrust` has already validated each entry at the caller's path, so the only refusal
+ * left is the resolver's duplicate check; it is run at the boundary so a duplicate cannot throw
+ * out of the door after the evaluation.
+ */
+export function writeAuthorityOf(
+  entries: readonly AccessEntry[],
+  sessionWrites: ReadonlySet<string>,
+): WriteAuthority {
+  return { projection: projectAccess(entries), sessionWrites };
+}
+
+/** One value the body carries, as the write audit addresses it. */
+interface Claim {
+  readonly field: CompiledField;
+  /** The row key the value sits under, from a natural key, a value item or the host manifest. */
+  readonly rowKey: string | number | undefined;
+  /** The array declaration whose row the value is a member of, when it is one. */
+  readonly rowOf: CompiledField | undefined;
+  readonly path: string;
+}
+
+/**
+ * Every present value the body carries that is not a signature, in declaration order.
+ *
+ * A body is the principal's answers, so one walk serves both passes: access before the
+ * evaluation and `enabled` after it. The row key is the declaration's own answer for the
+ * position — a natural key member, a value item, or the host's assigned-row manifest — so one
+ * row's claim is never judged against a sibling's key.
+ */
+function walkClaims(
+  compiled: CompiledSchema,
+  values: Readonly<Record<string, unknown>>,
+  identity: ReadonlyMap<string, readonly (string | number)[]> | undefined,
+  visit: (claim: Claim) => SubmissionRefusal | undefined,
+): SubmissionRefusal | undefined {
+  const walk = (
+    members: readonly CompiledField[],
+    record: Readonly<Record<string, unknown>>,
+    path: string,
+    rowKey: string | number | undefined,
+    rowOf: CompiledField | undefined,
+  ): SubmissionRefusal | undefined => {
+    for (const field of members) {
+      // The walk reads the record's own members. An omitted field whose id is an
+      // `Object.prototype` name (`constructor`, `toString`) would otherwise be found on the
+      // prototype and audited as a value the body does not carry.
+      const value = Object.hasOwn(record, field.fieldId) ? record[field.fieldId] : undefined;
+      if (value === undefined) continue;
+      // A signature is a system-origin capture, never a user write: `auditSignatures` owns it.
+      if (field.primitive === 'signature_ref') continue;
+      const refusal = visit({ field, rowKey, rowOf, path: `${path}.${field.fieldId}` });
+      if (refusal !== undefined) return refusal;
+      if (field.primitive === 'record' && isRecord(value)) {
+        const nested = walk(field.fields ?? [], value, `${path}.${field.fieldId}`, rowKey, rowOf);
+        if (nested !== undefined) return nested;
+        continue;
+      }
+      if (field.primitive !== 'array' || !Array.isArray(value)) continue;
+      if (field.fields === undefined || field.fields.length === 0) continue;
+      const manifest = identity?.get(field.fieldId);
+      for (const [index, row] of value.entries()) {
+        if (!isRecord(row)) continue;
+        const key = rowKeyOfItem(field, value, index, manifest);
+        const nested = walk(
+          field.fields,
+          row,
+          `${path}.${field.fieldId}[${String(index)}]`,
+          key,
+          field,
+        );
+        if (nested !== undefined) return nested;
+      }
+    }
+    return undefined;
+  };
+  return walk(compiled.fields, values, '$.values', undefined, undefined);
+}
+
+/** The reference one claim names. */
+function refOf(claim: Claim): FieldRef {
+  return claim.rowKey === undefined
+    ? { fieldId: claim.field.fieldId }
+    : { fieldId: claim.field.fieldId, rowKey: claim.rowKey };
+}
+
+/**
+ * Refuses the first body value the access answer does not permit the user to write.
+ *
+ * This is the pre-evaluation half of the audit. It also refuses a `write_only` value the
+ * session did not record, because access permits that write (`[ACCESS-1.2.1]`) and the
+ * projection would otherwise drop the value silently: the host would store a record with the
+ * one field class it cannot read back missing, and could not tell "the client typed nothing"
+ * from "the door discarded what it typed".
+ */
+export function auditClaims(
+  compiled: CompiledSchema,
+  values: Readonly<Record<string, unknown>>,
+  authority: WriteAuthority,
+  identity?: ReadonlyMap<string, readonly (string | number)[]>,
+): SubmissionRefusal | undefined {
+  return walkClaims(compiled, values, identity, (claim) => {
+    const ref = refOf(claim);
+    const access = resolveProjectedAccess(authority.projection, ref, authority.sessionWrites);
+    if (!permitsUserWrite(access)) {
+      return writeRefusal(
+        {
+          outcome: 'refused',
+          code: 'ACCESS_DENIED',
+          origin: 'user',
+          fieldId: ref.fieldId,
+          ...(ref.rowKey === undefined ? {} : { rowKey: ref.rowKey }),
+        },
+        access,
+        true,
+        claim.path,
+      );
+    }
+    if (access === 'write_only' && !authority.sessionWrites.has(fieldKey(ref))) {
+      return {
+        code: 'WRITE_UNRECORDED',
+        path: claim.path,
+        detail: `a user write to ${bindingOf(ref)} carries a \`write_only\` value the session did not record; list it in \`authority.sessionWrites\` so the door can tell this session's write from a client's claim`,
+        cause: { kind: 'session-write', ref, access: 'write_only' },
+      };
+    }
+    return undefined;
+  });
+}
+
+/** Refuses the first body value the access answer does not permit or an `enabled` rule shuts. */
+export function auditWrites(
+  compiled: CompiledSchema,
+  values: Readonly<Record<string, unknown>>,
+  report: Pick<EvaluationReport, 'rules'>,
+  authority: WriteAuthority,
+  identity?: ReadonlyMap<string, readonly (string | number)[]>,
+): SubmissionRefusal | undefined {
+  const enabled = enabledIndex(compiled, report);
+  return walkClaims(compiled, values, identity, (claim) => {
+    const refusal = judge(
+      claim.field,
+      claim.rowKey,
+      enabled.enabledFor(claim.field.fieldId, claim.rowOf, claim.rowKey),
+      claim.path,
+      authority,
+    );
+    return refusal;
+  });
+}
+
+/** Judges one present value against the access answer and the `enabled` rules. */
+function judge(
+  field: CompiledField,
+  rowKey: string | number | undefined,
+  enabled: boolean,
+  path: string,
+  authority: WriteAuthority,
+): SubmissionRefusal | undefined {
+  const ref =
+    rowKey === undefined ? { fieldId: field.fieldId } : { fieldId: field.fieldId, rowKey };
+  const access = resolveProjectedAccess(authority.projection, ref, authority.sessionWrites);
+  const refusal = checkWrite({
+    ref,
+    origin: 'user',
+    access,
+    enabled,
+    primitive: field.primitive,
+    // A member of an array row is addressed by its row key; an assigned row states none in the
+    // values, and the door judges the value it carries rather than refusing a key only the
+    // host's manifest holds.
+    item: rowKey !== undefined,
+    changed: true,
+  });
+  if (refusal === undefined) return undefined;
+  return writeRefusal(refusal, access, enabled, path);
+}
+
+/** One write refusal in the door's envelope, with the predicate's own answer as the cause. */
+function writeRefusal(
+  write: WriteRefusal,
+  access: FieldAccess,
+  enabled: boolean,
+  path: string,
+): SubmissionRefusal {
+  const repair = writeRefusalRepair(write.code);
+  return {
+    code: write.code,
+    path,
+    detail: `a user write to ${bindingOf(write)} was refused with ${write.code}: access is ${access}, enabled is ${String(enabled)}; ${repair}`,
+    cause: writeCause({ write, access, enabled, repair }),
+  };
+}
+
+/** The `enabled` answer the derivation uses: every declared rule for the binding passes. */
+interface EnabledIndex {
+  enabledFor(
+    fieldId: string,
+    rowOf: CompiledField | undefined,
+    rowKey: string | number | undefined,
+  ): boolean;
+}
+
+/** Indexes the `enabled` rules by binding and the report's results by rule and row. */
+function enabledIndex(
+  compiled: CompiledSchema,
+  report: Pick<EvaluationReport, 'rules'>,
+): EnabledIndex {
+  const byField = new Map<string, CompiledRule[]>();
+  const itemByArray = new Map<string, CompiledRule[]>();
+  for (const rule of compiled.rules ?? []) {
+    if (rule.kind !== 'enabled') continue;
+    if (rule.scope === 'item') {
+      if (rule.fieldId !== undefined) push(itemByArray, rule.fieldId, rule);
+      continue;
+    }
+    for (const fieldId of ruleTargets(rule)) push(byField, fieldId, rule);
+  }
+  const first = new Map<string, RuleResult>();
+  const rows = new Map<string, Map<string, RuleResult>>();
+  const rowless = new Map<string, RuleResult>();
+  for (const result of report.rules) {
+    if (!first.has(result.ruleId)) first.set(result.ruleId, result);
+    if (result.rowKey === undefined) {
+      if (!rowless.has(result.ruleId)) rowless.set(result.ruleId, result);
+      continue;
+    }
+    let byRow = rows.get(result.ruleId);
+    if (byRow === undefined) {
+      byRow = new Map();
+      rows.set(result.ruleId, byRow);
+    }
+    const token = rowKeyToken(result.rowKey);
+    if (!byRow.has(token)) byRow.set(token, result);
+  }
+  return {
+    enabledFor(fieldId, rowOf, rowKey) {
+      for (const rule of byField.get(fieldId) ?? []) {
+        if (first.get(rule.ruleId)?.status !== 'PASS') return false;
+      }
+      if (rowOf === undefined || rowKey === undefined) return true;
+      for (const rule of itemByArray.get(rowOf.fieldId) ?? []) {
+        if (rule.targetFieldId !== undefined && rule.targetFieldId !== fieldId) continue;
+        const result = rows.get(rule.ruleId)?.get(rowKeyToken(rowKey)) ?? rowless.get(rule.ruleId);
+        if (result === undefined || result.status !== 'PASS') return false;
+      }
+      return true;
+    },
+  };
+}
+
+function push<T>(index: Map<string, T[]>, key: string, value: T): void {
+  const list = index.get(key);
+  if (list === undefined) index.set(key, [value]);
+  else list.push(value);
+}

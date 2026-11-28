@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [{ "path": "../../packages/runtime" }, { "path": "../../packages/compiler" }],
+  "compilerOptions": {
+    // These are test-only sources: they read documents from disk and compile them, and
+    // nothing here is emitted or shipped, so the project declares its Node types and no
+    // DOM. `types` is explicit because an ambient host leak would otherwise compile here
+    // and fail on the device lane.
+    "composite": true,
+    "noEmit": true,
+    "isolatedDeclarations": false,
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"]
+  },
+  "include": ["examples.test.ts"]
+}

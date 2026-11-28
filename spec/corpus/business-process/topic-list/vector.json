@@ -1,0 +1,154 @@
+{
+  "vectorId": "example.topic-list",
+  "description": "A typed list of text: two declared topic codes, checked against the published set table and counted for distinctness. Bound to spec/corpus/business-process/topic-list.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_review_ref": "REV-9",
+      "f_labels": [
+        "welcome",
+        "urgent"
+      ]
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_topic_list",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "2fb5bd94d3a4d9ddd10110fe29321cba1b695aaad09da984bd7719e4ca63b1ea",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_distinct_count",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_labels",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_review_ref",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_distinct_count",
+        "ruleHash": "3984b020ea4caf3950bb5063701142d9bc19a81294d2420bf74dee5a3d035b9b",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_labels"
+          }
+        ],
+        "value": 2
+      },
+      {
+        "ruleId": "r_f_review_ref_required",
+        "ruleHash": "ccc0543754c7fefb33974d9c753ced34cef5fc514d941cfce149f4036f480dc5",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.review_ref_required"
+      },
+      {
+        "ruleId": "r_gate_labels",
+        "ruleHash": "8967297431a5ff88c3b0a09ba1442397f362822446b8c69d35ddefae614a0b33",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.labels"
+      },
+      {
+        "ruleId": "r_labels_known",
+        "ruleHash": "c98eb9fba2e5dbe5020ccb9a20ec4a0cb2cbbb54f9896c1984ed07cd3dbd42f3",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.labels_known",
+        "fields": [
+          {
+            "fieldId": "f_labels"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_labels_unique",
+        "ruleHash": "b9296f0671e869d5d3e92e5f293982a1ee0fe533379b8430aa087fd8ea7d1bcc",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.labels_unique",
+        "fields": [
+          {
+            "fieldId": "f_labels"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_labels": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_known",
+            "ruleId": "r_labels_known",
+            "status": "PASS",
+            "messageKey": "gate.item.known"
+          },
+          {
+            "itemId": "g_unique",
+            "ruleId": "r_labels_unique",
+            "status": "PASS",
+            "messageKey": "gate.item.unique"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_labels",
+    "diagnostics": [],
+    "lookups": [
+      {
+        "tableId": "t_topic_codes",
+        "tableVersion": 1,
+        "tableSha256": "f72c03c0df51a540318e0be05050408fddd5c8bb838358c18e1d6ea92d360101",
+        "key": [
+          "urgent"
+        ],
+        "hit": true,
+        "matchedRowId": null
+      },
+      {
+        "tableId": "t_topic_codes",
+        "tableVersion": 1,
+        "tableSha256": "f72c03c0df51a540318e0be05050408fddd5c8bb838358c18e1d6ea92d360101",
+        "key": [
+          "welcome"
+        ],
+        "hit": true,
+        "matchedRowId": null
+      }
+    ],
+    "reportHash": "29af8b864c6a45b4efc0270beb00363f300033943595d09d57ad924f1a7540e8"
+  }
+}

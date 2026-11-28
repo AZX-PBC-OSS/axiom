@@ -1,0 +1,1238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:axiom:metaschema:report:v1",
+  "title": "Axiom evaluation report v1",
+  "description": "Closed wire contract for the canonical evaluation report. The report carries raw canonical values only: never rendered prose, never locale, never a masked, hidden or stored write-only value. A server enforces the report, so it must be reproducible from the report alone together with the referenced schema and datasets.",
+  "type": "object",
+  "required": [
+    "schemaId",
+    "schemaVersion",
+    "exprVersion",
+    "behaviorHash",
+    "reportHash",
+    "status",
+    "accessVersion",
+    "access",
+    "rules",
+    "diagnostics",
+    "lookups"
+  ],
+  "properties": {
+    "schemaId": {
+      "$ref": "#/$defs/identifier"
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "exprVersion": {
+      "const": 1
+    },
+    "behaviorHash": {
+      "description": "Hash of the behavior-relevant compiled schema: rules, defaults and hashes only, never layout or labels.",
+      "$ref": "#/$defs/sha256Hex"
+    },
+    "reportHash": {
+      "description": "Restricted-JCS SHA-256 of this report with reportHash absent. Never captured from a previous run.",
+      "$ref": "#/$defs/sha256Hex"
+    },
+    "status": {
+      "$ref": "#/$defs/outcome"
+    },
+    "accessVersion": {
+      "description": "AccessOverlay.accessVersion the evaluation ran under, so a server can tell a report produced under a stale or over-permissive overlay.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "access": {
+      "description": "Effective access projection for every field the evaluation considered. Access is never a schema concern, so the report is the only wire document that states it.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/accessEntry"
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ruleResult"
+      }
+    },
+    "gates": {
+      "description": "Every declared gate, keyed by the gate rule's ruleId. Absent when the schema declares none; never an empty object. The key is the gate's identity, so the body never repeats it.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/gateReport"
+      }
+    },
+    "screens": {
+      "description": "Every declared screen, keyed by the screen rule's ruleId. Absent when the schema declares none; never an empty object.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/screenReport"
+      }
+    },
+    "primaryGateId": {
+      "description": "The gate a caller acts on when it names none: the designation the artifact carries, and one of the keys in `gates`. Present exactly when the schema declares at least one gate.",
+      "$ref": "#/$defs/identifier"
+    },
+    "primaryScreenId": {
+      "description": "The screen a caller acts on when it names none: the designation the artifact carries, and one of the keys in `screens`. Present exactly when the schema declares at least one screen.",
+      "$ref": "#/$defs/identifier"
+    },
+    "composition": {
+      "description": "The base edition and every overlay edition the artifact was composed from, in application order (EVOL-4.1.4). Absent on a report produced from a single document, so an existing report keeps its bytes and its `reportHash`. Copied from the artifact, and covered by `reportHash`.",
+      "$ref": "#/$defs/compositionReport"
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    },
+    "lookups": {
+      "description": "Provenance for every resolution that reached a table, hit or miss, including a set test and a table that could not resolve, so a 7-year-old result can be reproduced exactly and an override can bind what it was decided against.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/lookupProvenance"
+      }
+    }
+  },
+  "unevaluatedProperties": false,
+  "$defs": {
+    "identifier": {
+      "description": "Stable opaque identifier. Prefix conventions (f_ fields, sec_ sections, r_ rules, t_ tables) are author guidance, not grammar.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "compositionReport": {
+      "type": "object",
+      "required": [
+        "baseVersion",
+        "overlays"
+      ],
+      "properties": {
+        "baseVersion": {
+          "description": "The base document's schemaVersion, equal to the report's own schemaVersion.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "overlays": {
+          "description": "Every applied overlay, in application order. Never empty on a report that states a composition.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/appliedOverlay"
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "appliedOverlay": {
+      "type": "object",
+      "required": [
+        "overlayId",
+        "schemaVersion"
+      ],
+      "properties": {
+        "overlayId": {
+          "description": "The host's name for the layer, as supplied to the layered compile.",
+          "$ref": "#/$defs/identifier"
+        },
+        "schemaVersion": {
+          "description": "The overlay document's own schemaVersion.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "dottedName": {
+      "description": "Message key path, resolved against the schema's message catalogue.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+    },
+    "integerString": {
+      "description": "Canonical base-10 integer text: no exponent, no fraction, no leading zeros, never -0.",
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)$",
+      "not": {
+        "const": "-0"
+      }
+    },
+    "plainDate": {
+      "description": "Civil date spelling, EXPR-5.1.5. The pattern bounds the shape; an impossible date such as 2026-02-30 is refused by the implementation (EXPR-13.1.7).",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+    },
+    "currencyCode": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "outcome": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "UNKNOWN",
+        "DEFERRED"
+      ]
+    },
+    "screenOutcome": {
+      "enum": [
+        "SCREEN_PASS",
+        "SCREEN_FAIL",
+        "SCREEN_REFER",
+        "UNKNOWN",
+        "DEFERRED"
+      ]
+    },
+    "fieldAccess": {
+      "description": "The five access states a field can hold. `write_only` lets the current session's own writes through while stored values stay unreadable; `masked` and `hidden` never feed expressions.",
+      "enum": [
+        "read_write",
+        "read_only",
+        "write_only",
+        "masked",
+        "hidden"
+      ]
+    },
+    "severity": {
+      "enum": [
+        "block",
+        "warn",
+        "info"
+      ]
+    },
+    "money": {
+      "type": "object",
+      "required": [
+        "minor",
+        "currency",
+        "scale"
+      ],
+      "properties": {
+        "minor": {
+          "$ref": "#/$defs/integerString"
+        },
+        "currency": {
+          "$ref": "#/$defs/currencyCode"
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "wireValue": {
+      "description": "Canonical wire value. Raw values only: a value the caller may not see is represented by an outcome and a diagnostic code, never by a placeholder string. `null` is the explicitly authored empty value (EXPR-5.1.7), which a rule's `value` and a message parameter may both carry. The object branches are structural: a record member is validated against its declared shape by the compiler, not by this union.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "$ref": "#/$defs/money"
+        },
+        {
+          "$ref": "#/$defs/quantity"
+        },
+        {
+          "$ref": "#/$defs/mediaRef"
+        },
+        {
+          "$ref": "#/$defs/signatureRef"
+        },
+        {
+          "$ref": "#/$defs/timeslot"
+        },
+        {
+          "$ref": "#/$defs/duration"
+        },
+        {
+          "$ref": "#/$defs/address"
+        },
+        {
+          "$ref": "#/$defs/coordinate"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/wireValue"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/wireValue"
+          }
+        }
+      ]
+    },
+    "rowKeyValue": {
+      "description": "The key's canonical wire value: any non-empty string or safe integer, never an array index, and never the reserved symbol `current`. A natural key is the record's own data, so its spelling is the record's, not the identifier grammar's (IDENT-4.1.3). The symbolic `current` names the row an item-scoped owner judged (`RULES-6.1.2`), so a literal key spelled the same way is excluded here and admitted only by the one member that states the symbol.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "const": "current"
+          }
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      ]
+    },
+    "fieldRef": {
+      "type": "object",
+      "required": [
+        "fieldId"
+      ],
+      "properties": {
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "rowKey": {
+          "$ref": "#/$defs/rowKeyValue"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "params": {
+      "description": "Raw canonical message parameters. The report never carries locale or rendered prose; hosts format display text.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/wireValue"
+      }
+    },
+    "accessEntry": {
+      "description": "One field's effective access for this evaluation. The answer is per declaration, never per row: a container read carries every row it holds, so an entry that withholds one row already answers the container as hidden.",
+      "type": "object",
+      "required": [
+        "fieldId",
+        "access"
+      ],
+      "properties": {
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "access": {
+          "$ref": "#/$defs/fieldAccess"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "gateReport": {
+      "description": "One gate's result. The gate's identity is its key in `gates`, which is the gate rule's ruleId. A gate whose `activeWhen` decided false is not in force: it states `active: false` and no item verdicts, because nothing it would have judged was read.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "Every declared item is reported, not only blocking ones.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/gateItemResult"
+          }
+        },
+        "active": {
+          "description": "Present only when the gate is inactive, which the report states as `false`: an active gate's entry says nothing, so the two states cannot both be read.",
+          "const": false
+        },
+        "overrides": {
+          "description": "The overrides that satisfied this gate, in the order the host supplied them.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gateOverride"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "active"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "items"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "items"
+            ]
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "screenReport": {
+      "description": "One screen's result. The screen's identity is its key in `screens`, which is the screen rule's ruleId. `outcome` keeps the five screen states while `rules[].status` states the folded rule outcome.",
+      "type": "object",
+      "required": [
+        "outcome",
+        "reasons"
+      ],
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/screenOutcome"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/screenReason"
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "ruleResult": {
+      "type": "object",
+      "required": [
+        "ruleId",
+        "ruleHash",
+        "kind",
+        "scope",
+        "severity",
+        "evaluateOn",
+        "status"
+      ],
+      "properties": {
+        "ruleId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "ruleHash": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "kind": {
+          "enum": [
+            "validate",
+            "visible",
+            "required",
+            "enabled",
+            "compute",
+            "defaultCompute",
+            "gate",
+            "screen"
+          ]
+        },
+        "scope": {
+          "enum": [
+            "field",
+            "record",
+            "array",
+            "item"
+          ]
+        },
+        "severity": {
+          "$ref": "#/$defs/severity"
+        },
+        "evaluateOn": {
+          "enum": [
+            "client",
+            "server"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/outcome"
+        },
+        "messageKey": {
+          "$ref": "#/$defs/dottedName"
+        },
+        "params": {
+          "$ref": "#/$defs/params"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldRef"
+          }
+        },
+        "rowKey": {
+          "description": "Item-scoped rules only: the row this result belongs to, keyed by the natural key's canonical wire value, never an array index (IDENT-4.1.2, IDENT-4.1.3).",
+          "$ref": "#/$defs/rowKeyValue"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/wireValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "suggestions": {
+          "description": "RULES-6.1.3 The alternatives a failing validate rule offers, in the order the artifact declares them, with every operation stated as the concrete value it writes. An alternative any access rule withholds is absent rather than stubbed, so this list never answers for a value the reader may not see.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ruleSuggestion"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "validate"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "messageKey"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "suggestions"
+            ]
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "const": "validate"
+              },
+              "status": {
+                "const": "FAIL"
+              }
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "ruleSuggestion": {
+      "description": "RULES-6.1.3 One alternative a failing rule reports: the message key naming it and the writes applying it performs. `disabledReason` states why a host must not apply it, and a value the reader may not see is never carried.",
+      "type": "object",
+      "required": [
+        "labelKey",
+        "operations"
+      ],
+      "properties": {
+        "labelKey": {
+          "$ref": "#/$defs/dottedName"
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ruleSuggestedOperation"
+          }
+        },
+        "disabledReason": {
+          "description": "RULES-6.1.3 Present when a target is visibly read-only: the alternative is reported so a reader sees it exists, and the write guard refuses applying it.",
+          "enum": [
+            "read_only"
+          ]
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "ruleSuggestedRef": {
+      "description": "RULES-6.1.3 The resolved binding an alternative writes. The compiled artifact may state the symbolic `current` row; a report states the key the engine resolved, never the symbol.",
+      "type": "object",
+      "required": [
+        "fieldId"
+      ],
+      "properties": {
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "rowKey": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/rowKeyValue"
+            },
+            {
+              "not": {
+                "const": "current"
+              }
+            }
+          ]
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "ruleSuggestedOperation": {
+      "description": "RULES-6.1.3 One write an alternative performs, with the value it writes already evaluated.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "ref",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "value"
+            },
+            "ref": {
+              "$ref": "#/$defs/ruleSuggestedRef"
+            },
+            "value": {
+              "$ref": "#/$defs/wireValue"
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "properties": {
+            "kind": {
+              "const": "null"
+            },
+            "ref": {
+              "$ref": "#/$defs/ruleSuggestedRef"
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "properties": {
+            "kind": {
+              "const": "remove"
+            },
+            "ref": {
+              "$ref": "#/$defs/ruleSuggestedRef"
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "fieldId",
+            "row"
+          ],
+          "properties": {
+            "kind": {
+              "const": "append"
+            },
+            "fieldId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "row": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": {
+                "$ref": "#/$defs/identifier"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/wireValue"
+              }
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "fieldId",
+            "rowKey"
+          ],
+          "properties": {
+            "kind": {
+              "const": "removeRow"
+            },
+            "fieldId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "rowKey": {
+              "description": "RULES-6.1.3 The key of the row the alternative removes. The compiled artifact states the symbolic `current` here and the engine resolves it; a report states the key it resolved to, so the symbol is refused, because a host applying the alternative would look for a row named `current`.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/rowKeyValue"
+                },
+                {
+                  "not": {
+                    "const": "current"
+                  }
+                }
+              ]
+            }
+          },
+          "unevaluatedProperties": false
+        }
+      ]
+    },
+    "gateItemResult": {
+      "type": "object",
+      "required": [
+        "itemId",
+        "status",
+        "messageKey"
+      ],
+      "properties": {
+        "itemId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "ruleId": {
+          "description": "The rule the item folds when its expression is exactly `rule_ok(<ruleId>)`. An item that composes its own condition folds no single rule and states none.",
+          "$ref": "#/$defs/identifier"
+        },
+        "status": {
+          "$ref": "#/$defs/outcome"
+        },
+        "messageKey": {
+          "$ref": "#/$defs/dottedName"
+        },
+        "params": {
+          "$ref": "#/$defs/params"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldRef"
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "gateOverride": {
+      "type": "object",
+      "required": [
+        "gateId",
+        "actor",
+        "reasonCode",
+        "inputHash",
+        "ruleHash",
+        "behaviorHash"
+      ],
+      "properties": {
+        "gateId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reasonCode": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+        },
+        "inputHash": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "ruleHash": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "behaviorHash": {
+          "$ref": "#/$defs/sha256Hex"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "screenReason": {
+      "type": "object",
+      "required": [
+        "code",
+        "messageKey"
+      ],
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/diagnosticCode"
+        },
+        "messageKey": {
+          "$ref": "#/$defs/dottedName"
+        },
+        "params": {
+          "$ref": "#/$defs/params"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "diagnosticCode": {
+      "description": "Upper-case problem-code grammar shared by runtime diagnostics and author-declared screen reasons. Runtime diagnostic codes are the closed registry catalogued in spec/semantics/expr-v1.md; an authored reason uses its own vocabulary. The metaschema checks the grammar, not registry membership.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{2,63}$"
+    },
+    "diagnostic": {
+      "type": "object",
+      "required": [
+        "code",
+        "severity",
+        "messageKey"
+      ],
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/diagnosticCode"
+        },
+        "severity": {
+          "$ref": "#/$defs/severity"
+        },
+        "messageKey": {
+          "$ref": "#/$defs/dottedName"
+        },
+        "params": {
+          "$ref": "#/$defs/params"
+        },
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "rowKey": {
+          "$ref": "#/$defs/rowKeyValue"
+        },
+        "ruleId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "itemId": {
+          "$ref": "#/$defs/identifier"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "lookupProvenance": {
+      "description": "One lookup's provenance (DATA-4.1.1). A resolution that reached a table states what resolved against what, whether it matched; a stale entry states the table that could not resolve and why, because a table with no resolved document has no version or digest to record (DATA-4.1.4).",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "tableId",
+            "tableVersion",
+            "tableSha256",
+            "key",
+            "hit",
+            "matchedRowId"
+          ],
+          "properties": {
+            "tableId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "tableVersion": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "tableSha256": {
+              "$ref": "#/$defs/sha256Hex"
+            },
+            "key": {
+              "description": "The canonical query key, one scalar wire value per key-role column in declaration order, so a hit can be reproduced rather than only described. A set test records its value as the one-entry key. The item type is the dataset scalar union (`string`, `boolean`, safe integer, `money` or `quantity`), not only string-or-integer, because a date- or money-keyed table must produce an entry the report contract accepts.",
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/scalar"
+              }
+            },
+            "hit": {
+              "description": "Whether the query matched a row; a set test matches its value.",
+              "type": "boolean"
+            },
+            "matchedRowId": {
+              "description": "The single matched row id, the ordered row ids of a bounded COLLECT hit, or null when the query matched no row (DATA-4.1.3).",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/identifier"
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "$ref": "#/$defs/identifier"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "asOfDate": {
+              "description": "Present exactly on a `data` table's resolution, which is the only binding that resolves against the host-supplied local record date.",
+              "$ref": "#/$defs/plainDate"
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "tableId",
+            "reason"
+          ],
+          "properties": {
+            "tableId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "reason": {
+              "description": "Why the table could not resolve: it is not installed, the call carried no date a data-bound table needs, no version covers the date, or the store serves a version other than the one the artifact pins.",
+              "enum": [
+                "missing_table",
+                "missing_as_of",
+                "out_of_range",
+                "version_mismatch"
+              ]
+            }
+          },
+          "unevaluatedProperties": false
+        }
+      ]
+    },
+    "instant": {
+      "description": "Instant in the single canonical spelling: fixed-millisecond UTC with a trailing Z. The pattern bounds the field widths and ranges; the calendar and clock are validated by the implementation, because a pattern cannot express February's length.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{3}Z$"
+    },
+    "code": {
+      "description": "Host-owned vocabulary code (media status, signature status, merge class, retention class). Axiom closes the shape, never the vocabulary.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+    },
+    "geo": {
+      "description": "Coordinates as canonical decimal strings so no JSON float can enter a canonical hash.",
+      "type": "object",
+      "required": [
+        "lat",
+        "lon",
+        "accuracyM"
+      ],
+      "properties": {
+        "lat": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "lon": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "accuracyM": {
+          "$ref": "#/$defs/decimalString"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "coveredTarget": {
+      "description": "Immutable reference to a signed/covered value: a fieldId plus, inside an array item, its rowKey. The rowKey is the natural key's canonical wire value (identifier or safe integer) or the host-assigned id.",
+      "type": "object",
+      "required": [
+        "fieldId"
+      ],
+      "properties": {
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "rowKey": {
+          "$ref": "#/$defs/rowKeyValue"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "mediaRef": {
+      "type": "object",
+      "required": [
+        "id",
+        "sha256",
+        "mime",
+        "byteSize",
+        "tags",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "mime": {
+          "type": "string",
+          "pattern": "^[a-z]+/[a-z0-9.+-]+$"
+        },
+        "byteSize": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "capturedAt": {
+          "$ref": "#/$defs/instant"
+        },
+        "geo": {
+          "$ref": "#/$defs/geo"
+        },
+        "source": {
+          "$ref": "#/$defs/code"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "status": {
+          "$ref": "#/$defs/code"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "signatureRef": {
+      "description": "Binds a signature to immutable fieldIds (plus optional rowKey) and a schemaVersion, never to mutable paths.",
+      "type": "object",
+      "required": [
+        "id",
+        "mediaRefId",
+        "signerRole",
+        "signedAt",
+        "schemaVersion",
+        "coveredTargets",
+        "dataHash",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "mediaRefId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "signerRole": {
+          "$ref": "#/$defs/code"
+        },
+        "signedAt": {
+          "$ref": "#/$defs/instant"
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "coveredTargets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/coveredTarget"
+          }
+        },
+        "dataHash": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "status": {
+          "$ref": "#/$defs/code"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "decimalString": {
+      "description": "Canonical fixed-point decimal text: no exponent, no leading zeros, no trailing fractional zeros, never -0. The pattern bounds the spelling only: the 34-significant-digit precision is an arithmetic rule in spec/semantics/expr-v1.md, not a limit on the text of a stored value.",
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
+      "not": {
+        "const": "-0"
+      }
+    },
+    "scalar": {
+      "description": "Canonical scalar usable as a key value or output value. Keys are canonical JSON arrays of these, never delimiter-joined strings.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "$ref": "#/$defs/money"
+        },
+        {
+          "$ref": "#/$defs/quantity"
+        }
+      ]
+    },
+    "timeslot": {
+      "description": "MODEL-2.1.13 A bookable slot: `slotId` is the option identity, `localDate` is the service-local civil date of `start`, and `start`/`end` are UTC instants. `start < end` is a clause no keyword can express, so the reader enforces it. Axiom carries no timezone database, so `localDate` is a host commitment it cannot verify.",
+      "type": "object",
+      "required": [
+        "slotId",
+        "localDate",
+        "start",
+        "end"
+      ],
+      "properties": {
+        "slotId": {
+          "description": "Host-owned slot identity, unique within its availability window.",
+          "type": "string",
+          "minLength": 1
+        },
+        "localDate": {
+          "$ref": "#/$defs/plainDate"
+        },
+        "start": {
+          "$ref": "#/$defs/instant"
+        },
+        "end": {
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "quantity": {
+      "description": "MODEL-2.1.21 A measured quantity: canonical decimal text at the declaration's scale, carried with the unit it is measured in so a mixed-unit operation is a refusal rather than a conversion.",
+      "type": "object",
+      "required": [
+        "value",
+        "unit"
+      ],
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "unit": {
+          "$ref": "#/$defs/unitCode"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "unitCode": {
+      "description": "A lower-case unit code, MODEL-2.1.21: identifier-like so a unit is one token, never free text.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,15}$"
+    },
+    "duration": {
+      "description": "MODEL-2.1.24 A length of time: a whole amount and the unit it is stated in. The unit travels with the value so a mixed-unit operation is a refusal rather than a conversion; v1 defines no conversion between units of time.",
+      "type": "object",
+      "required": [
+        "amount",
+        "unit"
+      ],
+      "properties": {
+        "amount": {
+          "description": "A whole number of units, at least zero.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "unit": {
+          "$ref": "#/$defs/durationUnit"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "address": {
+      "description": "MODEL-2.1.25 A postal address, checked structurally only: the required members are non-empty, the country is an upper-case ISO alpha-2 code, and no other member is admitted. Axiom validates no world postal format.",
+      "type": "object",
+      "required": [
+        "line1",
+        "city",
+        "postalCode",
+        "country"
+      ],
+      "properties": {
+        "line1": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line2": {
+          "type": "string",
+          "minLength": 1
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1
+        },
+        "postalCode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "country": {
+          "$ref": "#/$defs/countryCode"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "coordinate": {
+      "description": "MODEL-2.1.26 A geographic position: canonical decimal latitude and longitude with an optional accuracy in metres. Coordinates are decimal text so no JSON float enters a canonical hash; the ranges are checked by the implementation.",
+      "type": "object",
+      "required": [
+        "latitude",
+        "longitude"
+      ],
+      "properties": {
+        "latitude": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "longitude": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "accuracy": {
+          "$ref": "#/$defs/decimalString"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "countryCode": {
+      "description": "An upper-case ISO 3166-1 alpha-2 country code, as the address primitive states it. The vocabulary is the host's; v1 checks the shape only.",
+      "type": "string",
+      "pattern": "^[A-Z]{2}$"
+    },
+    "durationUnit": {
+      "description": "The three units a duration may state, MODEL-2.1.24. v1 defines no conversion, so the unit is part of the value.",
+      "type": "string",
+      "enum": [
+        "minutes",
+        "hours",
+        "seconds"
+      ]
+    }
+  }
+}

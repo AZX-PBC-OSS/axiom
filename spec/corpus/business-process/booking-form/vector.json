@@ -1,0 +1,324 @@
+{
+  "vectorId": "workflow.booking-form",
+  "description": "A booking form: a host-loaded timeslot keyed by the requested date, a slot-inside-window rule, a computed days-until-booking, a per-guest array whose every row carries a declared dietary multiselect, and a capacity rule that reads the slot’s remaining places from a decision table. Bound to spec/corpus/business-process/booking-form.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_request_ref": "BK-2026-0101",
+      "f_requested_date": "2026-09-10",
+      "f_window_start": "2026-09-08",
+      "f_window_end": "2026-09-14",
+      "f_slot": {
+        "slotId": "slot_17",
+        "localDate": "2026-09-12",
+        "start": "2026-09-12T09:00:00.000Z",
+        "end": "2026-09-12T11:00:00.000Z"
+      },
+      "f_party_size": 3,
+      "f_guests": [
+        {
+          "f_guest_name": "Amara Okafor",
+          "f_guest_diet": [
+            "vegetarian"
+          ]
+        },
+        {
+          "f_guest_name": "Jonas Reed",
+          "f_guest_diet": [
+            "gluten_free"
+          ]
+        },
+        {
+          "f_guest_name": "Mira Chen",
+          "f_guest_diet": []
+        }
+      ]
+    }
+  },
+  "env": {
+    "tier": "client",
+    "recordDate": "2026-09-01"
+  },
+  "expectedReport": {
+    "schemaId": "s_booking_form",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "882fc41597e05fff958bb6ba5dd89494264720a376ec87e4696ad7751e7c1736",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_days_until_booking",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_guests",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_party_size",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_request_ref",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_requested_date",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_slot",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_window_end",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_window_start",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_capacity",
+        "ruleHash": "f8da60bded63ad58846ead64ae1a3a91544c7119b2f5a539742fdf0c97b631b4",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.capacity",
+        "params": {
+          "party": 3
+        },
+        "fields": [
+          {
+            "fieldId": "f_party_size"
+          },
+          {
+            "fieldId": "f_slot"
+          },
+          {
+            "fieldId": "slotId"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_days_until_booking",
+        "ruleHash": "2fa70617289ab0b964879adeb4a0145eaf2c604d8cf40a6e33ead8d9d1dd4316",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_slot"
+          },
+          {
+            "fieldId": "localDate"
+          }
+        ],
+        "value": 11
+      },
+      {
+        "ruleId": "r_gate_booking",
+        "ruleHash": "7a75a5391c5a77517930f15ac355c7f531549218d500b3c21fb605edeeeccb03",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.booking"
+      },
+      {
+        "ruleId": "r_guests_present",
+        "ruleHash": "de5a4985ce6c260722626d4996e7e72707def07bb959fb49cf774fcf26661e1f",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.guests_present",
+        "fields": [
+          {
+            "fieldId": "f_guests"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_party_size_positive",
+        "ruleHash": "c2354a409fd31555dbaeacc840f46110b7128702c5e6b453f6d6ac52a3231649",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.party_size_positive",
+        "fields": [
+          {
+            "fieldId": "f_party_size"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_party_size_required",
+        "ruleHash": "93c9f2805919451f1fd8c97dab237f96bf0dac644a5c7e6851c6f346149b1b9c",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_request_required",
+        "ruleHash": "daf657b58fd2c39e66c652a0e6f3f252755b5928a87b735923ce6df3475b1002",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_requested_date_required",
+        "ruleHash": "38f5433e8c182ede7a2989134d724f2bfdfd19be67239d25b1ce97ae90f96ebf",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_slot_in_window",
+        "ruleHash": "c6b2ef6e5def854b352985d069b7d305145b7a5a8fa33903dc9e7f9182ff8812",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.slot_in_window",
+        "fields": [
+          {
+            "fieldId": "f_slot"
+          },
+          {
+            "fieldId": "f_window_end"
+          },
+          {
+            "fieldId": "f_window_start"
+          },
+          {
+            "fieldId": "localDate"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_slot_required",
+        "ruleHash": "088439c3aa794bd554cd825cf06025f9b6179f5860709d01de12818eea29ddd9",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_window_end_required",
+        "ruleHash": "f80b9a891d40994ea317dcb4b83def01f596dfd9f302272e96cf0b5c731bedf2",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_window_ordered",
+        "ruleHash": "87c084b70c78eeba3d5c48dc3781d094ed559de9720c8f7c534a44b97bee903e",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.window_ordered",
+        "params": {
+          "start": "2026-09-08",
+          "end": "2026-09-14"
+        },
+        "fields": [
+          {
+            "fieldId": "f_window_end"
+          },
+          {
+            "fieldId": "f_window_start"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_window_start_required",
+        "ruleHash": "6cd98492f33405ecb270ed2ee3889ac2d10d3a2f7aef53e29a55ebe30d1f6f01",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      }
+    ],
+    "gates": {
+      "r_gate_booking": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_window",
+            "ruleId": "r_window_ordered",
+            "status": "PASS",
+            "messageKey": "gate.item.window"
+          },
+          {
+            "itemId": "g_slot",
+            "ruleId": "r_slot_in_window",
+            "status": "PASS",
+            "messageKey": "gate.item.slot"
+          },
+          {
+            "itemId": "g_party",
+            "ruleId": "r_party_size_positive",
+            "status": "PASS",
+            "messageKey": "gate.item.party"
+          },
+          {
+            "itemId": "g_guests",
+            "ruleId": "r_guests_present",
+            "status": "PASS",
+            "messageKey": "gate.item.guests"
+          },
+          {
+            "itemId": "g_capacity",
+            "ruleId": "r_capacity",
+            "status": "PASS",
+            "messageKey": "gate.item.capacity"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_booking",
+    "diagnostics": [],
+    "lookups": [
+      {
+        "tableId": "t_slot_capacity",
+        "tableVersion": 1,
+        "tableSha256": "99141ef1116621a15dd3264a43a367a6cb077aa89d03708ed3fc52f0da1cc628",
+        "key": [
+          "slot_17"
+        ],
+        "hit": true,
+        "matchedRowId": "row_slot_17"
+      }
+    ],
+    "reportHash": "b4d4a95d95023f139206be8a3422dfc558e488e50d6e9c38080a9c0fa2064974"
+  }
+}

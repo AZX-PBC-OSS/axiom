@@ -1,0 +1,60 @@
+{
+  "vectorId": "expr.gate.item-missing-params",
+  "description": "A gate item whose argument this device does not hold states no parameters.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {}
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_item_missing_params",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "be7ce256255c143b764da8df80057678c5ba889b5a78e0941c48a20e55bf9da4",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_missing",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "4936ace65d22b01bc74fa7ddea691f9e5742d0340205f6c5d9f6897b36291fec",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.gate",
+        "fields": [
+          {
+            "fieldId": "f_missing"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_param",
+            "status": "PASS",
+            "messageKey": "m.item",
+            "fields": [
+              {
+                "fieldId": "f_missing"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "3adb5be5ea27f64dea5cfdc0024033b37fd3ee4ee694882ce897bc9dda8575a0"
+  }
+}

@@ -1,0 +1,315 @@
+{
+  "vectorId": "workflow.request-info",
+  "description": "A post-visit survey: a star rating, a four-point and a five-point Likert answer, a freeform list the respondent ranks, and a pet branch whose fields are excluded from the submission when it is off.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_response_ref": "resp-4411",
+      "f_visit_rating": 5,
+      "f_wait_likert": 3,
+      "f_value_likert": 4,
+      "f_has_pet": true,
+      "f_pet_name": "Tibbles",
+      "f_pet_document": [
+        {
+          "id": "m3",
+          "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "mime": "image/png",
+          "byteSize": 1024,
+          "tags": [
+            "addendum"
+          ],
+          "status": "CAPTURED"
+        }
+      ],
+      "f_favourites": [
+        "cheddar",
+        "brie",
+        "manchego"
+      ],
+      "f_ranking": [
+        "manchego",
+        "cheddar"
+      ],
+      "f_signature": {
+        "id": "sig_1",
+        "mediaRefId": "m2",
+        "signerRole": "RESPONDENT",
+        "signedAt": "2026-09-12T10:00:00.000Z",
+        "schemaVersion": 1,
+        "coveredTargets": [
+          {
+            "fieldId": "f_visit_rating"
+          },
+          {
+            "fieldId": "f_pet_name"
+          }
+        ],
+        "dataHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "status": "SIGNED"
+      }
+    },
+    "context": {
+      "oid": "case_77",
+      "sub": "person_5",
+      "role": "RESPONDENT"
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_request_info",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "3e2bee8215abc33c5364a5ea84d3da6c0233d52f79b46c48455854e5b62dd2a5",
+    "status": "DEFERRED",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_favourites",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_has_pet",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_ranking",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_visit_rating",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_wait_likert",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate_signoff",
+        "ruleHash": "fc575dd24450ca322471bee6cad0c99713a7760325977714d8dc6036ddf04a14",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "DEFERRED",
+        "messageKey": "gate.signoff"
+      },
+      {
+        "ruleId": "r_identity_bound",
+        "ruleHash": "f8b7dbe4d17269d43e792a95fb85b34430dff99e25728c8c25fb7cd112da1c68",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.identity_bound"
+      },
+      {
+        "ruleId": "r_pet_document_required",
+        "ruleHash": "b09176271c7aad75b5f59fed717ebaa147f471ba417ffac8f12cef0c5f429419",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_has_pet"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_pet_document_visible",
+        "ruleHash": "2a1b2baa3a2c4853852ad821f0a4d5bab8931c1d546516e64deb1bfade7cadaf",
+        "kind": "visible",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_has_pet"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_pet_name_required",
+        "ruleHash": "7a6ce5da88a80daa8df56920184e011ade7a40b7b6154bfdb3338cbd06070999",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_has_pet"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_pet_visible",
+        "ruleHash": "926cfbfd6e31f134c0af1096eb2577c7ee4ff3bfb784fb3d7137b4a39f57ed6c",
+        "kind": "visible",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_has_pet"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_ranking_within_favourites",
+        "ruleHash": "fcaa9f51739e775586ce354091d871d161355e52e7ea6b2f9db444b2f88426fc",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.ranking_within_favourites",
+        "fields": [
+          {
+            "fieldId": "f_favourites"
+          },
+          {
+            "fieldId": "f_ranking"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_rating_range",
+        "ruleHash": "6475b5866d03dc99bed6a5eae100acbf07a83709294b6b876a8469552634a93b",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.rating_range",
+        "fields": [
+          {
+            "fieldId": "f_visit_rating"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_response_required",
+        "ruleHash": "0fd6512722990565cf4e7c90f233dc7f6d80d6f8a16a9adf8308d9bb06fe09e4",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_reviewer_note_visible",
+        "ruleHash": "65f07c6e68719e76485a3af4ce82212f85f5b51356b9cf5f9d8e8aa1df103e3f",
+        "kind": "visible",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL"
+      },
+      {
+        "ruleId": "r_server_crosscheck",
+        "ruleHash": "0f8f8fe35a664d6d158317e92821f65401fd064254f1a46ee43015f224c6ac53",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "server",
+        "status": "DEFERRED",
+        "messageKey": "validate.server_crosscheck",
+        "fields": [
+          {
+            "fieldId": "f_value_likert"
+          },
+          {
+            "fieldId": "f_visit_rating"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_signature_required",
+        "ruleHash": "39eddf1be0e16ccab58474a9d4803d66b5637254576bbafaa1940c97fd550216",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_wait_range",
+        "ruleHash": "40703ef0e88989003a3aa40ed37c11b053ab182405d61bdb96eae2dff89ecc74",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.wait_range",
+        "fields": [
+          {
+            "fieldId": "f_wait_likert"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_signoff": {
+        "items": [
+          {
+            "itemId": "g_identity",
+            "ruleId": "r_identity_bound",
+            "status": "PASS",
+            "messageKey": "gate.item.identity"
+          },
+          {
+            "itemId": "g_rating",
+            "ruleId": "r_rating_range",
+            "status": "PASS",
+            "messageKey": "gate.item.rating"
+          },
+          {
+            "itemId": "g_wait",
+            "ruleId": "r_wait_range",
+            "status": "PASS",
+            "messageKey": "gate.item.wait"
+          },
+          {
+            "itemId": "g_ranking",
+            "ruleId": "r_ranking_within_favourites",
+            "status": "PASS",
+            "messageKey": "gate.item.ranking"
+          },
+          {
+            "itemId": "g_signature",
+            "ruleId": "r_signature_required",
+            "status": "PASS",
+            "messageKey": "gate.item.signature"
+          },
+          {
+            "itemId": "g_crosscheck",
+            "ruleId": "r_server_crosscheck",
+            "status": "DEFERRED",
+            "messageKey": "gate.item.crosscheck"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_signoff",
+    "diagnostics": [
+      {
+        "code": "DEFERRED_SERVER_CHECK",
+        "severity": "info",
+        "messageKey": "runtime.deferred_server_check",
+        "ruleId": "r_server_crosscheck"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "f4dfc2ca80642c21074dd91ba9ca96233eef85f061c786da9175985f3914fc74"
+  }
+}

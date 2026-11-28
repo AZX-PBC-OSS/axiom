@@ -1,0 +1,79 @@
+{
+  "schemaId": "s_quantity_measures",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_measure_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.measure_ref",
+      "required": true,
+      "requiredMessageKey": "validate.measure_ref_required"
+    },
+    {
+      "fieldId": "f_measures",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_measure_code"
+      },
+      "minItems": 1,
+      "labelKey": "field.measures",
+      "fields": [
+        {
+          "fieldId": "f_measure_code",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "field.measure_code",
+          "options": [
+            { "code": "sqm", "labelKey": "option.unit.sqm" },
+            { "code": "lm", "labelKey": "option.unit.lm" },
+            { "code": "each", "labelKey": "option.unit.each" }
+          ]
+        },
+        {
+          "fieldId": "f_amount",
+          "primitive": "quantity",
+          "control": "quantity",
+          "units": ["sqm", "lm", "each"],
+          "scale": 2,
+          "labelKey": "field.amount"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_total_sqm",
+      "primitive": "quantity",
+      "control": "quantity",
+      "units": ["sqm"],
+      "scale": 2,
+      "labelKey": "field.total_sqm"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_total_sqm",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total_sqm",
+      "evaluateOn": "client",
+      "expr": "sum(r in f_measures: r.f_amount if r.f_amount.unit == \"sqm\")"
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Quantity measures" },
+    "field.measure_ref": { "en": "Measure reference" },
+    "validate.measure_ref_required": { "en": "The measure reference is required." },
+    "field.measures": { "en": "Measures" },
+    "field.measure_code": { "en": "Measure" },
+    "field.amount": { "en": "Amount" },
+    "field.total_sqm": { "en": "Total area" },
+    "option.unit.sqm": { "en": "Square metres" },
+    "option.unit.lm": { "en": "Linear metres" },
+    "option.unit.each": { "en": "Each" }
+  }
+}

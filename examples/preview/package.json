@@ -1,0 +1,29 @@
+{
+  "name": "@azx-pbc/example-preview",
+  "version": "0.0.1",
+  "private": true,
+  "description": "A development aid: compile one schema document, serve the form it renders, and print the report a submit produces.",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@azx-pbc/axiom-compiler": "workspace:*",
+    "@azx-pbc/axiom-react": "workspace:*",
+    "@azx-pbc/axiom-runtime": "workspace:*",
+    "@azx-pbc/axiom-web": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "jsdom": "catalog:",
+    "tsx": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

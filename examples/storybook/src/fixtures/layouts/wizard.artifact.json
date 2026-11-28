@@ -1,0 +1,180 @@
+{
+  "schemaId": "story_wizard",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "target": "client",
+  "fields": [
+    {
+      "fieldId": "f_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "layout.name"
+    },
+    {
+      "fieldId": "f_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "layout.email"
+    },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "layout.notes"
+    }
+  ],
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_details",
+          "titleKey": "layout.step.one",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_name",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_email",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_review",
+          "titleKey": "layout.step.two",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_notes",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_f_name_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_name",
+      "messageKey": "validate.name"
+    },
+    {
+      "ruleId": "r_f_email_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_email",
+      "messageKey": "validate.email"
+    }
+  ],
+  "messages": {
+    "layout.name": {
+      "en": {
+        "source": "Full name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Full name"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.email": {
+      "en": {
+        "source": "Email address",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Email address"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.notes": {
+      "en": {
+        "source": "Notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Notes"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.step.one": {
+      "en": {
+        "source": "Your details",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your details"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.step.two": {
+      "en": {
+        "source": "Review",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Review"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.name": {
+      "en": {
+        "source": "Enter your full name.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Enter your full name."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.email": {
+      "en": {
+        "source": "Enter an email address so we can reply.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Enter an email address so we can reply."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

@@ -1,0 +1,251 @@
+{
+  "vectorId": "workflow.book-visit",
+  "description": "Schedule the visit: a host-loaded timeslot keyed by the requested window, the slot-inside-window rule, a capability-gated dispatch field, and a days-until-visit computation from the record date. Bound to spec/corpus/business-process/book-visit.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_request_ref": "REQ-2026-0042",
+      "f_visit_window_start": "2026-09-03",
+      "f_visit_window_end": "2026-09-10",
+      "f_slot": {
+        "slotId": "slot_17",
+        "localDate": "2026-09-05",
+        "start": "2026-09-05T09:00:00.000Z",
+        "end": "2026-09-05T11:00:00.000Z"
+      },
+      "f_installer_ref": "INST-7"
+    }
+  },
+  "env": {
+    "tier": "client",
+    "recordDate": "2026-09-01",
+    "capabilities": [
+      "dispatch"
+    ]
+  },
+  "expectedReport": {
+    "schemaId": "s_book_visit",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "da8390a7e9a126ed2662b60dbc701f8edf5ccb49c5a9311b168dbcf892f839ae",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_days_until_visit",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_installer_ref",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_request_ref",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_slot",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_visit_window_end",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_visit_window_start",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_days_until_visit",
+        "ruleHash": "7b300979be56c134c67511b171370411e09c19b3241c7cf0f5be557a32bb2437",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_slot"
+          },
+          {
+            "fieldId": "localDate"
+          }
+        ],
+        "value": 4
+      },
+      {
+        "ruleId": "r_gate_scheduled",
+        "ruleHash": "f73713599c80eb0888766cc668a268c6f54efad5fbe4d07f3697d7adb02a03b1",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.scheduled"
+      },
+      {
+        "ruleId": "r_installer_required",
+        "ruleHash": "a517bb5f254712ec13cdb142db69f49709af3bd857c7d22d7da77986d23d8cf9",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_installer_visible",
+        "ruleHash": "7efbe12d74b99ada2e9d082eef9d4ec4054f7df8e4e96e32b5b55e2ae1c777b5",
+        "kind": "visible",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_lead_time",
+        "ruleHash": "f10fa5358762469029f1573a5a0562122268ae94386cc5847a1067ce65c5bbd0",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.lead_time",
+        "params": {
+          "days": 4
+        },
+        "fields": [
+          {
+            "fieldId": "f_days_until_visit"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_request_required",
+        "ruleHash": "daf657b58fd2c39e66c652a0e6f3f252755b5928a87b735923ce6df3475b1002",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_slot_in_window",
+        "ruleHash": "2dbff70ca1f04667b622c9974124574bc27c0f7b2593fa253c5499efd404e03f",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.slot_in_window",
+        "fields": [
+          {
+            "fieldId": "f_slot"
+          },
+          {
+            "fieldId": "f_visit_window_end"
+          },
+          {
+            "fieldId": "f_visit_window_start"
+          },
+          {
+            "fieldId": "localDate"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_slot_required",
+        "ruleHash": "088439c3aa794bd554cd825cf06025f9b6179f5860709d01de12818eea29ddd9",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_window_end_required",
+        "ruleHash": "8696bb2cf5ef1dd3a28c7df3602e5fd8316e85980ae6d343216159f392e15db5",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_window_ordered",
+        "ruleHash": "3d75920a01702b0d08452f20ec4eeac847cba06ca98756e4d26c9419f6a053eb",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.window_ordered",
+        "params": {
+          "start": "2026-09-03",
+          "end": "2026-09-10"
+        },
+        "fields": [
+          {
+            "fieldId": "f_visit_window_end"
+          },
+          {
+            "fieldId": "f_visit_window_start"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_window_start_required",
+        "ruleHash": "9bdb41f2ae1fc8a7698a19f30c838bd147f8f4567dec2a806ef985cc0e91e977",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      }
+    ],
+    "gates": {
+      "r_gate_scheduled": {
+        "items": [
+          {
+            "itemId": "g_request",
+            "status": "PASS",
+            "messageKey": "gate.item.request"
+          },
+          {
+            "itemId": "g_window",
+            "ruleId": "r_window_ordered",
+            "status": "PASS",
+            "messageKey": "gate.item.window"
+          },
+          {
+            "itemId": "g_slot_present",
+            "status": "PASS",
+            "messageKey": "gate.item.slot_present"
+          },
+          {
+            "itemId": "g_slot",
+            "ruleId": "r_slot_in_window",
+            "status": "PASS",
+            "messageKey": "gate.item.slot"
+          },
+          {
+            "itemId": "g_lead_time",
+            "ruleId": "r_lead_time",
+            "status": "PASS",
+            "messageKey": "gate.item.lead_time"
+          },
+          {
+            "itemId": "g_dispatch",
+            "status": "PASS",
+            "messageKey": "gate.item.dispatch"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_scheduled",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "a26cc85b23a0cb0395c571d900badff0aea116ed14a371b4c37ed311cbd94093"
+  }
+}

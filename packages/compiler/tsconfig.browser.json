@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [{ "path": "../runtime" }],
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    // Incremental state lives outside `dist/`, so the packed tarball (`files: ["dist"]`)
+    // cannot ship it.
+    "tsBuildInfoFile": ".tsbuildinfo.browser",
+    // The compiler core ships to a browser preview, so this program declares no host types
+    // at all: a Node global or built-in reaching it is a type error, not a lint finding.
+    "types": []
+  },
+  "include": ["src/**/*.ts"],
+  // Test scaffolding is not published surface: `files: ["dist"]` ships everything the program
+  // emits, and a helper such as `cli-harness.ts` imports `node:child_process`. Excluding the
+  // directory keeps a non-`.test.ts` helper out of the browser-safe package's `dist`.
+  "exclude": ["src/cli.ts", "src/cli/**", "src/**/*.test.ts", "src/**/__tests__/**"]
+}

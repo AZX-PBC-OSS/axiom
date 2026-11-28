@@ -1,0 +1,1578 @@
+{
+  "schemaId": "s_home_inspection",
+  "schemaVersion": 2,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_property_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.property_ref"
+    },
+    {
+      "fieldId": "f_visit_date",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.visit_date"
+    },
+    {
+      "fieldId": "f_jurisdiction",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.jurisdiction",
+      "options": [
+        {
+          "code": "metro",
+          "labelKey": "option.jurisdiction.metro"
+        },
+        {
+          "code": "regional",
+          "labelKey": "option.jurisdiction.regional"
+        },
+        {
+          "code": "remote",
+          "labelKey": "option.jurisdiction.remote"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_test_smoke",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.test_smoke"
+    },
+    {
+      "fieldId": "f_test_earth",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.test_earth"
+    },
+    {
+      "fieldId": "f_test_rcbo",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.test_rcbo"
+    },
+    {
+      "fieldId": "f_waiver",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.waiver"
+    },
+    {
+      "fieldId": "f_baseline",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.baseline"
+    },
+    {
+      "fieldId": "f_measures",
+      "primitive": "array",
+      "labelKey": "field.measures",
+      "fields": [
+        {
+          "fieldId": "f_measure_label",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.measure_label"
+        },
+        {
+          "fieldId": "f_measure_value",
+          "primitive": "decimal",
+          "control": "decimal",
+          "labelKey": "field.measure_value"
+        },
+        {
+          "fieldId": "f_measure_deviation",
+          "primitive": "decimal",
+          "control": "decimal",
+          "labelKey": "field.measure_deviation"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_measure_label"
+      }
+    },
+    {
+      "fieldId": "f_photos",
+      "primitive": "array",
+      "control": "tags",
+      "labelKey": "field.photos",
+      "items": {
+        "primitive": "media_ref"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      }
+    },
+    {
+      "fieldId": "f_geo_lat",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.geo_lat"
+    },
+    {
+      "fieldId": "f_geo_lon",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.geo_lon"
+    },
+    {
+      "fieldId": "f_meter_reading",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.meter_reading"
+    },
+    {
+      "fieldId": "f_finding_code",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.finding_code",
+      "options": [
+        {
+          "code": "clear",
+          "labelKey": "option.finding.clear"
+        },
+        {
+          "code": "monitor",
+          "labelKey": "option.finding.monitor"
+        },
+        {
+          "code": "urgent",
+          "labelKey": "option.finding.urgent"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_reinspect_days",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.reinspect_days"
+    },
+    {
+      "fieldId": "f_readings",
+      "primitive": "record",
+      "labelKey": "field.readings",
+      "fields": [
+        {
+          "fieldId": "f_reading",
+          "primitive": "decimal",
+          "control": "decimal",
+          "labelKey": "field.reading"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_reading_delta",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.reading_delta"
+    },
+    {
+      "fieldId": "f_server_score",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.server_score"
+    },
+    {
+      "fieldId": "f_signature",
+      "primitive": "signature_ref",
+      "control": "signature_capture",
+      "labelKey": "field.signature",
+      "covers": [
+        "f_meter_reading",
+        "f_reading"
+      ]
+    },
+    {
+      "fieldId": "f_closeout_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.closeout_note"
+    }
+  ],
+  "primaryGateId": "r_gate_closeout",
+  "primaryScreenId": "r_screen_escalate",
+  "titleKey": "form.title",
+  "context": {
+    "roots": [
+      {
+        "path": "last_inspected_on",
+        "primitive": "date",
+        "nullability": "optional"
+      },
+      {
+        "path": "inspector_ref",
+        "primitive": "string",
+        "nullability": "optional"
+      }
+    ]
+  },
+  "rules": [
+    {
+      "ruleId": "r_property_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_property_ref"
+    },
+    {
+      "ruleId": "r_smoke_pass",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_test_smoke"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_test_smoke",
+      "messageKey": "validate.smoke_pass"
+    },
+    {
+      "ruleId": "r_earth_pass",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_test_earth"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_test_earth",
+      "messageKey": "validate.earth_pass"
+    },
+    {
+      "ruleId": "r_rcbo_enabled",
+      "kind": "enabled",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_waiver"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": false
+          }
+        ]
+      },
+      "fieldId": "f_test_rcbo"
+    },
+    {
+      "ruleId": "r_rcbo_pass",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_waiver"
+              },
+              {
+                "kind": "literal",
+                "domain": "boolean",
+                "value": true
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_test_rcbo"
+              },
+              {
+                "kind": "literal",
+                "domain": "boolean",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_test_rcbo",
+      "messageKey": "validate.rcbo_pass"
+    },
+    {
+      "ruleId": "r_geo_range",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "and",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "-90"
+              },
+              {
+                "kind": "path",
+                "path": "f_geo_lat"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_geo_lat"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "90"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "-180"
+              },
+              {
+                "kind": "path",
+                "path": "f_geo_lon"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_geo_lon"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "180"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_geo_lat",
+      "messageKey": "validate.geo_range"
+    },
+    {
+      "ruleId": "r_photos_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_photos"
+    },
+    {
+      "ruleId": "r_meter_range",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "and",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 0
+              },
+              {
+                "kind": "path",
+                "path": "f_meter_reading"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_meter_reading"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 999999
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_meter_reading",
+      "messageKey": "validate.meter_range"
+    },
+    {
+      "ruleId": "r_prior_visit_gap",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">=",
+        "args": [
+          {
+            "kind": "call",
+            "op": "days_between",
+            "args": [
+              {
+                "kind": "path",
+                "path": "context.last_inspected_on"
+              },
+              {
+                "kind": "path",
+                "path": "f_visit_date"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 30
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "validate.prior_visit_gap"
+    },
+    {
+      "ruleId": "r_jurisdiction_published",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "in_set",
+        "args": [
+          {
+            "kind": "path",
+            "path": "t_jurisdiction_codes"
+          },
+          {
+            "kind": "path",
+            "path": "f_jurisdiction"
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_jurisdiction",
+      "messageKey": "validate.jurisdiction_published"
+    },
+    {
+      "ruleId": "r_severity_band",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "server",
+      "expr": {
+        "kind": "compare",
+        "op": "<=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_reinspect_days"
+          },
+          {
+            "kind": "call",
+            "op": "sum",
+            "args": [
+              {
+                "kind": "comprehension",
+                "binder": {
+                  "name": "r"
+                },
+                "source": {
+                  "kind": "call",
+                  "op": "decide_keys",
+                  "args": [
+                    {
+                      "kind": "path",
+                      "path": "t_severity"
+                    },
+                    {
+                      "kind": "list",
+                      "items": [
+                        {
+                          "kind": "path",
+                          "path": "f_finding_code"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "valueExpr": {
+                  "kind": "path",
+                  "path": "$it.max_days"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_reinspect_days",
+      "messageKey": "validate.severity_band"
+    },
+    {
+      "ruleId": "r_server_audit",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "server",
+      "expr": {
+        "kind": "compare",
+        "op": "<=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_meter_reading"
+          },
+          {
+            "kind": "call",
+            "op": "*",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_baseline"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "1000"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "validate.server_audit"
+    },
+    {
+      "ruleId": "r_signature_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_signature"
+    },
+    {
+      "ruleId": "r_measure_deviation",
+      "kind": "compute",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "-",
+        "args": [
+          {
+            "kind": "path",
+            "path": "$it.f_measure_value"
+          },
+          {
+            "kind": "path",
+            "path": "f_baseline"
+          }
+        ]
+      },
+      "fieldId": "f_measures",
+      "targetFieldId": "f_measure_deviation"
+    },
+    {
+      "ruleId": "r_reading_delta",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "-",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_readings.f_reading"
+          },
+          {
+            "kind": "path",
+            "path": "f_baseline"
+          }
+        ]
+      },
+      "fieldId": "f_reading_delta"
+    },
+    {
+      "ruleId": "r_server_score",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "server",
+      "expr": {
+        "kind": "call",
+        "op": "round_even",
+        "args": [
+          {
+            "kind": "call",
+            "op": "/",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_reading_delta"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "10"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 2
+          }
+        ]
+      },
+      "fieldId": "f_server_score"
+    },
+    {
+      "ruleId": "r_screen_escalate",
+      "kind": "screen",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "!=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_finding_code"
+          },
+          {
+            "kind": "literal",
+            "domain": "null",
+            "value": null
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "screen.escalate",
+      "referWhen": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_finding_code"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "urgent"
+          }
+        ]
+      },
+      "reasons": [
+        {
+          "code": "URGENT_FINDING",
+          "messageKey": "screen.reason.urgent",
+          "when": {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_finding_code"
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "urgent"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "ruleId": "r_gate_closeout",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.closeout",
+      "gate": {
+        "hard": false,
+        "items": [
+          {
+            "itemId": "g_smoke",
+            "messageKey": "gate.item.smoke",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_smoke_pass"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_earth",
+            "messageKey": "gate.item.earth",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_earth_pass"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_rcbo",
+            "messageKey": "gate.item.rcbo",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_rcbo_pass"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_photos",
+            "messageKey": "gate.item.photos",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_photos_required"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_geo",
+            "messageKey": "gate.item.geo",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_geo_range"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_jurisdiction",
+            "messageKey": "gate.item.jurisdiction",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_jurisdiction_published"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_prior_visit",
+            "messageKey": "gate.item.prior_visit",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_prior_visit_gap"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_severity",
+            "messageKey": "gate.item.severity",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_severity_band"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_audit",
+            "messageKey": "gate.item.audit",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_server_audit"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_signature",
+            "messageKey": "gate.item.signature",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_signature_required"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Home inspection",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Home inspection"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.property_ref": {
+      "en": {
+        "source": "Property reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Property reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.visit_date": {
+      "en": {
+        "source": "Visit date",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visit date"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.jurisdiction": {
+      "en": {
+        "source": "Jurisdiction",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Jurisdiction"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.test_smoke": {
+      "en": {
+        "source": "Smoke alarm test passed",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Smoke alarm test passed"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.test_earth": {
+      "en": {
+        "source": "Earth continuity test passed",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Earth continuity test passed"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.test_rcbo": {
+      "en": {
+        "source": "Safety switch test passed",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Safety switch test passed"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.waiver": {
+      "en": {
+        "source": "Safety switch test waived",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Safety switch test waived"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.baseline": {
+      "en": {
+        "source": "Expected meter baseline",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Expected meter baseline"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.measures": {
+      "en": {
+        "source": "Readings",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Readings"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.measure_label": {
+      "en": {
+        "source": "Circuit",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Circuit"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.measure_value": {
+      "en": {
+        "source": "Reading",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reading"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.measure_deviation": {
+      "en": {
+        "source": "Deviation",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Deviation"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.photos": {
+      "en": {
+        "source": "Photos",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Photos"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.geo_lat": {
+      "en": {
+        "source": "Latitude",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Latitude"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.geo_lon": {
+      "en": {
+        "source": "Longitude",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Longitude"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.meter_reading": {
+      "en": {
+        "source": "Meter reading",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Meter reading"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.finding_code": {
+      "en": {
+        "source": "Finding",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Finding"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.reinspect_days": {
+      "en": {
+        "source": "Days until re-inspection",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Days until re-inspection"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.reading": {
+      "en": {
+        "source": "Test reading",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Test reading"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.readings": {
+      "en": {
+        "source": "Test readings",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Test readings"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.signature": {
+      "en": {
+        "source": "Occupant signature",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Occupant signature"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.closeout_note": {
+      "en": {
+        "source": "Close-out note",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Close-out note"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.jurisdiction.metro": {
+      "en": {
+        "source": "Metro",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Metro"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.jurisdiction.regional": {
+      "en": {
+        "source": "Regional",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Regional"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.jurisdiction.remote": {
+      "en": {
+        "source": "Remote",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Remote"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.finding.clear": {
+      "en": {
+        "source": "Clear",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Clear"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.finding.monitor": {
+      "en": {
+        "source": "Monitor",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Monitor"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.finding.urgent": {
+      "en": {
+        "source": "Urgent",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Urgent"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.smoke_pass": {
+      "en": {
+        "source": "The smoke alarm test did not pass.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The smoke alarm test did not pass."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.earth_pass": {
+      "en": {
+        "source": "The earth continuity test did not pass.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The earth continuity test did not pass."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.rcbo_pass": {
+      "en": {
+        "source": "The safety switch test did not pass.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The safety switch test did not pass."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.geo_range": {
+      "en": {
+        "source": "The recorded position is outside the possible range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The recorded position is outside the possible range."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.meter_range": {
+      "en": {
+        "source": "The meter reading is outside the meter's range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The meter reading is outside the meter's range."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.prior_visit_gap": {
+      "en": {
+        "source": "The property was inspected less than thirty days before this visit.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The property was inspected less than thirty days before this visit."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.jurisdiction_published": {
+      "en": {
+        "source": "This jurisdiction is not in the published list for the visit date.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "This jurisdiction is not in the published list for the visit date."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.severity_band": {
+      "en": {
+        "source": "The re-inspection interval is longer than the finding allows.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The re-inspection interval is longer than the finding allows."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.server_audit": {
+      "en": {
+        "source": "The meter reading is implausible against the expected baseline.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The meter reading is implausible against the expected baseline."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.closeout": {
+      "en": {
+        "source": "The inspection is not ready to close out.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The inspection is not ready to close out."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.smoke": {
+      "en": {
+        "source": "The smoke alarm test has not passed.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The smoke alarm test has not passed."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.earth": {
+      "en": {
+        "source": "The earth continuity test has not passed.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The earth continuity test has not passed."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.rcbo": {
+      "en": {
+        "source": "The safety switch test has not passed.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The safety switch test has not passed."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.photos": {
+      "en": {
+        "source": "A photo is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A photo is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.geo": {
+      "en": {
+        "source": "The recorded position is out of range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The recorded position is out of range."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.jurisdiction": {
+      "en": {
+        "source": "The jurisdiction is not published.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The jurisdiction is not published."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.prior_visit": {
+      "en": {
+        "source": "The prior visit is too recent.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The prior visit is too recent."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.severity": {
+      "en": {
+        "source": "The re-inspection interval is too long.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The re-inspection interval is too long."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.audit": {
+      "en": {
+        "source": "The server audit has not completed.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The server audit has not completed."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.signature": {
+      "en": {
+        "source": "The occupant signature is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The occupant signature is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.reading_delta": {
+      "en": {
+        "source": "Reading above baseline",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reading above baseline"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.server_score": {
+      "en": {
+        "source": "Server score",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Server score"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "screen.escalate": {
+      "en": {
+        "source": "The finding needs escalation.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The finding needs escalation."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "screen.reason.urgent": {
+      "en": {
+        "source": "An urgent finding is escalated before close-out.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "An urgent finding is escalated before close-out."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  },
+  "datasets": [
+    {
+      "tableId": "t_jurisdiction_codes",
+      "tableVersion": 1,
+      "sha256": "0c7d2600018dbf74f4b9204abbadf6fc59e75a9906cae376d43b144b215d44be"
+    },
+    {
+      "tableId": "t_severity",
+      "tableVersion": 1,
+      "sha256": "cd072b4351f66d7e34678545762a54738db1a9cba1ac377ea1543f5b1e7ffd66"
+    }
+  ]
+}

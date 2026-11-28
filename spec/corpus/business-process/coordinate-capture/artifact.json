@@ -1,0 +1,129 @@
+{
+  "schemaId": "s_coordinate_capture",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_here",
+      "primitive": "coordinate",
+      "control": "map",
+      "labelKey": "field.here"
+    },
+    {
+      "fieldId": "f_lat",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.lat"
+    },
+    {
+      "fieldId": "f_acc",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.acc"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "rules": [
+    {
+      "ruleId": "r_lat",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "path",
+        "path": "f_here.latitude"
+      },
+      "fieldId": "f_lat"
+    },
+    {
+      "ruleId": "r_acc",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "path",
+        "path": "f_here.accuracy"
+      },
+      "fieldId": "f_acc"
+    },
+    {
+      "ruleId": "r_f_here_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_here",
+      "messageKey": "validate.here_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Coordinate capture",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Coordinate capture"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.here": {
+      "en": {
+        "source": "Position",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Position"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.lat": {
+      "en": {
+        "source": "Latitude",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Latitude"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.acc": {
+      "en": {
+        "source": "Accuracy (m)",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Accuracy (m)"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.here_required": {
+      "en": {
+        "source": "A position is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A position is required."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

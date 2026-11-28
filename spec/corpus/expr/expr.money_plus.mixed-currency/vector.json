@@ -1,0 +1,56 @@
+{
+  "vectorId": "expr.money_plus.mixed-currency",
+  "description": "`+` on two values whose currencies differ is an engine error, never a silent total",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_currency": "AUD",
+      "f_other": "NZD"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_money_plus_mixed_currency",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "d3cbc39fd23fd1c30a46ebc79bb9b571b9fe45131c2ad6112ab402785ad6b93a",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_currency",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_other",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "7008e6f4856aae0d25288e57a74663484bf9bbaaf1d82f492ad866afdc632dbc",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check"
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "ENGINE_ERROR",
+        "severity": "block",
+        "messageKey": "runtime.engine_error",
+        "ruleId": "r_check",
+        "params": {
+          "detail": "money operands differ in currency or scale: AUD/2 and NZD/2",
+          "operation": "validate"
+        }
+      }
+    ],
+    "lookups": [],
+    "reportHash": "f582cacba25260476f01ea1473c786b7ad9d7c7b545bfc82d71440fc90f33873"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "vectorId": "expr.absent-never-passes-negated",
+  "description": "a negated comparison over an absent reading is UNKNOWN",
+  "schema": "artifact.json",
+  "input": {
+    "values": {}
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_absent_never_passes_negated",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "e44a0bea1bd94215e40438e9d1f7bf06e51d5eb3bfa9f43f857e105ea8ea16d0",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "e0d66a1afde328a4c665b372a82cae71924dbba4e6482dffdd2b18dbcc943be6",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "3650c02da908e112a152bc3b4df72148169eb5d57015e68d1747af5132f63150"
+  }
+}

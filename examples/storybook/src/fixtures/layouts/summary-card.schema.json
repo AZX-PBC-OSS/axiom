@@ -1,0 +1,48 @@
+{
+  "schemaId": "story_summary_card",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "messages": {
+    "layout.section": { "en": "Estimate inputs" },
+    "layout.name": { "en": "Customer name" },
+    "layout.units": { "en": "Unit count" },
+    "layout.summary.title": { "en": "Order summary" },
+    "layout.summary.text": {
+      "en": "Readouts update live; unanswered inputs stay undecided until entered."
+    },
+    "layout.summary.customer": { "en": "Customer" },
+    "layout.summary.units": { "en": "Units (undecided until entered)" }
+  },
+  "fields": [
+    { "fieldId": "f_name", "primitive": "string", "control": "text", "labelKey": "layout.name" },
+    {
+      "fieldId": "f_units",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "layout.units"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.section",
+      "columns": 2,
+      "children": [
+        { "kind": "field", "fieldId": "f_name", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_units", "colSpan": 1 }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary.title",
+      "textKey": "layout.summary.text",
+      "fields": ["f_name"],
+      "readouts": [
+        { "labelKey": "layout.summary.customer", "value": "f_name" },
+        { "labelKey": "layout.summary.units", "value": "f_units" }
+      ]
+    }
+  ]
+}

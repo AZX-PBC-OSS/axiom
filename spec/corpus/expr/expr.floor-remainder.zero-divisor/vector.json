@@ -1,0 +1,56 @@
+{
+  "vectorId": "expr.floor-remainder.zero-divisor",
+  "description": "a zero divisor is an engine error",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": 10,
+      "f_b": 0
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_floor_remainder_zero_divisor",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "fffe2bcef437fc2ad64b7b041ec9b5515fcdf9b56076e99a024754dd8eef25d5",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_b",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "1f6b21e2be0c603285f18e3d8522e7f65fc74abd5fe694ce5d87c2524eec3637",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check"
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "ENGINE_ERROR",
+        "severity": "block",
+        "messageKey": "runtime.engine_error",
+        "ruleId": "r_check",
+        "params": {
+          "detail": "% divisor is zero",
+          "operation": "validate"
+        }
+      }
+    ],
+    "lookups": [],
+    "reportHash": "5afcb1999e7d6a70bd4be84055664cf6185745ad93eb5e208e1e32d627fe3af4"
+  }
+}

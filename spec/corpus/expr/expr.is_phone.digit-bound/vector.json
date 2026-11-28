@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.is_phone.digit-bound",
+  "description": "E.164 admits at most 15 digits",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "+1234567890123456"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_is_phone_digit_bound",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "eb15727652059c6377ec83eb3f220fcb51ef49595026be4a291018e095314fe4",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "b82ec4cd8780e16e32e638073b985ff745a8be276220ec7ad9438a52cff904be",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "c82bd77e503d839337963cf865ee7754cf7439faf31de805b972edd6d7239233"
+  }
+}

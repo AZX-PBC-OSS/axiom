@@ -1,0 +1,10 @@
+{
+  "name": "site-visit",
+  "artifactSha256": "9952f7088477e3f56f1928ea41f23f52ebe826f4c9c59c952a69271805217b0c",
+  "artifactCanonicalSha256": "35c5e477ec51922ca7cf939f219ddcfe99af7a89943f44270a218d2c2bb0ac01",
+  "datasets": [
+    {
+      "file": "measure-policy.v1.json"
+    }
+  ]
+}

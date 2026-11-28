@@ -1,0 +1,79 @@
+{
+  "schemaId": "story_section",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "target": "client",
+  "fields": [
+    {
+      "fieldId": "f_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "layout.name"
+    },
+    {
+      "fieldId": "f_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "layout.email"
+    }
+  ],
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.details",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_name",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_email",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "layout.details": {
+      "en": {
+        "source": "Contact details",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Contact details"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.name": {
+      "en": {
+        "source": "Full name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Full name"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.email": {
+      "en": {
+        "source": "Email address",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Email address"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

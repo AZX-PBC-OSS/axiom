@@ -1,0 +1,69 @@
+{
+  "extends": "./tsconfig.base.json",
+  "references": [
+    { "path": "./packages/runtime" },
+    { "path": "./packages/compiler" },
+    { "path": "./packages/react" },
+    { "path": "./packages/web" },
+    { "path": "./packages/native" },
+    { "path": "./packages/builder" },
+    { "path": "./packages/form-builder" },
+    { "path": "./packages/axiom" }
+  ],
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    // Tools and tests never publish a `.d.ts` surface (emit goes only to the local build cache).
+    "isolatedDeclarations": false,
+    "outDir": "node_modules/.cache/tsconfig.tools",
+    "tsBuildInfoFile": "node_modules/.cache/tsconfig.tools/tsconfig.tsbuildinfo",
+    "jsx": "react-jsx",
+    "lib": ["es2024", "dom"],
+    "types": ["node"]
+  },
+  "include": [
+    "*.ts",
+    ".size-limit.ts",
+    "test/**/*.ts",
+    "test/**/*.tsx",
+    "spec/**/*.ts",
+    "tools/**/*.ts",
+    "packages/*/src/**/*.test.ts",
+    "packages/*/src/**/*.test.tsx",
+    "packages/*/src/__tests__/**/*.ts",
+    "packages/*/src/__tests__/**/*.tsx",
+    "examples/web/server.ts",
+    "examples/web/playwright.config.ts",
+    "examples/web/e2e/**/*.ts",
+    "examples/mobile-rn-expo/vitest.config.mts"
+  ],
+  // `*.ts` at the root is deliberately broad so a new tool is covered without an edit here, which
+  // also means a probe a lane drops there would be typechecked. Generated output is excluded so the
+  // gate says something about authored code: a scratch consumer under the Web example, a harness
+  // tree, a coverage or mutation report, a build tree, and the root probe names.
+  "exclude": [
+    ".harness-*/**",
+    ".ladder-*/**",
+    "coverage/**",
+    "coverage-*/**",
+    "dist/**",
+    // The copy gate reads two example catalogues, so it owns a project with the module format
+    // both examples can be read under (`test/a11y/tsconfig.copy-parity.json`). It is excluded
+    // here rather than imported across projects, which the composite project refuses.
+    "test/a11y/copy-parity.test.ts",
+    // The device-store parity suite imports `examples/mobile-rn-expo/src/offline/store.ts`, so
+    // it owns `test/offline/tsconfig.device-store.json` for the same reason.
+    "test/offline/device-sqlite-adapter.ts",
+    "test/offline/device-store-parity.test.ts",
+    "reports/**",
+    "test-results/**",
+    "playwright-report/**",
+    "examples/web/.packed-consumer-*/**",
+    "examples/web/.integration-docs-*/**",
+    ".adopter-*/**",
+    "tmp-*",
+    "_probe*",
+    "zz-*"
+  ]
+}

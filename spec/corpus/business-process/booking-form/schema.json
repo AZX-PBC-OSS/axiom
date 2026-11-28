@@ -1,0 +1,315 @@
+{
+  "schemaId": "s_booking_form",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_booking",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "datasets": [{ "tableId": "t_slot_capacity", "tableVersion": 1 }],
+  "fields": [
+    {
+      "fieldId": "f_request_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.request_ref"
+    },
+    {
+      "fieldId": "f_requested_date",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.requested_date"
+    },
+    {
+      "fieldId": "f_window_start",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.window_start"
+    },
+    {
+      "fieldId": "f_window_end",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.window_end"
+    },
+    {
+      "fieldId": "f_slot",
+      "primitive": "timeslot",
+      "control": "timeslot",
+      "labelKey": "field.slot",
+      "optionSource": {
+        "kind": "host",
+        "sourceId": "s_guest_slots",
+        "dependsOn": ["f_requested_date"]
+      }
+    },
+    {
+      "fieldId": "f_party_size",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.party_size"
+    },
+    {
+      "fieldId": "f_guests",
+      "primitive": "array",
+      "rowKey": { "mode": "natural", "fieldId": "f_guest_name" },
+      "labelKey": "field.guests",
+      "fields": [
+        {
+          "fieldId": "f_guest_name",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.guest_name"
+        },
+        {
+          "fieldId": "f_guest_diet",
+          "primitive": "array",
+          "control": "multiselect",
+          "items": { "primitive": "string" },
+          "labelKey": "field.guest_diet",
+          "options": [
+            { "code": "vegetarian", "labelKey": "option.diet.vegetarian" },
+            { "code": "vegan", "labelKey": "option.diet.vegan" },
+            { "code": "gluten_free", "labelKey": "option.diet.gluten_free" },
+            { "code": "no_preference", "labelKey": "option.diet.no_preference" }
+          ]
+        }
+      ]
+    },
+    {
+      "fieldId": "f_days_until_booking",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.days_until_booking",
+      "descriptionKey": "field.days_until_booking.help"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_request_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_request_ref",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_requested_date_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_requested_date",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_window_start_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_window_start",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_window_end_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_window_end",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_slot_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_slot",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_party_size_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_party_size",
+      "evaluateOn": "client",
+      "expr": "true"
+    },
+    {
+      "ruleId": "r_window_ordered",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_window_end",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.window_ordered",
+      "params": { "start": "f_window_start", "end": "f_window_end" },
+      "expr": "f_window_start <= f_window_end"
+    },
+    {
+      "ruleId": "r_slot_in_window",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_slot",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.slot_in_window",
+      "expr": "f_window_start <= f_slot.localDate and f_slot.localDate <= f_window_end"
+    },
+    {
+      "ruleId": "r_party_size_positive",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_party_size",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.party_size_positive",
+      "expr": "f_party_size >= 1"
+    },
+    {
+      "ruleId": "r_guests_present",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_guests",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.guests_present",
+      "expr": "len(f_guests) > 0"
+    },
+    {
+      "ruleId": "r_days_until_booking",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_days_until_booking",
+      "evaluateOn": "client",
+      "expr": "days_between(context.record_date, f_slot.localDate)"
+    },
+    {
+      "ruleId": "r_capacity",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_party_size",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.capacity",
+      "params": { "party": "f_party_size" },
+      "expr": "f_party_size <= decide_keys(t_slot_capacity, [f_slot.slotId]).remaining_places"
+    },
+    {
+      "ruleId": "r_gate_booking",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.booking",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_booking\")"
+          },
+          {
+            "itemId": "g_window",
+            "messageKey": "gate.item.window",
+            "expr": "rule_ok(\"r_window_ordered\")"
+          },
+          {
+            "itemId": "g_slot",
+            "messageKey": "gate.item.slot",
+            "expr": "rule_ok(\"r_slot_in_window\")"
+          },
+          {
+            "itemId": "g_party",
+            "messageKey": "gate.item.party",
+            "expr": "rule_ok(\"r_party_size_positive\")"
+          },
+          {
+            "itemId": "g_guests",
+            "messageKey": "gate.item.guests",
+            "expr": "rule_ok(\"r_guests_present\")"
+          },
+          {
+            "itemId": "g_capacity",
+            "messageKey": "gate.item.capacity",
+            "expr": "rule_ok(\"r_capacity\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    { "kind": "heading", "titleKey": "layout.heading", "textKey": "layout.heading.text" },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_booking",
+          "titleKey": "layout.booking",
+          "children": [
+            { "kind": "field", "fieldId": "f_request_ref", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_requested_date", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_window_start", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_window_end", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_slot", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_party_size", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_guests", "colSpan": 1 },
+            { "kind": "field", "fieldId": "f_days_until_booking", "colSpan": 1 }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary",
+      "readouts": [{ "labelKey": "layout.summary.days", "value": "f_days_until_booking" }],
+      "fields": ["f_slot", "f_party_size"]
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Book a table" },
+    "layout.heading": { "en": "Choose a visit" },
+    "layout.heading.text": {
+      "en": "Slots come from the host's availability for the date you request."
+    },
+    "layout.booking": { "en": "Booking details" },
+    "layout.summary": { "en": "Summary" },
+    "layout.summary.days": { "en": "Days until the booking" },
+    "field.request_ref": { "en": "Booking reference" },
+    "field.requested_date": { "en": "Requested date" },
+    "field.window_start": { "en": "Earliest date" },
+    "field.window_end": { "en": "Latest date" },
+    "field.slot": { "en": "Timeslot" },
+    "field.party_size": { "en": "Party size" },
+    "field.guests": { "en": "Guests" },
+    "field.guest_name": { "en": "Guest name" },
+    "field.guest_diet": { "en": "Dietary requirements" },
+    "field.days_until_booking": { "en": "Days until the booking" },
+    "field.days_until_booking.help": {
+      "en": "Computed from the record date and the chosen slot."
+    },
+    "option.diet.vegetarian": { "en": "Vegetarian" },
+    "option.diet.vegan": { "en": "Vegan" },
+    "option.diet.gluten_free": { "en": "Gluten free" },
+    "option.diet.no_preference": { "en": "No preference" },
+    "validate.window_ordered": {
+      "en": "The latest date {end} is before the earliest date {start}."
+    },
+    "validate.slot_in_window": {
+      "en": "The chosen slot is outside the requested window."
+    },
+    "validate.party_size_positive": { "en": "A party needs at least one guest." },
+    "validate.guests_present": { "en": "Record at least one guest." },
+    "validate.capacity": {
+      "en": "A party of {party} exceeds the places left in this slot."
+    },
+    "gate.booking": { "en": "The booking is not ready to send." },
+    "gate.item.required": { "en": "A required booking field is empty." },
+    "gate.item.window": { "en": "The requested window is out of order." },
+    "gate.item.slot": { "en": "The slot is outside the requested window." },
+    "gate.item.party": { "en": "The party size is below one." },
+    "gate.item.guests": { "en": "No guest is recorded." },
+    "gate.item.capacity": { "en": "The party is larger than the slot has places." }
+  }
+}

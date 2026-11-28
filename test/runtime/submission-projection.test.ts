@@ -1,0 +1,631 @@
+import { describe, expect, it } from 'vitest';
+import { compile } from '@azx-pbc/axiom-compiler';
+import {
+  AxiomError,
+  evaluate,
+  exportSubmission,
+  signatureBinding,
+  verifySignature,
+} from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema, EvaluationInput } from '@azx-pbc/axiom-runtime';
+
+/**
+ * The submission projection, `spec/semantics/canonical-v1.md` section 6: what a hidden field's
+ * captured value does, and the refusal that keeps a signature from travelling
+ * without the values it binds.
+ *
+ * Every document is compiled, so the policy the projection reads is the policy the artifact
+ * carries, and every call goes through the public `exportSubmission`.
+ */
+
+interface Declaration {
+  readonly fieldId: string;
+  readonly primitive?: string;
+  readonly control?: string;
+  readonly fields?: readonly Declaration[];
+  readonly rowKey?: { readonly mode: 'natural'; readonly fieldId: string };
+  readonly onHide?: string;
+  readonly covers?: readonly string[];
+}
+
+const FIELDS: readonly Declaration[] = [
+  { fieldId: 'f_flag', primitive: 'boolean', control: 'checkbox' },
+  { fieldId: 'f_note', primitive: 'string', control: 'text' },
+  { fieldId: 'f_keep', primitive: 'string', control: 'text' },
+  {
+    fieldId: 'f_signature',
+    primitive: 'signature_ref',
+    control: 'signature_capture',
+    covers: ['f_note'],
+  },
+  {
+    fieldId: 'f_address',
+    primitive: 'record',
+    fields: [
+      { fieldId: 'f_street', primitive: 'string', control: 'text' },
+      { fieldId: 'f_region', primitive: 'string', control: 'text' },
+    ],
+  },
+  {
+    fieldId: 'f_lines',
+    primitive: 'array',
+    rowKey: { mode: 'natural', fieldId: 'f_row' },
+    fields: [
+      { fieldId: 'f_row', primitive: 'string', control: 'text' },
+      { fieldId: 'f_line_note', primitive: 'string', control: 'text' },
+      { fieldId: 'f_line_token', primitive: 'string', control: 'text' },
+    ],
+  },
+];
+
+/** Every declaration with `fieldId` re-stated with `onHide`, at any nesting level. */
+function withOnHide(
+  fields: readonly Declaration[],
+  fieldId: string,
+  onHide: string,
+): readonly Declaration[] {
+  return fields.map((field) => ({
+    ...field,
+    ...(field.fieldId === fieldId ? { onHide } : {}),
+    ...(field.fields === undefined ? {} : { fields: withOnHide(field.fields, fieldId, onHide) }),
+  }));
+}
+
+/** A `visible` rule that hides its targets while `f_flag` is false. */
+function hides(targets: readonly string[] | string): unknown {
+  const expr = 'f_flag';
+  return Array.isArray(targets)
+    ? {
+        ruleId: 'r_visible',
+        kind: 'visible',
+        scope: 'record',
+        evaluateOn: 'client',
+        fieldIds: targets,
+        expr,
+      }
+    : {
+        ruleId: 'r_visible',
+        kind: 'visible',
+        scope: 'field',
+        evaluateOn: 'client',
+        fieldId: targets,
+        expr,
+      };
+}
+
+function compileDocument(authored: {
+  readonly fields?: readonly Declaration[];
+  readonly rules?: readonly unknown[];
+  readonly onHide?: string;
+}): CompiledSchema {
+  const result = compile(
+    JSON.stringify({
+      schemaId: 'submission_projection',
+      schemaVersion: 1,
+      exprVersion: 1,
+      ...(authored.onHide === undefined ? {} : { onHide: authored.onHide }),
+      fields: authored.fields ?? FIELDS,
+      rules: authored.rules ?? [],
+    }),
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics, null, 2));
+  return result.schema;
+}
+
+function signature(covered: readonly { fieldId: string; rowKey?: string }[]): unknown {
+  return {
+    id: 'sig_01',
+    mediaRefId: 'media_01',
+    signerRole: 'OPERATOR',
+    signedAt: '2026-11-20T14:06:00.000Z',
+    schemaVersion: 1,
+    coveredTargets: covered,
+    dataHash: '3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b',
+    status: 'SIGNED',
+  };
+}
+
+/** `f_flag` is false, so every `visible` rule here hides what it names. */
+const HIDDEN: EvaluationInput = {
+  values: { f_flag: false, f_note: 'captured', f_keep: 'kept' },
+};
+
+/** `f_flag` is true, so the same rules decide nothing. */
+const SHOWN: EvaluationInput = {
+  values: { f_flag: true, f_note: 'captured', f_keep: 'kept' },
+};
+
+describe('a hidden field under the document policy', () => {
+  const hiding = [hides('f_note')];
+
+  it('is preserved by default', () => {
+    expect(exportSubmission(compileDocument({ rules: hiding }), HIDDEN)).toEqual({
+      f_flag: false,
+      f_note: 'captured',
+      f_keep: 'kept',
+    });
+  });
+
+  it('is preserved when the document says so', () => {
+    expect(
+      exportSubmission(compileDocument({ rules: hiding, onHide: 'preserve' }), HIDDEN),
+    ).toEqual({ f_flag: false, f_note: 'captured', f_keep: 'kept' });
+  });
+
+  it('is excluded when the document says so', () => {
+    expect(exportSubmission(compileDocument({ rules: hiding, onHide: 'exclude' }), HIDDEN)).toEqual(
+      { f_flag: false, f_keep: 'kept' },
+    );
+  });
+
+  it('is exported while the rule leaves it visible, whatever the policy', () => {
+    // the policy decides what a hidden value means, not what a visible one does.
+    expect(exportSubmission(compileDocument({ rules: hiding, onHide: 'exclude' }), SHOWN)).toEqual({
+      f_flag: true,
+      f_note: 'captured',
+      f_keep: 'kept',
+    });
+  });
+
+  it('keeps the captured value in the caller record', () => {
+    const input: EvaluationInput = { values: { f_flag: false, f_note: 'captured' } };
+    exportSubmission(compileDocument({ rules: hiding, onHide: 'exclude' }), input);
+    expect(input.values).toEqual({ f_flag: false, f_note: 'captured' });
+  });
+});
+
+describe('a field policy overriding the document', () => {
+  const hiding = [hides('f_note')];
+
+  it('excludes one field of a preserving document', () => {
+    const schema = compileDocument({
+      fields: withOnHide(FIELDS, 'f_note', 'exclude'),
+      rules: hiding,
+    });
+    expect(exportSubmission(schema, HIDDEN)).toEqual({ f_flag: false, f_keep: 'kept' });
+  });
+
+  it('preserves one field of an excluding document', () => {
+    const schema = compileDocument({
+      fields: withOnHide(FIELDS, 'f_note', 'preserve'),
+      rules: hiding,
+      onHide: 'exclude',
+    });
+    expect(exportSubmission(schema, HIDDEN)).toEqual({
+      f_flag: false,
+      f_note: 'captured',
+      f_keep: 'kept',
+    });
+  });
+});
+
+describe('a rule naming a container', () => {
+  const input: EvaluationInput = {
+    values: { f_flag: false, f_address: { f_street: 'Main', f_region: 'NSW' } },
+  };
+
+  it('hides the members it declares, so a member policy still applies', () => {
+    // The container is preserved and the member it hides is excluded by its own policy: hiding
+    // cascades to what the container declares and the leaf decides its own
+    // value.
+    const schema = compileDocument({
+      fields: withOnHide(FIELDS, 'f_street', 'exclude'),
+      rules: [hides(['f_address'])],
+    });
+    expect(exportSubmission(schema, input)).toEqual({
+      f_flag: false,
+      f_address: { f_region: 'NSW' },
+    });
+  });
+
+  it('never consults a member of a container it excludes', () => {
+    // The container's own policy drops the whole value, so the member's `preserve` has nothing
+    // to keep: a leaf decides a value that is still projected.
+    const schema = compileDocument({
+      fields: withOnHide(FIELDS, 'f_street', 'preserve'),
+      rules: [hides(['f_address'])],
+      onHide: 'exclude',
+    });
+    expect(exportSubmission(schema, input)).toEqual({ f_flag: false });
+  });
+});
+
+describe('hiding cascades into an array', () => {
+  it('excludes a member of every row when the array is preserved', () => {
+    const schema = compileDocument({
+      fields: withOnHide(FIELDS, 'f_line_note', 'exclude'),
+      rules: [hides(['f_lines'])],
+    });
+    expect(
+      exportSubmission(schema, {
+        values: {
+          f_flag: false,
+          f_lines: [{ f_row: 'r_1', f_line_note: 'one', f_line_token: 't_1' }],
+        },
+      }),
+    ).toEqual({ f_flag: false, f_lines: [{ f_row: 'r_1', f_line_token: 't_1' }] });
+  });
+});
+
+describe('access still decides before any policy', () => {
+  it('omits a stored write_only value under a preserving policy', () => {
+    expect(
+      exportSubmission(compileDocument({ onHide: 'preserve' }), {
+        values: { f_note: 'stored-secret' },
+        access: [{ fieldId: 'f_note', access: 'write_only' }],
+      }),
+    ).toEqual({});
+  });
+
+  it('omits a hidden value that is also write_only', () => {
+    expect(
+      exportSubmission(compileDocument({ rules: [hides('f_note')], onHide: 'preserve' }), {
+        values: { f_flag: false, f_note: 'captured' },
+        access: [{ fieldId: 'f_note', access: 'write_only' }],
+      }),
+    ).toEqual({ f_flag: false });
+  });
+
+  it('omits an array carrying a server-redacted row rather than re-exporting a partial list', () => {
+    // A row-scoped redaction on a declared array collapses to the whole array declaration
+    // (`[ACCESS-3.1.2]`), so submission export withholds the entire array rather than shipping
+    // a silently shortened list.
+    expect(
+      exportSubmission(compileDocument({}), {
+        values: {
+          f_lines: [
+            { f_row: 'r_1', f_line_note: 'one', f_line_token: 't_1' },
+            { f_row: 'r_2', f_line_note: 'two', f_line_token: 't_2' },
+          ],
+        },
+        redacted: [{ fieldId: 'f_lines', rowKey: 'r_1' }],
+      }),
+    ).toEqual({});
+  });
+
+  it('refuses a signature covering a row the server redacted', () => {
+    expect(() =>
+      exportSubmission(compileDocument({}), {
+        values: {
+          f_lines: [{ f_row: 'r_1', f_line_note: 'one', f_line_token: 't_1' }],
+          f_signature: signature([{ fieldId: 'f_lines' }]),
+        },
+        redacted: [{ fieldId: 'f_lines', rowKey: 'r_1' }],
+      }),
+    ).toThrow(/must not travel/);
+  });
+});
+
+describe('a signature that would outlive a value it binds', () => {
+  const covering = (covered: readonly { fieldId: string; rowKey?: string }[]): EvaluationInput => ({
+    values: {
+      f_flag: false,
+      f_note: 'captured',
+      f_keep: 'kept',
+      f_signature: signature(covered),
+    },
+  });
+
+  it('refuses to export while excluding a covered target', () => {
+    const schema = compileDocument({ rules: [hides('f_note')], onHide: 'exclude' });
+    expect(() => exportSubmission(schema, covering([{ fieldId: 'f_note' }]))).toThrow(
+      /must not travel/,
+    );
+    try {
+      exportSubmission(schema, covering([{ fieldId: 'f_note' }]));
+    } catch (error) {
+      expect((error as { code?: string }).code).toBe('SIGNATURE_COVER_EXCLUDED');
+    }
+  });
+
+  it.each(['first', 'last'] as const)(
+    'refuses wherever the signature is declared (%s)',
+    (order) => {
+      // the preflight covers the whole projection, so declaring the signature
+      // before the excluded target (`first`) or after it (`last`) must yield the same refusal.
+      const others = FIELDS.filter((field) => field.fieldId !== 'f_signature');
+      const declaration = FIELDS.find((field) => field.fieldId === 'f_signature');
+      if (declaration === undefined) throw new Error('missing f_signature fixture');
+      const fields = order === 'first' ? [declaration, ...others] : [...others, declaration];
+      const schema = compileDocument({
+        fields,
+        rules: [hides('f_note')],
+        onHide: 'exclude',
+      });
+      let code: string | undefined;
+      try {
+        exportSubmission(schema, covering([{ fieldId: 'f_note' }]));
+      } catch (error) {
+        code = (error as { code?: string }).code;
+      }
+      expect(code).toBe('SIGNATURE_COVER_EXCLUDED');
+    },
+  );
+
+  it('exports when the covered value is preserved', () => {
+    const schema = compileDocument({ rules: [hides('f_note')], onHide: 'preserve' });
+    const exported = exportSubmission(schema, covering([{ fieldId: 'f_note' }]));
+    expect(exported).toEqual({
+      f_flag: false,
+      f_note: 'captured',
+      f_keep: 'kept',
+      f_signature: signature([{ fieldId: 'f_note' }]),
+    });
+  });
+
+  it('exports when the signature is excluded with the value', () => {
+    const schema = compileDocument({
+      fields: withOnHide(FIELDS, 'f_signature', 'exclude'),
+      rules: [hides(['f_note', 'f_signature'])],
+      onHide: 'exclude',
+    });
+    expect(exportSubmission(schema, covering([{ fieldId: 'f_note' }]))).toEqual({
+      f_flag: false,
+      f_keep: 'kept',
+    });
+  });
+
+  it('refuses when a covered row is withheld', () => {
+    const input: EvaluationInput = {
+      values: {
+        f_lines: [
+          { f_row: 'r_1', f_line_note: 'one', f_line_token: 't_1' },
+          { f_row: 'r_2', f_line_note: 'two', f_line_token: 't_2' },
+        ],
+        f_signature: signature([{ fieldId: 'f_line_token', rowKey: 'r_2' }]),
+      },
+      access: [
+        { fieldId: 'f_lines', access: 'read_only' },
+        { fieldId: 'f_line_token', rowKey: 'r_2', access: 'write_only' },
+      ],
+    };
+    expect(() => exportSubmission(compileDocument({}), input)).toThrow(/must not travel/);
+  });
+
+  it('refuses when the array that holds a covered row is withheld', () => {
+    // The whole container is dropped, so the row it holds never travels — the target is
+    // resolved to the array above it rather than to a row that was never projected.
+    const schema = compileDocument({
+      rules: [hides(['f_lines'])],
+      onHide: 'exclude',
+    });
+    const input: EvaluationInput = {
+      values: {
+        f_flag: false,
+        f_lines: [{ f_row: 'r_1', f_line_note: 'one', f_line_token: 't_1' }],
+        f_signature: signature([{ fieldId: 'f_line_token', rowKey: 'r_1' }]),
+      },
+    };
+    expect(() => exportSubmission(schema, input)).toThrow(/must not travel/);
+  });
+
+  it('exports when the covered row travels', () => {
+    const input: EvaluationInput = {
+      values: {
+        f_lines: [
+          { f_row: 'r_1', f_line_note: 'one', f_line_token: 't_1' },
+          { f_row: 'r_2', f_line_note: 'two', f_line_token: 't_2' },
+        ],
+        f_signature: signature([{ fieldId: 'f_line_token', rowKey: 'r_1' }]),
+      },
+      access: [
+        { fieldId: 'f_lines', access: 'read_only' },
+        { fieldId: 'f_line_token', rowKey: 'r_2', access: 'write_only' },
+      ],
+    };
+    expect(exportSubmission(compileDocument({}), input)).toMatchObject({
+      f_lines: [
+        { f_row: 'r_1', f_line_note: 'one', f_line_token: 't_1' },
+        { f_row: 'r_2', f_line_note: 'two' },
+      ],
+    });
+  });
+});
+
+describe('the projection derives its own snapshot', () => {
+  it('reads visibility from the tier the call evaluates on', () => {
+    // A server-tier `visible` rule is `DEFERRED` on a device, and a deferred
+    // rule leaves the field visible, so the excluding document withholds the
+    // value on the server and exports it on a device. No caller-supplied report can claim the
+    // other answer, because none is accepted.
+    const schema = compileDocument({
+      rules: [{ ...(hides('f_note') as object), evaluateOn: 'server' }],
+      onHide: 'exclude',
+    });
+    const input: EvaluationInput = { values: { f_flag: false, f_note: 'captured' } };
+    // The projection agrees with the report it projects, in both directions.
+    expect(evaluate(schema, input, { tier: 'server' }).rules[0]?.status).toBe('FAIL');
+    expect(evaluate(schema, input, { tier: 'client' }).rules[0]?.status).toBe('DEFERRED');
+    expect(exportSubmission(schema, input, { tier: 'server' })).toEqual({ f_flag: false });
+    expect(exportSubmission(schema, input, { tier: 'client' })).toEqual({
+      f_flag: false,
+      f_note: 'captured',
+    });
+  });
+});
+
+describe('computed values in the submission', () => {
+  const COMPUTED_FIELDS: readonly Declaration[] = [
+    { fieldId: 'f_flag', primitive: 'boolean', control: 'checkbox' },
+    { fieldId: 'f_base', primitive: 'decimal', control: 'decimal' },
+    { fieldId: 'f_total', primitive: 'decimal', control: 'decimal' },
+    {
+      fieldId: 'f_signature',
+      primitive: 'signature_ref',
+      control: 'signature_capture',
+      covers: ['f_total'],
+    },
+  ];
+
+  /** `f_total` is `f_base + 1`, so the writer owns the field the submission must carry. */
+  const totalRule = {
+    ruleId: 'r_total',
+    kind: 'compute',
+    scope: 'field',
+    fieldId: 'f_total',
+    evaluateOn: 'client',
+    expr: 'f_base + 1',
+  };
+
+  it('carries a decided computed value the submission never held', () => {
+    const schema = compileDocument({ fields: COMPUTED_FIELDS, rules: [totalRule] });
+    expect(exportSubmission(schema, { values: { f_base: '11' } })).toEqual({
+      f_base: '11',
+      f_total: '12',
+    });
+  });
+
+  it('exports a computed-covered signature and verifies it against the export', () => {
+    const schema = compileDocument({ fields: COMPUTED_FIELDS, rules: [totalRule] });
+    const coveredTargets = [{ fieldId: 'f_total' }];
+    // The digest binds the computed value, not the submission's absence of it.
+    const dataHash = signatureBinding([{ target: { fieldId: 'f_total' }, value: '12' }], 1);
+    const stored = { ...(signature(coveredTargets) as object), dataHash };
+
+    const exported = exportSubmission(schema, {
+      values: { f_base: '11', f_signature: stored },
+    });
+    expect(exported['f_total']).toBe('12');
+    expect(
+      verifySignature(
+        new Map([[schema.schemaVersion, schema]]),
+        { values: exported },
+        'f_signature',
+        {
+          coveredTargets,
+          schemaVersion: 1,
+          dataHash,
+        },
+      ),
+    ).toEqual({ kind: 'verified', dataHash });
+  });
+
+  it('omits a hidden computed target under the excluding policy', () => {
+    const schema = compileDocument({
+      fields: withOnHide(COMPUTED_FIELDS, 'f_total', 'exclude'),
+      rules: [totalRule, hides('f_total')],
+    });
+    const input: EvaluationInput = { values: { f_base: '11', f_flag: false } };
+    // The report still states the writer's result; the projection does not carry the value.
+    expect(
+      evaluate(schema, input, {}).rules.find((result) => result.ruleId === 'r_total'),
+    ).toMatchObject({ status: 'PASS', value: '12' });
+    expect(exportSubmission(schema, input)).toEqual({ f_base: '11', f_flag: false });
+  });
+
+  it('refuses a signature whose computed target the projection withholds', () => {
+    const schema = compileDocument({
+      fields: withOnHide(COMPUTED_FIELDS, 'f_total', 'exclude'),
+      rules: [totalRule, hides('f_total')],
+    });
+    const stored = signature([{ fieldId: 'f_total' }]);
+    expect(() =>
+      exportSubmission(schema, {
+        values: { f_base: '11', f_flag: false, f_signature: stored },
+      }),
+    ).toThrow(/covers f_total, which the submission leaves out/);
+  });
+});
+
+/**
+ * The effective policy, whichever layer states it, and the refusal's own safety:
+ * `[CANON-6.1.5]` excludes a hidden field only when its effective policy is `exclude`, and
+ * `[CANON-6.1.1]` makes the projection a function that never mutates `input`. The refusal is
+ * built from the target *reference* the signature names, never from the value it binds, so the
+ * withheld value cannot reach the diagnostic `[EXPR-18.1.3]`.
+ */
+describe('the effective policy and the refusal it can raise', () => {
+  const SECRET = 'sk_live_value_that_must_not_be_quoted';
+  const input = (): EvaluationInput => ({
+    values: { f_flag: false, f_note: SECRET, f_keep: 'kept' },
+  });
+
+  /** The refusal this export raised, failing loudly when it did not raise one. */
+  const refusalOf = (action: () => unknown): AxiomError => {
+    try {
+      action();
+    } catch (error) {
+      if (error instanceof AxiomError) return error;
+      throw error;
+    }
+    throw new Error('the export succeeded when it should have been refused');
+  };
+
+  it.each([
+    { policy: 'exclude', expected: { f_flag: false, f_keep: 'kept' } },
+    { policy: 'preserve', expected: { f_flag: false, f_note: SECRET, f_keep: 'kept' } },
+  ])(
+    'applies the field\'s own `onHide: "$policy"` once the rule hides it',
+    ({ policy, expected }) => {
+      // The document says nothing, so the field's declaration is the only policy in play.
+      const schema = compileDocument({
+        fields: withOnHide(FIELDS, 'f_note', policy),
+        rules: [hides('f_note')],
+      });
+      const exported = exportSubmission(schema, input());
+      expect(exported).toEqual(expected);
+      expect(Object.hasOwn(exported, 'f_note')).toBe(policy === 'preserve');
+    },
+  );
+
+  it.each([
+    { label: 'the document', schema: { rules: [hides('f_note')], onHide: 'exclude' } },
+    {
+      label: 'the field',
+      schema: {
+        fields: withOnHide(FIELDS, 'f_note', 'exclude'),
+        rules: [hides('f_note')],
+      },
+    },
+  ])(
+    'refuses under `onHide: "exclude"` from $label, naming the code and the signature path',
+    ({ schema }) => {
+      // The covered value does not travel, so exporting its signature must not return a
+      // submission quietly missing it: the refusal carries the named code and locates the
+      // `signature_ref` the caller would have exported.
+      const covered: EvaluationInput = {
+        values: {
+          f_flag: false,
+          f_note: SECRET,
+          f_signature: signature([{ fieldId: 'f_note' }]),
+        },
+      };
+      const refusal = refusalOf(() => exportSubmission(compileDocument(schema), covered));
+      expect(refusal.code).toBe('SIGNATURE_COVER_EXCLUDED');
+      expect(refusal.path).toBe('$.values.f_signature');
+      // It names the covered field, which is what the caller has to act on.
+      expect(refusal.message).toContain('f_note');
+    },
+  );
+
+  it('refuses without mutating the input or quoting the withheld value', () => {
+    // Access entries and a nested record are part of the input too, so a mutation anywhere
+    // would show up in the snapshot the comparison takes.
+    const schema = compileDocument({
+      rules: [hides('f_note')],
+      onHide: 'exclude',
+    });
+    const supplied: EvaluationInput = {
+      values: {
+        f_flag: false,
+        f_note: SECRET,
+        f_keep: 'kept',
+        f_address: { f_street: 'Main', f_region: 'NSW' },
+        f_signature: signature([{ fieldId: 'f_note' }]),
+      },
+      access: [
+        { fieldId: 'f_address', access: 'read_only' },
+        { fieldId: 'f_note', access: 'read_write' },
+      ],
+      sessionWrites: [{ fieldId: 'f_note' }],
+    };
+    const before = structuredClone(supplied);
+
+    const refusal = refusalOf(() => exportSubmission(schema, supplied));
+
+    expect(supplied).toEqual(before);
+    // The diagnostic says which target it covers, never the value behind it.
+    expect(refusal.message).not.toContain(SECRET);
+    expect(String(refusal)).not.toContain(SECRET);
+  });
+});

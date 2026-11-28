@@ -1,0 +1,201 @@
+{
+  "vectorId": "example.computed-field",
+  "description": "The capability document at spec/corpus/example/computed-field.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_lines": [
+        {
+          "f_line_code": "A",
+          "f_quantity": 2,
+          "f_unit_price": {
+            "minor": "1250",
+            "currency": "AUD",
+            "scale": 2
+          }
+        },
+        {
+          "f_line_code": "B",
+          "f_quantity": 1,
+          "f_unit_price": {
+            "minor": "1000",
+            "currency": "AUD",
+            "scale": 2
+          }
+        }
+      ]
+    },
+    "access": [
+      {
+        "fieldId": "f_lines",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_line_code",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_quantity",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_unit_price",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_line_total",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_grand_total",
+        "access": "read_write"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "example_computed_field",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "f84a444d3670a2d34e400bdef824af9c11d347051fb4d193ed62766b55b81ed9",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_grand_total",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_line_total",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_lines",
+        "access": "read_write"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "89da7a09957e7ab2358e23e1f98791c7c1248cd1ce390ab450381a71afa4ed3d",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_minimum",
+        "rowKey": "A",
+        "fields": [
+          {
+            "fieldId": "f_lines"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "A"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "89da7a09957e7ab2358e23e1f98791c7c1248cd1ce390ab450381a71afa4ed3d",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_minimum",
+        "rowKey": "B",
+        "fields": [
+          {
+            "fieldId": "f_lines"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "B"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_grand_total",
+        "ruleHash": "61ace5c20191b9e39744a2fc6405b9307abb295042a6a856834ed4b8a3b7e34a",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_line_total"
+          },
+          {
+            "fieldId": "f_lines"
+          }
+        ],
+        "value": {
+          "minor": "3500",
+          "currency": "AUD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_line_total",
+        "ruleHash": "ff57f943e62df2327af1556df2fae05aec9ae74d920e6081543e6d444badc80d",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "A",
+        "fields": [
+          {
+            "fieldId": "f_lines"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "A"
+          },
+          {
+            "fieldId": "f_unit_price",
+            "rowKey": "A"
+          }
+        ],
+        "value": {
+          "minor": "2500",
+          "currency": "AUD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_line_total",
+        "ruleHash": "ff57f943e62df2327af1556df2fae05aec9ae74d920e6081543e6d444badc80d",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "B",
+        "fields": [
+          {
+            "fieldId": "f_lines"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "B"
+          },
+          {
+            "fieldId": "f_unit_price",
+            "rowKey": "B"
+          }
+        ],
+        "value": {
+          "minor": "1000",
+          "currency": "AUD",
+          "scale": 2
+        }
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "b5647cb135857a24a73821ce49524d8ad95d403821ccbe26df636833f2b2b47b"
+  }
+}

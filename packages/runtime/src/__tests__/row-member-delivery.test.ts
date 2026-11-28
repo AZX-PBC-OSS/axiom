@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import {
+  canonicalizeRestricted,
+  createEngine,
+  describeFormState,
+  exportSubmission,
+} from '@azx-pbc/axiom-runtime';
+import type { CompiledField, CompiledSchema, EvaluationInput } from '@azx-pbc/axiom-runtime';
+
+/**
+ * A row member is delivered or withheld on its own, `[ACCESS-1.3.3]`.
+ *
+ * Access is answered per reference, so a row that holds one restricted member is not a
+ * restricted row: the export projection drops the member and keeps its siblings, and the reader
+ * carries the members it may read and removes the one it may not. The derived state is the same
+ * delivery surface, so its per-member row entry must agree — the readable member states its
+ * value, only the withheld member states `withheld`.
+ *
+ * Two boundaries stay closed, and each is pinned here or beside this file. The container's own
+ * row entry is the whole record, so it stays withheld while any member of that row is withheld: a
+ * record value cannot be delivered in part (`[ACCESS-7.1.6]`), and the container's field-level
+ * answer withholds every row when a row-scoped container rule hides one
+ * (`form-state-red-team.test.ts`, "reports every row of a container a row-scoped rule withholds
+ * as withheld"). A *record* member is not an array row: its value is delivered inside the
+ * container's payload, which a read refuses when a member is unreadable, so it stays withheld with
+ * its container (`react/src/__tests__/form-store.test.ts`, "withholds a readable record member
+ * when a sibling member is unreadable").
+ */
+
+const SECRET = 'MARKER-masked-member-7a3f';
+const NOTE = 'note-one';
+
+/** A record array with one identity member and two cells, one of them restricted. */
+const FIELDS: readonly CompiledField[] = [
+  {
+    fieldId: 'f_rows',
+    primitive: 'array',
+    rowKey: { mode: 'natural', fieldId: 'f_key' },
+    fields: [
+      { fieldId: 'f_key', primitive: 'string', control: 'text' },
+      { fieldId: 'f_note', primitive: 'string', control: 'text' },
+      { fieldId: 'f_masked', primitive: 'string', control: 'text' },
+    ],
+  },
+];
+
+function schema(): CompiledSchema {
+  return { schemaId: 'row_member_delivery', schemaVersion: 1, exprVersion: 1, fields: FIELDS };
+}
+
+/** One row whose `f_note` is readable and whose `f_masked` cell is withheld. */
+function input(): EvaluationInput {
+  return {
+    values: { f_rows: [{ f_key: 'r1', f_note: NOTE, f_masked: SECRET }] },
+    overlay: {
+      accessVersion: 1,
+      defaultAccess: 'read_write',
+      rules: [{ kind: 'exact', match: 'f_masked', access: 'masked' }],
+    },
+  };
+}
+
+function rowOf(state: ReturnType<typeof describeFormState>, fieldId: string) {
+  return state.fields.find((field) => field.fieldId === fieldId)?.rows?.[0];
+}
+
+describe('a readable row member is delivered beside a withheld sibling', () => {
+  it('states the readable member, withholds only its restricted sibling', () => {
+    const state = describeFormState(schema(), input(), {});
+
+    expect(rowOf(state, 'f_note')?.value).toEqual({ kind: 'value', value: NOTE });
+    expect(rowOf(state, 'f_key')?.value).toEqual({ kind: 'value', value: 'r1' });
+    expect(rowOf(state, 'f_masked')?.value).toEqual({ kind: 'withheld', reason: 'masked' });
+    // The container's row entry is the whole record, which would spell the withheld member.
+    expect(rowOf(state, 'f_rows')?.value.kind).toBe('withheld');
+    expect(canonicalizeRestricted(state)).not.toContain(SECRET);
+  });
+
+  it('agrees with the export projection about the same row', () => {
+    const exported = exportSubmission(schema(), input(), {});
+    const state = describeFormState(schema(), input(), {});
+    const row = rowOf(state, 'f_rows');
+    const exportedRow = (exported['f_rows'] as readonly Record<string, unknown>[])[0];
+
+    expect(exportedRow).toEqual({ f_key: 'r1', f_note: NOTE });
+    // What the projection carries is what the per-member entries deliver, member for member.
+    for (const member of ['f_key', 'f_note']) {
+      expect(rowOf(state, member)?.value).toEqual({ kind: 'value', value: exportedRow?.[member] });
+    }
+    expect(exportedRow).not.toHaveProperty('f_masked');
+    // The container value is the only entry that states neither the row nor a partial record.
+    expect(row?.value.kind).toBe('withheld');
+  });
+
+  it('states the same answer through the engine and one row binding', () => {
+    const engine = createEngine(schema(), { input: input(), ports: {} });
+
+    expect(engine.getField('f_note', 'r1').value).toEqual({ kind: 'value', value: NOTE });
+    expect(engine.getField('f_masked', 'r1').value).toEqual({
+      kind: 'withheld',
+      reason: 'masked',
+    });
+    expect(engine.getField('f_rows', 'r1').value.kind).toBe('withheld');
+    expect(canonicalizeRestricted(engine.getFormState())).not.toContain(SECRET);
+    expect(engine.exportSubmission()['f_rows']).toEqual([{ f_key: 'r1', f_note: NOTE }]);
+  });
+
+  it('still withholds a member whose own row is restricted, and spells no value', () => {
+    // A projection that answers one member only per row has no field-wide answer, so the
+    // declaration reads fail-closed as hidden. The export keeps the readable row-1 cell; the
+    // derived state states no restricted value either way.
+    const scoped: EvaluationInput = {
+      values: {
+        f_rows: [
+          { f_key: 'r1', f_note: 'first', f_masked: 'open' },
+          { f_key: 'r2', f_note: SECRET, f_masked: 'open' },
+        ],
+      },
+      access: [{ fieldId: 'f_note', rowKey: 'r2', access: 'hidden' }],
+    };
+    const state = describeFormState(schema(), scoped, {});
+    expect(canonicalizeRestricted(state)).not.toContain(SECRET);
+    expect(exportSubmission(schema(), scoped, {})['f_rows']).toEqual([
+      { f_key: 'r1', f_note: 'first', f_masked: 'open' },
+      { f_key: 'r2', f_masked: 'open' },
+    ]);
+  });
+});

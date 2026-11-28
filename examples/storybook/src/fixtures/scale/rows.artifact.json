@@ -1,0 +1,212 @@
+{
+  "schemaId": "story_scale_rows",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "target": "client",
+  "fields": [
+    {
+      "fieldId": "f_lines",
+      "primitive": "array",
+      "labelKey": "scale.lines",
+      "fields": [
+        {
+          "fieldId": "f_line_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "scale.line_code"
+        },
+        {
+          "fieldId": "f_description",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "scale.description"
+        },
+        {
+          "fieldId": "f_quantity",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "scale.quantity"
+        },
+        {
+          "fieldId": "f_unit_price",
+          "primitive": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "control": "money",
+          "labelKey": "scale.unit_price"
+        },
+        {
+          "fieldId": "f_line_total",
+          "primitive": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "control": "money",
+          "labelKey": "scale.line_total"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_line_code"
+      }
+    }
+  ],
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "scale.section",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_lines",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_line_total",
+      "kind": "compute",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "money_from_minor",
+        "args": [
+          {
+            "kind": "call",
+            "op": "*",
+            "args": [
+              {
+                "kind": "call",
+                "op": "to_decimal",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "$it.f_quantity"
+                  }
+                ]
+              },
+              {
+                "kind": "call",
+                "op": "money_minor",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "$it.f_unit_price"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "AUD"
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 2
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "half_up"
+          }
+        ]
+      },
+      "fieldId": "f_lines",
+      "targetFieldId": "f_line_total"
+    }
+  ],
+  "messages": {
+    "scale.lines": {
+      "en": {
+        "source": "Lines",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Lines"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.line_code": {
+      "en": {
+        "source": "Line code",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Line code"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.description": {
+      "en": {
+        "source": "Description",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Description"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.quantity": {
+      "en": {
+        "source": "Quantity",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Quantity"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.unit_price": {
+      "en": {
+        "source": "Unit price",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Unit price"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.line_total": {
+      "en": {
+        "source": "Line total",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Line total"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "scale.section": {
+      "en": {
+        "source": "Order",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Order"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

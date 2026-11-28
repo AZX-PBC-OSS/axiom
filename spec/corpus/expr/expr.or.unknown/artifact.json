@@ -1,0 +1,80 @@
+{
+  "schemaId": "expr_or_unknown",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_a",
+      "primitive": "integer",
+      "control": "integer"
+    },
+    {
+      "fieldId": "f_b",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "compare",
+            "op": ">",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_a"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_b"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.check"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

@@ -1,0 +1,89 @@
+import { useMemo } from 'react';
+import { directionOf, resolveSchemaLocale } from '@azx-pbc/axiom-runtime';
+import type { Direction } from '@azx-pbc/axiom-runtime';
+import { hostMessageFormatter, messageFormatter } from './store/messages.js';
+import type { FormatValue, MessageArgument, MessageFormatter } from './store/messages.js';
+import { useFormSession } from './useField.js';
+
+/**
+ * One message from the artifact's catalogue, rendered with the runtime's own ICU MF1 fold.
+ *
+ * The locale is the document's own: a message compiled for a catalogue key is rendered under
+ * that key's plural rules, and no host locale database is read, so the same record renders the
+ * same text on Node, in a browser and on a device whose ICU data differs. A canonical scalar
+ * renders as it is; a value whose wire spelling is not display text — a money amount, a date,
+ * an instant, a `timeslot`, a percentage — needs the host's formatter, and this hook has none,
+ * so that message falls back to its key rather than showing a wire spelling as prose. Use
+ * `useFormatMessage` when the host formats those values.
+ */
+export function useMessage(
+  key: string,
+  params?: Readonly<Record<string, MessageArgument>>,
+): string {
+  const { store } = useFormSession('useMessage');
+  return messageFormatter(store.compiled, undefined)(key, params);
+}
+
+/**
+ * A formatter bound to one artifact and one requested locale, with the host's display port.
+ *
+ * `formatValue(name, value, descriptor)` answers the text a message interpolates, or
+ * `undefined` for a kind this host does not format. Structured values that no formatter
+ * answers fall back to the message key, so a host never ships a raw ISO date or a minor-unit
+ * amount as though it were display text.
+ *
+ * A key the catalogue does not declare renders as the key rather than throwing: this hook is
+ * also how a host labels an option a server returned, and one unknown `labelKey` must not
+ * crash the render that shows it. `useMessage` stays strict, because it is only ever handed a
+ * key the artifact itself declared.
+ */
+export function useFormatMessage(locale?: string, formatValue?: FormatValue): MessageFormatter {
+  const { store } = useFormSession('useFormatMessage');
+  return useMemo(
+    () => hostMessageFormatter(store.compiled, locale, formatValue),
+    [store, locale, formatValue],
+  );
+}
+
+/**
+ * The text direction of the locale this form renders.
+ *
+ * `locale` is the host's request, resolved through the artifact's own catalogue exactly as a
+ * message is: an undeclared request falls back to the document default, and a single-locale
+ * artifact answers its one locale. The answer is the `dir` a host paints on the element that
+ * holds the text; the library never mutates `document.documentElement`.
+ *
+ * Call it beside `useFormatMessage(locale)` so the direction and the words always describe the
+ * same locale. Changing `locale` re-renders the caller and leaves the form session and its values
+ * in place. Prefer `useLocaleAttributes` when the host also needs the resolved language tag.
+ */
+export function useDirection(locale?: string): Direction {
+  const { store } = useFormSession('useDirection');
+  const requested = locale ?? store.compiled.defaultLocale ?? store.compiled.locales?.[0];
+  const resolution = resolveSchemaLocale(store.compiled, requested);
+  return directionOf(resolution.ok ? resolution.locale : (requested ?? ''));
+}
+
+/**
+ * The language and direction of the locale this form renders, resolved together.
+ *
+ * `lang` is the catalogue key the request resolved to, never the host's spelling, so the
+ * language a screen reader voices and the direction the text runs in always describe the
+ * same entry: `fr-CA` against an `en` and `fr` catalogue voices `fr` left to right, and
+ * `ar-EG` voices `ar` right to left. The resolution is the same one `useDirection` and
+ * `formatCatalogueMessage` use, so all three agree. A request no catalogue answers falls back
+ * to the request itself for `lang`, the way `useDirection` falls back for `dir`, and the host
+ * paints both facts on the element that holds the text.
+ */
+export interface LocaleAttributes {
+  readonly lang: string;
+  readonly dir: Direction;
+}
+
+export function useLocaleAttributes(locale?: string): LocaleAttributes {
+  const { store } = useFormSession('useLocaleAttributes');
+  const requested = locale ?? store.compiled.defaultLocale ?? store.compiled.locales?.[0] ?? 'en';
+  const resolution = resolveSchemaLocale(store.compiled, requested);
+  const resolved = resolution.ok ? resolution.locale : requested.replaceAll('_', '-');
+  return { lang: resolved, dir: directionOf(resolved) };
+}

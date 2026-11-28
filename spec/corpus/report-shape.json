@@ -1,0 +1,34 @@
+{
+  "comment": "Projection of spec/metaschema/report.v1.json: top-level members in the contract's declaration order, and the required set. The seal is stated last because it is computed over the body it seals. Both the TypeScript assembler and the Python oracle assert it; do not edit by hand.",
+  "members": [
+    "schemaId",
+    "schemaVersion",
+    "exprVersion",
+    "behaviorHash",
+    "status",
+    "accessVersion",
+    "access",
+    "rules",
+    "gates",
+    "screens",
+    "primaryGateId",
+    "primaryScreenId",
+    "composition",
+    "diagnostics",
+    "lookups",
+    "reportHash"
+  ],
+  "required": [
+    "schemaId",
+    "schemaVersion",
+    "exprVersion",
+    "behaviorHash",
+    "status",
+    "accessVersion",
+    "access",
+    "rules",
+    "diagnostics",
+    "lookups",
+    "reportHash"
+  ]
+}

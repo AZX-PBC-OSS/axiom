@@ -1,0 +1,441 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:axiom:metaschema:dataset:v1",
+  "title": "Axiom supporting dataset document v1",
+  "description": "Closed wire contract for a supporting dataset. The metaschema closes shape only: key typing, uniqueness, [effectiveFrom, effectiveTo) overlap and tableVersion monotonicity are dataset-compiler diagnostics specified in spec/semantics/datasets-v1.md.",
+  "type": "object",
+  "required": [
+    "tableId",
+    "tableVersion",
+    "binding",
+    "kind"
+  ],
+  "properties": {
+    "tableId": {
+      "$ref": "#/$defs/identifier"
+    },
+    "tableVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "binding": {
+      "description": "Whether the table pins to its case or versions on the clock: `behavior` tables carry no effective range and forbid `asOf`; `data` tables declare `effectiveFrom` and `effectiveTo`.",
+      "enum": [
+        "behavior",
+        "data"
+      ]
+    },
+    "kind": {
+      "enum": [
+        "set",
+        "lookup",
+        "decision_table"
+      ]
+    },
+    "effectiveFrom": {
+      "$ref": "#/$defs/plainDate"
+    },
+    "effectiveTo": {
+      "$ref": "#/$defs/plainDate"
+    },
+    "columns": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/column"
+      }
+    },
+    "values": {
+      "description": "The closed membership domain, declared by `set` tables only.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/scalar"
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/row"
+      }
+    },
+    "hitPolicy": {
+      "description": "Which row a match returns, on `lookup` and `decision_table` only; `COLLECT` returns rows in deterministic source-row order.",
+      "enum": [
+        "UNIQUE",
+        "FIRST",
+        "COLLECT"
+      ]
+    },
+    "collectLimit": {
+      "description": "The hard cap on rows a `COLLECT` returns, so a collection cannot grow without bound. Required when `hitPolicy` is `COLLECT`.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "binding": {
+            "const": "data"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "effectiveFrom",
+          "effectiveTo"
+        ]
+      },
+      "else": {
+        "properties": {
+          "effectiveFrom": false,
+          "effectiveTo": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "set"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "values"
+        ],
+        "properties": {
+          "columns": false,
+          "rows": false,
+          "hitPolicy": false,
+          "collectLimit": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "lookup",
+              "decision_table"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "columns",
+          "rows",
+          "hitPolicy"
+        ],
+        "properties": {
+          "values": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "decision_table"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "rows": {
+            "items": {
+              "required": [
+                "outcome"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "lookup"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "rows": {
+            "items": {
+              "required": [
+                "output"
+              ],
+              "not": {
+                "required": [
+                  "outcome"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "hitPolicy"
+        ],
+        "properties": {
+          "hitPolicy": {
+            "const": "COLLECT"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "collectLimit"
+        ]
+      },
+      "else": {
+        "properties": {
+          "collectLimit": false
+        }
+      }
+    }
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "identifier": {
+      "description": "Stable opaque identifier. Table ids and row ids follow a `t_`/`row_` prefix convention as author guidance; a column id is also the name of an output member, so it is a plain name like `points`.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "plainDate": {
+      "description": "Civil date spelling, EXPR-5.1.5. The pattern bounds the shape; an impossible date such as 2026-02-30 is refused by the implementation (EXPR-13.1.7).",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+    },
+    "integerString": {
+      "description": "Canonical base-10 integer text: no exponent, no fraction, no leading zeros, never -0.",
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)$",
+      "not": {
+        "const": "-0"
+      }
+    },
+    "currencyCode": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "outcome": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "UNKNOWN",
+        "DEFERRED"
+      ]
+    },
+    "scalarPrimitive": {
+      "description": "The types a column may declare. Money is a scalar here because a data-bound price or savings table returns canonical money values.",
+      "enum": [
+        "string",
+        "boolean",
+        "integer",
+        "decimal",
+        "money",
+        "quantity",
+        "date",
+        "instant"
+      ]
+    },
+    "money": {
+      "type": "object",
+      "required": [
+        "minor",
+        "currency",
+        "scale"
+      ],
+      "properties": {
+        "minor": {
+          "$ref": "#/$defs/integerString"
+        },
+        "currency": {
+          "$ref": "#/$defs/currencyCode"
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "quantity": {
+      "description": "A measured quantity in one unit, usable as a dataset scalar (MODEL-2.1.21).",
+      "type": "object",
+      "required": [
+        "value",
+        "unit"
+      ],
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "unit": {
+          "$ref": "#/$defs/unitCode"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "unitCode": {
+      "description": "A lower-case unit code, MODEL-2.1.21: identifier-like so a unit is one token, never free text.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,15}$"
+    },
+    "scalar": {
+      "description": "Canonical scalar usable as a key value or output value. Keys are canonical JSON arrays of these, never delimiter-joined strings.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "$ref": "#/$defs/money"
+        },
+        {
+          "$ref": "#/$defs/quantity"
+        }
+      ]
+    },
+    "column": {
+      "description": "A declared column and its role. Key-role columns, in declaration order, define the composite key; output-role columns define the members of a row's output record. Which columns belong to which role, and row arity against them, are compiler checks specified in spec/semantics/datasets-v1.md.",
+      "type": "object",
+      "required": [
+        "columnId",
+        "primitive",
+        "role"
+      ],
+      "properties": {
+        "columnId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "primitive": {
+          "$ref": "#/$defs/scalarPrimitive"
+        },
+        "role": {
+          "enum": [
+            "key",
+            "output"
+          ]
+        },
+        "units": {
+          "description": "The non-empty, duplicate-free unit domain every cell may name, on `quantity` columns only (MODEL-2.1.21). Absent, the column admits every unit code.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/unitCode"
+          }
+        },
+        "scale": {
+          "description": "The largest number of fractional digits a cell's value may carry, on `quantity` columns only (MODEL-2.1.21). Absent means 0, the integer quantity.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "primitive": {
+                "const": "quantity"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "units": false,
+              "scale": false
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "row": {
+      "type": "object",
+      "required": [
+        "rowId",
+        "key"
+      ],
+      "properties": {
+        "rowId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "key": {
+          "description": "Composite key as an ordered canonical JSON array: one entry per key-role column, in declaration order.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/scalar"
+          }
+        },
+        "outcome": {
+          "description": "The row's outcome when its key matches, on `decision_table` rows only.",
+          "$ref": "#/$defs/outcome"
+        },
+        "output": {
+          "description": "Row output record, keyed by each output-role column's columnId. Present on every PASS row; a FAIL row produces no result and may omit it.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/scalar"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "outcome"
+            ],
+            "properties": {
+              "outcome": {
+                "const": "PASS"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "output"
+            ]
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "decimalString": {
+      "description": "Canonical fixed-point decimal text: no exponent, no leading zeros, no trailing fractional zeros, never -0. The pattern bounds the spelling only: the 34-significant-digit precision is an arithmetic rule in spec/semantics/expr-v1.md, not a limit on the text of a stored value.",
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
+      "not": {
+        "const": "-0"
+      }
+    }
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "vectorId": "expr.compute.container-presence",
+  "description": "a refused container is present when a writer composes one of its members, never absent",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_base": "11"
+    },
+    "access": [
+      {
+        "fieldId": "f_summary",
+        "access": "masked"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_compute_container_presence",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "b85486eef86ab0cdd6df7b06358db6e5cca19d7646ccf590160b907533391dc6",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_base",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_summary",
+        "access": "masked"
+      },
+      {
+        "fieldId": "f_total",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_present",
+        "ruleHash": "aaee019372da445396c42ab2611ad3c9857f7c5c562f49a60ad6425d9c9f3c72",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.present",
+        "fields": [
+          {
+            "fieldId": "f_summary"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_total",
+        "ruleHash": "e0a9a9bc5f2bbfbe0c92bf78feefaf38499b4820f52ef1b974be5ae83fb0db03",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_base"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "ACCESS_DENIED",
+        "severity": "warn",
+        "messageKey": "runtime.access_denied",
+        "fieldId": "f_summary"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "0adc60431f684f68646e0fdac3611cfef6298e7e84594335605b0ee2d513c823"
+  }
+}

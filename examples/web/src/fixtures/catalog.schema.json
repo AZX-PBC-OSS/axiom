@@ -1,0 +1,34 @@
+{
+  "schemaId": "s_catalog_probe",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "catalog.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_measure",
+      "primitive": "string",
+      "control": "combobox",
+      "labelKey": "field.measure",
+      "descriptionKey": "field.measure.help",
+      "optionSource": { "kind": "host", "sourceId": "catalog" }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "catalog.section",
+      "columns": 1,
+      "children": [{ "kind": "field", "fieldId": "f_measure", "colSpan": 1 }]
+    }
+  ],
+  "messages": {
+    "catalog.title": { "en": "Catalog probe" },
+    "catalog.section": { "en": "The measure catalog" },
+    "field.measure": { "en": "Measure" },
+    "field.measure.help": {
+      "en": "Type to search the host's 500 measures, then choose the one this assessment installs."
+    }
+  }
+}

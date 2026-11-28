@@ -1,0 +1,39 @@
+{
+  "name": "@azx-pbc/example-web",
+  "version": "0.0.1",
+  "private": true,
+  "description": "A Vite + React 19 consumer of the runtime and the headless React bindings.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "verify-bundle": "tsx ../../tools/verify-client-bundle.ts dist s_signup s_scheduling s_home_inspection s_request_info s_laptop_configurator s_car_configurator s_home_upgrade s_access_handover --expect assets/ --require-map",
+    "serve": "tsx server.ts",
+    "e2e:install": "playwright install --with-deps chromium",
+    "e2e": "pnpm run build && playwright test"
+  },
+  "dependencies": {
+    "@azx-pbc/axiom-react": "workspace:*",
+    "@azx-pbc/axiom-runtime": "workspace:*",
+    "@azx-pbc/axiom-web": "workspace:*",
+    "@azx-pbc/example-shared": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@rolldown/plugin-babel": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "babel-plugin-react-compiler": "catalog:",
+    "fake-indexeddb": "catalog:",
+    "jsdom": "catalog:",
+    "tsx": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

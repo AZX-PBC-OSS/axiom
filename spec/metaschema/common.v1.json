@@ -1,0 +1,623 @@
+{
+  "$defs": {
+    "identifier": {
+      "description": "Stable opaque identifier. Prefix conventions (f_ fields, sec_ sections, r_ rules, t_ tables) are author guidance, not grammar.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "dottedName": {
+      "description": "Identifier path used for message keys and declared context roots.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+    },
+    "contextValues": {
+      "description": "Context values keyed by declared root with the leading `context.` segment omitted, so a nested root keeps its own dotted key (`subject.region`, not `subject`).",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/dottedName"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/wireValue"
+      }
+    },
+    "accessState": {
+      "description": "One of the five access states a host resolves an overlay into.",
+      "enum": [
+        "read_write",
+        "read_only",
+        "write_only",
+        "masked",
+        "hidden"
+      ]
+    },
+    "accessRule": {
+      "type": "object",
+      "required": [
+        "kind",
+        "match",
+        "access"
+      ],
+      "properties": {
+        "kind": {
+          "description": "The specificity level: an exact reference, a `fieldId@*` template, a record container or a section.",
+          "enum": [
+            "exact",
+            "template",
+            "container",
+            "section"
+          ]
+        },
+        "match": {
+          "type": "string",
+          "minLength": 1
+        },
+        "access": {
+          "$ref": "#/$defs/accessState"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "accessOverlay": {
+      "description": "The 5-state 4-level overlay a host resolves its roles into. It decides what a control renders and what a rule may read; it is not authorisation, because the client is untrusted.",
+      "type": "object",
+      "required": [
+        "accessVersion",
+        "rules"
+      ],
+      "properties": {
+        "accessVersion": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "defaultAccess": {
+          "$ref": "#/$defs/accessState"
+        },
+        "allowMaskedRead": {
+          "description": "Fields whose `masked` or `hidden` state is lifted for expression reads only.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/accessRule"
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "integerString": {
+      "description": "Canonical base-10 integer text: no exponent, no fraction, no leading zeros, never -0.",
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)$",
+      "not": {
+        "const": "-0"
+      }
+    },
+    "decimalString": {
+      "description": "Canonical fixed-point decimal text: no exponent, no leading zeros, no trailing fractional zeros, never -0. The pattern bounds the spelling only: the 34-significant-digit precision is an arithmetic rule in spec/semantics/expr-v1.md, not a limit on the text of a stored value.",
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
+      "not": {
+        "const": "-0"
+      }
+    },
+    "instant": {
+      "description": "Instant in the single canonical spelling: fixed-millisecond UTC with a trailing Z. The pattern bounds the field widths and ranges; the calendar and clock are validated by the implementation, because a pattern cannot express February's length.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{3}Z$"
+    },
+    "plainDate": {
+      "description": "Civil date spelling, EXPR-5.1.5. The pattern bounds the shape; an impossible date such as 2026-02-30 is refused by the implementation (EXPR-13.1.7).",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+    },
+    "plainTime": {
+      "description": "A local time of day, MODEL-2.1.23: 24-hour HH:MM with optional seconds, no zone. HH:MM is canonical exactly when the seconds are zero.",
+      "type": "string",
+      "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?$"
+    },
+    "currencyCode": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "code": {
+      "description": "Host-owned vocabulary code (media status, signature status, merge class, retention class). Axiom closes the shape, never the vocabulary.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+    },
+    "diagnosticCode": {
+      "description": "Upper-case problem-code grammar shared by runtime diagnostics and author-declared screen reasons. Runtime diagnostic codes are the closed registry catalogued in spec/semantics/expr-v1.md; an authored reason uses its own vocabulary. The metaschema checks the grammar, not registry membership.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{2,63}$"
+    },
+    "outcome": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "UNKNOWN",
+        "DEFERRED"
+      ]
+    },
+    "fieldRef": {
+      "type": "object",
+      "required": [
+        "fieldId"
+      ],
+      "properties": {
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "rowKey": {
+          "$ref": "#/$defs/rowKeyValue"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "coveredTarget": {
+      "description": "Immutable reference to a signed/covered value: a fieldId plus, inside an array item, its rowKey. The rowKey is the natural key's canonical wire value (identifier or safe integer) or the host-assigned id.",
+      "type": "object",
+      "required": [
+        "fieldId"
+      ],
+      "properties": {
+        "fieldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "rowKey": {
+          "$ref": "#/$defs/rowKeyValue"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "money": {
+      "type": "object",
+      "required": [
+        "minor",
+        "currency",
+        "scale"
+      ],
+      "properties": {
+        "minor": {
+          "$ref": "#/$defs/integerString"
+        },
+        "currency": {
+          "$ref": "#/$defs/currencyCode"
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "geo": {
+      "description": "Coordinates as canonical decimal strings so no JSON float can enter a canonical hash.",
+      "type": "object",
+      "required": [
+        "lat",
+        "lon",
+        "accuracyM"
+      ],
+      "properties": {
+        "lat": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "lon": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "accuracyM": {
+          "$ref": "#/$defs/decimalString"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "mediaRef": {
+      "type": "object",
+      "required": [
+        "id",
+        "sha256",
+        "mime",
+        "byteSize",
+        "tags",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "mime": {
+          "type": "string",
+          "pattern": "^[a-z]+/[a-z0-9.+-]+$"
+        },
+        "byteSize": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "capturedAt": {
+          "$ref": "#/$defs/instant"
+        },
+        "geo": {
+          "$ref": "#/$defs/geo"
+        },
+        "source": {
+          "$ref": "#/$defs/code"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "status": {
+          "$ref": "#/$defs/code"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "signatureRef": {
+      "description": "Binds a signature to immutable fieldIds (plus optional rowKey) and a schemaVersion, never to mutable paths.",
+      "type": "object",
+      "required": [
+        "id",
+        "mediaRefId",
+        "signerRole",
+        "signedAt",
+        "schemaVersion",
+        "coveredTargets",
+        "dataHash",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "mediaRefId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "signerRole": {
+          "$ref": "#/$defs/code"
+        },
+        "signedAt": {
+          "$ref": "#/$defs/instant"
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "coveredTargets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/coveredTarget"
+          }
+        },
+        "dataHash": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "status": {
+          "$ref": "#/$defs/code"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "timeslot": {
+      "description": "MODEL-2.1.13 A bookable slot: `slotId` is the option identity, `localDate` is the service-local civil date of `start`, and `start`/`end` are UTC instants. `start < end` is a clause no keyword can express, so the reader enforces it. Axiom carries no timezone database, so `localDate` is a host commitment it cannot verify.",
+      "type": "object",
+      "required": [
+        "slotId",
+        "localDate",
+        "start",
+        "end"
+      ],
+      "properties": {
+        "slotId": {
+          "description": "Host-owned slot identity, unique within its availability window.",
+          "type": "string",
+          "minLength": 1
+        },
+        "localDate": {
+          "$ref": "#/$defs/plainDate"
+        },
+        "start": {
+          "$ref": "#/$defs/instant"
+        },
+        "end": {
+          "$ref": "#/$defs/instant"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "wireValue": {
+      "description": "Canonical wire value for any of the 17 primitives. A record's members are fieldIds and its member values are canonical wire values in turn, so no JSON float can hide at any depth. `null` is the explicitly authored empty value (EXPR-5.1.7), distinct from absent, UNKNOWN and DEFERRED. The object branches are structural: a value in an object slot is checked against the declared record by the compiler (an undeclared member or a malformed money/media/signature/timeslot shape is refused), not by this union.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "$ref": "#/$defs/money"
+        },
+        {
+          "$ref": "#/$defs/quantity"
+        },
+        {
+          "$ref": "#/$defs/mediaRef"
+        },
+        {
+          "$ref": "#/$defs/signatureRef"
+        },
+        {
+          "$ref": "#/$defs/timeslot"
+        },
+        {
+          "$ref": "#/$defs/duration"
+        },
+        {
+          "$ref": "#/$defs/address"
+        },
+        {
+          "$ref": "#/$defs/coordinate"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/wireValue"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/wireValue"
+          }
+        }
+      ]
+    },
+    "rowKeyValue": {
+      "description": "The key's canonical wire value: any non-empty string or safe integer, never an array index, and never the reserved symbol `current`. A natural key is the record's own data, so its spelling is the record's, not the identifier grammar's (IDENT-4.1.3). The symbolic `current` names the row an item-scoped owner judged (`RULES-6.1.2`), so a literal key spelled the same way is excluded here and admitted only by the one member that states the symbol.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "const": "current"
+          }
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      ]
+    },
+    "scalar": {
+      "description": "Canonical scalar usable as a key value or output value. Keys are canonical JSON arrays of these, never delimiter-joined strings.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "$ref": "#/$defs/money"
+        },
+        {
+          "$ref": "#/$defs/quantity"
+        }
+      ]
+    },
+    "recordInput": {
+      "description": "One record's input: the submitted values keyed by fieldId, the declared context they are read against, the targets the server withheld, and the targets this session wrote.",
+      "type": "object",
+      "required": [
+        "values"
+      ],
+      "properties": {
+        "values": {
+          "description": "Value map keyed by fieldId, holding canonical wire values so no input can smuggle a float or a non-canonical decimal.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/wireValue"
+          }
+        },
+        "context": {
+          "$ref": "#/$defs/contextValues"
+        },
+        "redacted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldRef"
+          }
+        },
+        "sessionWrites": {
+          "description": "Targets written in the current session, which a `write_only` field may still read and export.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldRef"
+          }
+        },
+        "accessOverlay": {
+          "description": "The host-resolved overlay this record is read under. It decides what a control renders and what a rule may read; it is not authorisation.",
+          "$ref": "#/$defs/accessOverlay"
+        }
+      }
+    },
+    "environment": {
+      "description": "The evaluation environment: the context the record is read against, the record date, the capability set and the tier. None of it is authorisation.",
+      "type": "object",
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/contextValues"
+        },
+        "recordDate": {
+          "description": "The local record date a data-bound set table resolves an `in_set` membership against, and the date `context.record_date` reads. A civil date spelling, never a clock.",
+          "$ref": "#/$defs/plainDate"
+        },
+        "capabilities": {
+          "description": "Capability flags `has_cap` reports for this record. Absent means none.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "tier": {
+          "description": "The tier the record is evaluated on. A vector and a scenario both run on the server tier unless they state otherwise, because a client-tier pass reports every server-tier rule deferred.",
+          "enum": [
+            "client",
+            "server"
+          ]
+        }
+      }
+    },
+    "duration": {
+      "description": "MODEL-2.1.24 A length of time: a whole amount and the unit it is stated in. The unit travels with the value so a mixed-unit operation is a refusal rather than a conversion; v1 defines no conversion between units of time.",
+      "type": "object",
+      "required": [
+        "amount",
+        "unit"
+      ],
+      "properties": {
+        "amount": {
+          "description": "A whole number of units, at least zero.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "unit": {
+          "$ref": "#/$defs/durationUnit"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "address": {
+      "description": "MODEL-2.1.25 A postal address, checked structurally only: the required members are non-empty, the country is an upper-case ISO alpha-2 code, and no other member is admitted. Axiom validates no world postal format.",
+      "type": "object",
+      "required": [
+        "line1",
+        "city",
+        "postalCode",
+        "country"
+      ],
+      "properties": {
+        "line1": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line2": {
+          "type": "string",
+          "minLength": 1
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1
+        },
+        "postalCode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "country": {
+          "$ref": "#/$defs/countryCode"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "coordinate": {
+      "description": "MODEL-2.1.26 A geographic position: canonical decimal latitude and longitude with an optional accuracy in metres. Coordinates are decimal text so no JSON float enters a canonical hash; the ranges are checked by the implementation.",
+      "type": "object",
+      "required": [
+        "latitude",
+        "longitude"
+      ],
+      "properties": {
+        "latitude": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "longitude": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "accuracy": {
+          "$ref": "#/$defs/decimalString"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "durationUnit": {
+      "description": "The three units a duration may state, MODEL-2.1.24. v1 defines no conversion, so the unit is part of the value.",
+      "type": "string",
+      "enum": [
+        "minutes",
+        "hours",
+        "seconds"
+      ]
+    },
+    "countryCode": {
+      "description": "An upper-case ISO 3166-1 alpha-2 country code, as the address primitive states it. The vocabulary is the host's; v1 checks the shape only.",
+      "type": "string",
+      "pattern": "^[A-Z]{2}$"
+    },
+    "unitCode": {
+      "description": "A lower-case unit code, MODEL-2.1.21: identifier-like so a unit is one token, never free text.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,15}$"
+    },
+    "quantity": {
+      "description": "MODEL-2.1.21 A measured quantity: canonical decimal text at the declaration's scale, carried with the unit it is measured in so a mixed-unit operation is a refusal rather than a conversion.",
+      "type": "object",
+      "required": [
+        "value",
+        "unit"
+      ],
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "unit": {
+          "$ref": "#/$defs/unitCode"
+        }
+      },
+      "unevaluatedProperties": false
+    }
+  }
+}

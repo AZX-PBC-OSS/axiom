@@ -1,0 +1,120 @@
+{
+  "tableId": "t_catalogue",
+  "tableVersion": 1,
+  "binding": "data",
+  "kind": "lookup",
+  "hitPolicy": "COLLECT",
+  "columns": [
+    {
+      "columnId": "fuel",
+      "primitive": "string",
+      "role": "key"
+    },
+    {
+      "columnId": "dwelling",
+      "primitive": "string",
+      "role": "key"
+    },
+    {
+      "columnId": "code",
+      "primitive": "string",
+      "role": "output"
+    },
+    {
+      "columnId": "qty_min",
+      "primitive": "integer",
+      "role": "output"
+    },
+    {
+      "columnId": "qty_max",
+      "primitive": "integer",
+      "role": "output"
+    }
+  ],
+  "rows": [
+    {
+      "rowId": "row_gas_single_alpha",
+      "key": ["gas", "single"],
+      "output": {
+        "code": "item_alpha",
+        "qty_min": 1,
+        "qty_max": 4
+      }
+    },
+    {
+      "rowId": "row_gas_single_beta",
+      "key": ["gas", "single"],
+      "output": {
+        "code": "item_beta",
+        "qty_min": 1,
+        "qty_max": 2
+      }
+    },
+    {
+      "rowId": "row_gas_multi_alpha",
+      "key": ["gas", "multi"],
+      "output": {
+        "code": "item_alpha",
+        "qty_min": 1,
+        "qty_max": 10
+      }
+    },
+    {
+      "rowId": "row_gas_multi_beta",
+      "key": ["gas", "multi"],
+      "output": {
+        "code": "item_beta",
+        "qty_min": 1,
+        "qty_max": 4
+      }
+    },
+    {
+      "rowId": "row_gas_mobile_beta",
+      "key": ["gas", "mobile"],
+      "output": {
+        "code": "item_beta",
+        "qty_min": 1,
+        "qty_max": 1
+      }
+    },
+    {
+      "rowId": "row_electric_single_gamma",
+      "key": ["electric", "single"],
+      "output": {
+        "code": "item_gamma",
+        "qty_min": 1,
+        "qty_max": 6
+      }
+    },
+    {
+      "rowId": "row_electric_single_delta",
+      "key": ["electric", "single"],
+      "output": {
+        "code": "item_delta",
+        "qty_min": 1,
+        "qty_max": 3
+      }
+    },
+    {
+      "rowId": "row_electric_multi_gamma",
+      "key": ["electric", "multi"],
+      "output": {
+        "code": "item_gamma",
+        "qty_min": 1,
+        "qty_max": 8
+      }
+    },
+    {
+      "rowId": "row_electric_mobile_delta",
+      "key": ["electric", "mobile"],
+      "output": {
+        "code": "item_delta",
+        "qty_min": 1,
+        "qty_max": 2
+      }
+    }
+  ],
+  "collectLimit": 100,
+  "effectiveFrom": "2026-01-01",
+  "effectiveTo": "2027-01-01"
+}

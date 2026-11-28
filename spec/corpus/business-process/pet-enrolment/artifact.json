@@ -1,0 +1,730 @@
+{
+  "schemaId": "s_pet_enrolment",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_pet_count",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.pet_count",
+      "minimum": 0,
+      "maximum": 20
+    },
+    {
+      "fieldId": "f_pets",
+      "primitive": "array",
+      "labelKey": "field.pets",
+      "fields": [
+        {
+          "fieldId": "f_name",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.name"
+        },
+        {
+          "fieldId": "f_age",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.age",
+          "minimum": 0,
+          "maximum": 120
+        },
+        {
+          "fieldId": "f_kind",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "field.kind",
+          "options": [
+            {
+              "code": "cat",
+              "labelKey": "option.kind.cat"
+            },
+            {
+              "code": "dog",
+              "labelKey": "option.kind.dog"
+            },
+            {
+              "code": "bird",
+              "labelKey": "option.kind.bird"
+            },
+            {
+              "code": "other",
+              "labelKey": "option.kind.other"
+            }
+          ]
+        },
+        {
+          "fieldId": "f_kind_other",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.kind_other"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_name"
+      },
+      "maxItems": 20,
+      "rowsFrom": {
+        "kind": "path",
+        "path": "f_pet_count"
+      },
+      "rowsFromSource": "f_pet_count"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_pets",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_pets",
+          "titleKey": "layout.pets",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_pet_count",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_pets",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_other_filled",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "all",
+        "args": [
+          {
+            "kind": "comprehension",
+            "binder": {
+              "name": "p"
+            },
+            "source": {
+              "kind": "path",
+              "path": "f_pets"
+            },
+            "predicate": {
+              "kind": "or",
+              "args": [
+                {
+                  "kind": "compare",
+                  "op": "!=",
+                  "args": [
+                    {
+                      "kind": "path",
+                      "path": "p.f_kind"
+                    },
+                    {
+                      "kind": "literal",
+                      "domain": "string",
+                      "value": "other"
+                    }
+                  ]
+                },
+                {
+                  "kind": "compare",
+                  "op": ">",
+                  "args": [
+                    {
+                      "kind": "call",
+                      "op": "len",
+                      "args": [
+                        {
+                          "kind": "coalesce",
+                          "args": [
+                            {
+                              "kind": "path",
+                              "path": "p.f_kind_other"
+                            },
+                            {
+                              "kind": "literal",
+                              "domain": "string",
+                              "value": ""
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "literal",
+                      "domain": "integer",
+                      "value": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "validate.other_filled"
+    },
+    {
+      "ruleId": "r_gate_pets",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.pets",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_step",
+            "messageKey": "gate.item.step",
+            "expr": {
+              "kind": "call",
+              "op": "no_blocking_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_pets"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_pet_count_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_pet_count",
+      "messageKey": "validate.pet_count_required"
+    },
+    {
+      "ruleId": "r_f_pet_count_minimum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_pet_count"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_pet_count"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_pet_count",
+      "messageKey": "validate.pet_count_min"
+    },
+    {
+      "ruleId": "r_f_pet_count_maximum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_pet_count"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_pet_count"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 20
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_pet_count",
+      "messageKey": "validate.pet_count_max"
+    },
+    {
+      "ruleId": "r_f_age_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_pets",
+      "targetFieldId": "f_age",
+      "messageKey": "validate.age_required"
+    },
+    {
+      "ruleId": "r_f_age_minimum",
+      "kind": "validate",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_age"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_age"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_pets",
+      "targetFieldId": "f_age",
+      "messageKey": "validate.age_min"
+    },
+    {
+      "ruleId": "r_f_age_maximum",
+      "kind": "validate",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_age"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_age"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 120
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_pets",
+      "targetFieldId": "f_age",
+      "messageKey": "validate.age_max"
+    },
+    {
+      "ruleId": "r_f_kind_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_pets",
+      "targetFieldId": "f_kind",
+      "messageKey": "validate.kind_required"
+    },
+    {
+      "ruleId": "r_f_kind_other_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "$it.f_kind"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "other"
+          }
+        ]
+      },
+      "fieldId": "f_pets",
+      "targetFieldId": "f_kind_other",
+      "messageKey": "validate.kind_other_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Pet enrolment",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Pet enrolment"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.pets": {
+      "en": {
+        "source": "Pets",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Pets"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.pet_count": {
+      "en": {
+        "source": "How many pets?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "How many pets?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.pets": {
+      "en": {
+        "source": "Pets",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Pets"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.name": {
+      "en": {
+        "source": "Name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Name"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.age": {
+      "en": {
+        "source": "Age (years)",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Age (years)"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.kind": {
+      "en": {
+        "source": "Kind",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Kind"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.kind_other": {
+      "en": {
+        "source": "Other kind",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Other kind"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.kind.cat": {
+      "en": {
+        "source": "Cat",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cat"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.kind.dog": {
+      "en": {
+        "source": "Dog",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Dog"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.kind.bird": {
+      "en": {
+        "source": "Bird",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Bird"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.kind.other": {
+      "en": {
+        "source": "Other",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Other"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.pet_count_required": {
+      "en": {
+        "source": "The pet count is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The pet count is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.pet_count_min": {
+      "en": {
+        "source": "The pet count cannot be negative.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The pet count cannot be negative."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.pet_count_max": {
+      "en": {
+        "source": "At most twenty pets.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "At most twenty pets."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.name_required": {
+      "en": {
+        "source": "Every pet needs a name.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every pet needs a name."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.age_required": {
+      "en": {
+        "source": "Every pet needs an age.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every pet needs an age."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.age_min": {
+      "en": {
+        "source": "An age cannot be negative.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "An age cannot be negative."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.age_max": {
+      "en": {
+        "source": "An age above 120 is not accepted.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "An age above 120 is not accepted."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.kind_required": {
+      "en": {
+        "source": "Every pet needs a kind.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every pet needs a kind."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.kind_other_required": {
+      "en": {
+        "source": "Describe the other kind.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Describe the other kind."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.pets": {
+      "en": {
+        "source": "The pet list is not ready.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The pet list is not ready."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.step": {
+      "en": {
+        "source": "A pet is incomplete.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A pet is incomplete."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.other_filled": {
+      "en": {
+        "source": "Describe the other kind when a pet's kind is other.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Describe the other kind when a pet's kind is other."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

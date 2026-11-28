@@ -1,0 +1,533 @@
+{
+  "vectorId": "workflow.site-visit",
+  "description": "Site visit close-out: per-measure eligibility computed from the effective-dated policy decision table, a record-level total that must equal the sum of the measures, and a gate that cannot pass while any measure is undecided. Bound to spec/corpus/business-process/site-visit.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_assessment_ref": "REF-2026-0007",
+      "f_measures": [
+        {
+          "f_measure_label": "attic-insulation",
+          "f_room_name": "Attic",
+          "f_measure_type": "insulation",
+          "f_quantity": 24,
+          "f_unit": "sqm",
+          "f_condition": "fair"
+        },
+        {
+          "f_measure_label": "attic-air-sealing",
+          "f_room_name": "Attic",
+          "f_measure_type": "air_sealing",
+          "f_quantity": 4,
+          "f_unit": "lm",
+          "f_condition": "good"
+        },
+        {
+          "f_measure_label": "garage-heat-pump",
+          "f_room_name": "Garage",
+          "f_measure_type": "heat_pump",
+          "f_quantity": 1,
+          "f_unit": "each",
+          "f_condition": "good"
+        }
+      ]
+    }
+  },
+  "env": {
+    "tier": "client",
+    "recordDate": "2026-09-01"
+  },
+  "expectedReport": {
+    "schemaId": "s_home_assessment",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "fd24e0bb8e6d3bbd4fb29ed26ab14dff8fee77967045a0d2a288bc8e5bd47740",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_assessment_ref",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_eligible",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_measures",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_total_area_sqm",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_eligible",
+        "ruleHash": "016a1c3907738e0663fbd7bf8a1b6f45caeb8e00f013bac052b6688daaad45f0",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "attic-insulation",
+        "fields": [
+          {
+            "fieldId": "f_condition",
+            "rowKey": "attic-insulation"
+          },
+          {
+            "fieldId": "f_measure_type",
+            "rowKey": "attic-insulation"
+          },
+          {
+            "fieldId": "f_measures"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "attic-insulation"
+          }
+        ],
+        "value": true
+      },
+      {
+        "ruleId": "r_eligible",
+        "ruleHash": "016a1c3907738e0663fbd7bf8a1b6f45caeb8e00f013bac052b6688daaad45f0",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "attic-air-sealing",
+        "fields": [
+          {
+            "fieldId": "f_condition",
+            "rowKey": "attic-air-sealing"
+          },
+          {
+            "fieldId": "f_measure_type",
+            "rowKey": "attic-air-sealing"
+          },
+          {
+            "fieldId": "f_measures"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "attic-air-sealing"
+          }
+        ],
+        "value": true
+      },
+      {
+        "ruleId": "r_eligible",
+        "ruleHash": "016a1c3907738e0663fbd7bf8a1b6f45caeb8e00f013bac052b6688daaad45f0",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "garage-heat-pump",
+        "fields": [
+          {
+            "fieldId": "f_condition",
+            "rowKey": "garage-heat-pump"
+          },
+          {
+            "fieldId": "f_measure_type",
+            "rowKey": "garage-heat-pump"
+          },
+          {
+            "fieldId": "f_measures"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "garage-heat-pump"
+          }
+        ],
+        "value": true
+      },
+      {
+        "ruleId": "r_f_assessment_ref_required",
+        "ruleHash": "3e61febac3cc8459703cb9e15962139bf3bcae8538a4e6d82814ba8ed3959046",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.assessment_ref_required"
+      },
+      {
+        "ruleId": "r_f_condition_required",
+        "ruleHash": "dde702d3912e4b20bb0e3b4129509aae25ff0ebee53f2924006d05066ef763f9",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.condition_required",
+        "rowKey": "attic-insulation"
+      },
+      {
+        "ruleId": "r_f_condition_required",
+        "ruleHash": "dde702d3912e4b20bb0e3b4129509aae25ff0ebee53f2924006d05066ef763f9",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.condition_required",
+        "rowKey": "attic-air-sealing"
+      },
+      {
+        "ruleId": "r_f_condition_required",
+        "ruleHash": "dde702d3912e4b20bb0e3b4129509aae25ff0ebee53f2924006d05066ef763f9",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.condition_required",
+        "rowKey": "garage-heat-pump"
+      },
+      {
+        "ruleId": "r_f_measure_type_required",
+        "ruleHash": "6e909c37c470a47df7e8e3babd8c119a523bae7c3bd4407fcf1d99ba453c8947",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.measure_type_required",
+        "rowKey": "attic-insulation"
+      },
+      {
+        "ruleId": "r_f_measure_type_required",
+        "ruleHash": "6e909c37c470a47df7e8e3babd8c119a523bae7c3bd4407fcf1d99ba453c8947",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.measure_type_required",
+        "rowKey": "attic-air-sealing"
+      },
+      {
+        "ruleId": "r_f_measure_type_required",
+        "ruleHash": "6e909c37c470a47df7e8e3babd8c119a523bae7c3bd4407fcf1d99ba453c8947",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.measure_type_required",
+        "rowKey": "garage-heat-pump"
+      },
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "cb7eafcd874b268379d83ccb0c3cba53edb185a27e46f442c5ab3ddeed4bd08a",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_positive",
+        "rowKey": "attic-insulation",
+        "fields": [
+          {
+            "fieldId": "f_measures"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "attic-insulation"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "cb7eafcd874b268379d83ccb0c3cba53edb185a27e46f442c5ab3ddeed4bd08a",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_positive",
+        "rowKey": "attic-air-sealing",
+        "fields": [
+          {
+            "fieldId": "f_measures"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "attic-air-sealing"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "cb7eafcd874b268379d83ccb0c3cba53edb185a27e46f442c5ab3ddeed4bd08a",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_positive",
+        "rowKey": "garage-heat-pump",
+        "fields": [
+          {
+            "fieldId": "f_measures"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "garage-heat-pump"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_required",
+        "ruleHash": "0934609175bc7529463a65c287257d68f91ff6cd6ff92a87bdc9e8f87b63e005",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_required",
+        "rowKey": "attic-insulation"
+      },
+      {
+        "ruleId": "r_f_quantity_required",
+        "ruleHash": "0934609175bc7529463a65c287257d68f91ff6cd6ff92a87bdc9e8f87b63e005",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_required",
+        "rowKey": "attic-air-sealing"
+      },
+      {
+        "ruleId": "r_f_quantity_required",
+        "ruleHash": "0934609175bc7529463a65c287257d68f91ff6cd6ff92a87bdc9e8f87b63e005",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_required",
+        "rowKey": "garage-heat-pump"
+      },
+      {
+        "ruleId": "r_f_room_name_required",
+        "ruleHash": "6b1351c12e013b107b7367db89e23eede242d5431f8e64e55eef95e50f5aec64",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.room_required",
+        "rowKey": "attic-insulation"
+      },
+      {
+        "ruleId": "r_f_room_name_required",
+        "ruleHash": "6b1351c12e013b107b7367db89e23eede242d5431f8e64e55eef95e50f5aec64",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.room_required",
+        "rowKey": "attic-air-sealing"
+      },
+      {
+        "ruleId": "r_f_room_name_required",
+        "ruleHash": "6b1351c12e013b107b7367db89e23eede242d5431f8e64e55eef95e50f5aec64",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.room_required",
+        "rowKey": "garage-heat-pump"
+      },
+      {
+        "ruleId": "r_f_unit_required",
+        "ruleHash": "0d89801c6e716d1db8aabc41f73747b167b9616bb19dab11ed8fbb0b5f8f5c16",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.unit_required",
+        "rowKey": "attic-insulation"
+      },
+      {
+        "ruleId": "r_f_unit_required",
+        "ruleHash": "0d89801c6e716d1db8aabc41f73747b167b9616bb19dab11ed8fbb0b5f8f5c16",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.unit_required",
+        "rowKey": "attic-air-sealing"
+      },
+      {
+        "ruleId": "r_f_unit_required",
+        "ruleHash": "0d89801c6e716d1db8aabc41f73747b167b9616bb19dab11ed8fbb0b5f8f5c16",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.unit_required",
+        "rowKey": "garage-heat-pump"
+      },
+      {
+        "ruleId": "r_gate_assessment",
+        "ruleHash": "82f4313e543115d45823afb7d22bfdf288b963d0efc4b8165cff0c8e14d8d57a",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.assessment",
+        "fields": [
+          {
+            "fieldId": "f_eligible"
+          },
+          {
+            "fieldId": "f_measures"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_total_area_sqm",
+        "ruleHash": "4c6bab1f78b529c0d08b8aff1ae2050ba86300cfae12b0051d9ac730e30cc8e1",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_measures"
+          },
+          {
+            "fieldId": "f_quantity"
+          },
+          {
+            "fieldId": "f_unit"
+          }
+        ],
+        "value": "24"
+      },
+      {
+        "ruleId": "r_total_matches",
+        "ruleHash": "b50ff0174fd2676d3ec0f4c81e66d7c34886bf1501e14cd93ccb6c35e37a0547",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.total_matches",
+        "params": {
+          "total": "24",
+          "sum": "24"
+        },
+        "fields": [
+          {
+            "fieldId": "f_measures"
+          },
+          {
+            "fieldId": "f_quantity"
+          },
+          {
+            "fieldId": "f_total_area_sqm"
+          },
+          {
+            "fieldId": "f_unit"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_assessment": {
+        "items": [
+          {
+            "itemId": "g_reference",
+            "status": "PASS",
+            "messageKey": "gate.item.reference"
+          },
+          {
+            "itemId": "g_rows",
+            "status": "PASS",
+            "messageKey": "gate.item.rows"
+          },
+          {
+            "itemId": "g_quantities",
+            "ruleId": "r_f_quantity_minimum",
+            "status": "PASS",
+            "messageKey": "gate.item.quantities"
+          },
+          {
+            "itemId": "g_eligible",
+            "status": "PASS",
+            "messageKey": "gate.item.eligible",
+            "fields": [
+              {
+                "fieldId": "f_eligible"
+              },
+              {
+                "fieldId": "f_measures"
+              }
+            ]
+          },
+          {
+            "itemId": "g_total",
+            "ruleId": "r_total_matches",
+            "status": "PASS",
+            "messageKey": "gate.item.total"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_assessment",
+    "diagnostics": [],
+    "lookups": [
+      {
+        "tableId": "t_measure_policy",
+        "tableVersion": 1,
+        "tableSha256": "118f9b1d4838de6d79697f38987ca1d7d461d43caeb3fe5b09feeefb30a68346",
+        "key": [
+          "air_sealing",
+          "good"
+        ],
+        "hit": true,
+        "matchedRowId": "row_air_sealing_good"
+      },
+      {
+        "tableId": "t_measure_policy",
+        "tableVersion": 1,
+        "tableSha256": "118f9b1d4838de6d79697f38987ca1d7d461d43caeb3fe5b09feeefb30a68346",
+        "key": [
+          "heat_pump",
+          "good"
+        ],
+        "hit": true,
+        "matchedRowId": "row_heat_pump_good"
+      },
+      {
+        "tableId": "t_measure_policy",
+        "tableVersion": 1,
+        "tableSha256": "118f9b1d4838de6d79697f38987ca1d7d461d43caeb3fe5b09feeefb30a68346",
+        "key": [
+          "insulation",
+          "fair"
+        ],
+        "hit": true,
+        "matchedRowId": "row_insulation_fair"
+      }
+    ],
+    "reportHash": "03fb42935e1af666637b221215221d019fc5c40089b699d8015d81a504f05ffc"
+  }
+}

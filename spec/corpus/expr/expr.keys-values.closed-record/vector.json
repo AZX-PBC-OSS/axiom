@@ -1,0 +1,49 @@
+{
+  "vectorId": "expr.keys-values.closed-record",
+  "description": "keys is declaration order and values sums every declared member",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_totals": {
+        "f_c": 3,
+        "f_a": 1,
+        "f_b": 2
+      }
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_keys_values_closed_record",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "dfb16429f75c469ca23d5bafc54ede914f79ead4213d8c4d49f95a1fdc68353a",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_totals",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_members",
+        "ruleHash": "a568a11526db7c9d08091340093413e109b6ca6d5c17a58fa253622074db2a15",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.members",
+        "fields": [
+          {
+            "fieldId": "f_totals"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "241e288ed3a161e922894d92cfa06ead1910113e78769ab4a9260cd4c39e2a25"
+  }
+}

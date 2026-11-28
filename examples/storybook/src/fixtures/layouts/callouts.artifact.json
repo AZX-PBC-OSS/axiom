@@ -1,0 +1,176 @@
+{
+  "schemaId": "story_callouts",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "target": "client",
+  "fields": [
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "layout.notes"
+    }
+  ],
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.section",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "callout",
+          "tone": "info",
+          "titleKey": "layout.info.title",
+          "textKey": "layout.info.text"
+        },
+        {
+          "kind": "callout",
+          "tone": "warning",
+          "titleKey": "layout.warning.title",
+          "textKey": "layout.warning.text"
+        },
+        {
+          "kind": "callout",
+          "tone": "danger",
+          "titleKey": "layout.danger.title",
+          "textKey": "layout.danger.text"
+        },
+        {
+          "kind": "callout",
+          "tone": "success",
+          "titleKey": "layout.success.title",
+          "textKey": "layout.success.text"
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_notes",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "layout.section": {
+      "en": {
+        "source": "Callout tones",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Callout tones"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.info.title": {
+      "en": {
+        "source": "Information",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Information"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.info.text": {
+      "en": {
+        "source": "Use the info tone for neutral guidance that helps complete a step.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Use the info tone for neutral guidance that helps complete a step."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.warning.title": {
+      "en": {
+        "source": "Check availability",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Check availability"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.warning.text": {
+      "en": {
+        "source": "Time slots are confirmed by the server when the request is submitted.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Time slots are confirmed by the server when the request is submitted."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.danger.title": {
+      "en": {
+        "source": "Action required",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Action required"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.danger.text": {
+      "en": {
+        "source": "Work cannot begin until an accredited inspector signs off the hazard check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Work cannot begin until an accredited inspector signs off the hazard check."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.success.title": {
+      "en": {
+        "source": "Ready to proceed",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Ready to proceed"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.success.text": {
+      "en": {
+        "source": "All prerequisite checks have passed for this site.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "All prerequisite checks have passed for this site."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.notes": {
+      "en": {
+        "source": "Acknowledgement notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Acknowledgement notes"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

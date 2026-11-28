@@ -1,0 +1,49 @@
+{
+  "vectorId": "expr.is_unique.scalars",
+  "description": "is_unique over a scalar list is pairwise distinctness",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_tags": [
+        "a",
+        "b",
+        "c"
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_is_unique_scalars",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "2cd5dff06bf50371e3093b9816d937d81a33495a2dfe42234ec1bfaa3a15825c",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_tags",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "3add88ecf60fc078b2806138a6a19486e7a570286ea26f7b563402ad422a8cb9",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_tags"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "748e8fe698dd23dd052cc8415b1a33c249ad91d7032c97c85199575b7a23d2b1"
+  }
+}

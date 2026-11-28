@@ -1,0 +1,198 @@
+{
+  "vectorId": "form.home-upgrade.high-band",
+  "description": "A heat pump home in the high income band claiming the grant: the held code is locally unavailable and the grant computes, while the server eligibility check refuses the band with its own message; at client tier that check defers. Bound to spec/corpus/business-process/home-upgrade.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_heating": "heat_pump",
+      "f_income_band": "high",
+      "f_subsidy": true,
+      "f_works": [
+        {
+          "f_work_code": "heat_pump_install",
+          "f_work_cost": {
+            "minor": "600000",
+            "currency": "GBP",
+            "scale": 2
+          }
+        }
+      ]
+    },
+    "overlay": {
+      "accessVersion": 1,
+      "defaultAccess": "read_write",
+      "rules": []
+    }
+  },
+  "env": {
+    "tier": "server"
+  },
+  "expectedReport": {
+    "schemaId": "s_home_upgrade",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "109c6bf3140977ddde7b530899f48d0b378193d63a4ec0183fdb6aeb4688f3df",
+    "status": "FAIL",
+    "accessVersion": 1,
+    "access": [
+      {
+        "fieldId": "f_grant",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_heating",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_income_band",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_subsidy",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_works",
+        "access": "read_write"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_heating_required",
+        "ruleHash": "cae85e92941062cd5ce5641ea71fe91a538275c99ca1c8dbe08c230be758597a",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.heating_required"
+      },
+      {
+        "ruleId": "r_f_income_band_required",
+        "ruleHash": "530a37dac9b05fe470bf8845e02b4c275cbba063c3e4bbf84b472c898d3b21aa",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.income_band_required"
+      },
+      {
+        "ruleId": "r_f_work_cost_required",
+        "ruleHash": "e07c97589e99f2fbf8810a8f63313860a7a792ca8df427d5aee70004c640fbdd",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.work_cost_required",
+        "rowKey": "heat_pump_install"
+      },
+      {
+        "ruleId": "r_grant",
+        "ruleHash": "1ecaaa950648ca6b63160d466480ab87e06cbaa649584f9958c717b854d5689f",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_subsidy"
+          }
+        ],
+        "value": {
+          "minor": "600000",
+          "currency": "GBP",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_grant_eligibility",
+        "ruleHash": "32c01d08b00181de3567e78c343e07d4e508e8f60fb60519f1faa30848355f84",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "server",
+        "status": "FAIL",
+        "messageKey": "validate.grant_eligibility",
+        "fields": [
+          {
+            "fieldId": "f_income_band"
+          },
+          {
+            "fieldId": "f_subsidy"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_grant_needs_heat_pump",
+        "ruleHash": "fa4a60beafce24e781faf9fe46abbfef59d5c446e026f686e9b72575a2b7f5d8",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.grant_needs_heat_pump",
+        "fields": [
+          {
+            "fieldId": "f_heating"
+          },
+          {
+            "fieldId": "f_income_band"
+          },
+          {
+            "fieldId": "f_subsidy"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_heat_pump_quoted",
+        "ruleHash": "3f71cb7cb3568cecc3884dcc1672a469025c9b8498947e87372626fcb74bbcb7",
+        "kind": "validate",
+        "scope": "array",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.heat_pump_quoted",
+        "fields": [
+          {
+            "fieldId": "f_subsidy"
+          },
+          {
+            "fieldId": "f_work_code"
+          },
+          {
+            "fieldId": "f_works"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_work_cap",
+        "ruleHash": "c62ae47dbdbf0721688fb9b82c930f3c2673333802d68d0d0a80a6481df63aef",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.work_over_cap",
+        "rowKey": "heat_pump_install",
+        "fields": [
+          {
+            "fieldId": "f_subsidy"
+          },
+          {
+            "fieldId": "f_work_cost",
+            "rowKey": "heat_pump_install"
+          },
+          {
+            "fieldId": "f_works"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "d2577bba41bc7b33a3a5d80a4aa007e8478d572be5f4291e2a79199456ff5522"
+  }
+}

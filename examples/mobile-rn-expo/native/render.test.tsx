@@ -1,0 +1,886 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  FormProvider,
+  renderLayout,
+  seededIdFactory,
+  useForm,
+  useFormState,
+} from '@azx-pbc/axiom-react';
+import type { OptionLoader, OptionRequest, RenderNode } from '@azx-pbc/axiom-react';
+import { evaluatePresentation } from '@azx-pbc/axiom-runtime';
+import type { AccessOverlay, FieldAccess, FieldRef, WireValue } from '@azx-pbc/axiom-runtime';
+import type { ReactElement } from 'react';
+import { Pressable, Text } from 'react-native';
+import {
+  HostActionsContext,
+  NativeConfigurator,
+  RenderedForm,
+  useConfirmationStage,
+} from '@azx-pbc/axiom-native';
+import App from '../App';
+import { FIXTURES } from '../src/artifacts';
+import type { FixtureSource } from '../src/artifacts';
+import { admitFixture } from '../src/readiness';
+import type { AdmittedFixture } from '../src/readiness';
+
+/**
+ * The React Native component tree, mounted and driven.
+ *
+ * `react-native` resolves to `react-native-web` for this lane (see `vitest.config.ts`), so
+ * `App.tsx`, `tree.tsx` and `fields.tsx` execute against the platform's own `View`, `TextInput`,
+ * `Pressable` and `Switch` in jsdom. That is a real render of this repository's components —
+ * which is where the defects this lane exists to catch live: a control that never spreads the
+ * projected props, a row list that paints nothing, a stale screen that never appears.
+ */
+
+beforeEach(() => {
+  document.body.innerHTML = '';
+});
+
+afterEach(cleanup);
+
+function admitted(name: string): AdmittedFixture {
+  const source = FIXTURES.find((fixture) => fixture.name === name);
+  if (source === undefined) throw new Error(`no ${name} fixture`);
+  const admission = admitFixture(source);
+  if (admission.kind !== 'ready') throw new Error(`${name} was refused`);
+  return admission;
+}
+
+/**
+ * Every control the page should paint, counted from the producer under the adapter's own rules:
+ * a section the author collapsed is not painted, and a wizard paints its first step.
+ */
+function expectedControls(tree: readonly RenderNode[]): number {
+  let count = 0;
+  const visit = (node: RenderNode): void => {
+    switch (node.kind) {
+      case 'field':
+        count += 1;
+        return;
+      case 'record':
+        count += node.members.length;
+        return;
+      case 'records':
+        count += node.members.length;
+        return;
+      case 'section':
+      case 'group':
+        if (node.collapsible && node.defaultExpanded === false) return;
+        node.children.forEach(visit);
+        return;
+      case 'step':
+        node.children.forEach(visit);
+        return;
+      case 'wizard': {
+        const [first] = node.children;
+        if (first !== undefined) visit(first);
+        return;
+      }
+      default:
+        return;
+    }
+  };
+  tree.forEach(visit);
+  return count;
+}
+
+function treeOf(fixture: AdmittedFixture): readonly RenderNode[] {
+  const views = evaluatePresentation(fixture.artifact, fixture.vector.input, {
+    ...fixture.vector.env,
+    lookup: fixture.store,
+  });
+  return renderLayout({ layout: views, fields: fixture.artifact.fields, translate: (key) => key });
+}
+
+const paintedControls = (): readonly Element[] => [
+  ...document.querySelectorAll('[data-testid^="control:"]'),
+];
+
+describe('the device application, mounted', () => {
+  it.each(['signup', 'scheduling', 'home-inspection', 'request-info'])(
+    '%s paints every control the renderer produced',
+    (name) => {
+      render(<App />);
+      fireEvent.click(screen.getByLabelText(name));
+      const expected = expectedControls(treeOf(admitted(name)));
+      expect(paintedControls().length).toBe(expected);
+      expect(expected).toBeGreaterThan(0);
+    },
+  );
+
+  it('names every painted control for assistive technology', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+    for (const control of paintedControls()) {
+      const name =
+        control.querySelector('input, textarea')?.getAttribute('aria-label') ??
+        control.getAttribute('aria-label') ??
+        control.querySelector('[aria-label]')?.getAttribute('aria-label');
+      expect(name ?? '', control.getAttribute('data-testid') ?? '').not.toBe('');
+    }
+  });
+
+  it('paints a non-blocking validation warning without marking it invalid', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+    const input = document.querySelector('[data-testid="control:f_site:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no website input');
+    fireEvent.change(input, { target: { value: 'not-a-url' } });
+
+    const control = screen.getByTestId('control:f_site:');
+    expect(control.textContent).toContain('This is not a website address.');
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+  });
+
+  it('groups multi-select checkboxes without calling them radio buttons', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+    const channels = screen.getByTestId('control:f_channels:');
+    expect(channels.querySelector('[role="group"]')).not.toBeNull();
+    expect(channels.querySelector('[role="radiogroup"]')).toBeNull();
+  });
+
+  it('writes a typed value into the session and reads it back', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+    const input = document.querySelector('[data-testid="control:f_full_name:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no full-name input');
+    fireEvent.change(input, { target: { value: 'Ada Lovelace' } });
+    expect(input.value).toBe('Ada Lovelace');
+  });
+
+  it('paints a wizard step with its authored columns', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-inspection'));
+    const step = screen.getByTestId('step:step_intake');
+    const body = step.lastElementChild;
+    if (!(body instanceof HTMLElement)) throw new Error('no step body');
+    // react-native-web serialises the shared stylesheet as classes; computed style is the page's
+    // answer, while the percentage cell is inline.
+    expect(getComputedStyle(body).flexDirection).toBe('row');
+    expect(getComputedStyle(body).flexWrap).toBe('wrap');
+    expect((body.firstElementChild as HTMLElement | null)?.style.width).toBe('50%');
+  });
+
+  it('paints the wizard one step at a time and paints every measure row', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-inspection'));
+    expect(document.querySelector('[data-testid="control:f_property_ref:"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="control:f_test_smoke:"]')).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('Safety checks'));
+    expect(document.querySelector('[data-testid="control:f_test_smoke:"]')).not.toBeNull();
+
+    fireEvent.click(screen.getByLabelText('Measures'));
+    const rows = [...document.querySelectorAll('[data-testid^="row:f_measures:"]')];
+    expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
+      'row:f_measures:kitchen',
+      'row:f_measures:garage',
+    ]);
+    for (const row of rows) {
+      expect(row.querySelectorAll('[data-testid^="control:"]')).toHaveLength(3);
+    }
+  });
+
+  it('paints the stale screen instead of the form for an artifact it cannot vouch for', () => {
+    const signup = FIXTURES.find((fixture) => fixture.name === 'signup');
+    if (signup === undefined) throw new Error('no signup fixture');
+    const stale: FixtureSource = {
+      ...signup,
+      pin: { artifactCanonicalSha256: '0'.repeat(64) },
+    };
+    render(<App fixtures={[stale]} />);
+    expect(screen.getByTestId('stale-reason').textContent).toContain(
+      'not the one this build was pinned to',
+    );
+    expect(paintedControls()).toEqual([]);
+  });
+
+  it('opens the access-handover fixture with only its genuine gap editable', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('access-handover'));
+
+    const stored = screen.getByTestId('control:f_triage_note:');
+    expect(stored.querySelector('input, textarea')).toBeNull();
+    expect(stored.textContent).toContain('The server did not send this value.');
+    expect(stored.textContent).not.toContain('Referred by the regional office.');
+
+    const redacted = screen.getByTestId('control:f_client_name:');
+    const client = redacted.querySelector('input');
+    if (!(client instanceof HTMLInputElement)) throw new Error('no client-name input');
+    expect(client.readOnly).toBe(true);
+    expect(client.value).toBe('');
+    expect(redacted.textContent).toContain('The server did not send this value.');
+
+    expect(screen.queryByTestId('control:f_staff_ref:')).toBeNull();
+    expect(screen.queryByTestId('control:f_staff_notes:')).toBeNull();
+    const summary = screen.getByTestId('control:f_summary:').querySelector('textarea');
+    if (!(summary instanceof HTMLTextAreaElement)) throw new Error('no summary textarea');
+    expect(summary.readOnly).toBe(false);
+    expect(summary.getAttribute('aria-label')).toContain('(required)');
+  });
+
+  it('submits through the device path and paints the report', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+    fireEvent.click(screen.getByLabelText('Submit'));
+    const report = await screen.findByTestId('report', undefined, { timeout: 2000 });
+    expect(report.textContent).toContain('"reportHash"');
+  });
+});
+
+/**
+ * The five access states, painted by the native adapter.
+ *
+ * The committed handover fixture reaches these states in the mounted app above. These narrower
+ * cases cross each access answer with the record's stored, empty and session-written values, so
+ * the adapter cannot reduce them to one editable empty box. The assertions cover the painted
+ * handoff, the required announcement, the write each empty or session-written arm permits, and
+ * the hidden field that is not painted at all.
+ */
+describe('the access states on the device adapter', () => {
+  function overlayFor(match: string, access: FieldAccess): AccessOverlay {
+    return {
+      accessVersion: 1,
+      defaultAccess: 'read_write',
+      rules: [{ kind: 'exact', match, access }],
+    };
+  }
+
+  function renderWithAccess(
+    name: string,
+    overlay: AccessOverlay,
+    options: {
+      readonly initialValues: Readonly<Record<string, WireValue>>;
+      readonly maskedDisplay?: Readonly<Record<string, string>>;
+      readonly redacted?: readonly FieldRef[];
+      readonly sessionWrites?: readonly FieldRef[];
+    },
+  ): void {
+    const fixture = admitted(name);
+    render(
+      <FormProvider
+        compiled={fixture.artifact}
+        initialValues={options.initialValues}
+        idFactory={seededIdFactory(`${name}-access`)}
+        overlay={overlay}
+        {...(options.maskedDisplay === undefined ? {} : { maskedDisplay: options.maskedDisplay })}
+        {...(options.redacted === undefined ? {} : { redacted: options.redacted })}
+        {...(options.sessionWrites === undefined ? {} : { sessionWrites: options.sessionWrites })}
+      >
+        <RenderedForm fields={fixture.artifact.fields} translate={(key) => key} />
+      </FormProvider>,
+    );
+  }
+
+  it('paints the host’s mask instead of an empty box for a masked field', () => {
+    renderWithAccess('signup', overlayFor('f_full_name', 'masked'), {
+      initialValues: { f_full_name: 'Ada Lovelace' },
+      maskedDisplay: { f_full_name: '•••• ••••' },
+    });
+
+    const control = screen.getByTestId('control:f_full_name:');
+    expect(control.textContent).toContain('•••• ••••');
+    // A masked binding admits no write, so it is not painted as a control that offers one.
+    expect(control.querySelector('input, textarea')).toBeNull();
+    expect(control.textContent).not.toContain('Ada Lovelace');
+    expect(control.textContent).toContain('The server did not send this value.');
+  });
+
+  it('paints a stored write-only value as a settled handoff, not an empty input', () => {
+    renderWithAccess('signup', overlayFor('f_full_name', 'write_only'), {
+      initialValues: { f_full_name: 'Ada Lovelace' },
+    });
+
+    const control = screen.getByTestId('control:f_full_name:');
+    expect(control.querySelector('input, textarea')).toBeNull();
+    expect(control.textContent).toContain('The server did not send this value.');
+    expect(control.textContent).not.toContain('Ada Lovelace');
+    expect(control.textContent).not.toContain('*');
+    expect(control.querySelector('[aria-label*="required"]')).toBeNull();
+  });
+
+  it('offers an empty write-only field to the reader and marks its requirement', () => {
+    renderWithAccess('signup', overlayFor('f_full_name', 'write_only'), {
+      initialValues: {},
+    });
+
+    const control = screen.getByTestId('control:f_full_name:');
+    const input = control.querySelector('input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no full-name input');
+    expect(input.value).toBe('');
+    expect(input.disabled).toBe(false);
+    expect(input.getAttribute('aria-label')).toContain('(required)');
+    expect(control.textContent).not.toContain('The server did not send this value.');
+    fireEvent.change(input, { target: { value: 'Grace Hopper' } });
+    expect(input.value).toBe('Grace Hopper');
+  });
+
+  it('reads back a session-written write-only value without another handoff or required mark', () => {
+    renderWithAccess('signup', overlayFor('f_full_name', 'write_only'), {
+      initialValues: { f_full_name: 'Grace Hopper' },
+      sessionWrites: [{ fieldId: 'f_full_name' }],
+    });
+
+    const control = screen.getByTestId('control:f_full_name:');
+    const input = control.querySelector('input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no full-name input');
+    expect(input.value).toBe('Grace Hopper');
+    expect(input.disabled).toBe(false);
+    expect(input.getAttribute('aria-label')).not.toContain('(required)');
+    expect(control.textContent).not.toContain('The server did not send this value.');
+  });
+
+  it('states a redacted read-only handoff without calling it required', () => {
+    renderWithAccess('signup', overlayFor('f_full_name', 'read_only'), {
+      initialValues: { f_full_name: 'Ada Lovelace' },
+      redacted: [{ fieldId: 'f_full_name' }],
+    });
+
+    const control = screen.getByTestId('control:f_full_name:');
+    const input = control.querySelector('input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no redacted read-only input');
+    expect(input.value).toBe('');
+    expect(input.readOnly).toBe(true);
+    expect(input.disabled).toBe(false);
+    expect(input.getAttribute('aria-label')).not.toContain('(required)');
+    expect(control.textContent).toContain('The server did not send this value.');
+    expect(control.textContent).not.toContain('Ada Lovelace');
+  });
+
+  it('paints a read-only switch as static text rather than an interactive toggle', () => {
+    renderWithAccess('request-info', overlayFor('f_has_pet', 'read_only'), {
+      initialValues: { f_has_pet: false },
+    });
+
+    const control = screen.getByTestId('control:f_has_pet:');
+    expect(control.querySelector('input')).toBeNull();
+    expect(control.querySelector('[role="switch"]')).toBeNull();
+  });
+
+  it('paints a read-only choice as static text rather than interactive radio options', () => {
+    renderWithAccess('request-info', overlayFor('f_visit_rating', 'read_only'), {
+      initialValues: { f_visit_rating: 4 },
+    });
+
+    const control = screen.getByTestId('control:f_visit_rating:');
+    expect(control.querySelectorAll('[role="radio"]')).toHaveLength(0);
+    expect(control.textContent).toContain('4');
+  });
+
+  it('does not paint a hidden field at all', () => {
+    renderWithAccess('signup', overlayFor('f_full_name', 'hidden'), {
+      initialValues: { f_full_name: 'Ada Lovelace' },
+    });
+
+    expect(screen.queryByTestId('control:f_full_name:')).toBeNull();
+    expect(document.body.textContent).not.toContain('Ada Lovelace');
+  });
+});
+
+/**
+ * The host capabilities the device adapter had to gain to paint the same forms as the browser.
+ *
+ * A `timeslot` states a host source and a `signature_capture` states a host ceremony, so both
+ * are proven here from the adapter's own output: the picker requests the declared domain and
+ * paints the items that come back, and a signature field offers the host action when — and only
+ * when — the host supplies one.
+ */
+describe('the device adapters host capabilities', () => {
+  it('requests the availability domain and paints the slots it returns', async () => {
+    const fixture = admitted('scheduling');
+    const requests: OptionRequest[] = [];
+    const loader: OptionLoader = async (request) => {
+      requests.push(request);
+      return {
+        items: [
+          {
+            value: {
+              slotId: 'slot_a',
+              localDate: '2026-09-01',
+              start: '2026-09-01T09:00:00.000Z',
+              end: '2026-09-01T11:00:00.000Z',
+            },
+            labelKey: '',
+          },
+          {
+            value: {
+              slotId: 'slot_b',
+              localDate: '2026-09-02',
+              start: '2026-09-02T09:00:00.000Z',
+              end: '2026-09-02T11:00:00.000Z',
+            },
+            labelKey: '',
+          },
+        ],
+        nextCursor: null,
+      };
+    };
+    render(
+      <FormProvider
+        compiled={fixture.artifact}
+        initialValues={{ f_start_date: '2026-09-01', f_end_date: '2026-09-02' }}
+        access={[
+          { fieldId: 'f_start_date', access: 'read_write' },
+          { fieldId: 'f_end_date', access: 'read_write' },
+          { fieldId: 'f_slot', access: 'read_write' },
+        ]}
+        idFactory={seededIdFactory('scheduling')}
+        optionSources={{ s_availability: loader }}
+      >
+        <RenderedForm fields={fixture.artifact.fields} translate={(key) => key} />
+      </FormProvider>,
+    );
+
+    const slots = await screen.findAllByText(/2026-09-0[12] /);
+    expect(slots).toHaveLength(2);
+    expect(requests[0]?.sourceId).toBe('s_availability');
+    expect(requests[0]?.fieldId).toBe('f_slot');
+    expect(requests[0]?.dependsOn['f_start_date']).toBe('2026-09-01');
+    expect(requests[0]?.dependsOn['f_end_date']).toBe('2026-09-02');
+  });
+
+  it('paints a generic host option refusal beside the choice that stays pressable', async () => {
+    const source = FIXTURES.find((fixture) => fixture.name === 'laptop');
+    if (source === undefined) throw new Error('no laptop fixture');
+    const loader: OptionLoader = async () => ({
+      items: [
+        { value: 'CA', labelKey: 'California', available: false },
+        { value: 'OR', labelKey: 'Oregon' },
+      ],
+      nextCursor: null,
+    });
+    render(<App fixtures={[source]} optionSources={{ us_states: loader }} />);
+    fireEvent.click(screen.getByLabelText('Delivery'));
+
+    const refused = await screen.findByText('California');
+    expect(refused.parentElement?.textContent).toContain(
+      'California is not available for this answer. Pick another option.',
+    );
+    fireEvent.click(refused);
+    // The host supplied no catalogue message, so the option carries the host fallback above and
+    // the readiness summary names the blocker kind rather than inventing an artifact sentence.
+    expect(screen.getByTestId('blocker:unavailableOption').textContent).toContain(
+      'A chosen option is unavailable',
+    );
+  });
+
+  it('lets a generic host choice request its next page', async () => {
+    const source = FIXTURES.find((fixture) => fixture.name === 'laptop');
+    if (source === undefined) throw new Error('no laptop fixture');
+    const requests: OptionRequest[] = [];
+    const loader: OptionLoader = async (request) => {
+      requests.push(request);
+      return request.cursor === null
+        ? {
+            items: [{ value: 'CA', labelKey: 'California' }],
+            nextCursor: 'page-2',
+          }
+        : {
+            items: [{ value: 'TX', labelKey: 'Texas' }],
+            nextCursor: null,
+          };
+    };
+    render(<App fixtures={[source]} optionSources={{ us_states: loader }} />);
+    fireEvent.click(screen.getByLabelText('Delivery'));
+    expect(await screen.findByText('California')).toBeDefined();
+
+    fireEvent.click(screen.getByLabelText('Load more options'));
+
+    expect(await screen.findByText('Texas')).toBeDefined();
+    expect(requests.map((request) => request.cursor)).toEqual([null, 'page-2']);
+  });
+
+  it('offers the host sign action for a captured signature', async () => {
+    const fixture = admitted('request-info');
+    const capture = vi.fn(async () => undefined);
+    render(
+      <HostActionsContext.Provider value={{ captureSignature: capture }}>
+        <FormProvider
+          compiled={fixture.artifact}
+          initialValues={{}}
+          access={[{ fieldId: 'f_signature', access: 'read_write' }]}
+          idFactory={seededIdFactory('request-info')}
+        >
+          <RenderedForm fields={fixture.artifact.fields} translate={(key) => key} />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    fireEvent.click(screen.getByLabelText('Sign field.signature'));
+    await waitFor(() => expect(capture).toHaveBeenCalledWith('f_signature'));
+  });
+
+  it('keeps a signature read-only when the device has no signer', () => {
+    const fixture = admitted('request-info');
+    render(
+      <FormProvider
+        compiled={fixture.artifact}
+        initialValues={{}}
+        idFactory={seededIdFactory('request-info')}
+      >
+        <RenderedForm fields={fixture.artifact.fields} translate={(key) => key} />
+      </FormProvider>,
+    );
+    expect(screen.queryByLabelText('Sign field.signature')).toBeNull();
+  });
+
+  it('derives a free row key across a wizard step change', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-inspection'));
+    fireEvent.click(screen.getByLabelText('Measures'));
+    fireEvent.click(screen.getByLabelText('Add row'));
+    fireEvent.click(screen.getByLabelText('Safety checks'));
+    fireEvent.click(screen.getByLabelText('Measures'));
+    fireEvent.click(screen.getByLabelText('Add row'));
+
+    const keys = [...document.querySelectorAll('[data-testid^="row:f_measures:"]')].map(
+      (row) => row.getAttribute('data-testid') ?? '',
+    );
+    expect(keys).toHaveLength(4);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys.filter((key) => key.includes(':row_'))).toHaveLength(2);
+  });
+
+  it('moves focus to the next row and announces the count after a removal', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-inspection'));
+    fireEvent.click(screen.getByLabelText('Measures'));
+
+    const kitchen = screen.getByLabelText('Remove row kitchen');
+    kitchen.focus();
+    fireEvent.click(kitchen);
+
+    const garage = await screen.findByLabelText('Remove row garage');
+    await waitFor(() => expect(document.activeElement).toBe(garage));
+    expect(screen.getByText('Row removed. 1 row remains.')).toBeTruthy();
+  });
+
+  it('paints a refused duplicate row key beside the control that wrote it', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-inspection'));
+    fireEvent.click(screen.getByLabelText('Measures'));
+
+    const garage = screen.getByTestId('row:f_measures:garage');
+    const label = garage.querySelector('input');
+    if (!(label instanceof HTMLInputElement)) throw new Error('no row label input');
+    fireEvent.change(label, { target: { value: 'kitchen' } });
+
+    const row = screen.getByTestId('row:f_measures:garage');
+    expect(row.textContent).toContain(
+      'Circuit: another row already uses kitchen. Pick a different one.',
+    );
+    // The rows keep their identities: the refused entry did not rename the row.
+    expect(screen.getByTestId('row:f_measures:kitchen')).toBeDefined();
+    expect(screen.getByTestId('row:f_measures:garage')).toBeDefined();
+  });
+});
+
+/** A multi-operation user write that must retain its independent row when an alternative joins. */
+function StageNativeStructuralBatch(props: {
+  readonly workCode: 'heat_pump_install' | 'solar_thermal';
+}): ReactElement {
+  const form = useForm();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Stage structural batch"
+      testID="stage-structural-batch"
+      onPress={() => {
+        form.batch([
+          {
+            kind: 'append',
+            fieldId: 'f_works',
+            value: {
+              f_work_code: props.workCode,
+              f_work_cost: { minor: '100000', currency: 'GBP', scale: 2 },
+            },
+            origin: 'user',
+          },
+          {
+            kind: 'value',
+            ref: { fieldId: 'f_subsidy' },
+            value: true,
+            origin: 'user',
+          },
+        ]);
+      }}
+    >
+      <Text>Stage structural batch</Text>
+    </Pressable>
+  );
+}
+
+/** A subscribed readout of the committed row keys, with no test-only handle export. */
+function CommittedWorkCodes(): ReactElement {
+  const form = useForm();
+  useFormState();
+  const works = form.getValues()['f_works'];
+  if (!Array.isArray(works)) throw new Error('the committed record has no quoted-work list');
+  return (
+    <Text testID="committed-work-codes">
+      {works
+        .map((row) =>
+          typeof row === 'object' && row !== null && !Array.isArray(row)
+            ? String(row['f_work_code'])
+            : '',
+        )
+        .join(',')}
+    </Text>
+  );
+}
+
+function NativeStructuralAlternativeHost(props: {
+  readonly fixture: AdmittedFixture;
+  readonly stagedWorkCode: 'heat_pump_install' | 'solar_thermal';
+  readonly initialWorks?: WireValue;
+}): ReactElement {
+  const stage = useConfirmationStage();
+  const overlay = props.fixture.vector.input.overlay;
+  if (overlay === undefined) throw new Error('the home fixture has no access overlay');
+  return (
+    <FormProvider
+      compiled={props.fixture.artifact}
+      initialValues={{
+        ...props.fixture.vector.input.values,
+        f_subsidy: false,
+        ...(props.initialWorks === undefined ? {} : { f_works: props.initialWorks }),
+      }}
+      overlay={overlay}
+      env={{ ...props.fixture.vector.env, lookup: props.fixture.store }}
+      onWriteProposed={stage.onWriteProposed}
+    >
+      <StageNativeStructuralBatch workCode={props.stagedWorkCode} />
+      <NativeConfigurator
+        stage={stage}
+        fields={props.fixture.artifact.fields}
+        locale={undefined}
+        display={undefined}
+      />
+      <CommittedWorkCodes />
+    </FormProvider>
+  );
+}
+
+function nativeStructuralCodes(props: {
+  readonly stagedWorkCode: 'heat_pump_install' | 'solar_thermal';
+  readonly alternativeLabel: string;
+  readonly initialWorks?: WireValue;
+}): string {
+  render(<NativeStructuralAlternativeHost {...props} fixture={admitted('home-upgrade')} />);
+  fireEvent.click(screen.getByTestId('stage-structural-batch'));
+  fireEvent.click(screen.getByTestId(`alternative:${props.alternativeLabel}`));
+  fireEvent.click(screen.getByTestId('configurator-apply'));
+  expect(screen.queryByTestId('configurator-confirm')).toBeNull();
+  return screen.getByTestId('committed-work-codes').textContent ?? '';
+}
+
+/**
+ * The three configurators, mounted on the device.
+ *
+ * The laptop document is the one that proves the arm a phone could otherwise lose: an offered
+ * option the record refuses, its reason painted beside the control and reachable as an
+ * accessibility hint, the change set the press stages, and the same accept and decline path the
+ * browser takes. The carrier methods and the ZIP-derived total are the mid-checkout row the
+ * ticket pins.
+ */
+describe('the configurators on the device', () => {
+  it('mounts the confirmation journey only for a document with something to confirm', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('laptop'));
+    expect(screen.getByTestId('configurator')).toBeDefined();
+
+    // Sign-up declares no alternative and no condition on an option, so the readiness answer is
+    // the one the form already states and a second panel would repeat it.
+    fireEvent.click(screen.getByLabelText('signup'));
+    expect(screen.queryByTestId('configurator')).toBeNull();
+  });
+
+  it('paints an unavailable option with its reason and keeps it pressable', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('laptop'));
+
+    const refused = screen.getByText('128 GB');
+    // The reason is painted beside the option and carried as the control's hint, so a reader
+    // hears why before pressing. The option is not disabled: the press stages the change set.
+    expect(refused.parentElement?.textContent).toContain(
+      '128 GB is fitted only with the 40 core processor.',
+    );
+    fireEvent.click(refused);
+    expect(await screen.findByTestId('configurator-confirm')).toBeDefined();
+    expect(screen.getByTestId('configurator-reason').textContent).toContain(
+      '128 GB is fitted only with the 40 core processor.',
+    );
+  });
+
+  it('declines the staged selection and leaves the record as it was', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('laptop'));
+    fireEvent.click(screen.getByText('128 GB'));
+    await screen.findByTestId('configurator-confirm');
+    fireEvent.click(screen.getByTestId('configurator-cancel'));
+
+    expect(screen.queryByTestId('configurator-confirm')).toBeNull();
+    expect(screen.getByTestId('configurator-verdict').textContent).toBe('Ready to submit');
+    // No refusal is stated: nothing was committed, so nothing new blocks the record.
+    expect(screen.queryByTestId('blocker:unavailableOption')).toBeNull();
+  });
+
+  it('applies the alternative the refusal offers and clears it', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('laptop'));
+    fireEvent.click(screen.getByText('128 GB'));
+    await screen.findByTestId('configurator-confirm');
+
+    fireEvent.click(screen.getByTestId('alternative:suggest.cpu_40'));
+    // The alternative's own change set states the processor it writes and the subtotal it
+    // recomputes, before anything is committed.
+    expect(screen.getByTestId('computed:f_subtotal').textContent).toContain('Recomputes');
+    fireEvent.click(screen.getByTestId('configurator-apply'));
+
+    expect(screen.queryByTestId('configurator-confirm')).toBeNull();
+    expect(screen.getByTestId('configurator-verdict').textContent).toBe('Ready to submit');
+    // The 128 GB the reader asked for is kept: the alternative repaired the selection, and the
+    // option now has no reason beside it because nothing refuses it.
+    expect(screen.getByText('128 GB').parentElement?.textContent).toBe('128 GB');
+  });
+
+  it('declines and accepts the car alternative through the native proposal path', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('car'));
+
+    fireEvent.click(screen.getByText('19 inch'));
+    fireEvent.click(screen.getByText('21 inch'));
+    await screen.findByTestId('configurator-confirm');
+    fireEvent.click(screen.getByTestId('configurator-cancel'));
+    expect(screen.queryByTestId('configurator-confirm')).toBeNull();
+    expect(screen.getByTestId('control:f_price:').textContent).toContain('$36,000.00');
+
+    fireEvent.click(screen.getByText('21 inch'));
+    await screen.findByTestId('configurator-confirm');
+    fireEvent.click(screen.getByTestId('alternative:suggest.trim_sport'));
+    fireEvent.click(screen.getByTestId('configurator-apply'));
+
+    expect(screen.queryByTestId('configurator-confirm')).toBeNull();
+    expect(screen.getByTestId('control:f_price:').textContent).toContain('$44,500.00');
+    expect(screen.getByTestId('configurator-verdict').textContent).toBe('Ready to submit');
+  });
+
+  it('paints the availability reason on a boolean choice as well as a string choice', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-upgrade'));
+    fireEvent.click(screen.getByText('Gas boiler'));
+    await screen.findByTestId('configurator-confirm');
+    fireEvent.click(screen.getByTestId('configurator-apply'));
+
+    expect(screen.getByTestId('control:f_subsidy:').textContent).toContain(
+      'The grant is offered only for a heat pump',
+    );
+  });
+
+  it('applies the drop-grant alternative and leaves the server check visible', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-upgrade'));
+    fireEvent.click(screen.getByText('Gas boiler'));
+    await screen.findByTestId('configurator-confirm');
+    fireEvent.click(screen.getByTestId('alternative:suggest.drop_grant'));
+    expect(screen.getByTestId('configurator-confirm').textContent).toContain(
+      'the server decides this check',
+    );
+    fireEvent.click(screen.getByTestId('configurator-apply'));
+
+    expect(screen.queryByTestId('configurator-confirm')).toBeNull();
+    expect(screen.queryByTestId('blocker:unavailableOption')).toBeNull();
+    expect(screen.getByTestId('control:f_subsidy:').textContent).toContain('Do not claim');
+    expect(screen.getByTestId('configurator-deferred').textContent).toContain(
+      'the server decides this check',
+    );
+  });
+
+  it('keeps a summary alternative attached to the staged write during an alternative preview', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-upgrade'));
+    fireEvent.click(screen.getByText('Gas boiler'));
+    await screen.findByTestId('configurator-confirm');
+    fireEvent.click(screen.getByTestId('alternative:suggest.drop_grant'));
+    expect(screen.getByTestId('configurator-confirm')).toBeDefined();
+
+    // The inline summary remains visible on a phone. Its row repair must not become an unrelated
+    // proposal behind the original staged heating write, which the session would then supersede.
+    fireEvent.click(screen.getByTestId('alternative:suggest.remove_work'));
+    fireEvent.click(screen.getByTestId('configurator-apply'));
+
+    expect(screen.queryByTestId('configurator-confirm')).toBeNull();
+    expect(screen.queryByTestId('row:f_works:solar_thermal')).toBeNull();
+    expect(screen.getByTestId('row:f_works:loft_insulation')).toBeDefined();
+  });
+
+  it('keeps an unrelated append when a row-removal alternative joins its batch', () => {
+    expect(
+      nativeStructuralCodes({
+        stagedWorkCode: 'heat_pump_install',
+        alternativeLabel: 'suggest.remove_work',
+      }),
+    ).toBe('loft_insulation,heat_pump_install');
+  });
+
+  it('keeps an unrelated append when an append alternative joins its batch', () => {
+    expect(
+      nativeStructuralCodes({
+        initialWorks: [
+          {
+            f_work_code: 'loft_insulation',
+            f_work_cost: { minor: '120000', currency: 'GBP', scale: 2 },
+          },
+        ],
+        stagedWorkCode: 'solar_thermal',
+        alternativeLabel: 'suggest.add_heat_pump',
+      }),
+    ).toBe('loft_insulation,solar_thermal,heat_pump_install');
+  });
+
+  it('reports the mid-checkout state change and clears both failures with pickup', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('laptop'));
+    fireEvent.click(screen.getByLabelText('Delivery'));
+    await screen.findByText('California');
+
+    // The expedited method is chosen on the mainland, so the total carries its fee.
+    fireEvent.click(screen.getByText('Expedited'));
+    expect(screen.getByText('Total: $1,577.98')).toBeDefined();
+
+    // The state then moves, which makes the held method unavailable.
+    fireEvent.click(screen.getByText('Hawaii'));
+    await screen.findByTestId('configurator-confirm');
+    expect(screen.getByTestId('configurator-reason').textContent).toContain(
+      'Expedited freight does not serve Hawaii or Alaska.',
+    );
+
+    fireEvent.click(screen.getByTestId('configurator-cancel'));
+    expect(screen.queryByTestId('configurator-confirm')).toBeNull();
+    expect(screen.getByText('Total: $1,577.98')).toBeDefined();
+    expect(screen.getByTestId('configurator-verdict').textContent).toBe('Ready to submit');
+
+    fireEvent.click(screen.getByText('Hawaii'));
+    await screen.findByTestId('configurator-confirm');
+    fireEvent.click(screen.getByTestId('configurator-apply'));
+
+    // The value is retained and refused, and the shipping rule fails beside it.
+    expect(screen.getByTestId('configurator-verdict').textContent).toBe('Cannot be submitted');
+    expect(screen.getByTestId('blocker:unavailableOption').textContent).toContain(
+      'Expedited freight does not serve Hawaii or Alaska.',
+    );
+    expect(screen.getByTestId('blocker:rule').textContent).toContain(
+      'A carrier method is held for a state we do not ship to',
+    );
+
+    // Pickup clears both in one change set and recomputes the total. Both the refusal and the
+    // rule offer it, so the first press is the one asserted.
+    fireEvent.click(screen.getAllByTestId('alternative:suggest.pickup')[0] as HTMLElement);
+    await screen.findByTestId('configurator-confirm');
+    fireEvent.click(screen.getByTestId('configurator-apply'));
+    expect(screen.getByTestId('configurator-verdict').textContent).toBe('Ready to submit');
+    expect(screen.getByText('Total: $1,552.98')).toBeDefined();
+  });
+});

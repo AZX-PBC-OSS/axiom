@@ -1,0 +1,122 @@
+{
+  "schemaId": "example_computed_field",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_lines",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_line_code"
+      },
+      "labelKey": "field.lines",
+      "fields": [
+        {
+          "fieldId": "f_line_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.line_code"
+        },
+        {
+          "fieldId": "f_quantity",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.quantity",
+          "minimum": 1,
+          "minimumMessageKey": "validate.quantity_minimum"
+        },
+        {
+          "fieldId": "f_unit_price",
+          "primitive": "money",
+          "control": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "labelKey": "field.unit_price"
+        },
+        {
+          "fieldId": "f_line_total",
+          "primitive": "money",
+          "control": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "labelKey": "field.line_total"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_grand_total",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "field.grand_total"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_line_total",
+      "kind": "compute",
+      "scope": "item",
+      "fieldId": "f_lines",
+      "targetFieldId": "f_line_total",
+      "evaluateOn": "client",
+      "expr": "money_from_minor(to_decimal($it.f_quantity) * money_minor($it.f_unit_price), \"AUD\", 2, \"half_up\")"
+    },
+    {
+      "ruleId": "r_grand_total",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_grand_total",
+      "evaluateOn": "client",
+      "expr": "sum(l in f_lines: l.f_line_total)"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.totals",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_lines",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_grand_total",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "field.lines": {
+      "en": "Lines"
+    },
+    "field.line_code": {
+      "en": "Line code"
+    },
+    "field.quantity": {
+      "en": "Quantity"
+    },
+    "field.unit_price": {
+      "en": "Unit price"
+    },
+    "field.line_total": {
+      "en": "Line total"
+    },
+    "field.grand_total": {
+      "en": "Grand total"
+    },
+    "layout.totals": {
+      "en": "Totals"
+    },
+    "validate.quantity_minimum": {
+      "en": "The quantity must be at least one."
+    }
+  }
+}

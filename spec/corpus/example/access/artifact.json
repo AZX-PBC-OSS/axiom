@@ -1,0 +1,173 @@
+{
+  "schemaId": "example_access",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_reference",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.reference"
+    },
+    {
+      "fieldId": "f_secret",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.secret"
+    },
+    {
+      "fieldId": "f_answer",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.answer"
+    },
+    {
+      "fieldId": "f_read_echo",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.read_echo"
+    },
+    {
+      "fieldId": "f_secret_echo",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.secret_echo"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.access",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_reference",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_secret",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_answer",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_read_echo",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_secret_echo",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_read_echo",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "path",
+        "path": "f_reference"
+      },
+      "fieldId": "f_read_echo"
+    },
+    {
+      "ruleId": "r_secret_echo",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "path",
+        "path": "f_secret"
+      },
+      "fieldId": "f_secret_echo"
+    }
+  ],
+  "messages": {
+    "field.reference": {
+      "en": {
+        "source": "Reference (read-only)",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reference (read-only)"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.secret": {
+      "en": {
+        "source": "Secret (masked)",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Secret (masked)"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.answer": {
+      "en": {
+        "source": "Your answer",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your answer"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.read_echo": {
+      "en": {
+        "source": "Reference as the record holds it",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reference as the record holds it"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.secret_echo": {
+      "en": {
+        "source": "Secret as the record holds it",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Secret as the record holds it"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.access": {
+      "en": {
+        "source": "Access",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Access"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

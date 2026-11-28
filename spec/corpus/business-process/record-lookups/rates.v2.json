@@ -1,0 +1,40 @@
+{
+  "tableId": "t_rates",
+  "tableVersion": 2,
+  "binding": "data",
+  "kind": "decision_table",
+  "effectiveFrom": "2026-07-01",
+  "effectiveTo": "2027-01-01",
+  "columns": [
+    { "columnId": "region", "primitive": "string", "role": "key" },
+    { "columnId": "band", "primitive": "string", "role": "key" },
+    { "columnId": "rate", "primitive": "money", "role": "output" }
+  ],
+  "rows": [
+    {
+      "rowId": "row_metro_standard_h2",
+      "key": ["metro", "standard"],
+      "outcome": "PASS",
+      "output": { "rate": { "minor": "14500", "currency": "AUD", "scale": 2 } }
+    },
+    {
+      "rowId": "row_metro_priority_h2",
+      "key": ["metro", "priority"],
+      "outcome": "PASS",
+      "output": { "rate": { "minor": "21000", "currency": "AUD", "scale": 2 } }
+    },
+    {
+      "rowId": "row_regional_standard_h2",
+      "key": ["regional", "standard"],
+      "outcome": "PASS",
+      "output": { "rate": { "minor": "11000", "currency": "AUD", "scale": 2 } }
+    },
+    {
+      "rowId": "row_regional_priority_h2",
+      "key": ["regional", "priority"],
+      "outcome": "PASS",
+      "output": { "rate": { "minor": "17000", "currency": "AUD", "scale": 2 } }
+    }
+  ],
+  "hitPolicy": "UNIQUE"
+}

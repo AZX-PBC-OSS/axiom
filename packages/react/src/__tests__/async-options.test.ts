@@ -1,0 +1,591 @@
+import { describe, expect, it } from 'vitest';
+import { createCancellationPort } from '@azx-pbc/axiom-runtime';
+import type { OptionItem, OptionPage, WireValue } from '@azx-pbc/axiom-runtime';
+import { FormStore } from '../form-store.js';
+import { asyncOptionListOf, OptionPages } from '../store/option-pages.js';
+import type { OptionRequest } from '../store/option-pages.js';
+import { ADVANCED_ACCESS, ADVANCED_SCHEMA, ADVANCED_VALUES } from './advanced-fixture.js';
+
+/**
+ * The page machine and the basis it is keyed by: bounded pages, one request at a time, and a
+ * load started by a change to any declared member of the basis.
+ */
+
+/** One resolved page from a fake source that records every request it received. */
+function countingLoader(
+  total: number,
+  itemsOf: (request: OptionRequest) => readonly OptionItem[] = () => [],
+): {
+  readonly requests: OptionRequest[];
+  readonly load: (request: OptionRequest) => Promise<OptionPage>;
+} {
+  const requests: OptionRequest[] = [];
+  return {
+    requests,
+    load: (request) => {
+      requests.push(request);
+      const from = request.cursor === null ? 0 : Number(request.cursor);
+      const to = Math.min(from + request.pageSize, total);
+      const items = Array.from({ length: to - from }, (_, index) => ({
+        value: `option-${String(from + index)}`,
+        labelKey: 'option.a',
+      }));
+      return Promise.resolve({
+        items: [...items, ...itemsOf(request)],
+        nextCursor: to >= total ? null : String(to),
+      });
+    },
+  };
+}
+
+/** Drains the promise chain a load runs through: start, call, settle. */
+async function settle(): Promise<void> {
+  for (let hop = 0; hop < 8; hop += 1) await Promise.resolve();
+}
+
+describe('pagination over a 30k-row source', () => {
+  it('requests bounded pages, reports has-more through the last one, and stops', async () => {
+    const source = countingLoader(30_000);
+    const pages = new OptionPages({ s_choice: source.load }, createCancellationPort);
+    pages.ensure(
+      'f_choice',
+      {
+        fieldId: 'f_choice',
+        sourceId: 's_choice',
+        dependsOn: {},
+        readable: true,
+        signature: 'basis-1',
+      },
+      50,
+    );
+    await settle();
+
+    expect(source.requests).toHaveLength(1);
+    expect(source.requests[0]?.cursor).toBeNull();
+    expect(pages.stateOf('f_choice').items).toHaveLength(50);
+    expect(pages.stateOf('f_choice').hasMore).toBe(true);
+    expect(pages.stateOf('f_choice').cursor).toBe('50');
+
+    pages.controls('f_choice').loadMore();
+    await settle();
+    expect(source.requests[1]?.cursor).toBe('50');
+    let loaded = 2;
+    expect(pages.stateOf('f_choice').hasMore).toBe(true);
+    expect(Object.isFrozen(pages.stateOf('f_choice').items)).toBe(true);
+
+    while (pages.stateOf('f_choice').hasMore && loaded < 700) {
+      pages.controls('f_choice').loadMore();
+      await settle();
+      loaded += 1;
+    }
+
+    // 30 000 rows at 50 a page is 600 pages, and has-more stayed true through the 599th.
+    expect(loaded).toBe(600);
+    expect(source.requests).toHaveLength(600);
+    expect(pages.stateOf('f_choice').items).toHaveLength(30_000);
+    expect(pages.stateOf('f_choice').hasMore).toBe(false);
+    expect(pages.stateOf('f_choice').cursor).toBeNull();
+
+    // A load-more past the end asks the host for nothing.
+    pages.controls('f_choice').loadMore();
+    await settle();
+    expect(source.requests).toHaveLength(600);
+  });
+});
+
+describe('search timer configuration', () => {
+  it('refuses to retain a query without a timer while its basis is unreadable', async () => {
+    const source = countingLoader(0);
+    const pages = new OptionPages({ s_choice: source.load }, createCancellationPort);
+    const basis = (signature: string, readable: boolean): Parameters<OptionPages['ensure']>[1] => ({
+      fieldId: 'f_choice',
+      sourceId: 's_choice',
+      dependsOn: {},
+      readable,
+      signature,
+    });
+    pages.ensure('f_choice', basis('withheld', false), 50);
+
+    expect(() => pages.controls('f_choice').search('bo')).toThrow(/defer/u);
+
+    // No invisible query may survive to fire without a debounce when access returns.
+    pages.ensure('f_choice', basis('readable', true), 50);
+    await settle();
+    expect(source.requests.map((request) => request.query)).toEqual(['']);
+  });
+});
+
+describe('option source configuration', () => {
+  it('reads the loader registry at construction rather than retaining caller mutations', async () => {
+    const requests: string[] = [];
+    const registry: Record<string, (request: OptionRequest) => Promise<OptionPage>> = {
+      s_choice: () => {
+        requests.push('original');
+        return Promise.resolve({ items: [], nextCursor: null });
+      },
+    };
+    const pages = new OptionPages(registry, createCancellationPort);
+    registry['s_choice'] = () => {
+      requests.push('replacement');
+      return Promise.resolve({ items: [], nextCursor: null });
+    };
+
+    pages.ensure(
+      'f_choice',
+      {
+        fieldId: 'f_choice',
+        sourceId: 's_choice',
+        dependsOn: {},
+        readable: true,
+        signature: 'basis',
+      },
+      50,
+    );
+    await settle();
+
+    expect(requests).toEqual(['original']);
+  });
+});
+
+describe('option list snapshots', () => {
+  it('does not reuse another session’s controls for an equal empty snapshot', () => {
+    const left = new OptionPages({}, createCancellationPort);
+    const right = new OptionPages({}, createCancellationPort);
+    const leftControls = left.controls('f_choice');
+    const rightControls = right.controls('f_choice');
+    const leftList = asyncOptionListOf(left.stateOf('f_choice'), leftControls, 'same-basis', true);
+    const rightList = asyncOptionListOf(
+      right.stateOf('f_choice'),
+      rightControls,
+      'same-basis',
+      true,
+    );
+
+    expect(rightList.loadMore).toBe(rightControls.loadMore);
+    expect(rightList.reload).toBe(rightControls.reload);
+    expect(rightList.loadMore).not.toBe(leftList.loadMore);
+    expect(asyncOptionListOf(left.stateOf('f_choice'), leftControls, 'same-basis', true)).toBe(
+      leftList,
+    );
+    expect(asyncOptionListOf(right.stateOf('f_choice'), rightControls, 'same-basis', true)).toBe(
+      rightList,
+    );
+    const unreadable = asyncOptionListOf(
+      left.stateOf('f_choice'),
+      leftControls,
+      'same-basis',
+      false,
+    );
+    expect(unreadable).not.toBe(leftList);
+    expect(unreadable.readable).toBe(false);
+    expect(leftList.readable).toBe(true);
+  });
+});
+
+describe('staleness', () => {
+  it('discards a resolve that arrives after a newer request began', async () => {
+    const resolvers: ((page: OptionPage) => void)[] = [];
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          new Promise<OptionPage>((resolve) => {
+            resolvers.push(resolve);
+          }),
+      },
+      createCancellationPort,
+    );
+    const basis = (signature: string): Parameters<OptionPages['ensure']>[1] => ({
+      fieldId: 'f_choice',
+      sourceId: 's_choice',
+      dependsOn: {},
+      readable: true,
+      signature,
+    });
+    pages.ensure('f_choice', basis('one'), 50);
+    // Let the first host call start before superseding it; an already-aborted call that was
+    // never started has no stale response to discard.
+    await settle();
+    expect(resolvers).toHaveLength(1);
+    pages.ensure('f_choice', basis('two'), 50);
+    await settle();
+    expect(resolvers).toHaveLength(2);
+
+    resolvers[1]?.({ items: [{ value: 'new', labelKey: 'option.a' }], nextCursor: null });
+    await settle();
+    resolvers[0]?.({ items: [{ value: 'stale', labelKey: 'option.b' }], nextCursor: null });
+    await settle();
+
+    expect(pages.stateOf('f_choice').items.map((item) => item.value)).toEqual(['new']);
+  });
+
+  it('discards a rejection that arrives after a newer request began', async () => {
+    const rejecters: ((error: Error) => void)[] = [];
+    const resolvers: ((page: OptionPage) => void)[] = [];
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          new Promise<OptionPage>((resolve, reject) => {
+            resolvers.push(resolve);
+            rejecters.push(reject);
+          }),
+      },
+      createCancellationPort,
+    );
+    const basis = (signature: string): Parameters<OptionPages['ensure']>[1] => ({
+      fieldId: 'f_choice',
+      sourceId: 's_choice',
+      dependsOn: {},
+      readable: true,
+      signature,
+    });
+    pages.ensure('f_choice', basis('one'), 50);
+    await settle();
+    pages.ensure('f_choice', basis('two'), 50);
+    await settle();
+
+    rejecters[0]?.(new Error('stale failure'));
+    await settle();
+    expect(pages.stateOf('f_choice').error).toBeUndefined();
+    expect(pages.stateOf('f_choice').loading).toBe(true);
+
+    resolvers[1]?.({ items: [{ value: 'new', labelKey: 'option.a' }], nextCursor: null });
+    await settle();
+    expect(pages.stateOf('f_choice').items.map((item) => item.value)).toEqual(['new']);
+  });
+
+  it.each(['resolve', 'reject'] as const)(
+    'commits nothing after the last consumer released the list and the request settles by %s',
+    async (arm) => {
+      const failures: unknown[] = [];
+      const settleLate: (() => void)[] = [];
+      const pages = new OptionPages(
+        {
+          s_choice: () =>
+            new Promise<OptionPage>((resolve, reject) => {
+              settleLate.push(
+                arm === 'resolve'
+                  ? () =>
+                      resolve({
+                        items: [{ value: 'late', labelKey: 'option.a' }],
+                        nextCursor: null,
+                      })
+                  : () => reject(new Error('late failure')),
+              );
+            }),
+        },
+        createCancellationPort,
+      );
+      pages.subscribe(() => {
+        failures.push('notified');
+      });
+      const release = pages.retain('f_choice', 'f_choice', undefined);
+      pages.ensure(
+        'f_choice',
+        {
+          fieldId: 'f_choice',
+          sourceId: 's_choice',
+          dependsOn: {},
+          readable: true,
+          signature: 'one',
+        },
+        50,
+      );
+      await settle();
+      expect(settleLate).toHaveLength(1);
+      release();
+      const afterRelease = failures.length;
+
+      settleLate[0]?.();
+      await settle();
+
+      expect(pages.stateOf('f_choice').items).toEqual([]);
+      expect(pages.stateOf('f_choice').error).toBeUndefined();
+      expect(failures.length).toBe(afterRelease);
+    },
+  );
+});
+
+describe('load failures', () => {
+  const basis: Parameters<OptionPages['ensure']>[1] = {
+    fieldId: 'f_choice',
+    sourceId: 's_choice',
+    dependsOn: {},
+    readable: true,
+    signature: 'basis',
+  };
+
+  it.each(['reject', 'throw'] as const)('surfaces an active %s failure', async (mode) => {
+    const pages = new OptionPages(
+      {
+        s_choice: () => {
+          if (mode === 'throw') throw new Error('source unavailable');
+          return Promise.reject(new Error('source unavailable'));
+        },
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+
+    expect(pages.stateOf('f_choice').error?.message).toBe('source unavailable');
+    expect(pages.stateOf('f_choice').loading).toBe(false);
+  });
+
+  it('surfaces a malformed page instead of accepting it', async () => {
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          Promise.resolve({
+            items: [{ labelKey: 'option.a' }],
+            nextCursor: null,
+          } as unknown as OptionPage),
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+
+    expect(pages.stateOf('f_choice').error?.message).toMatch(/carries a `value`/u);
+    expect(pages.stateOf('f_choice').items).toEqual([]);
+    expect(pages.stateOf('f_choice').loading).toBe(false);
+  });
+
+  it('stops a paginated domain when a further page is malformed', async () => {
+    const requests: (string | null)[] = [];
+    const pages = new OptionPages(
+      {
+        s_choice: (request) => {
+          requests.push(request.cursor);
+          return Promise.resolve(
+            request.cursor === null
+              ? {
+                  items: [{ value: 'first', labelKey: 'option.a' }],
+                  nextCursor: 'next',
+                }
+              : ({
+                  items: [{ labelKey: 'option.a' }],
+                  nextCursor: null,
+                } as unknown as OptionPage),
+          );
+        },
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+    pages.controls('f_choice').loadMore();
+    await settle();
+
+    expect(pages.stateOf('f_choice').error?.message).toMatch(/carries a `value`/u);
+    expect(pages.stateOf('f_choice').hasMore).toBe(false);
+    pages.controls('f_choice').loadMore();
+    await settle();
+    expect(requests).toEqual([null, 'next']);
+  });
+
+  it.each(['cycle', 'sparse array'] as const)(
+    'refuses a %s in an option value instead of recursing past the boundary',
+    async (shape) => {
+      const cyclic: Record<string, unknown> = {};
+      cyclic['self'] = cyclic;
+      const value = shape === 'cycle' ? cyclic : Array(1);
+      const pages = new OptionPages(
+        {
+          s_choice: () =>
+            Promise.resolve({
+              items: [{ value, labelKey: 'option.a' }],
+              nextCursor: null,
+            } as unknown as OptionPage),
+        },
+        createCancellationPort,
+      );
+      pages.ensure('f_choice', basis, 50);
+      await settle();
+
+      expect(pages.stateOf('f_choice').error?.message).toMatch(/`value` is a wire value/u);
+      expect(pages.stateOf('f_choice').items).toEqual([]);
+      expect(pages.stateOf('f_choice').loading).toBe(false);
+    },
+  );
+
+  it('stores a private copy of an option value the host still owns', async () => {
+    const amount: Record<string, WireValue> = { minor: '100', currency: 'USD', scale: 2 };
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          Promise.resolve({
+            items: [{ value: amount, labelKey: 'option.a' }],
+            nextCursor: null,
+          }),
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+
+    const stored = pages.stateOf('f_choice').items[0]?.value;
+    expect(stored).toEqual({ minor: '100', currency: 'USD', scale: 2 });
+    expect(stored).not.toBe(amount);
+    expect(Object.isFrozen(stored)).toBe(true);
+
+    // A later mutation of the host's object cannot change the domain the session derived.
+    amount['minor'] = '999';
+    expect(pages.stateOf('f_choice').items[0]?.value).toEqual({
+      minor: '100',
+      currency: 'USD',
+      scale: 2,
+    });
+  });
+});
+
+describe('the reload basis', () => {
+  it('keys one load per declared basis and reloads only when it moved', async () => {
+    const source = countingLoader(10);
+    // No access prop: the session's own `setAccess` is the authority, so an access version
+    // can move it. A provider that supplies one is the authority instead and this call yields.
+    const store = new FormStore(
+      {
+        compiled: ADVANCED_SCHEMA,
+        initialValues: ADVANCED_VALUES,
+        optionSources: { s_choice: source.load },
+      },
+      'test',
+    );
+    store.handle().setAccess({ accessVersion: 1, defaultAccess: 'read_write', rules: [] });
+    const ensure = (): void => {
+      store.ensureOptions('f_choice', undefined, 50);
+    };
+    ensure();
+    await settle();
+    expect(source.requests).toHaveLength(1);
+    expect(source.requests[0]?.dependsOn).toEqual({ f_kind: 'a' });
+
+    // An unchanged basis re-keys nothing.
+    ensure();
+    await settle();
+    expect(source.requests).toHaveLength(1);
+
+    // An unrelated field's edit moves no member of the basis.
+    store.setValueFor('f_other')('changed');
+    ensure();
+    await settle();
+    expect(source.requests).toHaveLength(1);
+
+    // A declared dependency's edit starts exactly one load naming the new value.
+    store.setValueFor('f_kind')('b');
+    ensure();
+    await settle();
+    expect(source.requests).toHaveLength(2);
+    expect(source.requests[1]?.dependsOn).toEqual({ f_kind: 'b' });
+
+    // The session record date is part of the basis.
+    store.handle().setEnv({ recordDate: '2026-03-01' });
+    ensure();
+    await settle();
+    expect(source.requests).toHaveLength(3);
+
+    // So is the access version: a new overlay re-derives the domain.
+    store.handle().setAccess({ accessVersion: 2, defaultAccess: 'read_write', rules: [] });
+    ensure();
+    await settle();
+    expect(source.requests).toHaveLength(4);
+
+    // A manual reload with no change starts one more request.
+    store.optionControls('f_choice').reload();
+    await settle();
+    expect(source.requests).toHaveLength(5);
+    expect(source.requests[4]?.cursor).toBeNull();
+  });
+
+  it('judges a write by the pages already loaded, not the domain the session opened with', async () => {
+    const source = countingLoader(20);
+    const store = new FormStore(
+      {
+        compiled: ADVANCED_SCHEMA,
+        initialValues: { ...ADVANCED_VALUES, f_choice: 'option-0' },
+        access: ADVANCED_ACCESS,
+        optionSources: { s_choice: source.load },
+      },
+      'test',
+    );
+    const traces: string[] = [];
+    store.observePublishes((trace) => traces.push(trace.bindings.join(',')));
+    store.ensureOptions('f_choice', undefined, 10);
+    await settle();
+    traces.length = 0;
+
+    store.optionControls('f_choice').loadMore();
+    await settle();
+    expect(store.optionState('f_choice').items).toHaveLength(20);
+    // A page that arrived is a derivation input, so the domain the next write is judged by
+    // includes it. Skipping this pass made a value from the new page report `invalid-value`.
+    expect(traces.length).toBeGreaterThan(0);
+
+    store.setValueFor('f_choice')('option-15');
+    await settle();
+    expect(store.getFieldProps('f_choice').value).toBe('option-15');
+    expect(store.getFieldProps('f_choice').errors).toEqual([]);
+  });
+
+  it('refuses a selection the loaded pages do not offer', async () => {
+    const source = countingLoader(20);
+    const store = new FormStore(
+      {
+        compiled: ADVANCED_SCHEMA,
+        initialValues: { ...ADVANCED_VALUES, f_choice: 'option-0' },
+        access: ADVANCED_ACCESS,
+        optionSources: { s_choice: source.load },
+      },
+      'test',
+    );
+    store.ensureOptions('f_choice', undefined, 10);
+    await settle();
+    store.setValueFor('f_choice')('missing');
+    await settle();
+    expect(
+      store.getFieldProps('f_choice').errors.some((error) => error.kind === 'invalid-value'),
+    ).toBe(true);
+  });
+
+  it('does not ask a loader for a dependency it may not read', async () => {
+    const source = countingLoader(10);
+    const store = new FormStore(
+      {
+        compiled: ADVANCED_SCHEMA,
+        initialValues: ADVANCED_VALUES,
+        access: [
+          ...ADVANCED_ACCESS.filter((entry) => entry.fieldId !== 'f_kind'),
+          // The dependency resolves to read-only, which is still readable; a withheld one is not.
+          { fieldId: 'f_kind', access: 'masked' },
+        ],
+        optionSources: { s_choice: source.load },
+      },
+      'test',
+    );
+    const basis = store.optionBasis('f_choice');
+    expect(basis.readable).toBe(false);
+    store.ensureOptions('f_choice', undefined, 50);
+    await settle();
+    expect(source.requests).toHaveLength(0);
+    expect(store.optionState('f_choice').items).toEqual([]);
+  });
+
+  it('keys one row of an array without loading its siblings', async () => {
+    const source = countingLoader(10);
+    const store = new FormStore(
+      {
+        compiled: ADVANCED_SCHEMA,
+        initialValues: ADVANCED_VALUES,
+        access: ADVANCED_ACCESS,
+        optionSources: { s_row_choice: source.load },
+      },
+      'test',
+    );
+    store.ensureOptions('f_row_choice', 'r2', 50);
+    await settle();
+    expect(source.requests).toHaveLength(1);
+    expect(source.requests[0]?.rowKey).toBe('r2');
+    expect(source.requests[0]?.dependsOn).toEqual({ f_row_kind: 'a' });
+    expect(store.optionState('f_row_choice', 'r1').items).toEqual([]);
+  });
+});

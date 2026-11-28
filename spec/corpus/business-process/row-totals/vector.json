@@ -1,0 +1,195 @@
+{
+  "vectorId": "example.row-totals",
+  "description": "Aggregation over rows: sum of one numeric column, count_where over a boolean column, and a reconcile rule. Bound to spec/corpus/business-process/row-totals.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_table_ref": "TABLE-4",
+      "f_rows": [
+        {
+          "f_row_code": "R1",
+          "f_amount": "12.5",
+          "f_approved": true
+        },
+        {
+          "f_row_code": "R2",
+          "f_amount": "7.25",
+          "f_approved": false
+        },
+        {
+          "f_row_code": "R3",
+          "f_amount": "3.75",
+          "f_approved": true
+        }
+      ],
+      "f_amount_total": "23.5"
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_row_totals",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "859459a2215bbe9be61c5ac02fc0745c98a7be2b9a5ed5fcd66bcf4229c9e65a",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_amount_total",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_approved_rows",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_rows",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_table_ref",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_amount_total",
+        "ruleHash": "29feb88e9c4c405d686257f4c9403160404793aada03fca2db334f0d8f1658f5",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          },
+          {
+            "fieldId": "f_rows"
+          }
+        ],
+        "value": "23.5"
+      },
+      {
+        "ruleId": "r_approved_rows",
+        "ruleHash": "226240943ee70e94d12c47714542681f43d30c1fd829f56a81ab569163b528fe",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_approved"
+          },
+          {
+            "fieldId": "f_rows"
+          }
+        ],
+        "value": 2
+      },
+      {
+        "ruleId": "r_f_amount_required",
+        "ruleHash": "74e95110fc3c83668e4e092f0335cc67c72cce2e974f46f211b183a971558197",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.amount_required",
+        "rowKey": "R1"
+      },
+      {
+        "ruleId": "r_f_amount_required",
+        "ruleHash": "74e95110fc3c83668e4e092f0335cc67c72cce2e974f46f211b183a971558197",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.amount_required",
+        "rowKey": "R2"
+      },
+      {
+        "ruleId": "r_f_amount_required",
+        "ruleHash": "74e95110fc3c83668e4e092f0335cc67c72cce2e974f46f211b183a971558197",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.amount_required",
+        "rowKey": "R3"
+      },
+      {
+        "ruleId": "r_f_table_ref_required",
+        "ruleHash": "7aee2bec720a1600909a59ed29f0631dd0b574a6eed0642b5e2882a45b4809d9",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.table_ref_required"
+      },
+      {
+        "ruleId": "r_gate_rows",
+        "ruleHash": "cf400b24d64e76dbd26270db1b95c963951c5a72d56a0801bf3d6274b5c6336c",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.rows"
+      },
+      {
+        "ruleId": "r_total_reconciles",
+        "ruleHash": "750a300820cb2685eda018b2942007be30545ee281476cd0cd164cc792a94994",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.total_reconciles",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          },
+          {
+            "fieldId": "f_amount_total"
+          },
+          {
+            "fieldId": "f_rows"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_rows": {
+        "items": [
+          {
+            "itemId": "g_reference",
+            "status": "PASS",
+            "messageKey": "gate.item.reference"
+          },
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_total",
+            "ruleId": "r_total_reconciles",
+            "status": "PASS",
+            "messageKey": "gate.item.total"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_rows",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "4a750f264ba8d512f8af81214cbf14484c22e6c6329492fdc115547132bf23b5"
+  }
+}

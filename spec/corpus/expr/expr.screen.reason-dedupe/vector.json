@@ -1,0 +1,57 @@
+{
+  "vectorId": "expr.screen.reason-dedupe",
+  "description": "A reason both origins state is reported once, keeping the first statement.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_flag": true
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_screen_reason_dedupe",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "a4b4d736c5612545ddf8295ce608d1206b5c0fe6d6c7e097ad643c2ae6a4dd39",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_flag",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_screen",
+        "ruleHash": "a58cd5be5cbe898cf010e724fefa304c004e25f2190dcc40af60dd7312ae98c2",
+        "kind": "screen",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.screen",
+        "fields": [
+          {
+            "fieldId": "f_flag"
+          }
+        ]
+      }
+    ],
+    "screens": {
+      "r_screen": {
+        "outcome": "SCREEN_PASS",
+        "reasons": [
+          {
+            "code": "NEEDS_REVIEW",
+            "messageKey": "m.reason"
+          }
+        ]
+      }
+    },
+    "primaryScreenId": "r_screen",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "c2f74c7c83ecc9656ddbc61b709d0df9988028bbb793f15ec29c1bed7a5c5c23"
+  }
+}

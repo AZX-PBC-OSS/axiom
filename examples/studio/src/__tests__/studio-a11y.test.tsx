@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { act } from 'react';
+import { App } from '../App.js';
+
+/**
+ * The builder as software a keyboard and a screen reader can use.
+ *
+ * Every tile the palette offers and every row control the canvas offers is a real `<button>`
+ * with an accessible name; the focused control has a visible ring (pinned by the CSS scan, which
+ * reads the same sheet the browser does); and selecting a row announces it through the live
+ * region and moves focus to the rail heading, so a keyboard author lands on the details the row
+ * opened. Closing the rail returns focus to the row that opened it.
+ */
+
+afterEach(cleanup);
+
+beforeEach(() => {
+  globalThis.localStorage.clear();
+});
+
+function openShell(): HTMLElement {
+  const view = render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'Site audit' }));
+  return view.container;
+}
+
+/** The name a screen reader computes for a plain control. */
+function accessibleName(element: Element): string {
+  return (
+    element.getAttribute('aria-label') ??
+    element.getAttribute('title') ??
+    element.textContent ??
+    ''
+  ).trim();
+}
+
+describe('the builder as software', () => {
+  it('makes every palette tile a named button', () => {
+    const container = openShell();
+    const tiles = [...container.querySelectorAll<HTMLElement>('[data-tray-item]')];
+    expect(tiles.length).toBeGreaterThan(0);
+    for (const tile of tiles) {
+      expect(tile.tagName).toBe('BUTTON');
+      expect(accessibleName(tile), `the ${tile.dataset['trayItem'] ?? '?'} tile`).not.toBe('');
+      expect(tile.hasAttribute('disabled')).toBe(false);
+    }
+  });
+
+  it('makes every canvas row control a named button, reachable from the keyboard', () => {
+    const container = openShell();
+    const rows = [...container.querySelectorAll<HTMLElement>('[data-canvas-row]')];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      const controls = [...row.querySelectorAll<HTMLElement>('button')];
+      expect(controls.length).toBeGreaterThan(0);
+      for (const control of controls) {
+        expect(
+          accessibleName(control),
+          `a control in ${row.dataset['questionRow'] ?? '?'}`,
+        ).not.toBe('');
+        // A native button is in the tab order unless it deliberately leaves it.
+        expect(control.tabIndex === 0 || control.tabIndex === -1).toBe(true);
+        expect(control.getAttribute('tabindex')).not.toBe('-1');
+      }
+      const label = row.querySelector<HTMLElement>('.studio-row__label');
+      expect(label?.tagName).toBe('BUTTON');
+    }
+  });
+
+  it('announces the row a click selects', () => {
+    const container = openShell();
+    const row = container.querySelector<HTMLElement>('[data-question-row="f_site_name"]');
+    expect(row).not.toBeNull();
+    const label = row?.querySelector<HTMLElement>('.studio-row__label');
+    fireEvent.click(label as Element);
+
+    const live = container.querySelector('[data-announcement]');
+    expect(live?.textContent).toContain('Site name');
+    expect(label?.getAttribute('aria-current')).toBe('true');
+    expect(container.querySelector('[data-region="rail"]')).not.toBeNull();
+  });
+
+  it('moves focus to the page heading, not an unnamed region', async () => {
+    openShell();
+    fireEvent.click(screen.getByRole('button', { name: 'Check before publishing' }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const active = document.activeElement;
+    expect(active?.tagName).toBe('H2');
+    expect(active?.textContent).toBe('Publish');
+    expect(active?.closest('[data-region="page"]')?.getAttribute('aria-labelledby')).toBe(
+      active?.id,
+    );
+  });
+
+  it('keeps the tab strip and the canvas rows in the document tab order', () => {
+    const container = openShell();
+    const tabs = [...container.querySelectorAll<HTMLElement>('.studio-tabs [role="tab"]')];
+    expect(tabs.length).toBeGreaterThan(0);
+    for (const tab of tabs) {
+      // Radix manages one roving tab stop: every trigger is focusable, one is in the tab order.
+      expect(tab.tagName).toBe('BUTTON');
+      expect(tab.hasAttribute('disabled')).toBe(false);
+    }
+    // Radix keeps the roving tab stop on the *list*: it is reachable with one Tab however many
+    // tabs it carries, and the entry-focus handler moves focus to the active trigger from there.
+    // The triggers themselves stay at -1 until that happens, so the list is the element that
+    // holds the tab order — asserting a trigger at 0 asserts a tab stop the library never makes.
+    const list = container.querySelector<HTMLElement>('.studio-tabs [role="tablist"]');
+    expect(list).not.toBeNull();
+    expect(list?.tabIndex).toBe(0);
+  });
+});

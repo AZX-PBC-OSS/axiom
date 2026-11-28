@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    // Incremental state lives outside `dist/`, so the packed tarball (`files: ["dist"]`)
+    // cannot ship it.
+    "tsBuildInfoFile": ".tsbuildinfo",
+    // The runtime ships to Node, browsers and Hermes with no ambient host types
+    // beyond ECMAScript, so a Node-only global cannot leak into a declaration.
+    "types": [],
+    // ES2023 is the newest library the Hermes V1 build this package targets
+    // is known to implement. Keeping the library one edition below the emit target
+    // makes an ES2024-only API (`Object.groupBy`, `Promise.withResolvers`) a compile
+    // error here instead of a runtime failure on the device.
+    "lib": ["es2023"]
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

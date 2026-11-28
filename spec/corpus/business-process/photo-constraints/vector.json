@@ -1,0 +1,83 @@
+{
+  "vectorId": "example.photo-constraints",
+  "description": "A captured media_ref with accept and byte constraints, and a media array with its own; a compliant capture and its evidence. Bound to spec/corpus/business-process/photo-constraints.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_photo": {
+        "id": "m_1",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "mime": "image/jpeg",
+        "byteSize": 2048,
+        "tags": [],
+        "status": "CAPTURED"
+      },
+      "f_evidence": [
+        {
+          "id": "m_1",
+          "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "mime": "image/jpeg",
+          "byteSize": 2048,
+          "tags": [],
+          "status": "CAPTURED"
+        },
+        {
+          "id": "m_2",
+          "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "mime": "application/pdf",
+          "byteSize": 4096,
+          "tags": [],
+          "status": "CAPTURED"
+        }
+      ],
+      "f_note": "evidence attached"
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_photo_constraints",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "32997e6f3d64ff256db290460524906327a88cc0d35ac572bdc63865c692ae64",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_evidence",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_evidence_count",
+        "ruleHash": "68653573a7b840fb0811dfdc88a7f729544735c127ef680fe13cf8ae3d8cab10",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.evidence_count",
+        "fields": [
+          {
+            "fieldId": "f_evidence"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_photo_required",
+        "ruleHash": "92b0f2c6bf4edf8fff4ed7114150231282b8156bd939cf70f2f90ad891168283",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.photo_required"
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "ea40d6918735d80740de973262a7be2126be65e2cfe27526918f5f62a57fc15d"
+  }
+}

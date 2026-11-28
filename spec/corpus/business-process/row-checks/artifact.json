@@ -1,0 +1,380 @@
+{
+  "schemaId": "s_row_checks",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_list_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.list_ref"
+    },
+    {
+      "fieldId": "f_items",
+      "primitive": "array",
+      "labelKey": "field.items",
+      "fields": [
+        {
+          "fieldId": "f_item_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.item_code"
+        },
+        {
+          "fieldId": "f_item_ready",
+          "primitive": "boolean",
+          "control": "switch",
+          "labelKey": "field.item_ready"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_item_code"
+      },
+      "minItems": 2
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_items",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_reference",
+          "titleKey": "layout.reference",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_list_ref",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_items",
+          "titleKey": "layout.items",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_items",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_all_ready",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "all",
+        "args": [
+          {
+            "kind": "comprehension",
+            "binder": {
+              "name": "i"
+            },
+            "source": {
+              "kind": "path",
+              "path": "f_items"
+            },
+            "predicate": {
+              "kind": "compare",
+              "op": "==",
+              "args": [
+                {
+                  "kind": "path",
+                  "path": "i.f_item_ready"
+                },
+                {
+                  "kind": "literal",
+                  "domain": "boolean",
+                  "value": true
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "validate.all_ready"
+    },
+    {
+      "ruleId": "r_gate_items",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.items",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_reference",
+            "messageKey": "gate.item.reference",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_reference"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_items"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_ready",
+            "messageKey": "gate.item.ready",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_all_ready"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_list_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_list_ref",
+      "messageKey": "validate.list_ref_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Row checks",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Row checks"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Check every row",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Check every row"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "One condition is tested against every row, and the gate reads the answer.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "One condition is tested against every row, and the gate reads the answer."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.reference": {
+      "en": {
+        "source": "Reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.items": {
+      "en": {
+        "source": "Items",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Items"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.list_ref": {
+      "en": {
+        "source": "List reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "List reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.items": {
+      "en": {
+        "source": "Items",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Items"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.item_code": {
+      "en": {
+        "source": "Item code",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Item code"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.item_ready": {
+      "en": {
+        "source": "Ready",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Ready"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.list_ref_required": {
+      "en": {
+        "source": "The list reference is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The list reference is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.all_ready": {
+      "en": {
+        "source": "Every item must be ready.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every item must be ready."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.items": {
+      "en": {
+        "source": "The list is not ready.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The list is not ready."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.reference": {
+      "en": {
+        "source": "The list reference is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The list reference is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required row value is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required row value is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.ready": {
+      "en": {
+        "source": "At least one item is not ready.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "At least one item is not ready."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

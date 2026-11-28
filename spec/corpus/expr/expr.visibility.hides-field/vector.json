@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.visibility.hides-field",
+  "description": "a visible rule decides a field the report states",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_show": true,
+      "f_detail": "x"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_visibility_hides_field",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "a93e801009c6f0dbf8f90b87ef01d08b070af8c7fd7b6d2e8ffc5107e8bbd651",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_show",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_visible",
+        "ruleHash": "0852ea735537aa5ef6299c852ce8b3ed6e623e80744577e0ab8457e3581eff2a",
+        "kind": "visible",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_show"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "59e09cfb0c4c85d053c9f4c575dec1b261b10b2b09b4d807124a92e14808d9ac"
+  }
+}

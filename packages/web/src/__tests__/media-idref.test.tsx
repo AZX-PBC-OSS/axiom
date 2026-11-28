@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+import { cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
+import { FormProvider, seededIdFactory } from '@azx-pbc/axiom-react';
+import { RenderedForm } from '@azx-pbc/axiom-web';
+
+afterEach(cleanup);
+
+/**
+ * The media collection states its error id only when the error is painted.
+ *
+ * A `media_ref[]` field is a `<fieldset>` whose blocker is a count or a per-file constraint, and
+ * the node the id names is rendered only once the failure is shown. Stating the id unconditionally
+ * is a promise to nothing: axe reports `aria-valid-attr-value` as incomplete and a screen reader
+ * reads no description — or reads whatever later takes that id.
+ *
+ * The audit found this on the `site-evidence` fixture, where the field is `tags` over
+ * `media_ref` items, `minItems: 1`, and nothing has been answered yet, so no error node exists.
+ */
+
+const message = (
+  text: string,
+): { source: string; nodes: { kind: 'content'; value: string }[]; locale: string } => ({
+  source: text,
+  nodes: [{ kind: 'content', value: text }],
+  locale: 'en',
+});
+
+const SCHEMA: CompiledSchema = {
+  schemaId: 'media_collection_idref',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [
+    {
+      fieldId: 'f_photos',
+      primitive: 'array',
+      control: 'tags',
+      labelKey: 'l.photos',
+      items: { primitive: 'media_ref' },
+      minItems: 1,
+    },
+  ],
+  rules: [],
+  layout: [
+    {
+      kind: 'section',
+      titleKey: 'l.photos',
+      columns: 1,
+      children: [{ kind: 'field', fieldId: 'f_photos', colSpan: 1 }],
+    },
+  ],
+  messages: { 'l.photos': { en: message('Photos') } },
+  locales: ['en'],
+  defaultLocale: 'en',
+};
+
+/** Every id an element inside `root` declares. */
+function declaredIds(root: HTMLElement): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const element of root.querySelectorAll('[id]')) {
+    const id = element.getAttribute('id');
+    if (id !== null && id !== '') ids.add(id);
+  }
+  return ids;
+}
+
+describe('a media collection with nothing answered yet', () => {
+  it('states no error id while the count failure is not painted', () => {
+    const { container } = render(
+      <FormProvider
+        compiled={SCHEMA}
+        initialValues={{ f_photos: [] }}
+        access={[{ fieldId: 'f_photos', access: 'read_write' }]}
+        showErrors="submit"
+        idPrefix="idref"
+        idFactory={seededIdFactory('idref')}
+      >
+        <RenderedForm fields={SCHEMA.fields} translate={(key) => key} />
+      </FormProvider>,
+    );
+    const fieldset = container.querySelector('fieldset');
+    expect(fieldset).not.toBeNull();
+    const ids = declaredIds(container);
+    const dangling: string[] = [];
+    for (const element of container.querySelectorAll('*')) {
+      const value = element.getAttribute('aria-describedby');
+      if (value === null) continue;
+      for (const idref of value.split(/\s+/u)) {
+        if (idref !== '' && !ids.has(idref)) dangling.push(idref);
+      }
+    }
+    expect(dangling).toEqual([]);
+  });
+});

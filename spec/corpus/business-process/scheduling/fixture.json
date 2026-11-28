@@ -1,0 +1,9 @@
+{
+  "name": "scheduling",
+  "artifactSha256": "5876229697ed0c8dfc20e358990c9b0ae6cebfa1057734608cbf50967be88d89",
+  "artifactCanonicalSha256": "92a52b0df05fcf07c542e5bddaea371780df2f6fc57ab546c6e7f91a5a774a17",
+  "datasets": [
+    { "file": "catalogue.v1.json" },
+    { "file": "data.csv", "declaration": "declaration.json" }
+  ]
+}

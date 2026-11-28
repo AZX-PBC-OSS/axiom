@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.matches.han",
+  "description": "matches reads a Chinese name with a Unicode script property",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_name": "张伟"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_matches_han",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "2f13be585a4f22536f51871ebecf968507900fd141556d72b5a46e23161fe1d2",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_name",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "252d65f20c49f116c5fb29ed69cce0bab34aaaee6a664aa1dbc1272a0e6b4981",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_name"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "494d31f336fd068fb6102a6cb97f5e3b5cb1f3326dcac02fd2f6252cf6718899"
+  }
+}

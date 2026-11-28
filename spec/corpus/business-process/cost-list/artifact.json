@@ -1,0 +1,365 @@
+{
+  "schemaId": "s_cost_list",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_batch_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.batch_ref"
+    },
+    {
+      "fieldId": "f_costs",
+      "primitive": "array",
+      "control": "tags",
+      "labelKey": "field.costs",
+      "descriptionKey": "field.costs.help",
+      "items": {
+        "primitive": "money",
+        "currency": "AUD",
+        "scale": 2
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "minItems": 1
+    },
+    {
+      "fieldId": "f_total",
+      "primitive": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "control": "money",
+      "labelKey": "field.total"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_costs",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_costs",
+          "titleKey": "layout.costs",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_batch_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_costs",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_total",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "sum",
+        "args": [
+          {
+            "kind": "comprehension",
+            "binder": {
+              "name": "c"
+            },
+            "source": {
+              "kind": "path",
+              "path": "f_costs"
+            },
+            "valueExpr": {
+              "kind": "path",
+              "path": "c"
+            }
+          }
+        ]
+      },
+      "fieldId": "f_total"
+    },
+    {
+      "ruleId": "r_total_matches",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_total"
+          },
+          {
+            "kind": "call",
+            "op": "sum",
+            "args": [
+              {
+                "kind": "comprehension",
+                "binder": {
+                  "name": "c"
+                },
+                "source": {
+                  "kind": "path",
+                  "path": "f_costs"
+                },
+                "valueExpr": {
+                  "kind": "path",
+                  "path": "c"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_total",
+      "messageKey": "validate.total_matches"
+    },
+    {
+      "ruleId": "r_gate_costs",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.costs",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_costs"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_total",
+            "messageKey": "gate.item.total",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_total_matches"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_batch_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_batch_ref",
+      "messageKey": "validate.batch_ref_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Cost list",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cost list"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Record the costs",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Record the costs"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "A list of amounts, each in the same currency, that adds itself up.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A list of amounts, each in the same currency, that adds itself up."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.costs": {
+      "en": {
+        "source": "Costs",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Costs"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.batch_ref": {
+      "en": {
+        "source": "Batch reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Batch reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.costs": {
+      "en": {
+        "source": "Costs (AUD)",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Costs (AUD)"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.costs.help": {
+      "en": {
+        "source": "Each amount is stored as integer minor units in AUD at two decimal places; the host formats it for display.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Each amount is stored as integer minor units in AUD at two decimal places; the host formats it for display."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.total": {
+      "en": {
+        "source": "Total (AUD)",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Total (AUD)"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.batch_ref_required": {
+      "en": {
+        "source": "The batch reference is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The batch reference is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.total_matches": {
+      "en": {
+        "source": "The total does not match the costs.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The total does not match the costs."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.costs": {
+      "en": {
+        "source": "The cost list is not ready.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The cost list is not ready."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required value is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required value is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.total": {
+      "en": {
+        "source": "The total does not match the costs.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The total does not match the costs."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

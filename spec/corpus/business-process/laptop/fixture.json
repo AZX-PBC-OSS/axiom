@@ -1,0 +1,10 @@
+{
+  "name": "laptop",
+  "artifactSha256": "cfa3c4b71de2838c48a2d5ce8a165fabbc6fcc27d0b1eee70a1c7d95ddfe645e",
+  "artifactCanonicalSha256": "b264115e0b8e6540ab2dcd7357042ab7d46b42b0cf2dc8802d3afcf0fcd08c19",
+  "datasets": [
+    {
+      "file": "tax-rates.v1.json"
+    }
+  ]
+}

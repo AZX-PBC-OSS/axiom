@@ -1,0 +1,49 @@
+{
+  "schemaId": "expr_gate_item_missing_params",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_missing",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "primaryGateId": "r_gate",
+  "rules": [
+    {
+      "ruleId": "r_gate",
+      "kind": "gate",
+      "scope": "record",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "m.gate",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "i_param",
+            "messageKey": "m.item",
+            "expr": "true",
+            "params": {
+              "count": "f_missing"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "m.gate": {
+      "en": "Message for m.gate."
+    },
+    "m.item": {
+      "en": "Message for m.item."
+    }
+  }
+}

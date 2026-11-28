@@ -1,0 +1,55 @@
+{
+  "vectorId": "expr.map.join",
+  "description": "map projects one member per row and join consumes the produced list",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_rows": [
+        {
+          "f_code": "A"
+        },
+        {
+          "f_code": "B"
+        }
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_map_join",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "2566c4cdd8d2bba3b51fc535c4dabf656ef3661cbedd3c2201dd29fe76378565",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_rows",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "046d4aba2cbf5ac467e9c0022106086e28a77b9e8600e6378edc889ef3e4e0aa",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_code"
+          },
+          {
+            "fieldId": "f_rows"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "571754f306dc21ef237ca4bf6a8d6288fde78ef21fab8c097ed0ed5d020ec4d1"
+  }
+}

@@ -1,0 +1,1644 @@
+{
+  "schemaId": "s_home_assessment",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_assessment_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.assessment_ref"
+    },
+    {
+      "fieldId": "f_measures",
+      "primitive": "array",
+      "labelKey": "field.measures",
+      "fields": [
+        {
+          "fieldId": "f_measure_label",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.measure_label"
+        },
+        {
+          "fieldId": "f_room_name",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.room_name"
+        },
+        {
+          "fieldId": "f_measure_type",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "field.measure_type",
+          "options": [
+            {
+              "code": "insulation",
+              "labelKey": "option.measure.insulation"
+            },
+            {
+              "code": "air_sealing",
+              "labelKey": "option.measure.air_sealing"
+            },
+            {
+              "code": "heat_pump",
+              "labelKey": "option.measure.heat_pump"
+            }
+          ]
+        },
+        {
+          "fieldId": "f_quantity",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.quantity",
+          "minimum": 1
+        },
+        {
+          "fieldId": "f_unit",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "field.unit",
+          "options": [
+            {
+              "code": "sqm",
+              "labelKey": "option.unit.sqm"
+            },
+            {
+              "code": "lm",
+              "labelKey": "option.unit.lm"
+            },
+            {
+              "code": "each",
+              "labelKey": "option.unit.each"
+            }
+          ]
+        },
+        {
+          "fieldId": "f_condition",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "field.condition",
+          "options": [
+            {
+              "code": "good",
+              "labelKey": "option.condition.good"
+            },
+            {
+              "code": "fair",
+              "labelKey": "option.condition.fair"
+            },
+            {
+              "code": "poor",
+              "labelKey": "option.condition.poor"
+            }
+          ]
+        },
+        {
+          "fieldId": "f_eligible",
+          "primitive": "boolean",
+          "control": "switch",
+          "labelKey": "field.eligible",
+          "descriptionKey": "field.eligible.help"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_measure_label"
+      },
+      "minItems": 1
+    },
+    {
+      "fieldId": "f_total_area_sqm",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.total_area_sqm",
+      "descriptionKey": "field.total_area_sqm.help"
+    }
+  ],
+  "locales": [
+    "en",
+    "es"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_assessment",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_reference",
+          "titleKey": "layout.reference",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_assessment_ref",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_measures",
+          "titleKey": "layout.measures",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "callout",
+              "tone": "info",
+              "titleKey": "layout.measures.callout",
+              "textKey": "layout.measures.callout.text"
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_measures",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_total_area_sqm",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary",
+      "readouts": [
+        {
+          "labelKey": "layout.summary.total_area_sqm",
+          "value": {
+            "kind": "path",
+            "path": "f_total_area_sqm"
+          }
+        }
+      ],
+      "fields": [
+        "f_measures"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_eligible",
+      "kind": "compute",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "<=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "$it.f_quantity"
+          },
+          {
+            "kind": "call",
+            "op": "member",
+            "args": [
+              {
+                "kind": "call",
+                "op": "decide_keys",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "t_measure_policy"
+                  },
+                  {
+                    "kind": "list",
+                    "items": [
+                      {
+                        "kind": "path",
+                        "path": "$it.f_measure_type"
+                      },
+                      {
+                        "kind": "path",
+                        "path": "$it.f_condition"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "max_quantity"
+              }
+            ]
+          }
+        ]
+      },
+      "fieldId": "f_measures",
+      "targetFieldId": "f_eligible"
+    },
+    {
+      "ruleId": "r_total_area_sqm",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "sum",
+        "args": [
+          {
+            "kind": "comprehension",
+            "binder": {
+              "name": "m"
+            },
+            "source": {
+              "kind": "path",
+              "path": "f_measures"
+            },
+            "valueExpr": {
+              "kind": "call",
+              "op": "to_decimal",
+              "args": [
+                {
+                  "kind": "path",
+                  "path": "m.f_quantity"
+                }
+              ]
+            },
+            "predicate": {
+              "kind": "compare",
+              "op": "==",
+              "args": [
+                {
+                  "kind": "path",
+                  "path": "m.f_unit"
+                },
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "sqm"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "fieldId": "f_total_area_sqm"
+    },
+    {
+      "ruleId": "r_total_matches",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_total_area_sqm"
+          },
+          {
+            "kind": "call",
+            "op": "sum",
+            "args": [
+              {
+                "kind": "comprehension",
+                "binder": {
+                  "name": "m"
+                },
+                "source": {
+                  "kind": "path",
+                  "path": "f_measures"
+                },
+                "valueExpr": {
+                  "kind": "call",
+                  "op": "to_decimal",
+                  "args": [
+                    {
+                      "kind": "path",
+                      "path": "m.f_quantity"
+                    }
+                  ]
+                },
+                "predicate": {
+                  "kind": "compare",
+                  "op": "==",
+                  "args": [
+                    {
+                      "kind": "path",
+                      "path": "m.f_unit"
+                    },
+                    {
+                      "kind": "literal",
+                      "domain": "string",
+                      "value": "sqm"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_total_area_sqm",
+      "messageKey": "validate.total_matches",
+      "params": {
+        "total": {
+          "kind": "path",
+          "path": "f_total_area_sqm"
+        },
+        "sum": {
+          "kind": "call",
+          "op": "sum",
+          "args": [
+            {
+              "kind": "comprehension",
+              "binder": {
+                "name": "m"
+              },
+              "source": {
+                "kind": "path",
+                "path": "f_measures"
+              },
+              "valueExpr": {
+                "kind": "call",
+                "op": "to_decimal",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "m.f_quantity"
+                  }
+                ]
+              },
+              "predicate": {
+                "kind": "compare",
+                "op": "==",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "m.f_unit"
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": "sqm"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "ruleId": "r_gate_assessment",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.assessment",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_reference",
+            "messageKey": "gate.item.reference",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_reference"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_rows",
+            "messageKey": "gate.item.rows",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_measures"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_quantities",
+            "messageKey": "gate.item.quantities",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_f_quantity_minimum"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_eligible",
+            "messageKey": "gate.item.eligible",
+            "expr": {
+              "kind": "call",
+              "op": "all",
+              "args": [
+                {
+                  "kind": "comprehension",
+                  "binder": {
+                    "name": "m"
+                  },
+                  "source": {
+                    "kind": "path",
+                    "path": "f_measures"
+                  },
+                  "predicate": {
+                    "kind": "compare",
+                    "op": "==",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "m.f_eligible"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "boolean",
+                        "value": true
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_total",
+            "messageKey": "gate.item.total",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_total_matches"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_assessment_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_assessment_ref",
+      "messageKey": "validate.assessment_ref_required"
+    },
+    {
+      "ruleId": "r_f_room_name_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_measures",
+      "targetFieldId": "f_room_name",
+      "messageKey": "validate.room_required"
+    },
+    {
+      "ruleId": "r_f_measure_type_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_measures",
+      "targetFieldId": "f_measure_type",
+      "messageKey": "validate.measure_type_required"
+    },
+    {
+      "ruleId": "r_f_quantity_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_measures",
+      "targetFieldId": "f_quantity",
+      "messageKey": "validate.quantity_required"
+    },
+    {
+      "ruleId": "r_f_quantity_minimum",
+      "kind": "validate",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_quantity"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "$it.f_quantity"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_measures",
+      "targetFieldId": "f_quantity",
+      "messageKey": "validate.quantity_positive"
+    },
+    {
+      "ruleId": "r_f_unit_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_measures",
+      "targetFieldId": "f_unit",
+      "messageKey": "validate.unit_required"
+    },
+    {
+      "ruleId": "r_f_condition_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_measures",
+      "targetFieldId": "f_condition",
+      "messageKey": "validate.condition_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Site visit",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Site visit"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Visita al sitio",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visita al sitio"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Record the measures",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Record the measures"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Registrar las medidas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Registrar las medidas"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "One row per measure. Eligibility is computed from the published policy table.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "One row per measure. Eligibility is computed from the published policy table."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Una fila por medida. La elegibilidad se calcula con la tabla de políticas publicada.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Una fila por medida. La elegibilidad se calcula con la tabla de políticas publicada."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.reference": {
+      "en": {
+        "source": "Assessment",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Assessment"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Evaluación",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Evaluación"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.measures": {
+      "en": {
+        "source": "Rooms and measures",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rooms and measures"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Salas y medidas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Salas y medidas"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.measures.callout": {
+      "en": {
+        "source": "Eligibility",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Eligibility"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Elegibilidad",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Elegibilidad"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.measures.callout.text": {
+      "en": {
+        "source": "A measure is eligible only while the policy table resolves its type and condition.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A measure is eligible only while the policy table resolves its type and condition."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Una medida es elegible solo mientras la tabla de políticas resuelve su tipo y condición.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Una medida es elegible solo mientras la tabla de políticas resuelve su tipo y condición."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.summary": {
+      "en": {
+        "source": "Summary",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Summary"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Resumen",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Resumen"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "layout.summary.total_area_sqm": {
+      "en": {
+        "source": "Total area (sqm)",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Total area (sqm)"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Superficie total (m²)",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Superficie total (m²)"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.assessment_ref": {
+      "en": {
+        "source": "Assessment reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Assessment reference"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Referencia de la evaluación",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Referencia de la evaluación"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.measures": {
+      "en": {
+        "source": "Measures",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Measures"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Medidas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Medidas"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.measure_label": {
+      "en": {
+        "source": "Measure reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Measure reference"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Referencia de la medida",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Referencia de la medida"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.room_name": {
+      "en": {
+        "source": "Room",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Room"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Sala",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Sala"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.measure_type": {
+      "en": {
+        "source": "Measure type",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Measure type"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Tipo de medida",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tipo de medida"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.quantity": {
+      "en": {
+        "source": "Quantity",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Quantity"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Cantidad",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cantidad"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.unit": {
+      "en": {
+        "source": "Unit",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Unit"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Unidad",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Unidad"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.condition": {
+      "en": {
+        "source": "Condition",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Condition"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Estado",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Estado"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.eligible": {
+      "en": {
+        "source": "Eligible",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Eligible"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Elegible",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Elegible"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.eligible.help": {
+      "en": {
+        "source": "Computed from the policy table and the quantity.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Computed from the policy table and the quantity."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Calculado con la tabla de políticas y la cantidad.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Calculado con la tabla de políticas y la cantidad."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.total_area_sqm": {
+      "en": {
+        "source": "Total area recorded (sqm)",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Total area recorded (sqm)"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Superficie total registrada (m²)",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Superficie total registrada (m²)"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "field.total_area_sqm.help": {
+      "en": {
+        "source": "Computed as the sum of the rows whose unit is square metres.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Computed as the sum of the rows whose unit is square metres."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Calculado como la suma de las filas cuya unidad son metros cuadrados.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Calculado como la suma de las filas cuya unidad son metros cuadrados."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "option.measure.insulation": {
+      "en": {
+        "source": "Insulation",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Insulation"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Aislamiento",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Aislamiento"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "option.measure.air_sealing": {
+      "en": {
+        "source": "Air sealing",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Air sealing"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Sellado de aire",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Sellado de aire"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "option.measure.heat_pump": {
+      "en": {
+        "source": "Heat pump",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Heat pump"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Bomba de calor",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Bomba de calor"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "option.unit.sqm": {
+      "en": {
+        "source": "Square metres",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Square metres"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Metros cuadrados",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Metros cuadrados"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "option.unit.lm": {
+      "en": {
+        "source": "Linear metres",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Linear metres"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Metros lineales",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Metros lineales"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "option.unit.each": {
+      "en": {
+        "source": "Each",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Each"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Unidad",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Unidad"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "option.condition.good": {
+      "en": {
+        "source": "Good",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Good"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Bueno",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Bueno"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "option.condition.fair": {
+      "en": {
+        "source": "Fair",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Fair"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Regular",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Regular"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "option.condition.poor": {
+      "en": {
+        "source": "Poor",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Poor"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Deficiente",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Deficiente"
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.quantity_positive": {
+      "en": {
+        "source": "A quantity must be at least 1.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A quantity must be at least 1."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Una cantidad debe ser al menos 1.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Una cantidad debe ser al menos 1."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.total_matches": {
+      "en": {
+        "source": "The total area {total} does not match the square-metre rows ({sum}).",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The total area "
+          },
+          {
+            "kind": "argument",
+            "name": "total"
+          },
+          {
+            "kind": "content",
+            "value": " does not match the square-metre rows ("
+          },
+          {
+            "kind": "argument",
+            "name": "sum"
+          },
+          {
+            "kind": "content",
+            "value": ")."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La superficie total {total} no coincide con las filas en metros cuadrados ({sum}).",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La superficie total "
+          },
+          {
+            "kind": "argument",
+            "name": "total"
+          },
+          {
+            "kind": "content",
+            "value": " no coincide con las filas en metros cuadrados ("
+          },
+          {
+            "kind": "argument",
+            "name": "sum"
+          },
+          {
+            "kind": "content",
+            "value": ")."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "gate.assessment": {
+      "en": {
+        "source": "The assessment is not ready to submit.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The assessment is not ready to submit."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La evaluación no está lista para enviar.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La evaluación no está lista para enviar."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "gate.item.reference": {
+      "en": {
+        "source": "The assessment reference is empty.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The assessment reference is empty."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La referencia de la evaluación está vacía.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La referencia de la evaluación está vacía."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "gate.item.rows": {
+      "en": {
+        "source": "One or more measure rows are incomplete.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "One or more measure rows are incomplete."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Una o más filas de medidas están incompletas.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Una o más filas de medidas están incompletas."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "gate.item.quantities": {
+      "en": {
+        "source": "A quantity is below 1.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A quantity is below 1."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Una cantidad es inferior a 1.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Una cantidad es inferior a 1."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "gate.item.eligible": {
+      "en": {
+        "source": "A measure is not eligible, or its eligibility is undecided.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A measure is not eligible, or its eligibility is undecided."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Una medida no es elegible o su elegibilidad no está decidida.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Una medida no es elegible o su elegibilidad no está decidida."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "gate.item.total": {
+      "en": {
+        "source": "The total area does not match the square-metre rows.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The total area does not match the square-metre rows."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La superficie total no coincide con las filas en metros cuadrados.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La superficie total no coincide con las filas en metros cuadrados."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.assessment_ref_required": {
+      "en": {
+        "source": "The assessment reference is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The assessment reference is required."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "La referencia de la evaluación es obligatoria.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "La referencia de la evaluación es obligatoria."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.room_required": {
+      "en": {
+        "source": "Every measure needs a room.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every measure needs a room."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Cada medida necesita una estancia.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cada medida necesita una estancia."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.measure_type_required": {
+      "en": {
+        "source": "Every measure needs a type.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every measure needs a type."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Cada medida necesita un tipo.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cada medida necesita un tipo."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.quantity_required": {
+      "en": {
+        "source": "Every measure needs a quantity.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every measure needs a quantity."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Cada medida necesita una cantidad.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cada medida necesita una cantidad."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.unit_required": {
+      "en": {
+        "source": "Every measure needs a unit.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every measure needs a unit."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Cada medida necesita una unidad.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cada medida necesita una unidad."
+          }
+        ],
+        "locale": "es"
+      }
+    },
+    "validate.condition_required": {
+      "en": {
+        "source": "Every measure needs a condition.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every measure needs a condition."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Cada medida necesita un estado.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cada medida necesita un estado."
+          }
+        ],
+        "locale": "es"
+      }
+    }
+  },
+  "datasets": [
+    {
+      "tableId": "t_measure_policy",
+      "tableVersion": 1,
+      "sha256": "118f9b1d4838de6d79697f38987ca1d7d461d43caeb3fe5b09feeefb30a68346"
+    }
+  ]
+}

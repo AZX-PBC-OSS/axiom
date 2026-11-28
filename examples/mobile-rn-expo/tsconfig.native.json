@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // The mounted-device lane runs the app's components against React Native's own web
+    // implementation in jsdom, so this program has the DOM library the application program
+    // deliberately withholds. It is a standalone check (`tsc -p`), not a build project: the
+    // app's own project keeps `types: []` and no DOM lib, so a DOM global in app source still
+    // fails there.
+    "composite": false,
+    "noEmit": true,
+    "isolatedDeclarations": false,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": ["node"]
+  },
+  "include": ["native/**/*.tsx", "src/**/*.ts", "src/**/*.tsx", "App.tsx", "vitest.config.mts"]
+}

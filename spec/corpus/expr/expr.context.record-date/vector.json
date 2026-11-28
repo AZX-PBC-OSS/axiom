@@ -1,0 +1,47 @@
+{
+  "vectorId": "expr.context.record-date",
+  "description": "context.record_date reads the host record date",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_seen": "2026-01-01"
+    }
+  },
+  "env": {
+    "recordDate": "2026-01-01"
+  },
+  "expectedReport": {
+    "schemaId": "expr_context_record_date",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "1ec28809c5e6b3b42a387b87502edeadc2b8d1a359ed22eeabb06bcc3a71f081",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_seen",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "644679a79566d42fcba139537c1fa9f127c1da4bc737b4f868a17a5a5933acb7",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_seen"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "c993b0b68f7fbf5f2f8cbbe63da29fa7080541d78387f4f6fa291f3f6b197523"
+  }
+}

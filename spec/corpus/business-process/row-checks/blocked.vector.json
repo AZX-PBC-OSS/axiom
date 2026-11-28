@@ -1,0 +1,111 @@
+{
+  "vectorId": "example.row-checks.blocked",
+  "description": "Iteration with a condition: one row is not ready, so all() fails and the gate blocks. Bound to spec/corpus/business-process/row-checks.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_list_ref": "LIST-1",
+      "f_items": [
+        {
+          "f_item_code": "I1",
+          "f_item_ready": true
+        },
+        {
+          "f_item_code": "I2",
+          "f_item_ready": false
+        },
+        {
+          "f_item_code": "I3",
+          "f_item_ready": true
+        }
+      ]
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_row_checks",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "49aa416b19366d335c7cb7ad866c0058f40a9cd29d2d3c23c6ae004ac4a4d655",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_items",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_list_ref",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_all_ready",
+        "ruleHash": "83d96a7e823dcd2016f0cf1889662f91b15ce3884b41cc8df133bcefe08fd45a",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.all_ready",
+        "fields": [
+          {
+            "fieldId": "f_item_ready"
+          },
+          {
+            "fieldId": "f_items"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_list_ref_required",
+        "ruleHash": "4ff23b7e0ae2cb00f280959000841e92c37217f5f5a7104c119f27ed707238db",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.list_ref_required"
+      },
+      {
+        "ruleId": "r_gate_items",
+        "ruleHash": "b14bb3933831a38805a38878f24824a17e5b63db918a5ff7ddb99e231c473a64",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "gate.items"
+      }
+    ],
+    "gates": {
+      "r_gate_items": {
+        "items": [
+          {
+            "itemId": "g_reference",
+            "status": "PASS",
+            "messageKey": "gate.item.reference"
+          },
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_ready",
+            "ruleId": "r_all_ready",
+            "status": "FAIL",
+            "messageKey": "gate.item.ready"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_items",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "eae17c11fd383852ceb76fc6be2f25246a60e80ea59413f8c37f7554da52b335"
+  }
+}

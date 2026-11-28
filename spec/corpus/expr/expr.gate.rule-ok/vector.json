@@ -1,0 +1,68 @@
+{
+  "vectorId": "expr.gate.rule-ok",
+  "description": "an item that folds another rule names the rule it folds",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_count": 5
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_rule_ok",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "f4a1827b8d05f37c6580e8f3a451c072dfafacea3a17174d73cf0599635262ad",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_count",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "e1606c5a2ce99c66f6b4aaac809936acace3570aebcc121fe7e72a5cea6ff2e4",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.gate"
+      },
+      {
+        "ruleId": "r_validate",
+        "ruleHash": "0384fafa76897880c9448024ec2d09753a46c2210655f5cab4864bdd175dfbd6",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_count"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_fold",
+            "ruleId": "r_validate",
+            "status": "PASS",
+            "messageKey": "m.item"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "17aef570053709fdb5c74d8fa4e796b447296abdc363c5272c02396ac792a068"
+  }
+}

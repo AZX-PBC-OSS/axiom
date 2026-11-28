@@ -1,0 +1,221 @@
+{
+  "vectorId": "example.array-records",
+  "description": "The capability document at spec/corpus/example/array-records.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_lines": [
+        {
+          "f_line_code": "L1",
+          "f_description": "Design",
+          "f_quantity": 2,
+          "f_unit_price": {
+            "minor": "1250",
+            "currency": "AUD",
+            "scale": 2
+          }
+        },
+        {
+          "f_line_code": "L2",
+          "f_description": "Delivery",
+          "f_quantity": 0,
+          "f_unit_price": {
+            "minor": "1000",
+            "currency": "AUD",
+            "scale": 2
+          }
+        }
+      ]
+    },
+    "access": [
+      {
+        "fieldId": "f_lines",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_line_code",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_description",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_quantity",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_unit_price",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_line_total",
+        "access": "read_write"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "example_array_records",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "bd532fefe812faf52eca12168470179ce66200ef1e626015d092665290210cd9",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_line_total",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_lines",
+        "access": "read_write"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "89da7a09957e7ab2358e23e1f98791c7c1248cd1ce390ab450381a71afa4ed3d",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_minimum",
+        "rowKey": "L1",
+        "fields": [
+          {
+            "fieldId": "f_lines"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "L1"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_minimum",
+        "ruleHash": "89da7a09957e7ab2358e23e1f98791c7c1248cd1ce390ab450381a71afa4ed3d",
+        "kind": "validate",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.quantity_minimum",
+        "rowKey": "L2",
+        "fields": [
+          {
+            "fieldId": "f_lines"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "L2"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_quantity_required",
+        "ruleHash": "7911f6f93e210fe15fd62a887c5c3c1f4414d23988fda7c5fcf4fe264f152e05",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_required",
+        "rowKey": "L1"
+      },
+      {
+        "ruleId": "r_f_quantity_required",
+        "ruleHash": "7911f6f93e210fe15fd62a887c5c3c1f4414d23988fda7c5fcf4fe264f152e05",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.quantity_required",
+        "rowKey": "L2"
+      },
+      {
+        "ruleId": "r_f_unit_price_required",
+        "ruleHash": "6a615c952d8f4ab8bdbf833e8ee9a86c3ea7c738c89d8b2e43d53185c53303de",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.unit_price_required",
+        "rowKey": "L1"
+      },
+      {
+        "ruleId": "r_f_unit_price_required",
+        "ruleHash": "6a615c952d8f4ab8bdbf833e8ee9a86c3ea7c738c89d8b2e43d53185c53303de",
+        "kind": "required",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.unit_price_required",
+        "rowKey": "L2"
+      },
+      {
+        "ruleId": "r_line_total",
+        "ruleHash": "ff57f943e62df2327af1556df2fae05aec9ae74d920e6081543e6d444badc80d",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "L1",
+        "fields": [
+          {
+            "fieldId": "f_lines"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "L1"
+          },
+          {
+            "fieldId": "f_unit_price",
+            "rowKey": "L1"
+          }
+        ],
+        "value": {
+          "minor": "2500",
+          "currency": "AUD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_line_total",
+        "ruleHash": "ff57f943e62df2327af1556df2fae05aec9ae74d920e6081543e6d444badc80d",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "L2",
+        "fields": [
+          {
+            "fieldId": "f_lines"
+          },
+          {
+            "fieldId": "f_quantity",
+            "rowKey": "L2"
+          },
+          {
+            "fieldId": "f_unit_price",
+            "rowKey": "L2"
+          }
+        ],
+        "value": {
+          "minor": "0",
+          "currency": "AUD",
+          "scale": 2
+        }
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "1715b286a326bd5d321c0d90911f1b1b6b368b8e64bd22fc1ee805a0396c33db"
+  }
+}

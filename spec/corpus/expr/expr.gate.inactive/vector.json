@@ -1,0 +1,55 @@
+{
+  "vectorId": "expr.gate.inactive",
+  "description": "an activeWhen that decides false switches the gate off without reading items",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_count": 1,
+      "f_waived": true
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_inactive",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "c5bd12faa20713d014fef796e7c01bd6c4d4d2865e968140d92ebdee4a0fe378",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_waived",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "9d6cd21c98d758d44fa0776abcbb3fc02f09795cdd8018d20e45ef4e139188f3",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.gate",
+        "fields": [
+          {
+            "fieldId": "f_count"
+          },
+          {
+            "fieldId": "f_waived"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "active": false
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "31dad33fc4e4462d66e135ef51c13f86ff8ae0cf49362ead8315e1f5bb0f770b"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "tableId": "t_slot_capacity",
+  "tableVersion": 1,
+  "binding": "behavior",
+  "kind": "decision_table",
+  "columns": [
+    { "columnId": "slot_id", "primitive": "string", "role": "key" },
+    { "columnId": "remaining_places", "primitive": "integer", "role": "output" }
+  ],
+  "rows": [
+    {
+      "rowId": "row_slot_17",
+      "key": ["slot_17"],
+      "outcome": "PASS",
+      "output": { "remaining_places": 4 }
+    },
+    {
+      "rowId": "row_slot_18",
+      "key": ["slot_18"],
+      "outcome": "PASS",
+      "output": { "remaining_places": 2 }
+    },
+    {
+      "rowId": "row_slot_19",
+      "key": ["slot_19"],
+      "outcome": "PASS",
+      "output": { "remaining_places": 6 }
+    }
+  ],
+  "hitPolicy": "UNIQUE"
+}

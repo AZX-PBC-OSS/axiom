@@ -1,0 +1,1514 @@
+import {
+  fieldDomId,
+  freeNaturalKey,
+  renderDisplayText,
+  renderLayout,
+  renderRowName,
+  renderValueText,
+  useField,
+  useIdPrefix,
+  useFieldArray,
+  useFormState,
+  useLayout,
+  useLayoutNode,
+  useWizard,
+} from '@azx-pbc/axiom-react';
+import type {
+  FieldError,
+  RenderErrorInput,
+  RenderHeadingLevel,
+  RenderNode,
+  RenderRecordNode,
+  RenderRecordsNode,
+  RenderTranslate,
+  ValueDisplay,
+} from '@azx-pbc/axiom-react';
+import { directionOf, fieldKey, isRecord } from '@azx-pbc/axiom-runtime';
+import type { CompiledField, FormBlocker, WireValue } from '@azx-pbc/axiom-runtime';
+import type { FocusEvent, ReactElement, ReactNode, Ref } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState } from 'react';
+import { Control, ControlComponentsContext } from '../controls.js';
+import type { ControlComponents } from '../controls.js';
+import { useHostCopy } from '../copy.js';
+import type { HostCopy } from '../copy.js';
+import { isDecimalString } from '../format/number.js';
+import { LocaleContext } from '../host.js';
+import { LayoutComponentsContext, useLayoutComponents } from './layout.js';
+import type { LayoutComponents } from './layout.js';
+import { WizardCheckpoints } from '../wizard-checkpoints.js';
+
+/**
+ * The DOM adapter: one node kind, one piece of semantic markup.
+ *
+ * A section and a group are landmark containers with a heading at the depth the tree states, a
+ * control is a label bound to its input, a failure is text the input is described by, and the
+ * summary of every blocking reason is an alert that takes focus after a refused submit. What is
+ * painted is exactly the tree `renderLayout` produced; nothing here asks which document it is in.
+ *
+ * Every element carries an `.ax-*` hook, and every element id is prefixed with the session's own
+ * prefix, so two forms over one artifact on one page cannot collide on a heading, a section body
+ * or a records container. The hooks are documented in `theme/README.md`; the sheet that styles
+ * them is `theme/base.css`.
+ */
+
+/** The suffix the summary's element id carries, after the session's own prefix. */
+export const ERROR_SUMMARY_SUFFIX = 'error-summary';
+
+/** The heading level a container slot receives: the node's own when stated, else the enclosing level. */
+function slotLevelOf(
+  node: Exclude<RenderNode, { readonly kind: 'field' }>,
+  enclosingLevel: RenderHeadingLevel,
+): RenderHeadingLevel {
+  switch (node.kind) {
+    case 'section':
+    case 'group':
+    case 'step':
+    case 'heading':
+    case 'sop_block':
+    case 'summary_card':
+      return node.level;
+    case 'wizard':
+      return node.children[0]?.level ?? enclosingLevel;
+    case 'record':
+    case 'records':
+    case 'callout':
+    case 'divider':
+    case 'error_summary':
+      return enclosingLevel;
+    default:
+      return assertNeverNode(node);
+  }
+}
+
+/** One structural element id, namespaced by the form session and the layout node that owns it. */
+function structuralId(idPrefix: string, nodeId: string, suffix: string): string {
+  return `${idPrefix}-${nodeId}${suffix}`;
+}
+
+/** The title a container announces, or `undefined` when it has nothing to announce. */
+function titledOf(title: string | undefined): string | undefined {
+  return title === undefined || title.trim() === '' ? undefined : title;
+}
+
+function heading(
+  level: RenderHeadingLevel,
+  id: string,
+  children: ReactNode,
+  focusRef?: Ref<HTMLHeadingElement>,
+): ReactElement {
+  // A step heading is focusable (`tabIndex -1`) so arriving at a step can move focus to its
+  // title without putting every heading in the tab order.
+  return createElement(
+    `h${String(level)}`,
+    focusRef === undefined ? { id } : { id, ref: focusRef, tabIndex: -1 },
+    children,
+  );
+}
+
+/** One render tree, painted. */
+/** The width a form asks its container for. A number is rem; the three names are the scale. */
+export type FormWidth = 'measure' | 'fill' | 'narrow' | number;
+
+/** The `data-width` value and the one inline size a numeric width needs. */
+function formWidthOf(width: FormWidth | undefined): {
+  readonly dataWidth: string;
+  readonly style: { readonly maxInlineSize: string } | undefined;
+} {
+  if (width === undefined) return { dataWidth: 'measure', style: undefined };
+  if (typeof width === 'number') {
+    return { dataWidth: 'custom', style: { maxInlineSize: `${String(width)}rem` } };
+  }
+  return { dataWidth: width, style: undefined };
+}
+
+export function LayoutTree({
+  nodes,
+  translate,
+  width,
+  components,
+  layout,
+  lang,
+  direction,
+}: {
+  readonly nodes: readonly RenderNode[];
+  readonly translate: RenderTranslate;
+  /** The language the form's words are written in. */
+  readonly lang?: string;
+  /** The direction the form paints; a host outside `FormProvider` states it itself. */
+  readonly direction?: 'ltr' | 'rtl';
+  /** The container width contract; `measure` when the host states none. */
+  readonly width?: FormWidth;
+  /** Host controls that replace a default entry; absent means every default. */
+  readonly components?: ControlComponents;
+  /** Host containers that replace a rendered container; absent means every default. */
+  readonly layout?: LayoutComponents;
+}): ReactElement {
+  const sizing = formWidthOf(width);
+  return (
+    <ControlComponentsContext.Provider value={components}>
+      <LayoutComponentsContext.Provider value={layout}>
+        <div
+          data-render-tree=""
+          className="ax-form"
+          data-width={sizing.dataWidth}
+          // The form states the language and direction its words are written in; a nested
+          // value's own run is isolated separately, so a Latin identifier inside an Arabic
+          // sentence cannot reorder the sentence around it.
+          {...(lang === undefined ? {} : { lang })}
+          {...(direction === undefined ? {} : { dir: direction })}
+          {...(sizing.style === undefined ? {} : { style: sizing.style })}
+        >
+          {nodes.map((node) => (
+            <NodeView key={node.nodeId} node={node} translate={translate} enclosingLevel={2} />
+          ))}
+        </div>
+      </LayoutComponentsContext.Provider>
+    </ControlComponentsContext.Provider>
+  );
+}
+
+function NodeView({
+  node,
+  translate,
+  enclosingLevel,
+}: {
+  readonly node: RenderNode;
+  readonly translate: RenderTranslate;
+  /** The nearest enclosing heading level, used only by container slots whose node states none. */
+  readonly enclosingLevel: RenderHeadingLevel;
+}): ReactElement {
+  const layoutComponents = useLayoutComponents();
+  const idPrefix = useIdPrefix();
+  if (node.kind !== 'field') {
+    const Custom = layoutComponents?.[node.kind];
+    if (Custom !== undefined) {
+      // The default tree is the slot's `children`: a host returns it to keep the adapter's
+      // markup, wraps it to add its own chrome, or ignores it to paint the node itself.
+      return (
+        <Custom node={node} translate={translate} level={slotLevelOf(node, enclosingLevel)}>
+          {defaultNodeView(node, translate, idPrefix)}
+        </Custom>
+      );
+    }
+  }
+  return defaultNodeView(node, translate, idPrefix);
+}
+
+/** The adapter's own markup for one node, before a host container slot gets a say. */
+function defaultNodeView(
+  node: RenderNode,
+  translate: RenderTranslate,
+  idPrefix: string,
+): ReactElement {
+  switch (node.kind) {
+    case 'error_summary':
+      return (
+        <ErrorSummaryView
+          items={node.items}
+          failed={node.items.length > 0}
+          summaryId={structuralId(idPrefix, ERROR_SUMMARY_SUFFIX, '')}
+        />
+      );
+    case 'section':
+    case 'group':
+      return <SectionView node={node} translate={translate} />;
+    case 'wizard':
+      return <WizardView node={node} translate={translate} />;
+    case 'step':
+      return <StepView node={node} translate={translate} />;
+    case 'field':
+      return <Control node={node} translate={translate} />;
+    case 'record':
+      return <RecordView node={node} translate={translate} />;
+    case 'records':
+      return <RecordsView node={node} translate={translate} />;
+    case 'heading':
+      return (
+        <header>
+          {heading(node.level, structuralId(idPrefix, node.nodeId, '.title'), node.title)}
+          {node.body === undefined ? null : <p>{node.body}</p>}
+        </header>
+      );
+    case 'callout':
+      return (
+        <aside className="ax-callout" role="note" data-tone={node.tone}>
+          {node.title === undefined ? null : <p>{node.title}</p>}
+          <p>{node.body}</p>
+        </aside>
+      );
+    case 'divider':
+      return <hr />;
+    case 'sop_block':
+      return (
+        <section className="ax-sop" aria-labelledby={structuralId(idPrefix, node.nodeId, '.title')}>
+          {heading(node.level, structuralId(idPrefix, node.nodeId, '.title'), node.title)}
+          {node.body === undefined ? null : <p>{node.body}</p>}
+        </section>
+      );
+    case 'summary_card':
+      return <SummaryView node={node} />;
+    default:
+      return assertNeverNode(node);
+  }
+}
+
+/** A union arm the compiler proves unreachable. */
+function assertNeverNode(value: never): never {
+  throw new Error(`unreachable render node: ${JSON.stringify(value)}`);
+}
+
+function Children({
+  nodes,
+  translate,
+  enclosingLevel,
+}: {
+  readonly nodes: readonly RenderNode[];
+  readonly translate: RenderTranslate;
+  /** The enclosing container's heading level, forwarded to non-heading container slots. */
+  readonly enclosingLevel: RenderHeadingLevel;
+}): ReactElement {
+  return (
+    <>
+      {nodes.map((child) => (
+        <div key={child.nodeId} className="axiom-grid-item" style={{ gridColumn: spanOf(child) }}>
+          <NodeView node={child} translate={translate} enclosingLevel={enclosingLevel} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+/**
+ * How many of its parent's columns one node occupies.
+ *
+ * A control, a record group and a record list state their own `colSpan`; every other node is
+ * chrome that spans the row, because a callout or a divider squeezed into one column of a
+ * two-column section would read as part of the field beside it.
+ */
+function spanOf(node: RenderNode): string {
+  switch (node.kind) {
+    case 'field':
+    case 'record':
+    case 'records':
+      return `span ${String(node.colSpan)}`;
+    default:
+      return '1 / -1';
+  }
+}
+
+/**
+ * A section or a group: a heading, an optional collapsed state with the failure count it hides,
+ * and its children. The count is read by the toggle itself, so a failure appearing inside the
+ * container repaints the toggle and not the controls it holds.
+ *
+ * A group may state no title at all, and a translated title may be empty. Neither is announced:
+ * a heading with no name reads as a heading and says nothing, and a region labelled by one is an
+ * unnamed landmark. The container is then a plain box, and the toggle names only its action.
+ */
+function SectionView({
+  node,
+  translate,
+}: {
+  readonly node: Extract<RenderNode, { kind: 'section' | 'group' }>;
+  readonly translate: RenderTranslate;
+}): ReactElement {
+  const idPrefix = useIdPrefix();
+  const [expanded, setExpanded] = useState(node.defaultExpanded ?? true);
+  const bodyId = structuralId(idPrefix, node.nodeId, '.children');
+  const titleId = structuralId(idPrefix, node.nodeId, '.title');
+  const title = titledOf(node.title);
+  const className = node.kind === 'section' ? 'ax-section' : 'ax-group';
+  // `hidden` alone does not collapse this: the UA rule `[hidden] { display: none }` is a
+  // presentational hint, and the inline `display` below outranks it. The two have to agree, or a
+  // toggle that reports `aria-expanded="false"` leaves its section on screen.
+  const collapsed = node.collapsible && !expanded;
+  const body = (
+    <div
+      id={bodyId}
+      className="ax-grid"
+      hidden={collapsed}
+      style={{
+        display: collapsed ? 'none' : 'grid',
+        gridTemplateColumns: `repeat(${String(node.columns)}, minmax(0, 1fr))`,
+      }}
+    >
+      <Children nodes={node.children} translate={translate} enclosingLevel={node.level} />
+    </div>
+  );
+  const toggle = node.collapsible ? (
+    <SectionToggle
+      nodeId={node.nodeId}
+      bodyId={bodyId}
+      title={title}
+      expanded={expanded}
+      onToggle={() => setExpanded((open) => !open)}
+    />
+  ) : null;
+  const contents = (
+    <>
+      {title === undefined ? null : heading(node.level, titleId, title)}
+      {node.description === undefined ? null : <p className="ax-hint">{node.description}</p>}
+      {toggle}
+      {body}
+    </>
+  );
+  return title === undefined ? (
+    <div className={className} data-node={node.nodeId}>
+      {contents}
+    </div>
+  ) : (
+    <section className={className} aria-labelledby={titleId} data-node={node.nodeId}>
+      {contents}
+    </section>
+  );
+}
+
+/**
+ * The collapse toggle and the failure count it hides.
+ *
+ * It is the subscription, and it is a leaf: a failure appearing in the section repaints the
+ * count and leaves the controls inside the section alone.
+ */
+function SectionToggle({
+  nodeId,
+  bodyId,
+  title,
+  expanded,
+  onToggle,
+}: {
+  readonly nodeId: string;
+  readonly bodyId: string;
+  readonly title: string | undefined;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+}): ReactElement {
+  const slice = useLayoutNode(nodeId);
+  const copy = useHostCopy();
+  return (
+    <button type="button" aria-expanded={expanded} aria-controls={bodyId} onClick={onToggle}>
+      {copy.sectionToggle(title, expanded)}
+      {slice.errorCount === 0 ? '' : ` (${String(slice.errorCount)})`}
+    </button>
+  );
+}
+
+/**
+ * One wizard page at a time.
+ *
+ * The cursor is the session's, read through `useWizard`, so the renderer, the checkpoint bar
+ * and any host footer share one step without a prop carrying it through the tree. A host that
+ * gates its own navigation calls the same hook and reads the same cursor.
+ */
+function WizardView({
+  node,
+  translate,
+}: {
+  readonly node: Extract<RenderNode, { kind: 'wizard' }>;
+  readonly translate: RenderTranslate;
+}): ReactElement {
+  const wizard = useWizard();
+  const copy = useHostCopy();
+  const current = node.children.find((step) => step.stepId === wizard.stepId) ?? node.children[0];
+  const position =
+    current === undefined ? -1 : node.children.findIndex((step) => step.stepId === current.stepId);
+  const titles = new Map(node.children.map((step) => [step.stepId, step.title] as const));
+  // The page announces a step change itself: the library moves a host-owned cursor and states
+  // nothing in the live region, so without this a screen reader never learns the page moved.
+  const announcement =
+    current === undefined || position < 0
+      ? ''
+      : copy.stepAnnouncement(position + 1, node.children.length, current.title);
+  return (
+    <div className="ax-wizard" data-wizard="">
+      <WizardCheckpoints wizard={wizard} titles={titles} />
+      <p role="status" data-step-status="">
+        {announcement}
+      </p>
+      {current === undefined ? null : <StepView node={current} translate={translate} />}
+    </div>
+  );
+}
+
+function StepView({
+  node,
+  translate,
+}: {
+  readonly node: Extract<RenderNode, { kind: 'step' }>;
+  readonly translate: RenderTranslate;
+}): ReactElement {
+  const idPrefix = useIdPrefix();
+  const titleId = structuralId(idPrefix, node.nodeId, '.title');
+  const title = useRef<HTMLHeadingElement | null>(null);
+  // The step this instance last showed. Arriving at another step moves focus to its heading, so
+  // the next Tab starts inside the page the reader just moved to; the first paint keeps the
+  // focus the host (or the fixture button) already set.
+  const shown = useRef(node.stepId);
+  useEffect(() => {
+    if (shown.current === node.stepId) return;
+    shown.current = node.stepId;
+    title.current?.focus();
+  }, [node.stepId]);
+  return (
+    <section className="ax-step" aria-labelledby={titleId} data-step={node.stepId}>
+      {heading(node.level, titleId, node.title, title)}
+      {node.description === undefined ? null : <p className="ax-hint">{node.description}</p>}
+      <div
+        className="ax-grid"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: `repeat(${String(node.columns)}, minmax(0, 1fr))`,
+        }}
+      >
+        <Children nodes={node.children} translate={translate} enclosingLevel={node.level} />
+      </div>
+    </section>
+  );
+}
+
+/** The direction a readout's own value runs in: a number, decimal, or money amount is a left-to-right run. */
+function readoutDirection(value: unknown): 'ltr' | undefined {
+  if (typeof value === 'number' || isDecimalString(value)) return 'ltr';
+  if (isRecord(value) && typeof value['minor'] === 'string') return 'ltr';
+  return undefined;
+}
+
+/** A decided readout's text; a value the engine left undecided is a dash, never a blank cell. */
+function readoutTextOf(value: WireValue | undefined, display: ValueDisplay): string {
+  return renderDisplayText(renderValueText(value, display));
+}
+
+/** A summary card: decided readouts, then the declared fields it lists, read live. */
+function SummaryView({
+  node,
+}: {
+  readonly node: Extract<RenderNode, { kind: 'summary_card' }>;
+}): ReactElement {
+  const copy = useHostCopy();
+  const idPrefix = useIdPrefix();
+  const titleId = structuralId(idPrefix, node.nodeId, '.title');
+  return (
+    <section className="ax-readout" aria-labelledby={titleId} data-summary="">
+      {heading(node.level, titleId, node.title)}
+      {node.body === undefined ? null : <p>{node.body}</p>}
+      <dl>
+        {node.readouts.map((readout, index) => (
+          <div key={`${String(index)}:${readout.label}`}>
+            <dt>{readout.label}</dt>
+            <dd>
+              <bdi {...(readoutDirection(readout.value) === undefined ? {} : { dir: 'ltr' })}>
+                {readoutTextOf(readout.value, copy.display)}
+              </bdi>
+            </dd>
+          </div>
+        ))}
+        {node.fields.map((field) => (
+          <SummaryField key={field.fieldId} fieldId={field.fieldId} label={field.label} />
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function SummaryField({
+  fieldId,
+  label,
+}: {
+  readonly fieldId: string;
+  readonly label: string;
+}): ReactElement {
+  const field = useField(fieldId);
+  // A computed total the engine cannot decide (a row was just added with no quantity) has no
+  // text. A blank readout reads as "this total does not exist"; the dash says the same thing
+  // without the empty cell, and the label above it still names the total.
+  const text = renderDisplayText(field.text);
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>
+        <bdi
+          {...(field.descriptor.primitive === 'integer' ||
+          field.descriptor.primitive === 'decimal' ||
+          field.descriptor.primitive === 'money' ||
+          field.descriptor.primitive === 'instant'
+            ? { dir: 'ltr' }
+            : {})}
+        >
+          {text}
+        </bdi>
+      </dd>
+    </div>
+  );
+}
+
+/** Where focus goes once the row list has committed a structural change. */
+type RowFocusTarget =
+  | { readonly kind: 'remove'; readonly rowKey: string | number }
+  | { readonly kind: 'add' }
+  | { readonly kind: 'appended' }
+  | {
+      /**
+       * The control the reader was using in a row that survives the removal.
+       *
+       * Deleting a different row must not take the reader out of the row they are editing. The
+       * binding is the member's stable id; the row key addresses which row still holds it.
+       */
+      readonly kind: 'control';
+      readonly rowKey: string | number;
+      readonly binding: string;
+    };
+
+/** A structural refusal as text; an engine refusal is expected, and the control paints it. */
+function rowRefusalText(error: unknown, copy: HostCopy): string {
+  return error instanceof Error ? error.message : copy.rowRefused();
+}
+
+/**
+ * The name a row's group announces.
+ *
+ * The position is part of the name so two rows of one record can never share it, and the row's
+ * own name follows when it holds one: a reader hears "Row 2: kitchen" and knows both where they
+ * are and which row they are in.
+ */
+function rowLabelOf(rowName: string | undefined, index: number, copy: HostCopy): string {
+  return copy.rowHeading(index + 1, rowName ?? '');
+}
+
+/**
+ * A single, non-repeating record: one group whose members are controls.
+ *
+ * A record has exactly one value, so there is no row list, no add button and no row key: each
+ * member binds by its own identifier and reads or writes its cell inside the container's value.
+ * The `<fieldset>`/`<legend>` pair is the group the record is, and the `<legend>` is the place
+ * its heading comes from — the declaration's own label, beneath the section or group heading
+ * the layout already placed it in.
+ */
+function RecordView({
+  node,
+  translate,
+  rowKey,
+}: {
+  readonly node: RenderRecordNode;
+  readonly translate: RenderTranslate;
+  /** The row this record sits inside, when it is a member of a repeating record. */
+  readonly rowKey?: string | number;
+}): ReactElement {
+  const idPrefix = useIdPrefix();
+  const binding = rowKey === undefined ? node.fieldId : fieldKey({ fieldId: node.fieldId, rowKey });
+  return (
+    <fieldset
+      id={fieldDomId(idPrefix, binding)}
+      data-record={node.fieldId}
+      // A summary item about the record as a whole links at this element, so it has to be a
+      // focus destination: `-1` is programmatic focus without a new tab stop.
+      tabIndex={-1}
+    >
+      <legend>{node.label}</legend>
+      {node.description === undefined ? null : <p className="ax-hint">{node.description}</p>}
+      {node.members.map((member) => (
+        <MemberView
+          key={member.nodeId}
+          member={member}
+          translate={translate}
+          {...(rowKey === undefined ? {} : { rowKey })}
+        />
+      ))}
+    </fieldset>
+  );
+}
+
+/** A member node: a control, a nested record, or a nested repeating record. */
+type MemberNode = RenderRecordNode['members'][number];
+
+/** One record member: a control, a nested record, or a nested repeating record. */
+function MemberView({
+  member,
+  translate,
+  rowKey,
+}: {
+  readonly member: MemberNode;
+  readonly translate: RenderTranslate;
+  readonly rowKey?: string | number;
+}): ReactElement {
+  const copy = useHostCopy();
+  switch (member.kind) {
+    case 'field':
+      return (
+        <Control
+          node={member}
+          translate={translate}
+          {...(rowKey === undefined ? {} : { rowKey })}
+        />
+      );
+    case 'record':
+      return (
+        <RecordView
+          node={member}
+          translate={translate}
+          {...(rowKey === undefined ? {} : { rowKey })}
+        />
+      );
+    case 'records':
+      // v1 addresses no row for an array nested inside another array's row: the engine refuses
+      // the binding (`IDENTITY_UNSUPPORTED`), so there is no list a host could paint here. Say
+      // so in a sentence instead of throwing the form away.
+      return rowKey === undefined ? (
+        <RecordsView node={member} translate={translate} />
+      ) : (
+        <p className="ax-hint" data-nested-records={member.fieldId}>
+          {copy.nestedListRefused()}
+        </p>
+      );
+  }
+}
+
+/**
+ * A repeating record: one row per committed identity, each member bound by its row key.
+ *
+ * The rows are the session's own identities, so an edit in one row re-renders that row and the
+ * list does not move. A row the container permits removing gets a button that names the row's
+ * own key, because a position is not an identity once a row has been removed. A structural
+ * refusal is painted rather than thrown out of the handler, and a successful removal moves focus
+ * to the next row's control and announces how many remain, so focus never falls to the body.
+ */
+function RecordsView({
+  node,
+  translate,
+}: {
+  readonly node: RenderRecordsNode;
+  readonly translate: RenderTranslate;
+}): ReactElement {
+  const array = useFieldArray(node.fieldId);
+  const idPrefix = useIdPrefix();
+  const copy = useHostCopy();
+  const [refusal, setRefusal] = useState<
+    { readonly sentence: string; readonly detail?: string } | undefined
+  >(undefined);
+  const [status, setStatus] = useState<string | undefined>(undefined);
+  const [focusTarget, setFocusTarget] = useState<RowFocusTarget | undefined>(undefined);
+  const removeButtons = useRef(new Map<string, HTMLButtonElement>());
+  const addButton = useRef<HTMLButtonElement | null>(null);
+  const rowsList = useRef<HTMLUListElement | null>(null);
+  // The row and control the reader was editing. A Remove button is a control the pointer uses,
+  // not the row being edited, so focus entering one does not move this place.
+  const lastEdited = useRef<{ readonly rowKey: string; readonly binding: string } | undefined>(
+    undefined,
+  );
+  useEffect(() => {
+    if (focusTarget === undefined) return;
+    if (focusTarget.kind === 'add') {
+      addButton.current?.focus();
+      return;
+    }
+    if (focusTarget.kind === 'control') {
+      const rows = rowsList.current?.querySelectorAll<HTMLElement>('[data-row]');
+      const row = [...(rows ?? [])].find(
+        (entry) => entry.getAttribute('data-row') === String(focusTarget.rowKey),
+      );
+      const binding = row?.querySelector<HTMLElement>(`[data-binding="${focusTarget.binding}"]`);
+      const control = binding?.querySelector<HTMLElement>(
+        'input:not([disabled]), textarea:not([disabled]), select:not([disabled])',
+      );
+      if (control !== undefined && control !== null) {
+        control.focus({ preventScroll: true });
+        return;
+      }
+      // The row survived but its control cannot take focus; leave the reader on a control that
+      // is still in this list rather than on the body.
+      const fallback = rowsList.current?.querySelector<HTMLButtonElement>('.ax-actions button');
+      (fallback ?? addButton.current)?.focus();
+      return;
+    }
+    if (focusTarget.kind === 'appended') {
+      // The appended row is the last one painted. Reading the DOM instead of the captured
+      // `array.rows` is what makes this the row the append produced, not the list before it.
+      const rows = rowsList.current?.querySelectorAll<HTMLElement>('[data-row]');
+      const last = rows === undefined ? undefined : rows[rows.length - 1];
+      // The announcement is a fact about the list after the commit, so the count is read from
+      // the same place the reader's eye is: the rows on screen.
+      if (last !== undefined && rows !== undefined) {
+        setStatus(copy.rowAdded(rows.length, rows.length));
+        // `scrollIntoView` is a browser behaviour; a DOM without layout (jsdom) has none.
+        last.scrollIntoView?.({ block: 'nearest' });
+      }
+      const control = last?.querySelector<HTMLElement>(
+        'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button',
+      );
+      control?.focus({ preventScroll: true });
+      return;
+    }
+    const target = removeButtons.current.get(String(focusTarget.rowKey));
+    if (target !== undefined) target.focus();
+  }, [focusTarget, copy]);
+  const removeRow = (rowKey: string | number, index: number): void => {
+    const next = array.rows[index + 1] ?? array.rows[index - 1];
+    const editing = lastEdited.current;
+    setRefusal(undefined);
+    try {
+      array.remove(rowKey);
+    } catch (error) {
+      setRefusal({
+        sentence: copy.rowRemoveFailed(),
+        detail: rowRefusalText(error, copy),
+      });
+      return;
+    }
+    setStatus(copy.rowRemoved(array.rows.length - 1));
+    if (editing !== undefined && String(editing.rowKey) !== String(rowKey)) {
+      // A different row was removed: the reader keeps their place in the row they were using.
+      setFocusTarget({ kind: 'control', rowKey: editing.rowKey, binding: editing.binding });
+      return;
+    }
+    // The removed row is the one they were editing, so its own control is gone; the next row's
+    // control (or Add row) is the sensible place.
+    if (editing !== undefined) lastEdited.current = undefined;
+    setFocusTarget(next === undefined ? { kind: 'add' } : { kind: 'remove', rowKey: next.rowKey });
+  };
+  /** Remember the editable control the reader is using, so a removal elsewhere can restore it. */
+  const rememberRowFocus = (event: FocusEvent<HTMLUListElement>): void => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    if (!target.matches('input, textarea, select')) return;
+    const row = target.closest<HTMLElement>('[data-row]');
+    const binding = target.closest<HTMLElement>('[data-binding]')?.getAttribute('data-binding');
+    if (row === null || binding === null || binding === undefined) return;
+    const rowKey = row.getAttribute('data-row');
+    if (rowKey === null) return;
+    lastEdited.current = { rowKey, binding };
+  };
+  const appendRow = (): void => {
+    setRefusal(undefined);
+    // The conditional is hoisted out of the `try`: React Compiler refuses a value block inside
+    // a `try`/`catch`, and this payload is an ordinary value the engine may refuse.
+    const payload =
+      node.naturalKey === undefined ? {} : { [node.naturalKey]: freeNaturalKey(array.rows) };
+    try {
+      array.append(payload);
+    } catch (error) {
+      setRefusal({
+        sentence: copy.rowAddFailed(),
+        detail: rowRefusalText(error, copy),
+      });
+      return;
+    }
+    // Moving into the row, scrolling it into view and announcing the new count are one act:
+    // a row that appears below the fold with focus left on the add button is a row the reader
+    // will not find.
+    setFocusTarget({ kind: 'appended' });
+  };
+  return (
+    <fieldset
+      id={fieldDomId(idPrefix, node.fieldId)}
+      data-records={node.fieldId}
+      // The cardinality/screen/media items target the container itself; without `-1` the link
+      // scrolls and leaves focus on the anchor, i.e. the item points at a ghost.
+      tabIndex={-1}
+    >
+      <legend>{node.label}</legend>
+      {node.description === undefined ? null : <p className="ax-hint">{node.description}</p>}
+      {array.rows.length === 0 ? <p>{copy.rowsEmpty()}</p> : null}
+      {/* The rows are a list so the count is announced, and each row is a named group: without
+          the group a reader hears the same control label once per row and cannot tell them apart. */}
+      {array.rows.length === 0 ? null : (
+        <ul className="ax-rows" data-rows="" ref={rowsList} onFocus={rememberRowFocus}>
+          {array.rows.map((row, index) => {
+            const labelId = structuralId(idPrefix, node.nodeId, `.row.${String(index)}`);
+            const rowName = renderRowName(node.label, row.rowName, index);
+            // Only an authored row name joins the group heading; assigned rows and rows carrying
+            // a `freeNaturalKey` placeholder announce their position without leaking the key.
+            const headingKey = row.rowName !== undefined && row.rowName === rowName ? rowName : '';
+            return (
+              <li key={row.bindingKey} className="ax-row" data-row={String(row.rowKey)}>
+                <div role="group" aria-labelledby={labelId}>
+                  <span id={labelId} className="ax-visually-hidden axiom-visually-hidden">
+                    {rowLabelOf(headingKey, index, copy)}
+                  </span>
+                  {/* The identity a reader compares across rows is visible here; the group's
+                      accessible name above states the same thing in a complete sentence. */}
+                  <span className="ax-row-key" aria-hidden="true">
+                    <bdi>{rowName}</bdi>
+                  </span>
+                  {node.members.map((member) => (
+                    <MemberView
+                      key={member.nodeId}
+                      member={member}
+                      rowKey={row.rowKey}
+                      translate={translate}
+                    />
+                  ))}
+                  {array.mutations.remove ? (
+                    <div className="ax-actions">
+                      <button
+                        type="button"
+                        ref={(element) => {
+                          const key = String(row.rowKey);
+                          if (element === null) removeButtons.current.delete(key);
+                          else removeButtons.current.set(key, element);
+                        }}
+                        onClick={() => removeRow(row.rowKey, index)}
+                      >
+                        {copy.removeRow(rowName)}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {array.mutations.append ? (
+        <div className="ax-actions">
+          <button
+            type="button"
+            ref={(element) => {
+              addButton.current = element;
+            }}
+            onClick={appendRow}
+          >
+            {copy.addRow()}
+          </button>
+        </div>
+      ) : null}
+      {refusal === undefined ? null : (
+        <div className="ax-error" role="alert">
+          <p>{refusal.sentence}</p>
+          {refusal.detail === undefined ? null : <p className="ax-hint">{refusal.detail}</p>}
+        </div>
+      )}
+      <p aria-live="polite" data-rows-status="">
+        {status}
+      </p>
+    </fieldset>
+  );
+}
+
+/**
+ * Stable keys for one derived list.
+ *
+ * The item's own identity is the key, so a reorder moves the existing node rather than painting a
+ * different reason into it. Two items that are identical in identity are interchangeable, so the
+ * second gets an occurrence suffix instead of the position: a reorder among distinct items does
+ * not renumber anything.
+ */
+function withKeys<T>(
+  items: readonly T[],
+  identity: (item: T) => string,
+): readonly { readonly item: T; readonly key: string }[] {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const base = identity(item);
+    const occurrence = seen.get(base) ?? 0;
+    seen.set(base, occurrence + 1);
+    return { item, key: occurrence === 0 ? base : `${base}\u0000${String(occurrence)}` };
+  });
+}
+
+/** Every blocking reason, announced, and the element a refused submit moves focus to. */
+function ErrorSummaryView({
+  items,
+  failed,
+  summaryId,
+}: {
+  readonly items: readonly RenderErrorInput[];
+  /** Whether any of them is a decided failure, so the region is an alert rather than a status. */
+  readonly failed: boolean;
+  /** The id this element carries; an item that would point at it is painted as text instead. */
+  readonly summaryId: string;
+}): ReactElement {
+  const copy = useHostCopy();
+  return (
+    <div
+      id={summaryId}
+      className="ax-summary"
+      // A painted failure is an alert; a list of questions still waiting is a polite status.
+      // Both are focusable so a refused submit always has somewhere to move the user.
+      role={failed ? 'alert' : 'status'}
+      tabIndex={-1}
+      data-error-summary=""
+      aria-live={failed ? 'assertive' : 'polite'}
+    >
+      {failed ? <p className="ax-summary-title">{copy.summaryHeading()}</p> : null}
+      <ul>
+        {withKeys(items, (item) => `${item.targetId ?? ''}\u0000${item.message}`).map(
+          ({ item, key }) => {
+            // A reason about the record has no control to reach; linking it at this element
+            // would be a link to itself, so it is painted as plain text and the reader stays
+            // where they are.
+            const href =
+              item.targetId === undefined || item.targetId === summaryId
+                ? undefined
+                : `#${item.targetId}`;
+            const text = item.message;
+            return (
+              <li key={key} className="ax-summary-item">
+                {/* The item is a link to the control it names, so a reader reaches the field
+                    from the announcement instead of searching the page for it. */}
+                {href === undefined ? text : <a href={href}>{text}</a>}
+              </li>
+            );
+          },
+        )}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * The one issue list: every painted failure, then every question still waiting for an answer.
+ *
+ * The chip, the floating action, the summary and its count are all this list, so they cannot
+ * disagree about how many things stand in the way. A field named here carries `aria-invalid`,
+ * whether its reason is a decided failure or a requirement nobody has answered yet: a control
+ * the summary points at is a control the reader must act on.
+ */
+export interface IssueList {
+  /** The element id the summary paints, so a chip can find it after the fact. */
+  readonly summaryId: string;
+  /** The failures first, then the waiting questions; every entry names its control when it has one. */
+  readonly items: readonly RenderErrorInput[];
+  /** Whether any entry is a decided failure (the region is an alert) rather than a question. */
+  readonly failed: boolean;
+  /** How many entries there are. This is the only issue count the host states. */
+  readonly count: number;
+}
+
+export function useIssueList(
+  fields: readonly CompiledField[],
+  translate: RenderTranslate,
+): IssueList {
+  const summary = useFormState();
+  const copy = useHostCopy();
+  const idPrefix = useIdPrefix();
+  const summaryId = structuralId(idPrefix, ERROR_SUMMARY_SUFFIX, '');
+  const failures = useMemo(
+    () =>
+      blockingOf(
+        // The painted failures, not every fact the record carries: the session's reveal policy
+        // has already decided which of them a control is announcing now.
+        summary.visibleBlockers,
+        summary.visibleBlockingErrors,
+        fields,
+        translate,
+        copy,
+        idPrefix,
+      ),
+    [summary, fields, translate, copy, idPrefix],
+  );
+  const waiting = useMemo(
+    () =>
+      summary.hasUnansweredBlockers
+        ? unansweredOf(summary.unansweredBlockers, fields, translate, copy, idPrefix)
+        : [],
+    [summary, fields, translate, copy, idPrefix],
+  );
+  const items = useMemo<readonly RenderErrorInput[]>(
+    () => [...failures, ...waiting],
+    [failures, waiting],
+  );
+  useInvalidMarking(items);
+  return { summaryId, items, failed: failures.length > 0, count: items.length };
+}
+
+/**
+ * The controls the issue list names, marked `aria-invalid` for as long as they are named.
+ *
+ * The binding's own `aria-invalid` answers a decided field error; the list additionally names a
+ * requirement that is merely unanswered, and a reader who is sent to that control must be told
+ * it is what stands in the way. The marker is removed when the item leaves the list, so the
+ * attribute is a state of the announcement and never a permanent accusation.
+ */
+function useInvalidMarking(items: readonly RenderErrorInput[]): void {
+  useEffect(() => {
+    const marked: HTMLElement[] = [];
+    for (const item of items) {
+      if (item.targetId === undefined) continue;
+      const element = document.getElementById(item.targetId);
+      if (element === null) continue;
+      const control = element.matches('input, textarea, select')
+        ? element
+        : element.querySelector<HTMLElement>('input, textarea, select');
+      if (control === null || control.dataset['summaryInvalid'] === '') continue;
+      if (control.getAttribute('aria-invalid') === 'true') continue;
+      control.setAttribute('aria-invalid', 'true');
+      control.dataset['summaryInvalid'] = '';
+      marked.push(control);
+    }
+    return () => {
+      for (const control of marked) {
+        control.removeAttribute('aria-invalid');
+        delete control.dataset['summaryInvalid'];
+      }
+    };
+  }, [items]);
+}
+
+/**
+ * The form itself: the chrome the layout states, and nothing that a value edit moves.
+ *
+ * The tree is built from the layout and memoised on its identity, so a keystroke that changes no
+ * visibility, message or readout does not rebuild it — the control that owns the edited value
+ * re-renders through its own binding and its siblings do not. The announced failures are a
+ * separate component for the same reason.
+ */
+export function RenderedForm({
+  fields,
+  translate,
+  locale,
+  width,
+  components,
+  layout,
+}: {
+  readonly fields: readonly CompiledField[];
+  readonly translate: RenderTranslate;
+  /** Host controls that replace a default entry; absent means every default. */
+  readonly components?: ControlComponents;
+  /** Host containers that replace a rendered container; absent means every default. */
+  readonly layout?: LayoutComponents;
+  /**
+   * The locale whose decimal and grouping marks a buffered number reads.
+   *
+   * Messages already receive their locale through `translate`; a number entry needs the same
+   * fact separately, because `125,50` and `125.50` are different amounts in different locales.
+   * Omit it for the canonical pair.
+   */
+  readonly locale?: string;
+  /**
+   * How wide the form's content may be: a 390 px device column, the readable measure, the
+   * container, or a number of rem. The host chooses once; the form root carries the answer as
+   * `data-width`, so the theme sizes it without the host inventing a class.
+   */
+  readonly width?: FormWidth;
+}): ReactElement {
+  // A pure function of the locale, not a subscribing hook: a direction that re-rendered the
+  // form on every value change would defeat the per-binding isolation the render tree exists for.
+  // Only a locale the host actually named becomes a `dir` on the tree: with no request there is
+  // no language fact to state, and a host that owns direction on an ancestor (a page holding one
+  // RTL form beside a Latin one) must not have it overridden with an invented `ltr`.
+  const direction = locale === undefined ? undefined : directionOf(locale);
+  const documentLayout = useLayout();
+  const nodes = useMemo(
+    () => renderLayout({ layout: documentLayout, fields, translate }),
+    [documentLayout, fields, translate],
+  );
+  return (
+    <LocaleContext.Provider value={locale}>
+      <LayoutTree
+        nodes={nodes}
+        translate={translate}
+        {...(width === undefined ? {} : { width })}
+        {...(components === undefined ? {} : { components })}
+        {...(layout === undefined ? {} : { layout })}
+        {...(locale === undefined ? {} : { lang: locale })}
+        {...(direction === undefined ? {} : { direction })}
+      />
+    </LocaleContext.Provider>
+  );
+}
+
+/** The announced failures, above the form, and the element a refused submit moves focus to. */
+export function ErrorSummary({
+  fields,
+  translate,
+  extraItems,
+}: {
+  readonly fields: readonly CompiledField[];
+  readonly translate: RenderTranslate;
+  /**
+   * Host-owned issues the shared adapter cannot derive, appended after its own.
+   *
+   * The demo's signature-coverage check is one: the runtime states that the projection omits a
+   * covered value, and the host turns it into a line that links at the signature control. The
+   * summary, the chip and the floating action then count the same items.
+   */
+  readonly extraItems?: readonly RenderErrorInput[];
+}): ReactElement | null {
+  const summary = useFormState();
+  const issues = useIssueList(fields, translate);
+  const extras = extraItems ?? [];
+  // Appended on every render rather than memoised: `extras` is the caller's list and a fresh
+  // array is cheaper than a memo whose dependency changes identity anyway.
+  const items = extras.length === 0 ? issues.items : [...issues.items, ...extras];
+  const failed = issues.failed || extras.length > 0;
+  const hasStatement = items.length > 0;
+  // The submit this effect has already answered. A refusal is handled once; a later keystroke
+  // that changes `failed` or the verdict must not move focus out of the control being typed in.
+  const handledSubmit = useRef(0);
+  const idPrefix = useIdPrefix();
+  useEffect(() => {
+    if (summary.submitCount === 0 || summary.submitCount === handledSubmit.current) return;
+    handledSubmit.current = summary.submitCount;
+    // A submit that succeeded is not a refusal, even if a non-blocking failure remains. The
+    // verdict is the summary's one answer to "may this be sent"; there is no second boolean.
+    if (summary.verdict === 'SUBMIT') return;
+    // A refused submit moves the user to the announcement once the pass that produced it has
+    // committed; the element is this component's own, so the id is the only handle needed.
+    // A refused submit moves the reader to the first control that needs them, and the summary
+    // states the rest through its live region. A refusal with no control to move to (a record
+    // blocker, a gate) still lands on the announcement rather than on the submit button.
+    const firstInvalid = firstInvalidControl(idPrefix);
+    if (firstInvalid !== undefined) {
+      firstInvalid.focus();
+      return;
+    }
+    document.getElementById(issues.summaryId)?.focus();
+  }, [summary.submitCount, summary.verdict, issues.summaryId, idPrefix]);
+  return hasStatement ? (
+    <ErrorSummaryView items={items} failed={failed} summaryId={issues.summaryId} />
+  ) : null;
+}
+
+/** The first control of one session the browser reports as invalid, in document order. */
+function firstInvalidControl(idPrefix: string): HTMLElement | undefined {
+  for (const element of document.querySelectorAll<HTMLElement>('[aria-invalid="true"]')) {
+    if (element.id.startsWith(`${idPrefix}-`)) return element;
+  }
+  return undefined;
+}
+
+/**
+ * Every blocking reason as the summary states it, resolved to text.
+ *
+ * Three sources make one list, because readiness is the union of them: a rule or gate blocker
+ * carries a message key and no field name, so the tree is told which field it belongs to and
+ * prepends that field's label; a missing required value is a `required` blocker whose field and
+ * resolved row name are named (the host writes the whole sentence in the selected locale, and
+ * naming the field again in the tree would announce "Full name: Full name is required"); and the
+ * binding errors state the two reasons no blocker shape carries — a refusal by the field's option
+ * domain, and a blocking screen.
+ *
+ * A reason that appears in more than one list is stated once. A `required` blocker is collected
+ * after the rule and gate reasons so the announcement keeps its order; a `validate` error is the
+ * same failure a `rule` blocker already carries under its `(ruleId, messageKey)`; and
+ * `access`/`row-key` never block.
+ */
+function blockingOf(
+  blockers: readonly FormBlocker[],
+  errors: readonly FieldError[],
+  fields: readonly CompiledField[],
+  translate: RenderTranslate,
+  copy: HostCopy,
+  idPrefix: string,
+): readonly RenderErrorInput[] {
+  const labels = labelKeysOf(fields);
+  const items: RenderErrorInput[] = [];
+  const required: RenderErrorInput[] = [];
+  const ruleKeys = new Set<string>();
+  const gateKeys = new Set<string>();
+  for (const blocker of blockers) {
+    // A required blocker states the host's own sentence, and its row name was resolved where the
+    // declaration's addressing is known. It is collected here and appended after the rule and
+    // gate reasons so the announcement keeps the order it had before the two lists were merged.
+    if (blocker.kind === 'required') {
+      const labelKey = labels.get(blocker.fieldId);
+      required.push({
+        targetId:
+          blocker.rowKey === undefined
+            ? fieldDomId(idPrefix, blocker.fieldId)
+            : fieldDomId(idPrefix, fieldKey({ fieldId: blocker.fieldId, rowKey: blocker.rowKey })),
+        message: copy.required(
+          labelKey === undefined ? blocker.fieldId : translate(labelKey),
+          blocker.rowName,
+        ),
+      });
+      continue;
+    }
+    // A cardinality failure carries no artifact message either, so the host states the count and
+    // the limit in its own words, naming the record they belong to.
+    if (blocker.kind === 'cardinality') {
+      const labelKey = labels.get(blocker.fieldId);
+      const message = copy.cardinality(
+        labelKey === undefined ? blocker.fieldId : translate(labelKey),
+        blocker.bound,
+        blocker.count,
+        blocker.limit,
+      );
+      if (message === undefined) continue;
+      // The sentence already names the field (the host's copy takes the label), so the item does
+      // not state `fieldId`: a `renderErrorSummary` given both would prepend the label a second
+      // time. The target is the records container, whose `fieldset` carries this same id.
+      items.push({ targetId: fieldDomId(idPrefix, blocker.fieldId), message });
+      continue;
+    }
+    if (blocker.kind === 'scale') {
+      // The declaration requires `maxScaleMessageKey`, so the artifact states the sentence; a
+      // hand-built artifact that omitted it names the field rather than inventing host copy.
+      items.push({
+        targetId:
+          blocker.rowKey === undefined
+            ? fieldDomId(idPrefix, blocker.fieldId)
+            : fieldDomId(idPrefix, fieldKey({ fieldId: blocker.fieldId, rowKey: blocker.rowKey })),
+        message: blocker.messageKey === undefined ? blocker.fieldId : translate(blocker.messageKey),
+      });
+      continue;
+    }
+    if (blocker.kind === 'media') {
+      const labelKey = labels.get(blocker.fieldId);
+      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
+      items.push({
+        targetId: fieldDomId(idPrefix, blocker.fieldId),
+        message: copy.mediaConstraint(label, blocker.member, blocker.limit, blocker.value),
+      });
+      continue;
+    }
+    if (blocker.kind === 'rowCount') {
+      const labelKey = labels.get(blocker.fieldId);
+      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
+      items.push({
+        targetId: fieldDomId(idPrefix, blocker.fieldId),
+        message: copy.rowCount(
+          label,
+          blocker.expected,
+          blocker.actual,
+          blocker.source,
+          blocker.reason,
+          blocker.ceiling,
+        ),
+      });
+      continue;
+    }
+    if (blocker.kind === 'invalidOption') {
+      const labelKey = labels.get(blocker.fieldId);
+      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
+      items.push({
+        targetId: fieldDomId(idPrefix, blocker.fieldId),
+        message: copy.invalidValue(label),
+      });
+      continue;
+    }
+    if (blocker.kind === 'unavailableOption') {
+      const targetId = fieldDomId(
+        idPrefix,
+        blocker.rowKey === undefined
+          ? blocker.fieldId
+          : fieldKey({ fieldId: blocker.fieldId, rowKey: blocker.rowKey }),
+      );
+      if (blocker.messageKey !== undefined) {
+        items.push({
+          targetId,
+          message: translate(blocker.messageKey, blocker.params),
+        });
+        continue;
+      }
+      const labelKey = labels.get(blocker.fieldId);
+      items.push({
+        targetId,
+        message: copy.unavailableOption(
+          labelKey === undefined ? blocker.fieldId : translate(labelKey),
+        ),
+      });
+      continue;
+    }
+    if (blocker.kind === 'screen') {
+      items.push({ message: translate(blocker.messageKey ?? blocker.screenId) });
+      for (const reason of blocker.reasons) {
+        items.push({ message: translate(reason.messageKey, reason.params) });
+      }
+      continue;
+    }
+    if (blocker.kind === 'rule') ruleKeys.add(ruleKeyOf(blocker.ruleId, blocker.messageKey));
+    else gateKeys.add(gateKeyOf(blocker.gateId, blocker.itemId));
+    const fieldId = 'fieldId' in blocker ? blocker.fieldId : undefined;
+    // A row-scoped rule names its row, and the row's control is the element the item is about.
+    const rowKey = 'rowKey' in blocker ? blocker.rowKey : undefined;
+    // The element id, not the binding key: a natural row key is user text and an IDREF is not.
+    const targetId =
+      fieldId === undefined || rowKey === undefined
+        ? undefined
+        : fieldDomId(idPrefix, fieldKey({ fieldId, rowKey }));
+    items.push({
+      ...(fieldId === undefined ? {} : { fieldId }),
+      ...(targetId === undefined ? {} : { targetId }),
+      message: translate(blocker.messageKey, blocker.params),
+    });
+  }
+  for (const error of errors) {
+    switch (error.kind) {
+      case 'required':
+        // Already stated by the host's own sentence in `missingRequired`.
+        break;
+      case 'cardinality':
+        // Already stated from the blocker list, where the field it belongs to is named.
+        break;
+      case 'validate':
+      case 'deferred':
+        if (ruleKeys.has(ruleKeyOf(error.ruleId, error.messageKey))) break;
+        items.push({ message: translate(error.messageKey, error.params) });
+        break;
+      case 'invalid-value':
+        // The summary has no binding for this error, so it uses the host's form-level sentence.
+        items.push({ message: copy.invalidSelection() });
+        break;
+      case 'screen':
+        // The artifact states the sentence and, for each reason its screen declared, the words
+        // to show. The screen id is identity, not text: a reader sees the authored copy, and a
+        // screen with no message falls back to its id in the projection rather than to a blank.
+        items.push({ message: translate(error.messageKey) });
+        for (const reason of error.reasons) {
+          items.push({ message: translate(reason.messageKey, reason.params) });
+        }
+        break;
+      case 'gate':
+        if (gateKeys.has(gateKeyOf(error.gateId, error.itemId))) break;
+        items.push({ message: translate(error.messageKey, error.params) });
+        break;
+      case 'access':
+      case 'row-key':
+        // UI consistency, never a refusal: neither stops a submission.
+        break;
+      default:
+        assertNeverErrorKind(error);
+    }
+  }
+  items.push(...required);
+  return items;
+}
+
+/**
+ * The questions still waiting for an answer, one line each.
+ *
+ * A requirement nobody has answered is a question, not a failure, so each line states that in
+ * the host's own words and links to the control that would answer it. A blocker that names no
+ * control (a gate item, a screen) is stated as its own sentence with no link.
+ */
+function unansweredOf(
+  blockers: readonly FormBlocker[],
+  fields: readonly CompiledField[],
+  translate: RenderTranslate,
+  copy: HostCopy,
+  idPrefix: string,
+): readonly RenderErrorInput[] {
+  const labels = labelKeysOf(fields);
+  const labelOf = (fieldId: string): string => {
+    const key = labels.get(fieldId);
+    return key === undefined ? fieldId : translate(key);
+  };
+  const targetOf = (fieldId: string, rowKey: string | number | undefined): string =>
+    fieldDomId(
+      idPrefix,
+      rowKey === undefined ? fieldKey({ fieldId }) : fieldKey({ fieldId, rowKey }),
+    );
+  return blockers.flatMap((blocker): readonly RenderErrorInput[] => {
+    switch (blocker.kind) {
+      case 'required':
+        return [
+          {
+            targetId: targetOf(blocker.fieldId, blocker.rowKey),
+            // The artifact's own sentence wins when the requirement declared one; the host's
+            // generic sentence exists for a requirement the artifact states no message for.
+            message:
+              blocker.messageKey === undefined
+                ? copy.notAnswered(labelOf(blocker.fieldId), blocker.rowName)
+                : translate(blocker.messageKey, blocker.params),
+          },
+        ];
+      case 'invalidOption':
+        return [
+          {
+            targetId: targetOf(blocker.fieldId, blocker.rowKey),
+            message: copy.invalidValue(labelOf(blocker.fieldId)),
+          },
+        ];
+      case 'unavailableOption':
+        return [
+          {
+            targetId: targetOf(blocker.fieldId, blocker.rowKey),
+            message:
+              blocker.messageKey === undefined
+                ? copy.unavailableOption(labelOf(blocker.fieldId))
+                : translate(blocker.messageKey, blocker.params),
+          },
+        ];
+      case 'cardinality': {
+        const message = copy.cardinality(
+          labelOf(blocker.fieldId),
+          blocker.bound,
+          blocker.count,
+          blocker.limit,
+        );
+        return message === undefined
+          ? []
+          : [{ targetId: targetOf(blocker.fieldId, undefined), message }];
+      }
+      case 'scale':
+        return [
+          {
+            targetId: targetOf(blocker.fieldId, blocker.rowKey),
+            message:
+              blocker.messageKey === undefined ? blocker.fieldId : translate(blocker.messageKey),
+          },
+        ];
+      case 'media':
+        return [
+          {
+            targetId: targetOf(blocker.fieldId, undefined),
+            message: copy.mediaConstraint(
+              labelOf(blocker.fieldId),
+              blocker.member,
+              blocker.limit,
+              blocker.value,
+            ),
+          },
+        ];
+      case 'rowCount':
+        return [
+          {
+            targetId: targetOf(blocker.fieldId, undefined),
+            message: copy.rowCount(
+              labelOf(blocker.fieldId),
+              blocker.expected,
+              blocker.actual,
+              blocker.source,
+              blocker.reason,
+              blocker.ceiling,
+            ),
+          },
+        ];
+      case 'rule':
+        return [
+          {
+            ...(blocker.fieldId === undefined
+              ? {}
+              : { targetId: targetOf(blocker.fieldId, blocker.rowKey) }),
+            message: translate(blocker.messageKey, blocker.params),
+          },
+        ];
+      case 'gate':
+        return [{ message: translate(blocker.messageKey, blocker.params) }];
+      case 'screen':
+        return [
+          {
+            message:
+              blocker.messageKey === undefined ? blocker.screenId : translate(blocker.messageKey),
+          },
+        ];
+    }
+  });
+}
+
+/** Every declared field's label key, a repeating record's members included. */
+function labelKeysOf(fields: readonly CompiledField[]): ReadonlyMap<string, string> {
+  const labels = new Map<string, string>();
+  const visit = (declarations: readonly CompiledField[]): void => {
+    for (const field of declarations) {
+      if (field.labelKey !== undefined) labels.set(field.fieldId, field.labelKey);
+      if (field.fields !== undefined) visit(field.fields);
+    }
+  };
+  visit(fields);
+  return labels;
+}
+
+/** The identity a rule failure shares between the blocker list and the binding errors. */
+function ruleKeyOf(ruleId: string, messageKey: string): string {
+  return `${ruleId}\u0000${messageKey}`;
+}
+
+/** The identity a gate item shares between the blocker list and the binding errors. */
+function gateKeyOf(gateId: string, itemId: string): string {
+  return `${gateId}\u0000${itemId}`;
+}
+
+/** A union arm the compiler proves unreachable. */
+function assertNeverErrorKind(value: never): never {
+  throw new Error(`unreachable field error: ${JSON.stringify(value)}`);
+}

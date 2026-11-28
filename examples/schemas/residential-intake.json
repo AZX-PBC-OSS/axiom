@@ -1,0 +1,381 @@
+{
+  "schemaId": "residential_intake",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "primaryGateId": "r_intake_gate",
+  "fields": [
+    {
+      "fieldId": "f_applicant_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "applicant.name",
+      "required": true,
+      "requiredMessageKey": "validate.applicant_name_required"
+    },
+    {
+      "fieldId": "f_applicant_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "applicant.email",
+      "required": true,
+      "requiredMessageKey": "validate.applicant_email_required"
+    },
+    {
+      "fieldId": "f_service_address",
+      "primitive": "address",
+      "control": "address",
+      "labelKey": "applicant.service_address",
+      "required": true,
+      "requiredMessageKey": "validate.service_address_required"
+    },
+    {
+      "fieldId": "f_household_members",
+      "primitive": "array",
+      "labelKey": "household.members",
+      "rowKey": { "mode": "natural", "fieldId": "f_member_key" },
+      "minItems": 1,
+      "maxItems": 12,
+      "fields": [
+        {
+          "fieldId": "f_member_key",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "household.member_key"
+        },
+        {
+          "fieldId": "f_member_name",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "household.member_name",
+          "required": true,
+          "requiredMessageKey": "validate.member_name_required"
+        },
+        {
+          "fieldId": "f_relationship",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "household.relationship",
+          "required": true,
+          "requiredMessageKey": "validate.relationship_required",
+          "options": [
+            { "code": "self", "labelKey": "relationship.self" },
+            { "code": "partner", "labelKey": "relationship.partner" },
+            { "code": "dependent", "labelKey": "relationship.dependent" },
+            { "code": "other", "labelKey": "relationship.other" }
+          ]
+        },
+        {
+          "fieldId": "f_monthly_income",
+          "primitive": "money",
+          "control": "money",
+          "currency": "USD",
+          "scale": 2,
+          "labelKey": "household.monthly_income",
+          "required": true,
+          "requiredMessageKey": "validate.monthly_income_required"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_household_size",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "household.size"
+    },
+    {
+      "fieldId": "f_total_monthly_income",
+      "primitive": "money",
+      "control": "money",
+      "currency": "USD",
+      "scale": 2,
+      "labelKey": "household.total_monthly_income"
+    },
+    {
+      "fieldId": "f_total_annual_income",
+      "primitive": "money",
+      "control": "money",
+      "currency": "USD",
+      "scale": 2,
+      "labelKey": "household.total_annual_income"
+    },
+    {
+      "fieldId": "f_income_document",
+      "primitive": "media_ref",
+      "control": "media_capture",
+      "labelKey": "verification.income_document",
+      "required": true,
+      "requiredMessageKey": "validate.income_document_required",
+      "accept": ["application/pdf", "image/*"],
+      "minBytes": 256,
+      "maxBytes": 5000000
+    },
+    {
+      "fieldId": "f_preferred_date",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "visit.preferred_date",
+      "required": true,
+      "requiredMessageKey": "validate.preferred_date_required",
+      "minimum": "2026-01-01",
+      "minimumMessageKey": "validate.preferred_date_minimum"
+    },
+    {
+      "fieldId": "f_visit_slot",
+      "primitive": "timeslot",
+      "control": "timeslot",
+      "labelKey": "visit.slot",
+      "required": true,
+      "requiredMessageKey": "validate.visit_slot_required",
+      "optionSource": {
+        "kind": "host",
+        "sourceId": "visit_availability",
+        "dependsOn": ["f_service_address", "f_preferred_date"]
+      }
+    },
+    {
+      "fieldId": "f_consent_acknowledged",
+      "primitive": "boolean",
+      "control": "checkbox",
+      "labelKey": "consent.acknowledged",
+      "required": true,
+      "requiredMessageKey": "validate.consent_required"
+    },
+    {
+      "fieldId": "f_consent_signature",
+      "primitive": "signature_ref",
+      "control": "signature_capture",
+      "labelKey": "consent.signature",
+      "required": true,
+      "requiredMessageKey": "validate.signature_required",
+      "covers": [
+        "f_applicant_name",
+        "f_service_address",
+        "f_household_members",
+        "f_income_document",
+        "f_consent_acknowledged"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_applicant_email",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_applicant_email",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.applicant_email_format",
+      "expr": "is_email(f_applicant_email)"
+    },
+    {
+      "ruleId": "r_service_postal_code",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_service_address",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.service_postal_code",
+      "expr": "matches(f_service_address.postalCode, \"^[0-9A-Za-z -]{3,10}$\")"
+    },
+    {
+      "ruleId": "r_member_income_non_negative",
+      "kind": "validate",
+      "scope": "item",
+      "fieldId": "f_household_members",
+      "targetFieldId": "f_monthly_income",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.monthly_income_non_negative",
+      "expr": "$it.f_monthly_income >= money \"0.00\" \"USD\""
+    },
+    {
+      "ruleId": "r_household_size",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_household_size",
+      "evaluateOn": "client",
+      "expr": "len(f_household_members)"
+    },
+    {
+      "ruleId": "r_total_monthly_income",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total_monthly_income",
+      "evaluateOn": "client",
+      "expr": "sum(m in f_household_members: m.f_monthly_income)"
+    },
+    {
+      "ruleId": "r_total_annual_income",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total_annual_income",
+      "evaluateOn": "client",
+      "expr": "money_from_minor(to_decimal(money_minor(f_total_monthly_income)) * decimal \"12\", \"USD\", 2, \"half_up\")"
+    },
+    {
+      "ruleId": "r_income_ceiling",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_total_annual_income",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.income_ceiling",
+      "expr": "f_total_annual_income <= money \"150000.00\" \"USD\""
+    },
+    {
+      "ruleId": "r_consent_acknowledged",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_consent_acknowledged",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.consent_must_agree",
+      "expr": "f_consent_acknowledged == true"
+    },
+    {
+      "ruleId": "r_consent_signature",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_consent_signature",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.signature_invalid",
+      "expr": "digest([f_applicant_name, f_service_address, f_household_members, f_income_document, f_consent_acknowledged], context.schema_version) == f_consent_signature.dataHash"
+    },
+    {
+      "ruleId": "r_intake_gate",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.intake",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_applicant_valid",
+            "messageKey": "gate.applicant_valid",
+            "expr": "rule_ok(\"r_applicant_email\") and rule_ok(\"r_service_postal_code\")"
+          },
+          {
+            "itemId": "g_income_eligible",
+            "messageKey": "gate.income_eligible",
+            "expr": "rule_ok(\"r_income_ceiling\")"
+          },
+          {
+            "itemId": "g_consent_verified",
+            "messageKey": "gate.consent_verified",
+            "expr": "rule_ok(\"r_consent_acknowledged\") and rule_ok(\"r_consent_signature\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.applicant",
+      "columns": 1,
+      "children": [
+        { "kind": "field", "fieldId": "f_applicant_name", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_applicant_email", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_service_address", "colSpan": 1 }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.household",
+      "columns": 1,
+      "children": [
+        { "kind": "field", "fieldId": "f_household_members", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_household_size", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_total_monthly_income", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_total_annual_income", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_income_document", "colSpan": 1 }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.visit",
+      "columns": 1,
+      "children": [
+        { "kind": "field", "fieldId": "f_preferred_date", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_visit_slot", "colSpan": 1 }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.consent",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "callout",
+          "tone": "info",
+          "titleKey": "consent.heading",
+          "textKey": "consent.statement"
+        },
+        { "kind": "field", "fieldId": "f_consent_acknowledged", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_consent_signature", "colSpan": 1 }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Residential intake application" },
+    "layout.applicant": { "en": "Applicant and service address" },
+    "layout.household": { "en": "Household income and verification" },
+    "layout.visit": { "en": "Visit scheduling" },
+    "layout.consent": { "en": "Consent and attestation" },
+    "applicant.name": { "en": "Applicant full name" },
+    "applicant.email": { "en": "Applicant email" },
+    "applicant.service_address": { "en": "Service address" },
+    "household.members": { "en": "Household members" },
+    "household.member_key": { "en": "Member key" },
+    "household.member_name": { "en": "Member name" },
+    "household.relationship": { "en": "Relationship" },
+    "household.monthly_income": { "en": "Monthly income (USD)" },
+    "household.size": { "en": "Household size" },
+    "household.total_monthly_income": { "en": "Total monthly income (USD)" },
+    "household.total_annual_income": { "en": "Total annual income (USD)" },
+    "verification.income_document": { "en": "Income verification document" },
+    "visit.preferred_date": { "en": "Preferred visit date" },
+    "visit.slot": { "en": "Available visit slot" },
+    "consent.heading": { "en": "Applicant consent statement" },
+    "consent.statement": {
+      "en": "I certify that the applicant details, service address, household income entries, and uploaded verification document are accurate and authorize review of this application."
+    },
+    "consent.acknowledged": { "en": "I have read and agree to the applicant consent statement" },
+    "consent.signature": { "en": "Consent signature" },
+    "relationship.self": { "en": "Self" },
+    "relationship.partner": { "en": "Partner" },
+    "relationship.dependent": { "en": "Dependent" },
+    "relationship.other": { "en": "Other" },
+    "validate.applicant_name_required": { "en": "Enter the applicant full name." },
+    "validate.applicant_email_required": { "en": "Enter an email address." },
+    "validate.applicant_email_format": { "en": "Enter a valid email address." },
+    "validate.service_address_required": { "en": "Enter a complete service address." },
+    "validate.service_postal_code": { "en": "Enter a valid postal code." },
+    "validate.member_name_required": { "en": "Enter the household member name." },
+    "validate.relationship_required": { "en": "Choose a household relationship." },
+    "validate.monthly_income_required": { "en": "Enter monthly income for this member." },
+    "validate.monthly_income_non_negative": { "en": "Monthly income cannot be negative." },
+    "validate.income_ceiling": { "en": "Total annual household income exceeds the allowed limit." },
+    "validate.income_document_required": { "en": "Upload an income verification document." },
+    "validate.preferred_date_required": { "en": "Choose a preferred visit date." },
+    "validate.preferred_date_minimum": { "en": "Choose a visit date on or after 2026-01-01." },
+    "validate.visit_slot_required": { "en": "Choose an available visit slot." },
+    "validate.consent_required": { "en": "Confirm the applicant consent statement." },
+    "validate.consent_must_agree": { "en": "You must agree to the applicant consent statement." },
+    "validate.signature_required": { "en": "Capture a consent signature before submitting." },
+    "validate.signature_invalid": {
+      "en": "The consent signature no longer matches the current answers."
+    },
+    "gate.intake": { "en": "The residential intake application is not ready to submit." },
+    "gate.applicant_valid": { "en": "Applicant email and service postal code must be valid." },
+    "gate.income_eligible": { "en": "Household annual income must be within the allowed limit." },
+    "gate.consent_verified": { "en": "Applicant consent and signature must be complete and valid." }
+  }
+}

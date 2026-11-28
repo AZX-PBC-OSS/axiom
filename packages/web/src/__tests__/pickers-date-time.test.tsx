@@ -1,0 +1,137 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DatePicker, TimeSegments } from '@azx-pbc/axiom-web';
+
+afterEach(cleanup);
+
+const dateProps = {
+  controlId: 'd1',
+  descriptionId: undefined,
+  errorId: 'd1-error',
+  label: 'Visit date',
+  required: false,
+  invalid: false,
+  disabled: false,
+  readOnly: false,
+  locale: 'en',
+  minimum: undefined,
+  maximum: undefined,
+  onBlur: () => undefined,
+} as const;
+
+describe('the date picker', () => {
+  it('opens a calendar, selects a day and returns focus to the input', () => {
+    const setValue = vi.fn();
+    render(<DatePicker {...dateProps} value="2026-09-01" setValue={setValue} />);
+    const input = screen.getByRole('textbox', { name: /visit date/i });
+    if (!(input instanceof HTMLInputElement)) throw new Error('the date entry is not an input');
+    // The entry shows the readout spelling (`formatCivilDate`), not date-fns's `PP`.
+    expect(input.value).toBe('1 September 2026');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a date' }));
+    const dialog = screen.getByRole('dialog', { name: 'Choose a date' });
+    const day = within(dialog).getByText('15').closest('button');
+    if (day === null) throw new Error('the calendar rendered no day button');
+    fireEvent.click(day);
+    expect(setValue).toHaveBeenCalledWith('2026-09-15');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('accepts a typed ISO date and closes on Escape', () => {
+    const setValue = vi.fn();
+    render(<DatePicker {...dateProps} value={undefined} setValue={setValue} />);
+    const input = screen.getByRole('textbox');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '2026-10-02' } });
+    fireEvent.blur(input);
+    expect(setValue).toHaveBeenCalledWith('2026-10-02');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a date' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('disables days outside the compiled bounds', () => {
+    render(
+      <DatePicker
+        {...dateProps}
+        value="2026-09-15"
+        setValue={() => undefined}
+        minimum="2026-09-10"
+        maximum="2026-09-20"
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a date' }));
+    const dialog = screen.getByRole('dialog');
+    const before = within(dialog).getByText('1').closest('button');
+    const inside = within(dialog).getByText('15').closest('button');
+    expect(before?.hasAttribute('disabled')).toBe(true);
+    expect(inside?.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('does not offer a picker when the field is disabled or read-only', () => {
+    render(<DatePicker {...dateProps} value="2026-09-01" setValue={() => undefined} disabled />);
+    expect(screen.queryByRole('button', { name: 'Choose a date' })).toBeNull();
+    const input = screen.getByRole('textbox');
+    if (!(input instanceof HTMLInputElement)) throw new Error('the date entry is not an input');
+    expect(input.disabled).toBe(true);
+  });
+});
+
+const timeProps = {
+  seconds: false,
+  locale: 'en-GB',
+  disabled: false,
+  readOnly: false,
+  label: 'Start time',
+  describedBy: undefined,
+  invalid: false,
+  required: false,
+  onBlur: () => undefined,
+} as const;
+
+describe('the time segments', () => {
+  it('states required on each spinbutton, never on the group that wraps them', () => {
+    // `aria-required` is not supported on `role="group"`; axe reports it as a critical
+    // `aria-allowed-attr` violation, and a screen reader announces nothing from it. The state
+    // belongs on the widget roles, which are the spinbuttons.
+    const { container } = render(
+      <TimeSegments {...timeProps} required={true} value="09:30" onChange={() => undefined} />,
+    );
+    const group = container.querySelector('[role="group"]');
+    expect(group).not.toBeNull();
+    expect(group?.hasAttribute('aria-required')).toBe(false);
+    const segments = [...container.querySelectorAll('[role="spinbutton"]')];
+    expect(segments).toHaveLength(2);
+    for (const segment of segments) expect(segment.getAttribute('aria-required')).toBe('true');
+  });
+
+  it('increments and wraps each segment and writes canonical text', () => {
+    const hours = vi.fn();
+    render(<TimeSegments {...timeProps} value="23:59" onChange={hours} />);
+    fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Hours' }), { key: 'ArrowUp' });
+    expect(hours).toHaveBeenLastCalledWith('00:59');
+    cleanup();
+    const minutes = vi.fn();
+    render(<TimeSegments {...timeProps} value="23:00" onChange={minutes} />);
+    fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Minutes' }), { key: 'ArrowDown' });
+    expect(minutes).toHaveBeenLastCalledWith('23:59');
+  });
+
+  it('adds a seconds segment and keeps the canonical three-part text', () => {
+    const onChange = vi.fn();
+    render(
+      <TimeSegments
+        {...timeProps}
+        seconds
+        label="Captured at"
+        value="10:20:59"
+        onChange={onChange}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Seconds' }), { key: 'ArrowUp' });
+    expect(onChange).toHaveBeenLastCalledWith('10:20:00');
+  });
+});

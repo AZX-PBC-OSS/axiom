@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.division-rounded",
+  "description": "division rounds once at a stated number of places",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": 10,
+      "f_b": 3
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_division_rounded",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "8da79626e341add3682edf4b1b28207a7eccb3b66c012dc4161621ea36f21b06",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_b",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "d79c93293242aca4ec02ec886ac7238193eda05cddc312ba770c59851c862378",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "6b4d32bbd758f6f223a55174e7d34dda997dd38aaf633b2385fe203cf934d701"
+  }
+}

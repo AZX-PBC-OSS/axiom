@@ -1,0 +1,2332 @@
+{
+  "schemaId": "s_signup",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_full_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.full_name"
+    },
+    {
+      "fieldId": "f_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "field.email"
+    },
+    {
+      "fieldId": "f_phone",
+      "primitive": "string",
+      "control": "phone",
+      "labelKey": "field.phone"
+    },
+    {
+      "fieldId": "f_site",
+      "primitive": "string",
+      "control": "url",
+      "labelKey": "field.site"
+    },
+    {
+      "fieldId": "f_plan",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.plan",
+      "options": [
+        {
+          "code": "basic",
+          "labelKey": "option.plan.basic"
+        },
+        {
+          "code": "plus",
+          "labelKey": "option.plan.plus"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_budget",
+      "primitive": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "control": "money",
+      "labelKey": "field.budget"
+    },
+    {
+      "fieldId": "f_visits",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.visits"
+    },
+    {
+      "fieldId": "f_channels",
+      "primitive": "array",
+      "control": "multiselect",
+      "labelKey": "field.channels",
+      "options": [
+        {
+          "code": "email",
+          "labelKey": "option.channel.email"
+        },
+        {
+          "code": "phone",
+          "labelKey": "option.channel.phone"
+        },
+        {
+          "code": "post",
+          "labelKey": "option.channel.post"
+        }
+      ],
+      "items": {
+        "primitive": "string"
+      }
+    },
+    {
+      "fieldId": "f_staff_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.staff_ref"
+    },
+    {
+      "fieldId": "f_staff_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.staff_notes"
+    }
+  ],
+  "locales": [
+    "en",
+    "es",
+    "pt",
+    "fr",
+    "ar"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.intro.title",
+      "textKey": "layout.intro.text"
+    },
+    {
+      "kind": "sop_block",
+      "titleKey": "layout.intro.sop",
+      "textKey": "layout.intro.sop.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.identity",
+      "columns": 2,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_full_name",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_email",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_phone",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_site",
+          "colSpan": 2
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.plan",
+      "columns": 2,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_plan",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_budget",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_visits",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_channels",
+          "colSpan": 1
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary",
+      "readouts": [
+        {
+          "labelKey": "layout.summary.visits",
+          "value": {
+            "kind": "path",
+            "path": "f_visits"
+          }
+        }
+      ],
+      "fields": [
+        "f_plan",
+        "f_channels"
+      ]
+    },
+    {
+      "kind": "divider"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.staff",
+      "columns": 1,
+      "collapsible": true,
+      "defaultExpanded": false,
+      "children": [
+        {
+          "kind": "callout",
+          "tone": "info",
+          "titleKey": "layout.staff.callout",
+          "textKey": "layout.staff.callout.text"
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_staff_ref",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_staff_notes",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_name_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_full_name"
+    },
+    {
+      "ruleId": "r_email_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_email"
+    },
+    {
+      "ruleId": "r_email_shape",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "is_email",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_email"
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_email",
+      "messageKey": "validate.email_shape"
+    },
+    {
+      "ruleId": "r_phone_shape",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "is_phone",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_phone"
+          }
+        ]
+      },
+      "severity": "warn",
+      "fieldId": "f_phone",
+      "messageKey": "validate.phone_shape"
+    },
+    {
+      "ruleId": "r_site_shape",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "is_url",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_site"
+          }
+        ]
+      },
+      "severity": "warn",
+      "fieldId": "f_site",
+      "messageKey": "validate.site_shape"
+    },
+    {
+      "ruleId": "r_visits_range",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "and",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 1
+              },
+              {
+                "kind": "path",
+                "path": "f_visits"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_visits"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 12
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_visits",
+      "messageKey": "validate.visits_range",
+      "params": {
+        "visits": {
+          "kind": "path",
+          "path": "f_visits"
+        }
+      }
+    },
+    {
+      "ruleId": "r_budget_positive",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_budget"
+          },
+          {
+            "kind": "call",
+            "op": "money_from_minor",
+            "args": [
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "0"
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "AUD"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 2
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "half_up"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_budget",
+      "messageKey": "validate.budget_positive"
+    },
+    {
+      "ruleId": "r_channels_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_channels"
+    },
+    {
+      "ruleId": "r_staff_notes_visible",
+      "kind": "visible",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "has_cap",
+        "args": [
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "staff_notes"
+          }
+        ]
+      },
+      "fieldId": "f_staff_notes"
+    },
+    {
+      "ruleId": "r_staff_notes_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "has_cap",
+        "args": [
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "staff_notes"
+          }
+        ]
+      },
+      "fieldId": "f_staff_notes"
+    }
+  ],
+  "messages": {
+    "layout.intro.title": {
+      "en": {
+        "source": "Before you start",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Before you start"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Antes de empezar",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Antes de empezar"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Antes de começar",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Antes de começar"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Avant de commencer",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Avant de commencer"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "قبل أن تبدأ",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "قبل أن تبدأ"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "layout.intro.text": {
+      "en": {
+        "source": "Every field marked required must be filled in before you submit.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every field marked required must be filled in before you submit."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Todos los campos obligatorios deben rellenarse antes de enviar.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Todos los campos obligatorios deben rellenarse antes de enviar."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Todos os campos obrigatórios têm de ser preenchidos antes de submeter.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Todos os campos obrigatórios têm de ser preenchidos antes de submeter."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Tous les champs obligatoires doivent être remplis avant l'envoi.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tous les champs obligatoires doivent être remplis avant l'envoi."
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "يجب تعبئة كل حقل مطلوب قبل الإرسال.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "يجب تعبئة كل حقل مطلوب قبل الإرسال."
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "layout.intro.sop": {
+      "en": {
+        "source": "How this works",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "How this works"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Cómo funciona",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cómo funciona"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Como funciona",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Como funciona"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Comment cela fonctionne",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Comment cela fonctionne"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "كيف يعمل هذا",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "كيف يعمل هذا"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "layout.intro.sop.text": {
+      "en": {
+        "source": "We ask for contact details and your plan, and for nothing else.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "We ask for contact details and your plan, and for nothing else."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Pedimos los datos de contacto y tu plan, y nada más.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Pedimos los datos de contacto y tu plan, y nada más."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Pedimos os dados de contacto e o seu plano, e nada mais.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Pedimos os dados de contacto e o seu plano, e nada mais."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Nous demandons vos coordonnées et votre formule, rien d'autre.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Nous demandons vos coordonnées et votre formule, rien d'autre."
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "نطلب بيانات الاتصال وخطتك، ولا نطلب أي شيء آخر.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "نطلب بيانات الاتصال وخطتك، ولا نطلب أي شيء آخر."
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "layout.identity": {
+      "en": {
+        "source": "Your details",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your details"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Tus datos",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tus datos"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Os seus dados",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Os seus dados"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Vos coordonnées",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Vos coordonnées"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "بياناتك",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "بياناتك"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "layout.plan": {
+      "en": {
+        "source": "Your plan",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your plan"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Tu plan",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Tu plan"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "O seu plano",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "O seu plano"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Votre formule",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Votre formule"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "خطتك",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "خطتك"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "layout.summary": {
+      "en": {
+        "source": "Summary",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Summary"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Resumen",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Resumen"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Resumo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Resumo"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Résumé",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Résumé"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "الملخص",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "الملخص"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "layout.summary.visits": {
+      "en": {
+        "source": "Visits per year",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visits per year"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Visitas al año",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visitas al año"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Visitas por ano",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visitas por ano"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Visites par an",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visites par an"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "الزيارات سنويًا",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "الزيارات سنويًا"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "layout.staff": {
+      "en": {
+        "source": "Staff use",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Staff use"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Uso interno",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Uso interno"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Uso interno",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Uso interno"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Usage interne",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Usage interne"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "الاستخدام الداخلي",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "الاستخدام الداخلي"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "layout.staff.callout": {
+      "en": {
+        "source": "Restricted",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Restricted"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Restringido",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Restringido"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Restrito",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Restrito"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Restreint",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Restreint"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "مقيّد",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "مقيّد"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "layout.staff.callout.text": {
+      "en": {
+        "source": "Only a device granted the notes capability sees this section.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Only a device granted the notes capability sees this section."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Solo un dispositivo con la capacidad de notas ve esta sección.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Solo un dispositivo con la capacidad de notas ve esta sección."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Apenas um dispositivo com a capacidade de notas vê esta secção.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Apenas um dispositivo com a capacidade de notas vê esta secção."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Seul un appareil disposant de la capacité notes voit cette section.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Seul un appareil disposant de la capacité notes voit cette section."
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "لا يرى هذا القسم إلا جهاز مُنح صلاحية الملاحظات.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "لا يرى هذا القسم إلا جهاز مُنح صلاحية الملاحظات."
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "form.title": {
+      "en": {
+        "source": "Sign up",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Sign up"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Registro",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Registro"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Inscrição",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Inscrição"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Inscription",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Inscription"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "التسجيل",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "التسجيل"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "field.full_name": {
+      "en": {
+        "source": "Full name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Full name"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Nombre completo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Nombre completo"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Nome completo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Nome completo"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Nom complet",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Nom complet"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "الاسم الكامل",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "الاسم الكامل"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "field.email": {
+      "en": {
+        "source": "Email address",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Email address"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Correo electrónico",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Correo electrónico"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Endereço de email",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Endereço de email"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Adresse électronique",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Adresse électronique"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "عنوان البريد الإلكتروني",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "عنوان البريد الإلكتروني"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "field.phone": {
+      "en": {
+        "source": "Mobile number",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Mobile number"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Número de móvil",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Número de móvil"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Número de telemóvel",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Número de telemóvel"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Numéro de portable",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Numéro de portable"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "رقم الهاتف المحمول",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "رقم الهاتف المحمول"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "field.site": {
+      "en": {
+        "source": "Website",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Website"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Sitio web",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Sitio web"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Sítio web",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Sítio web"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Site web",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Site web"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "الموقع الإلكتروني",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "الموقع الإلكتروني"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "field.plan": {
+      "en": {
+        "source": "Plan",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Plan"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Plan",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Plan"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Plano",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Plano"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Formule",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Formule"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "الخطة",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "الخطة"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "field.budget": {
+      "en": {
+        "source": "Budget",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Budget"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Presupuesto",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Presupuesto"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Orçamento",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Orçamento"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Budget",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Budget"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "الميزانية",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "الميزانية"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "field.visits": {
+      "en": {
+        "source": "Visits per year",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visits per year"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Visitas al año",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visitas al año"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Visitas por ano",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visitas por ano"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Visites par an",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Visites par an"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "الزيارات سنويًا",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "الزيارات سنويًا"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "field.channels": {
+      "en": {
+        "source": "Contact channels",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Contact channels"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Canales de contacto",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Canales de contacto"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Canais de contacto",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Canais de contacto"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Canaux de contact",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Canaux de contact"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "قنوات الاتصال",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "قنوات الاتصال"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "field.staff_ref": {
+      "en": {
+        "source": "Reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reference"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Referencia",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Referencia"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Referência",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Referência"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Référence",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Référence"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "المرجع",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "المرجع"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "field.staff_notes": {
+      "en": {
+        "source": "Internal notes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Internal notes"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Notas internas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Notas internas"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Notas internas",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Notas internas"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Notes internes",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Notes internes"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "ملاحظات داخلية",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "ملاحظات داخلية"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "option.plan.basic": {
+      "en": {
+        "source": "Basic",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Basic"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Básico",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Básico"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Básico",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Básico"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Basique",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Basique"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "أساسي",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "أساسي"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "option.plan.plus": {
+      "en": {
+        "source": "Plus",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Plus"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Plus",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Plus"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Plus",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Plus"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Plus",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Plus"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "بلس",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "بلس"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "option.channel.email": {
+      "en": {
+        "source": "Email",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Email"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Correo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Correo"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Email",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Email"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Courriel",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Courriel"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "البريد الإلكتروني",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "البريد الإلكتروني"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "option.channel.phone": {
+      "en": {
+        "source": "Phone",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Phone"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Teléfono",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Teléfono"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Telefone",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Telefone"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Téléphone",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Téléphone"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "الهاتف",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "الهاتف"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "option.channel.post": {
+      "en": {
+        "source": "Post",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Post"
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Correo postal",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Correo postal"
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Correio",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Correio"
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Courrier",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Courrier"
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "البريد",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "البريد"
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "validate.email_shape": {
+      "en": {
+        "source": "Enter an email address like name@example.com.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Enter an email address like name@example.com."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Introduce una dirección de correo como nombre@ejemplo.com.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Introduce una dirección de correo como nombre@ejemplo.com."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Introduza um endereço de email como nome@exemplo.com.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Introduza um endereço de email como nome@exemplo.com."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Saisissez une adresse électronique comme nom@exemple.com.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Saisissez une adresse électronique comme nom@exemple.com."
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "أدخل عنوان بريد إلكتروني مثل name@example.com.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "أدخل عنوان بريد إلكتروني مثل name@example.com."
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "validate.phone_shape": {
+      "en": {
+        "source": "This is not an international mobile number.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "This is not an international mobile number."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Esto no es un número de móvil internacional.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Esto no es un número de móvil internacional."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Este não é um número de telemóvel internacional.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Este não é um número de telemóvel internacional."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Ce n'est pas un numéro de portable international.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Ce n'est pas un numéro de portable international."
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "هذا ليس رقم هاتف محمول دوليًا.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "هذا ليس رقم هاتف محمول دوليًا."
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "validate.site_shape": {
+      "en": {
+        "source": "This is not a website address.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "This is not a website address."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Esto no es una dirección de sitio web.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Esto no es una dirección de sitio web."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Este não é um endereço de sítio web.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Este não é um endereço de sítio web."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Ce n'est pas une adresse de site web.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Ce n'est pas une adresse de site web."
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "هذا ليس عنوان موقع إلكتروني.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "هذا ليس عنوان موقع إلكتروني."
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "validate.visits_range": {
+      "en": {
+        "source": "Enter between 1 and 12 visits; {visits} is outside that range.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Enter between 1 and 12 visits; "
+          },
+          {
+            "kind": "argument",
+            "name": "visits"
+          },
+          {
+            "kind": "content",
+            "value": " is outside that range."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "Introduce entre 1 y 12 visitas; {visits} está fuera de ese intervalo.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Introduce entre 1 y 12 visitas; "
+          },
+          {
+            "kind": "argument",
+            "name": "visits"
+          },
+          {
+            "kind": "content",
+            "value": " está fuera de ese intervalo."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "Introduza entre 1 e 12 visitas; {visits} está fora desse intervalo.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Introduza entre 1 e 12 visitas; "
+          },
+          {
+            "kind": "argument",
+            "name": "visits"
+          },
+          {
+            "kind": "content",
+            "value": " está fora desse intervalo."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Saisissez entre 1 et 12 visites ; {visits} est hors de cette plage.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Saisissez entre 1 et 12 visites ; "
+          },
+          {
+            "kind": "argument",
+            "name": "visits"
+          },
+          {
+            "kind": "content",
+            "value": " est hors de cette plage."
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "أدخل بين 1 و12 زيارة؛ {visits} خارج هذا النطاق.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "أدخل بين 1 و12 زيارة؛ "
+          },
+          {
+            "kind": "argument",
+            "name": "visits"
+          },
+          {
+            "kind": "content",
+            "value": " خارج هذا النطاق."
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "validate.budget_positive": {
+      "en": {
+        "source": "The budget must be greater than zero.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The budget must be greater than zero."
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "El presupuesto debe ser mayor que cero.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "El presupuesto debe ser mayor que cero."
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "O orçamento tem de ser maior que zero.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "O orçamento tem de ser maior que zero."
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "Le budget doit être supérieur à zéro.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Le budget doit être supérieur à zéro."
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "يجب أن تكون الميزانية أكبر من صفر.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "يجب أن تكون الميزانية أكبر من صفر."
+          }
+        ],
+        "locale": "ar"
+      }
+    },
+    "count.visits": {
+      "en": {
+        "source": "{count, plural, one {# visit} other {# visits}}",
+        "nodes": [
+          {
+            "kind": "plural",
+            "name": "count",
+            "offset": 0,
+            "cases": {
+              "one": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " visit"
+                }
+              ],
+              "other": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " visits"
+                }
+              ]
+            }
+          }
+        ],
+        "locale": "en"
+      },
+      "es": {
+        "source": "{count, plural, one {# visita} other {# visitas}}",
+        "nodes": [
+          {
+            "kind": "plural",
+            "name": "count",
+            "offset": 0,
+            "cases": {
+              "one": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " visita"
+                }
+              ],
+              "other": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " visitas"
+                }
+              ]
+            }
+          }
+        ],
+        "locale": "es"
+      },
+      "pt": {
+        "source": "{count, plural, one {# visita} other {# visitas}}",
+        "nodes": [
+          {
+            "kind": "plural",
+            "name": "count",
+            "offset": 0,
+            "cases": {
+              "one": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " visita"
+                }
+              ],
+              "other": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " visitas"
+                }
+              ]
+            }
+          }
+        ],
+        "locale": "pt"
+      },
+      "fr": {
+        "source": "{count, plural, one {# visite} other {# visites}}",
+        "nodes": [
+          {
+            "kind": "plural",
+            "name": "count",
+            "offset": 0,
+            "cases": {
+              "one": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " visite"
+                }
+              ],
+              "other": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " visites"
+                }
+              ]
+            }
+          }
+        ],
+        "locale": "fr"
+      },
+      "ar": {
+        "source": "{count, plural, zero {لا زيارات} one {زيارة واحدة} two {زيارتان} few {# زيارات} many {# زيارة} other {# زيارة}}",
+        "nodes": [
+          {
+            "kind": "plural",
+            "name": "count",
+            "offset": 0,
+            "cases": {
+              "zero": [
+                {
+                  "kind": "content",
+                  "value": "لا زيارات"
+                }
+              ],
+              "one": [
+                {
+                  "kind": "content",
+                  "value": "زيارة واحدة"
+                }
+              ],
+              "two": [
+                {
+                  "kind": "content",
+                  "value": "زيارتان"
+                }
+              ],
+              "few": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " زيارات"
+                }
+              ],
+              "many": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " زيارة"
+                }
+              ],
+              "other": [
+                {
+                  "kind": "pound"
+                },
+                {
+                  "kind": "content",
+                  "value": " زيارة"
+                }
+              ]
+            }
+          }
+        ],
+        "locale": "ar"
+      }
+    }
+  }
+}

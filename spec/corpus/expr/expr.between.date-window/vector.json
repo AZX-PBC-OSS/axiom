@@ -1,0 +1,61 @@
+{
+  "vectorId": "expr.between.date-window",
+  "description": "between is inclusive: a slot on the requested window start is inside it",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_slot": "2026-03-01",
+      "f_start": "2026-03-01",
+      "f_end": "2026-03-31"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_between_date_window",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "2ef7def44d1fa5ea6c0b5afa3c3c8a12731ddb42de38e5f9bb3cde27dccbc148",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_end",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_slot",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_start",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "44b2690da175242d0d429c23f06a060156d2f9bbc9ee9bb4d6b785ddfcbdc627",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_end"
+          },
+          {
+            "fieldId": "f_slot"
+          },
+          {
+            "fieldId": "f_start"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "9d6f2cde1786a0d1d5252352f715ba4664c66b7908898cdd5ca7042fab83a7a3"
+  }
+}

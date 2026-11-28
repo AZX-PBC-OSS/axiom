@@ -1,0 +1,151 @@
+{
+  "vectorId": "workflow.access-handover",
+  "description": "The handover record as the referrer's device receives it: the client name withheld by the server, the case reference masked, the stored triage note write-only, the staff section hidden, the summary still empty, one rule the access answer skips and one the server decides.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_client_name": "Ada Lovelace",
+      "f_case_ref": "CASE-1042",
+      "f_triage_note": "Referred by the regional office.",
+      "f_staff_ref": "STAFF-7",
+      "f_staff_notes": "Prior visit recorded."
+    },
+    "access": [
+      {
+        "fieldId": "f_client_name",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_case_ref",
+        "access": "masked"
+      },
+      {
+        "fieldId": "f_triage_note",
+        "access": "write_only"
+      },
+      {
+        "fieldId": "f_summary",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_staff_ref",
+        "access": "hidden"
+      },
+      {
+        "fieldId": "f_staff_notes",
+        "access": "hidden"
+      }
+    ],
+    "redacted": [
+      {
+        "fieldId": "f_client_name"
+      }
+    ]
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_access_handover",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "2ef79633fe3688b21fee09f5eca3b42027d875c53e030cd9dc00cd21220ba41a",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_case_ref",
+        "access": "masked"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_case_ref_format",
+        "ruleHash": "c2246b3ec082acf971a7269ee3f4f8633667a72eca047dab1ceb6b269128a1e5",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "validate.case_ref_format",
+        "fields": [
+          {
+            "fieldId": "f_case_ref"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_eligibility",
+        "ruleHash": "c2beb7011eec8f62b94852f85e797f72a6deb0ada1eeb310491049f9687edd5f",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "server",
+        "status": "DEFERRED",
+        "messageKey": "validate.eligibility",
+        "fields": [
+          {
+            "fieldId": "f_summary"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_case_ref_required",
+        "ruleHash": "db7de5f4187444a4204a0534a6cc49fa50361e724dc1c20fac84bb1e7920de92",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.case_ref_required"
+      },
+      {
+        "ruleId": "r_f_client_name_required",
+        "ruleHash": "51df68005c41831ef21501b5a96179ef4fb2f155e92b0670da6b7fc83105815f",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.client_name_required"
+      },
+      {
+        "ruleId": "r_f_summary_required",
+        "ruleHash": "92adfeb7eb383ba45cc61abdd177c92043b0c2b4bc29927ffed3d47eb283a694",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.summary_required"
+      },
+      {
+        "ruleId": "r_f_triage_note_required",
+        "ruleHash": "c40087b870ec98172c7688aab23ad2bd638fb99cabe2cf9881ee859b726ec546",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.triage_note_required"
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "ACCESS_DENIED",
+        "severity": "warn",
+        "messageKey": "runtime.access_denied",
+        "fieldId": "f_case_ref"
+      },
+      {
+        "code": "DEFERRED_SERVER_CHECK",
+        "severity": "info",
+        "messageKey": "runtime.deferred_server_check",
+        "ruleId": "r_eligibility",
+        "fieldId": "f_summary"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "c0545b53ba3e4445eb69ecc4979177c1009bed46a626982b463c8af6620463da"
+  }
+}

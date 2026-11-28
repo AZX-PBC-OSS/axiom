@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.add_months.negative",
+  "description": "a negative month step walks backwards with the same clamp",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_date": "2026-03-31"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_add_months_negative",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "c5a40e1cc2b2ba860e7fb27c664d8d1ea9b6da069e2045a2c3ee4ca5bc159b12",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "1cc2ffc968d9d54c7124ff669266a81177d74c4341c7ad893cd9490908ef8afa",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_date"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "dcdb8246e0838a4144325cfa794069a3accdd039155aab5426ce57e33db5c536"
+  }
+}

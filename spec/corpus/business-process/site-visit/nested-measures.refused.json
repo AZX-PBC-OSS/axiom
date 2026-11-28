@@ -1,0 +1,107 @@
+{
+  "schemaId": "s_nested_measures_refused",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_assessment",
+  "locales": ["en", "es"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_rooms",
+      "primitive": "array",
+      "rowKey": { "mode": "natural", "fieldId": "f_room_name" },
+      "labelKey": "field.rooms",
+      "fields": [
+        {
+          "fieldId": "f_room_name",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.room_name"
+        },
+        {
+          "fieldId": "f_measures",
+          "primitive": "array",
+          "rowKey": { "mode": "natural", "fieldId": "f_measure_label" },
+          "labelKey": "field.measures",
+          "fields": [
+            {
+              "fieldId": "f_measure_label",
+              "primitive": "string",
+              "control": "text",
+              "labelKey": "field.measure_label"
+            },
+            {
+              "fieldId": "f_quantity",
+              "primitive": "integer",
+              "control": "integer",
+              "labelKey": "field.quantity"
+            },
+            {
+              "fieldId": "f_eligible",
+              "primitive": "boolean",
+              "control": "switch",
+              "labelKey": "field.eligible"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "fieldId": "f_total_quantity",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.total_quantity"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_eligible",
+      "kind": "compute",
+      "scope": "item",
+      "fieldId": "f_measures",
+      "targetFieldId": "f_eligible",
+      "evaluateOn": "client",
+      "expr": "$it.f_quantity >= 1"
+    },
+    {
+      "ruleId": "r_total_quantity",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total_quantity",
+      "evaluateOn": "client",
+      "expr": "sum(r in f_rooms: sum(m in r.f_measures: to_decimal(m.f_quantity)))"
+    },
+    {
+      "ruleId": "r_gate_assessment",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.assessment",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_total",
+            "messageKey": "gate.item.total",
+            "expr": "f_total_quantity == sum(r in f_rooms: sum(m in r.f_measures: to_decimal(m.f_quantity)))"
+          }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Nested measures", "es": "Medidas anidadas" },
+    "field.rooms": { "en": "Rooms", "es": "Salas" },
+    "field.room_name": { "en": "Room", "es": "Sala" },
+    "field.measures": { "en": "Measures", "es": "Medidas" },
+    "field.measure_label": { "en": "Measure", "es": "Medida" },
+    "field.quantity": { "en": "Quantity", "es": "Cantidad" },
+    "field.eligible": { "en": "Eligible", "es": "Elegible" },
+    "field.total_quantity": { "en": "Total", "es": "Total" },
+    "gate.assessment": { "en": "Not ready", "es": "No está listo" },
+    "gate.item.total": { "en": "The total is wrong", "es": "El total es incorrecto" }
+  }
+}

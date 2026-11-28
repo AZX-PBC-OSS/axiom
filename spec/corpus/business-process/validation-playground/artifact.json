@@ -1,0 +1,1217 @@
+{
+  "schemaId": "s_validation_playground",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_score",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.score",
+      "descriptionKey": "field.score.help",
+      "minimum": 3,
+      "maximum": 7
+    },
+    {
+      "fieldId": "f_quantity",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.quantity",
+      "descriptionKey": "field.quantity.help",
+      "minimum": "3",
+      "maximum": "7"
+    },
+    {
+      "fieldId": "f_code",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.code",
+      "descriptionKey": "field.code.help"
+    },
+    {
+      "fieldId": "f_choice",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.choice",
+      "descriptionKey": "field.choice.help",
+      "options": [
+        {
+          "code": "alpha",
+          "labelKey": "option.choice.alpha"
+        },
+        {
+          "code": "beta",
+          "labelKey": "option.choice.beta"
+        },
+        {
+          "code": "gamma",
+          "labelKey": "option.choice.gamma"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_window",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.window",
+      "descriptionKey": "field.window.help"
+    },
+    {
+      "fieldId": "f_lines",
+      "primitive": "array",
+      "labelKey": "field.lines",
+      "descriptionKey": "field.lines.help",
+      "fields": [
+        {
+          "fieldId": "f_line_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.line_code",
+          "descriptionKey": "field.line_code.help"
+        },
+        {
+          "fieldId": "f_amount",
+          "primitive": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "control": "money",
+          "labelKey": "field.amount",
+          "descriptionKey": "field.amount.help"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_line_code"
+      },
+      "minItems": 1
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_playground",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_values",
+          "titleKey": "layout.values",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_score",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_quantity",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_code",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_choice",
+          "titleKey": "layout.choice",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_choice",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_window",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_lines",
+          "titleKey": "layout.lines",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_lines",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary",
+      "readouts": [
+        {
+          "labelKey": "layout.summary.score",
+          "value": {
+            "kind": "path",
+            "path": "f_score"
+          }
+        },
+        {
+          "labelKey": "layout.summary.quantity",
+          "value": {
+            "kind": "path",
+            "path": "f_quantity"
+          }
+        },
+        {
+          "labelKey": "layout.summary.window",
+          "value": {
+            "kind": "path",
+            "path": "f_window"
+          }
+        }
+      ],
+      "fields": [
+        "f_lines"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_code_shape",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "ascii_match",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_code"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "[A-Z]{3}"
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_code",
+      "messageKey": "validate.code_shape",
+      "params": {
+        "code": {
+          "kind": "path",
+          "path": "f_code"
+        }
+      }
+    },
+    {
+      "ruleId": "r_choice_published",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "in_set",
+        "args": [
+          {
+            "kind": "path",
+            "path": "t_category_codes"
+          },
+          {
+            "kind": "path",
+            "path": "f_choice"
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_choice",
+      "messageKey": "validate.choice_published",
+      "params": {
+        "choice": {
+          "kind": "path",
+          "path": "f_choice"
+        }
+      }
+    },
+    {
+      "ruleId": "r_window_in_range",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "between",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_window"
+          },
+          {
+            "kind": "literal",
+            "domain": "date",
+            "value": "2026-01-01"
+          },
+          {
+            "kind": "literal",
+            "domain": "date",
+            "value": "2026-12-31"
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_window",
+      "messageKey": "validate.window_range",
+      "params": {
+        "start": {
+          "kind": "path",
+          "path": "f_window"
+        }
+      }
+    },
+    {
+      "ruleId": "r_line_codes_unique",
+      "kind": "validate",
+      "scope": "array",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "is_unique",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_lines"
+          },
+          {
+            "kind": "path",
+            "path": "f_line_code"
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_lines",
+      "messageKey": "validate.line_codes_unique"
+    },
+    {
+      "ruleId": "r_gate_playground",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.playground",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_values"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_score_min",
+            "messageKey": "gate.item.score_low",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_f_score_minimum"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_score_max",
+            "messageKey": "gate.item.score_high",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_f_score_maximum"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_quantity_min",
+            "messageKey": "gate.item.quantity_low",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_f_quantity_minimum"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_quantity_max",
+            "messageKey": "gate.item.quantity_high",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_f_quantity_maximum"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_code",
+            "messageKey": "gate.item.code",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_code_shape"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_choice",
+            "messageKey": "gate.item.choice",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_choice_published"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_window",
+            "messageKey": "gate.item.window",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_window_in_range"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_lines",
+            "messageKey": "gate.item.lines",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_line_codes_unique"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_score_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_score",
+      "messageKey": "validate.score_required"
+    },
+    {
+      "ruleId": "r_f_score_minimum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_score"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_score"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_score",
+      "messageKey": "validate.score_low"
+    },
+    {
+      "ruleId": "r_f_score_maximum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_score"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_score"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 7
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_score",
+      "messageKey": "validate.score_high"
+    },
+    {
+      "ruleId": "r_f_quantity_minimum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_quantity"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_quantity"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "3"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_quantity",
+      "messageKey": "validate.quantity_low"
+    },
+    {
+      "ruleId": "r_f_quantity_maximum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_quantity"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_quantity"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "7"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_quantity",
+      "messageKey": "validate.quantity_high"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Validation playground",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Validation playground"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Every field states its rule",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every field states its rule"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "Each description says the rule in plain words. Change one value and the report names the rule that fired.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Each description says the rule in plain words. Change one value and the report names the rule that fired."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.values": {
+      "en": {
+        "source": "Numbers and code",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Numbers and code"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.choice": {
+      "en": {
+        "source": "Category and date",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Category and date"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.lines": {
+      "en": {
+        "source": "Lines",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Lines"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.summary": {
+      "en": {
+        "source": "Summary",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Summary"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.summary.score": {
+      "en": {
+        "source": "Score",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Score"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.summary.quantity": {
+      "en": {
+        "source": "Quantity",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Quantity"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.summary.window": {
+      "en": {
+        "source": "Start date",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Start date"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.score": {
+      "en": {
+        "source": "Score",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Score"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.score.help": {
+      "en": {
+        "source": "Enter a number from 3 to 7.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Enter a number from 3 to 7."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.quantity": {
+      "en": {
+        "source": "Quantity",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Quantity"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.quantity.help": {
+      "en": {
+        "source": "Enter an amount from 3 to 7.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Enter an amount from 3 to 7."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.code": {
+      "en": {
+        "source": "Reference code",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Reference code"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.code.help": {
+      "en": {
+        "source": "Enter exactly three capital letters, for example ABC.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Enter exactly three capital letters, for example ABC."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.choice": {
+      "en": {
+        "source": "Category",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Category"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.choice.help": {
+      "en": {
+        "source": "Choose one of the published categories: alpha, beta, or gamma.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose one of the published categories: alpha, beta, or gamma."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.window": {
+      "en": {
+        "source": "Start date",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Start date"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.window.help": {
+      "en": {
+        "source": "Choose a date from 2026-01-01 to 2026-12-31.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose a date from 2026-01-01 to 2026-12-31."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.lines": {
+      "en": {
+        "source": "Lines",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Lines"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.lines.help": {
+      "en": {
+        "source": "Add at least one line. Every line code in the table must be different.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Add at least one line. Every line code in the table must be different."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.line_code": {
+      "en": {
+        "source": "Line code",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Line code"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.line_code.help": {
+      "en": {
+        "source": "A short code for the line; it must not repeat.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A short code for the line; it must not repeat."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.amount": {
+      "en": {
+        "source": "Amount",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Amount"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.amount.help": {
+      "en": {
+        "source": "The line amount in AUD.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The line amount in AUD."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.choice.alpha": {
+      "en": {
+        "source": "Alpha",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Alpha"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.choice.beta": {
+      "en": {
+        "source": "Beta",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Beta"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.choice.gamma": {
+      "en": {
+        "source": "Gamma",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Gamma"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.score_required": {
+      "en": {
+        "source": "The score is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The score is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.score_low": {
+      "en": {
+        "source": "The score must be at least 3.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The score must be at least 3."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.score_high": {
+      "en": {
+        "source": "The score must be at most 7.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The score must be at most 7."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.quantity_low": {
+      "en": {
+        "source": "The quantity must be at least 3.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The quantity must be at least 3."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.quantity_high": {
+      "en": {
+        "source": "The quantity must be at most 7.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The quantity must be at most 7."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.code_shape": {
+      "en": {
+        "source": "The reference code must be exactly three capital letters, for example ABC.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The reference code must be exactly three capital letters, for example ABC."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.choice_published": {
+      "en": {
+        "source": "The category must be one of alpha, beta, or gamma.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The category must be one of alpha, beta, or gamma."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.window_range": {
+      "en": {
+        "source": "The start date must fall between 2026-01-01 and 2026-12-31.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The start date must fall between 2026-01-01 and 2026-12-31."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.line_codes_unique": {
+      "en": {
+        "source": "Every line code must be different.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every line code must be different."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.playground": {
+      "en": {
+        "source": "The record is not ready: one or more validations fail.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The record is not ready: one or more validations fail."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required value is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required value is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.score_low": {
+      "en": {
+        "source": "The score is below 3.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The score is below 3."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.score_high": {
+      "en": {
+        "source": "The score is above 7.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The score is above 7."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.quantity_low": {
+      "en": {
+        "source": "The quantity is below 3.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The quantity is below 3."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.quantity_high": {
+      "en": {
+        "source": "The quantity is above 7.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The quantity is above 7."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.code": {
+      "en": {
+        "source": "The reference code is not three capital letters.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The reference code is not three capital letters."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.choice": {
+      "en": {
+        "source": "The category is not a published code.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The category is not a published code."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.window": {
+      "en": {
+        "source": "The start date is outside the window.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The start date is outside the window."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.lines": {
+      "en": {
+        "source": "Two lines share a line code.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Two lines share a line code."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  },
+  "datasets": [
+    {
+      "tableId": "t_category_codes",
+      "tableVersion": 1,
+      "sha256": "7571824a9ea3cabbfed24a588b288875ca3c73238d5ee28178480a3fa7268a67"
+    }
+  ]
+}

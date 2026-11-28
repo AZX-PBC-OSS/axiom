@@ -1,0 +1,63 @@
+{
+  "tables": [
+    {
+      "tableId": "t_zip_tax_rates",
+      "tableVersion": 1,
+      "binding": "data",
+      "kind": "lookup",
+      "columns": [
+        {
+          "columnId": "zip_prefix",
+          "primitive": "string",
+          "role": "key"
+        },
+        {
+          "columnId": "rate",
+          "primitive": "decimal",
+          "role": "output"
+        }
+      ],
+      "rows": [
+        {
+          "rowId": "row_902",
+          "key": [
+            "902"
+          ],
+          "output": {
+            "rate": "0.0725"
+          }
+        },
+        {
+          "rowId": "row_787",
+          "key": [
+            "787"
+          ],
+          "output": {
+            "rate": "0.0825"
+          }
+        },
+        {
+          "rowId": "row_968",
+          "key": [
+            "968"
+          ],
+          "output": {
+            "rate": "0.045"
+          }
+        },
+        {
+          "rowId": "row_972",
+          "key": [
+            "972"
+          ],
+          "output": {
+            "rate": "0"
+          }
+        }
+      ],
+      "hitPolicy": "UNIQUE",
+      "effectiveFrom": "2026-01-01",
+      "effectiveTo": "2027-01-01"
+    }
+  ]
+}

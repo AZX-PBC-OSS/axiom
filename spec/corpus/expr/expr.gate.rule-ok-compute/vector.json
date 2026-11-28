@@ -1,0 +1,72 @@
+{
+  "vectorId": "expr.gate.rule-ok-compute",
+  "description": "an item that folds a compute rule reads the status of the value it produced, not its raw expression",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_count": 5
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_rule_ok_compute",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "918cdd085741248c67859c1996daed15278debbba615816753c5cf2bbb2c3fe1",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_count",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_total",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_compute",
+        "ruleHash": "018c5fa8b5ca33c83400094ecf819a2c7a45209bd8035d2026c8b8f60fde3a85",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_count"
+          }
+        ],
+        "value": 6
+      },
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "185f9530dfbdd37df2b954a5be84af92939d5c40c907d75490a89c5750f81812",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.gate"
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_fold",
+            "ruleId": "r_compute",
+            "status": "PASS",
+            "messageKey": "m.item"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "d40c917920787acc9d52108f758eada10c0855a99fcb3f2b50ddcdf8af0f9621"
+  }
+}

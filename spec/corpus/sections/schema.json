@@ -1,0 +1,114 @@
+{
+  "schemaId": "demo_sections",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    { "fieldId": "f_amount", "primitive": "integer", "control": "integer" },
+    { "fieldId": "f_count", "primitive": "integer", "control": "integer" },
+    { "fieldId": "f_note", "primitive": "string", "control": "text" }
+  ],
+  "messages": {
+    "gate.primary": { "en": "The primary gate did not pass." },
+    "gate.item_amount": { "en": "The amount {amount} needs a check." },
+    "gate.item_count": { "en": "The required check count was not met." },
+    "gate.secondary": { "en": "The secondary gate checks nothing while it is off." },
+    "gate.item_never": { "en": "This item is only read when its gate is in force." },
+    "screen.refer": { "en": "The record needs review." },
+    "screen.refer.amount": { "en": "The amount {amount} needs a second look." },
+    "screen.pass": { "en": "The record passes screening." },
+    "screen.pass.note": { "en": "The note is present." },
+    "validate.server": { "en": "The server checks the amount." }
+  },
+  "primaryGateId": "r_gate_primary",
+  "primaryScreenId": "r_screen_refer",
+  "rules": [
+    {
+      "ruleId": "r_screen_pass",
+      "kind": "screen",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "screen.pass",
+      "expr": "f_note == \"requested\"",
+      "reasons": [
+        {
+          "code": "NOTE_PRESENT",
+          "messageKey": "screen.pass.note",
+          "when": "f_amount > 1000"
+        }
+      ]
+    },
+    {
+      "ruleId": "r_server_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "server",
+      "messageKey": "validate.server",
+      "expr": "f_amount <= 100"
+    },
+    {
+      "ruleId": "r_gate_secondary",
+      "kind": "gate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "gate.secondary",
+      "expr": "f_count > 0",
+      "gate": {
+        "hard": true,
+        "activeWhen": "false",
+        "items": [
+          {
+            "itemId": "i_never",
+            "messageKey": "gate.item_never",
+            "expr": "f_count > 100"
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_gate_primary",
+      "kind": "gate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "gate.primary",
+      "expr": "f_amount >= 0",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "i_amount",
+            "messageKey": "gate.item_amount",
+            "expr": "f_amount > 10",
+            "params": { "amount": "f_amount" }
+          },
+          {
+            "itemId": "i_count",
+            "messageKey": "gate.item_count",
+            "expr": "f_count > 5"
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_screen_refer",
+      "kind": "screen",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "screen.refer",
+      "expr": "f_amount >= 0",
+      "referWhen": "f_count > 0",
+      "reasons": [
+        {
+          "code": "REVIEW_AMOUNT",
+          "messageKey": "screen.refer.amount",
+          "params": { "amount": "f_amount" },
+          "when": "f_amount > 10"
+        }
+      ]
+    }
+  ]
+}

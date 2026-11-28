@@ -1,0 +1,187 @@
+{
+  "schemaId": "s_car_configurator",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_trim",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.trim",
+      "required": true,
+      "requiredMessageKey": "validate.trim_required",
+      "options": [
+        { "code": "base", "labelKey": "option.trim.base" },
+        { "code": "sport", "labelKey": "option.trim.sport" }
+      ]
+    },
+    {
+      "fieldId": "f_wheels",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.wheels",
+      "descriptionKey": "field.wheels.help",
+      "required": true,
+      "requiredMessageKey": "validate.wheels_required",
+      "options": [
+        { "code": "w19", "labelKey": "option.wheels.w19" },
+        {
+          "code": "w21",
+          "labelKey": "option.wheels.w21",
+          "availableWhen": "f_trim == \"sport\"",
+          "unavailableMessageKey": "option.wheels.w21_reason",
+          "suggests": [
+            {
+              "labelKey": "suggest.trim_sport",
+              "operations": [
+                {
+                  "kind": "value",
+                  "ref": { "fieldId": "f_trim" },
+                  "value": "\"sport\""
+                }
+              ]
+            },
+            {
+              "labelKey": "suggest.wheels_19",
+              "operations": [
+                {
+                  "kind": "value",
+                  "ref": { "fieldId": "f_wheels" },
+                  "value": "\"w19\""
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "fieldId": "f_delivery_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.delivery_note",
+      "descriptionKey": "field.delivery_note.help"
+    },
+    {
+      "fieldId": "f_price",
+      "primitive": "money",
+      "control": "money",
+      "currency": "USD",
+      "scale": 2,
+      "labelKey": "field.price"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_price",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_price",
+      "evaluateOn": "client",
+      "expr": "if(f_trim == \"sport\", money \"42000.00\" \"USD\", money \"36000.00\" \"USD\") + if(f_wheels == \"w21\", money \"2500.00\" \"USD\", money \"0.00\" \"USD\")"
+    },
+    {
+      "ruleId": "r_wheels_need_sport",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_wheels",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.wheels_need_sport",
+      "expr": "absent(f_trim) or f_trim == null or f_wheels != \"w21\" or f_trim == \"sport\"",
+      "suggests": [
+        {
+          "labelKey": "suggest.trim_sport",
+          "operations": [
+            {
+              "kind": "value",
+              "ref": { "fieldId": "f_trim" },
+              "value": "\"sport\""
+            }
+          ]
+        },
+        {
+          "labelKey": "suggest.wheels_19",
+          "operations": [
+            {
+              "kind": "value",
+              "ref": { "fieldId": "f_wheels" },
+              "value": "\"w19\""
+            }
+          ]
+        },
+        {
+          "labelKey": "suggest.dealer_fits_wheels",
+          "operations": [
+            {
+              "kind": "value",
+              "ref": { "fieldId": "f_wheels" },
+              "value": "\"w19\""
+            },
+            {
+              "kind": "value",
+              "ref": { "fieldId": "f_delivery_note" },
+              "value": "\"Please fit 19 inch wheels before delivery.\""
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.build",
+      "columns": 2,
+      "children": [
+        { "kind": "field", "fieldId": "f_trim", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_wheels", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_price", "colSpan": 2 },
+        { "kind": "field", "fieldId": "f_delivery_note", "colSpan": 2 }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Configure a car" },
+    "layout.heading": { "en": "Build your car" },
+    "layout.heading.text": {
+      "en": "The price is computed from the trim and the wheels you choose. The 21 inch wheels are fitted only to the Sport trim."
+    },
+    "layout.build": { "en": "The build" },
+    "field.trim": { "en": "Trim" },
+    "field.wheels": { "en": "Wheels" },
+    "field.wheels.help": {
+      "en": "The 21 inch wheels are offered only with the Sport trim."
+    },
+    "field.delivery_note": { "en": "Note for the dealer" },
+    "field.delivery_note.help": {
+      "en": "Anything the dealer should do before delivery."
+    },
+    "field.price": { "en": "Price" },
+    "option.trim.base": { "en": "Base" },
+    "option.trim.sport": { "en": "Sport" },
+    "option.wheels.w19": { "en": "19 inch" },
+    "option.wheels.w21": { "en": "21 inch" },
+    "option.wheels.w21_reason": {
+      "en": "The 21 inch wheels are fitted only to the Sport trim."
+    },
+    "suggest.trim_sport": { "en": "Switch to the Sport trim" },
+    "suggest.wheels_19": { "en": "Choose the 19 inch wheels" },
+    "suggest.dealer_fits_wheels": {
+      "en": "Ask the dealer to fit the 19 inch wheels before delivery"
+    },
+    "validate.trim_required": { "en": "Choose a trim." },
+    "validate.wheels_required": { "en": "Choose the wheels." },
+    "validate.wheels_need_sport": {
+      "en": "The 21 inch wheels are held with a trim that does not offer them."
+    }
+  }
+}

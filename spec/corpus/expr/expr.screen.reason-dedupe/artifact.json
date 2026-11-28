@@ -1,0 +1,76 @@
+{
+  "schemaId": "expr_screen_reason_dedupe",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_flag",
+      "primitive": "boolean",
+      "control": "switch"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryScreenId": "r_screen",
+  "rules": [
+    {
+      "ruleId": "r_screen",
+      "kind": "screen",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "warn",
+      "messageKey": "m.screen",
+      "reasons": [
+        {
+          "code": "NEEDS_REVIEW",
+          "messageKey": "m.reason",
+          "when": {
+            "kind": "path",
+            "path": "f_flag"
+          }
+        },
+        {
+          "code": "NEEDS_REVIEW",
+          "messageKey": "m.reason",
+          "when": {
+            "kind": "path",
+            "path": "f_flag"
+          }
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "m.screen": {
+      "en": {
+        "source": "Message for m.screen.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.screen."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "m.reason": {
+      "en": {
+        "source": "Message for m.reason.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.reason."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

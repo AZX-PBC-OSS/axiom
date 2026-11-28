@@ -1,0 +1,138 @@
+{
+  "vectorId": "form.car.masked-note",
+  "description": "The same car order under an overlay that masks the dealer note: the alternative that writes that note is omitted whole, because a disabled stub would still tell this device that the alternative exists. The two alternatives that write fields the overlay leaves writable stay in the report. Bound to spec/corpus/business-process/car.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_trim": "base",
+      "f_wheels": "w21"
+    },
+    "overlay": {
+      "accessVersion": 2,
+      "defaultAccess": "read_write",
+      "rules": [
+        {
+          "kind": "exact",
+          "match": "f_delivery_note",
+          "access": "masked"
+        }
+      ]
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_car_configurator",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "778a3d790013b896b8757620e55a59c2a2e5230639162b915e93618fab060f96",
+    "status": "FAIL",
+    "accessVersion": 2,
+    "access": [
+      {
+        "fieldId": "f_price",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_trim",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_wheels",
+        "access": "read_write"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_trim_required",
+        "ruleHash": "5235caaf6aa94f7ca7bd6725c66b55e6e168f48b8e1b6521e75b21c33bdcea79",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.trim_required"
+      },
+      {
+        "ruleId": "r_f_wheels_required",
+        "ruleHash": "96c5a69ed86c99e37f7c83d6f52407a15057d870d1df818d5e9609b8b66e345d",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.wheels_required"
+      },
+      {
+        "ruleId": "r_price",
+        "ruleHash": "1f55df048ea16714741b962735cd07c627dc8714414aa2d16f967d62a84c2b77",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_trim"
+          },
+          {
+            "fieldId": "f_wheels"
+          }
+        ],
+        "value": {
+          "minor": "3850000",
+          "currency": "USD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_wheels_need_sport",
+        "ruleHash": "749ffb3180ae3f42250c81e0d84b26e7443c54c6cc4c82b26c5526e6e097fec7",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "validate.wheels_need_sport",
+        "fields": [
+          {
+            "fieldId": "f_trim"
+          },
+          {
+            "fieldId": "f_wheels"
+          }
+        ],
+        "suggestions": [
+          {
+            "labelKey": "suggest.trim_sport",
+            "operations": [
+              {
+                "kind": "value",
+                "ref": {
+                  "fieldId": "f_trim"
+                },
+                "value": "sport"
+              }
+            ]
+          },
+          {
+            "labelKey": "suggest.wheels_19",
+            "operations": [
+              {
+                "kind": "value",
+                "ref": {
+                  "fieldId": "f_wheels"
+                },
+                "value": "w19"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "9b2f87e8d9e1de6fd82f6092858694b8b1315d9f58ec7122f9056d05d9655c22"
+  }
+}

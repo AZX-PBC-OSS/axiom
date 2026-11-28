@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.len",
+  "description": "len counts code points",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "abc"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_len",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "88bfe1ba307495b24f9c1be06c38c2fe9e6b53afb02d005c927ef6312574500e",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "4bc7e9fb264ab2946c506ac8cd6e9c35e08c5dbdce5e42aab71f17b38a2a543e",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "1d37bf5760468f0847e690578b967652b9c4b757a9a978b3b1ff4283e43d172e"
+  }
+}

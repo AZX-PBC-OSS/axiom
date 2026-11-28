@@ -1,0 +1,717 @@
+// @vitest-environment jsdom
+import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
+import type {
+  CompiledField,
+  CompiledMessage,
+  CompiledSchema,
+  FieldOption,
+  OptionPage,
+  WireValue,
+} from '@azx-pbc/axiom-runtime';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ReactElement } from 'react';
+import { HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
+import type { HostActions } from '@azx-pbc/axiom-web';
+import { mountControl, schemaFor, storedValue } from './control-harness.js';
+import type { ControlFixture } from './control-harness.js';
+
+/**
+ * A held code, an empty domain, a deprecated option and the combobox contract.
+ *
+ * Each case mounts the real adapter and reads the painted control, not the markup agreeing with
+ * itself: a held code must not look empty, an empty domain must say so apart from loading, a
+ * deprecated option stays selectable with one shared marker, and the combobox orders prefix
+ * matches first with Home and End moving the active option.
+ */
+
+afterEach(cleanup);
+
+function message(text: string): CompiledMessage {
+  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
+}
+
+function schemaOf(field: CompiledField, labels: Readonly<Record<string, string>>): CompiledSchema {
+  const messages: Record<string, Readonly<Record<string, CompiledMessage>>> = {
+    'l.section': { en: message('Record') },
+  };
+  for (const [key, text] of Object.entries(labels)) messages[key] = { en: message(text) };
+  return {
+    schemaId: `domain_${field.fieldId}`,
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [field],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.section',
+        columns: 1,
+        children: [{ kind: 'field', fieldId: field.fieldId, colSpan: 1 }],
+      },
+    ],
+    messages,
+  };
+}
+
+function Probe({ fieldId }: { readonly fieldId: string }): ReactElement {
+  const field = useField(fieldId);
+  return <output data-testid={`value:${fieldId}`}>{JSON.stringify(field.value)}</output>;
+}
+
+function mount(
+  field: CompiledField,
+  initial: WireValue,
+  labels: Readonly<Record<string, string>>,
+  actions?: HostActions,
+  optionSources?: Record<string, () => Promise<OptionPage>>,
+): HTMLElement {
+  const compiled = schemaOf(field, labels);
+  const { container } = render(
+    <HostActionsContext.Provider value={actions ?? {}}>
+      <FormProvider
+        compiled={compiled}
+        initialValues={{ [field.fieldId]: initial }}
+        access={[{ fieldId: field.fieldId, access: 'read_write' }]}
+        showErrors="always"
+        idPrefix="domain"
+        idFactory={seededIdFactory('domain')}
+        {...(optionSources === undefined ? {} : { optionSources })}
+      >
+        <RenderedForm fields={compiled.fields} translate={(key) => labels[key] ?? key} />
+        <Probe fieldId={field.fieldId} />
+      </FormProvider>
+    </HostActionsContext.Provider>,
+  );
+  return container;
+}
+
+function element<T extends Element>(container: HTMLElement, selector: string): T {
+  const found = container.querySelector<T>(selector);
+  if (found === null) throw new Error(`no element for ${selector}`);
+  return found;
+}
+
+const PICK_LABELS: Readonly<Record<string, string>> = {
+  'l.pick': 'Pick one',
+  'l.a': 'Alpha',
+  'l.b': 'Beta',
+};
+
+const PICK_OPTIONS: CompiledField['options'] = [
+  { code: 'a', labelKey: 'l.a' },
+  { code: 'b', labelKey: 'l.b' },
+];
+
+const SELECT_FIELD: CompiledField = {
+  fieldId: 'f_pick',
+  primitive: 'string',
+  control: 'select',
+  labelKey: 'l.pick',
+  options: PICK_OPTIONS,
+};
+
+describe('a held code no option matches', () => {
+  it('keeps a disabled selected entry in the select instead of looking empty', () => {
+    const container = mount(SELECT_FIELD, 'c', PICK_LABELS);
+    const select = element<HTMLSelectElement>(container, '[data-binding="f_pick"] select');
+    expect(select.value).toBe('c');
+    const held = select.querySelector<HTMLOptionElement>('option[value="c"]');
+    if (held === null) throw new Error('the held code has no entry');
+    expect(held.disabled).toBe(true);
+    expect(held.textContent).toBe('c');
+    const note = element<HTMLElement>(container, '[data-binding="f_pick"] [data-held-value]');
+    expect(note.textContent).toBe(formCopy('en').invalidValue('Pick one'));
+    // Choosing the placeholder still clears, and the record is untouched by the held entry.
+    expect(JSON.parse(element(container, '[data-testid="value:f_pick"]').textContent ?? '')).toBe(
+      'c',
+    );
+  });
+
+  it('states the held code beside the radio group with no radio checked', () => {
+    const container = mount(
+      {
+        fieldId: 'f_pick',
+        primitive: 'string',
+        control: 'radio',
+        labelKey: 'l.pick',
+        options: PICK_OPTIONS,
+      },
+      'c',
+      PICK_LABELS,
+    );
+    const radios = [
+      ...container.querySelectorAll<HTMLInputElement>(
+        '[data-binding="f_pick"] input[type="radio"]',
+      ),
+    ];
+    expect(radios).toHaveLength(2);
+    expect(radios.every((radio) => !radio.checked)).toBe(true);
+    expect(
+      element<HTMLElement>(container, '[data-binding="f_pick"] [data-held-value]').textContent,
+    ).toBe(formCopy('en').invalidValue('Pick one'));
+  });
+
+  it('leaves the combobox entry empty and states the held code below it', () => {
+    const container = mount(
+      {
+        fieldId: 'f_pick',
+        primitive: 'string',
+        control: 'combobox',
+        labelKey: 'l.pick',
+        options: PICK_OPTIONS,
+      },
+      'c',
+      PICK_LABELS,
+    );
+    const input = element<HTMLInputElement>(container, '[data-binding="f_pick"] input');
+    // The typed text is a query, so the stale label must not become a filter.
+    expect(input.value).toBe('');
+    expect(
+      element<HTMLElement>(container, '[data-binding="f_pick"] [data-held-value]').textContent,
+    ).toBe(formCopy('en').invalidValue('Pick one'));
+  });
+});
+
+describe('a declared duration domain', () => {
+  it.each(['select', 'radio', 'combobox', 'multiselect'] as const)(
+    'writes the duration value through the ordinary %s affordance',
+    async (control) => {
+      const user = userEvent.setup();
+      const options: readonly FieldOption[] = [
+        { code: 30, labelKey: 'l.a' },
+        { code: 60, labelKey: 'l.b' },
+      ];
+      const fixture: ControlFixture =
+        control === 'multiselect'
+          ? {
+              primitive: 'array',
+              field: {
+                items: { primitive: 'duration', unit: 'minutes' },
+                rowKey: { mode: 'assigned' },
+                options,
+              },
+            }
+          : { primitive: 'duration', field: { unit: 'minutes', options } };
+      const initial = { amount: 30, unit: 'minutes' } as const;
+      const { container } = mountControl(control, fixture, {
+        schema: schemaFor(control, fixture, { required: false }),
+        initialValues: { f_value: control === 'multiselect' ? [initial] : initial },
+        translate: (key) => PICK_LABELS[key] ?? key,
+      });
+      const wrapper = container.querySelector<HTMLElement>('[data-binding="f_value"]');
+      if (wrapper === null) throw new Error('the duration field did not paint');
+
+      if (control === 'select') {
+        await user.selectOptions(
+          within(wrapper).getByRole('combobox'),
+          within(wrapper).getByRole('option', { name: 'Beta' }),
+        );
+      } else if (control === 'combobox') {
+        await user.click(within(wrapper).getByRole('combobox'));
+        await user.click(within(wrapper).getByRole('option', { name: 'Beta' }));
+      } else {
+        await user.click(
+          within(wrapper).getByRole(control === 'radio' ? 'radio' : 'checkbox', {
+            name: 'Beta',
+          }),
+        );
+      }
+
+      const expected = { amount: 60, unit: 'minutes' };
+      expect(storedValue(container)).toEqual(
+        control === 'multiselect' ? [initial, expected] : expected,
+      );
+      if (control === 'select') {
+        const select = within(wrapper).getByRole('combobox') as HTMLSelectElement;
+        expect(select.value).toBe('60');
+      } else if (control === 'combobox') {
+        const input = within(wrapper).getByRole('combobox') as HTMLInputElement;
+        expect(input.value).toBe('Beta');
+        await user.keyboard('{ArrowDown}');
+        expect(
+          within(wrapper).getByRole('option', { name: 'Beta' }).getAttribute('aria-selected'),
+        ).toBe('true');
+      } else {
+        const input = within(wrapper).getByRole(control === 'radio' ? 'radio' : 'checkbox', {
+          name: 'Beta',
+        }) as HTMLInputElement;
+        expect(input.checked).toBe(true);
+      }
+    },
+  );
+
+  it('keeps duration entries selected in the native multiple-choice affordance', async () => {
+    const user = userEvent.setup();
+    const initial = { amount: 30, unit: 'minutes' } as const;
+    const container = mount(
+      {
+        fieldId: 'f_value',
+        primitive: 'array',
+        control: 'multiselect',
+        labelKey: 'l.pick',
+        rowKey: { mode: 'assigned' },
+        items: { primitive: 'duration', unit: 'minutes' },
+        options: [
+          { code: 30, labelKey: 'l.a' },
+          { code: 60, labelKey: 'l.b' },
+        ],
+      },
+      [initial],
+      PICK_LABELS,
+      { nativeMultiSelect: true },
+    );
+    const select = element<HTMLSelectElement>(container, 'select[multiple]');
+    expect([...select.selectedOptions].map((option) => option.value)).toEqual(['30']);
+
+    await user.selectOptions(select, ['30', '60']);
+
+    expect(
+      JSON.parse(element(container, '[data-testid="value:f_value"]').textContent ?? ''),
+    ).toEqual([initial, { amount: 60, unit: 'minutes' }]);
+    expect([...select.selectedOptions].map((option) => option.value)).toEqual(['30', '60']);
+  });
+});
+
+describe('a native multiple selection replacing a choice list', () => {
+  it('keeps keyboard focus on the replacement control', async () => {
+    const user = userEvent.setup();
+    const container = mount(
+      {
+        fieldId: 'f_value',
+        primitive: 'array',
+        control: 'multiselect',
+        labelKey: 'l.pick',
+        items: { primitive: 'string' },
+        options: [
+          {
+            code: 'a',
+            labelKey: 'l.a',
+            availableWhen: {
+              kind: 'compare',
+              op: '!=',
+              args: [
+                { kind: 'path', path: 'f_value' },
+                { kind: 'list', items: [] },
+              ],
+            },
+          },
+        ],
+      },
+      [],
+      PICK_LABELS,
+      { nativeMultiSelect: true },
+    );
+
+    const refused = within(container).getByRole('option', { name: /^Alpha(?: |$)/u });
+    refused.focus();
+    await user.keyboard('{Enter}');
+
+    const select = element<HTMLSelectElement>(container, 'select[multiple]');
+    expect([...select.selectedOptions].map((option) => option.value)).toEqual(['a']);
+    expect(document.activeElement).toBe(select);
+  });
+});
+
+describe('a declared native multiple selection', () => {
+  it('keeps an unoffered held value when a visible entry toggles', async () => {
+    const user = userEvent.setup();
+    const container = mount(
+      {
+        fieldId: 'f_value',
+        primitive: 'array',
+        control: 'multiselect',
+        labelKey: 'l.pick',
+        items: { primitive: 'string' },
+        options: [{ code: 'a', labelKey: 'l.a' }],
+      },
+      ['held-elsewhere', 'a'],
+      PICK_LABELS,
+      { nativeMultiSelect: true },
+    );
+
+    await user.deselectOptions(element<HTMLSelectElement>(container, 'select[multiple]'), ['a']);
+
+    expect(
+      JSON.parse(element(container, '[data-testid="value:f_value"]').textContent ?? ''),
+    ).toEqual(['held-elsewhere']);
+  });
+});
+
+describe('a field-backed native multiple selection', () => {
+  function mountNative(initial: WireValue): HTMLElement {
+    const field: CompiledField = {
+      fieldId: 'f_pick',
+      primitive: 'array',
+      control: 'multiselect',
+      labelKey: 'l.pick',
+      items: { primitive: 'string' },
+      optionSource: { kind: 'field', fieldId: 'f_source' },
+    };
+    const compiled = schemaOf(field, PICK_LABELS);
+    const schema: CompiledSchema = {
+      ...compiled,
+      fields: [
+        {
+          fieldId: 'f_source',
+          primitive: 'array',
+          control: 'tags',
+          labelKey: 'l.pick',
+          items: { primitive: 'string' },
+        },
+        field,
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [
+            { kind: 'field', fieldId: 'f_source', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_pick', colSpan: 1 },
+          ],
+        },
+      ],
+    };
+    const { container } = render(
+      <HostActionsContext.Provider value={{ nativeMultiSelect: true }}>
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_source: ['a'], f_pick: initial }}
+          access={[
+            { fieldId: 'f_source', access: 'read_write' },
+            { fieldId: 'f_pick', access: 'read_write' },
+          ]}
+          idPrefix="domain"
+          idFactory={seededIdFactory('domain')}
+        >
+          <RenderedForm fields={schema.fields} translate={(key) => PICK_LABELS[key] ?? key} />
+          <Probe fieldId="f_pick" />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    return container;
+  }
+
+  it('keeps the binding id on the control a summary targets', () => {
+    const container = mountNative(['a']);
+
+    const select = element<HTMLSelectElement>(container, 'select[multiple]');
+    expect([...select.selectedOptions].map((option) => option.value)).toEqual(['0']);
+    expect(document.getElementById('domain-f_pick')).toBe(select);
+  });
+
+  it('keeps an unoffered held value when a visible entry toggles', async () => {
+    const user = userEvent.setup();
+    const container = mountNative(['held-elsewhere', 'a']);
+
+    await user.deselectOptions(element<HTMLSelectElement>(container, 'select[multiple]'), ['0']);
+
+    expect(
+      JSON.parse(element(container, '[data-testid="value:f_pick"]').textContent ?? ''),
+    ).toEqual(['held-elsewhere']);
+  });
+});
+
+describe('a loaded-empty domain', () => {
+  it('explains an empty select apart from the loading sentence', () => {
+    const container = mount({ ...SELECT_FIELD, options: [] }, null, { 'l.pick': 'Pick one' });
+    const note = element<HTMLElement>(container, '[data-binding="f_pick"] [data-empty-options]');
+    expect(note.textContent).toBe(formCopy('en').emptyOptions());
+    expect(note.textContent).not.toBe(formCopy('en').loadingOptions());
+    expect(note.getAttribute('role')).toBe('status');
+  });
+
+  it('explains an empty radio group and an empty checkbox group', () => {
+    const radio = mount(
+      {
+        fieldId: 'f_pick',
+        primitive: 'string',
+        control: 'radio',
+        labelKey: 'l.pick',
+        options: [],
+      },
+      null,
+      PICK_LABELS,
+    );
+    expect(
+      element<HTMLElement>(radio, '[data-binding="f_pick"] [data-empty-options]').textContent,
+    ).toBe(formCopy('en').emptyOptions());
+
+    const multi = mount(
+      {
+        fieldId: 'f_multi',
+        primitive: 'array',
+        control: 'multiselect',
+        labelKey: 'l.multi',
+        rowKey: { mode: 'assigned' },
+        items: { primitive: 'string' },
+        options: [],
+      },
+      [],
+      { 'l.multi': 'Choose several' },
+    );
+    expect(
+      element<HTMLElement>(multi, '[data-binding="f_multi"] [data-empty-options]').textContent,
+    ).toBe(formCopy('en').emptyOptions());
+  });
+
+  it('explains an empty combobox domain', () => {
+    const container = mount(
+      {
+        fieldId: 'f_pick',
+        primitive: 'string',
+        control: 'combobox',
+        labelKey: 'l.pick',
+        options: [],
+      },
+      null,
+      PICK_LABELS,
+    );
+    fireEvent.focus(element<HTMLInputElement>(container, '[data-binding="f_pick"] input'));
+    expect(
+      element<HTMLElement>(container, '[data-binding="f_pick"] [data-empty-options]').textContent,
+    ).toBe(formCopy('en').emptyOptions());
+  });
+
+  it('keeps an unresolved async page loading, not empty', async () => {
+    const pending = new Promise<OptionPage>(() => {});
+    const container = mount(
+      {
+        fieldId: 'f_slot',
+        primitive: 'string',
+        control: 'select',
+        labelKey: 'l.slot',
+        optionSource: { kind: 'host', sourceId: 's_test' },
+      },
+      null,
+      { 'l.slot': 'Slot' },
+      {},
+      { s_test: () => pending },
+    );
+    await waitFor(() => {
+      expect(element<HTMLElement>(container, '[data-options-status]').textContent).toBe(
+        formCopy('en').loadingOptions(),
+      );
+    });
+    expect(element<HTMLSelectElement>(container, '[data-binding="f_slot"] select').disabled).toBe(
+      true,
+    );
+    expect(container.querySelector('[data-empty-options]')).toBeNull();
+  });
+
+  it('explains a resolved async page with no items', async () => {
+    const container = mount(
+      {
+        fieldId: 'f_slot',
+        primitive: 'string',
+        control: 'select',
+        labelKey: 'l.slot',
+        optionSource: { kind: 'host', sourceId: 's_test' },
+      },
+      null,
+      { 'l.slot': 'Slot' },
+      {},
+      { s_test: async () => ({ items: [], nextCursor: null }) },
+    );
+    await waitFor(() => {
+      expect(container.querySelector('[data-empty-options]')).not.toBeNull();
+    });
+    expect(element<HTMLElement>(container, '[data-empty-options]').textContent).toBe(
+      formCopy('en').emptyOptions(),
+    );
+    expect(container.querySelector('[data-options="failed"]')).toBeNull();
+  });
+});
+
+describe('a host multiple selection with a held value outside its page', () => {
+  it.each([false, true])(
+    'keeps the unpainted value when a visible entry toggles with nativeMultiSelect=%s',
+    async (nativeMultiSelect) => {
+      const user = userEvent.setup();
+      const container = mount(
+        {
+          fieldId: 'f_value',
+          primitive: 'array',
+          control: 'multiselect',
+          labelKey: 'l.pick',
+          items: { primitive: 'string' },
+          optionSource: { kind: 'host', sourceId: 's_test' },
+        },
+        ['held-elsewhere', 'a'],
+        PICK_LABELS,
+        { nativeMultiSelect },
+        {
+          s_test: async () => ({
+            items: [{ value: 'a', labelKey: 'l.a' }],
+            nextCursor: null,
+          }),
+        },
+      );
+
+      if (nativeMultiSelect) {
+        const select = element<HTMLSelectElement>(container, 'select[multiple]');
+        await waitFor(() => expect(select.options).toHaveLength(1));
+        await user.deselectOptions(select, ['0']);
+      } else {
+        const offered = await waitFor(() =>
+          within(container).getByRole('checkbox', { name: 'Alpha' }),
+        );
+        await user.click(offered);
+      }
+
+      expect(
+        JSON.parse(element(container, '[data-testid="value:f_value"]').textContent ?? ''),
+      ).toEqual(['held-elsewhere']);
+    },
+  );
+});
+
+describe('a deprecated option', () => {
+  const deprecated: CompiledField = {
+    ...SELECT_FIELD,
+    options: [
+      { code: 'a', labelKey: 'l.a' },
+      { code: 'b', labelKey: 'l.b', deprecated: true },
+    ],
+  };
+
+  it('marks the deprecated select option without disabling it', () => {
+    const container = mount(deprecated, 'a', PICK_LABELS);
+    const options = [
+      ...container.querySelectorAll<HTMLOptionElement>('[data-binding="f_pick"] select option'),
+    ];
+    const marked = options.find((option) => option.value === 'b');
+    if (marked === undefined) throw new Error('the deprecated option is missing');
+    expect(marked.textContent).toBe(`Beta${formCopy('en').deprecatedSuffix()}`);
+    expect(marked.disabled).toBe(false);
+  });
+
+  it('marks the deprecated radio and keeps it selectable', () => {
+    const container = mount({ ...deprecated, control: 'radio' }, 'a', PICK_LABELS);
+    expect(screen.getByText(`Beta${formCopy('en').deprecatedSuffix()}`)).toBeDefined();
+    fireEvent.click(element<HTMLInputElement>(container, 'input[type="radio"][value="b"]'));
+    expect(JSON.parse(element(container, '[data-testid="value:f_pick"]').textContent ?? '')).toBe(
+      'b',
+    );
+  });
+
+  it('marks the deprecated combobox and checkbox entries', () => {
+    const combo = mount({ ...deprecated, control: 'combobox' }, 'a', PICK_LABELS);
+    fireEvent.focus(element<HTMLInputElement>(combo, '[data-binding="f_pick"] input'));
+    const items = [
+      ...combo.querySelectorAll<HTMLElement>('[data-binding="f_pick"] [role="option"]'),
+    ];
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Alpha',
+      `Beta${formCopy('en').deprecatedSuffix()}`,
+    ]);
+
+    const multi = mount(
+      {
+        fieldId: 'f_multi',
+        primitive: 'array',
+        control: 'multiselect',
+        labelKey: 'l.multi',
+        rowKey: { mode: 'assigned' },
+        items: { primitive: 'string' },
+        options: [
+          { code: 'a', labelKey: 'l.a' },
+          { code: 'b', labelKey: 'l.b', deprecated: true },
+        ],
+      },
+      [],
+      { 'l.multi': 'Choose several', 'l.a': 'Alpha', 'l.b': 'Beta' },
+    );
+    expect(element<HTMLElement>(multi, '[data-binding="f_multi"]').textContent).toContain(
+      `Beta${formCopy('en').deprecatedSuffix()}`,
+    );
+    const boxes = [
+      ...multi.querySelectorAll<HTMLInputElement>(
+        '[data-binding="f_multi"] input[type="checkbox"]',
+      ),
+    ];
+    expect(boxes.every((box) => !box.disabled)).toBe(true);
+  });
+});
+
+describe('the combobox contract', () => {
+  const ORDER_FIELD: CompiledField = {
+    fieldId: 'f_pick',
+    primitive: 'string',
+    control: 'combobox',
+    labelKey: 'l.pick',
+    options: [
+      { code: 'x', labelKey: 'l.banana' },
+      { code: 'y', labelKey: 'l.anna' },
+    ],
+  };
+  const ORDER_LABELS = { 'l.pick': 'Pick one', 'l.banana': 'Banana', 'l.anna': 'Anna' };
+
+  it('states the filter plus Enter contract in one sentence', () => {
+    const container = mount(ORDER_FIELD, null, ORDER_LABELS);
+    const input = element<HTMLInputElement>(container, '[data-binding="f_pick"] input');
+    const hintId = `${input.id}-combobox-hint`;
+    expect((input.getAttribute('aria-describedby') ?? '').split(' ')).toContain(hintId);
+    expect(element<HTMLElement>(container, `#${hintId}`).textContent).toBe(
+      formCopy('en').comboboxHint(),
+    );
+  });
+
+  it('orders prefix matches before substring matches and still commits on Enter', () => {
+    const container = mount(ORDER_FIELD, null, ORDER_LABELS);
+    const input = element<HTMLInputElement>(container, '[data-binding="f_pick"] input');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'an' } });
+    const items = [
+      ...container.querySelectorAll<HTMLElement>('[data-binding="f_pick"] [role="option"]'),
+    ];
+    // Both labels contain "an", but only Anna starts with it.
+    expect(items.map((item) => item.textContent)).toEqual(['Anna', 'Banana']);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(JSON.parse(element(container, '[data-testid="value:f_pick"]').textContent ?? '')).toBe(
+      'y',
+    );
+  });
+
+  it('moves the active option with Home and End', () => {
+    const container = mount(
+      {
+        fieldId: 'f_pick',
+        primitive: 'string',
+        control: 'combobox',
+        labelKey: 'l.pick',
+        options: [
+          { code: 'a', labelKey: 'l.a' },
+          { code: 'b', labelKey: 'l.b' },
+          { code: 'c', labelKey: 'l.c' },
+        ],
+      },
+      null,
+      { ...PICK_LABELS, 'l.c': 'Gamma' },
+    );
+    const input = element<HTMLInputElement>(container, '[data-binding="f_pick"] input');
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: 'End' });
+    expect(input.getAttribute('aria-activedescendant')).toBe(`${input.id}-option-2`);
+    fireEvent.keyDown(input, { key: 'Home' });
+    expect(input.getAttribute('aria-activedescendant')).toBe(`${input.id}-option-0`);
+  });
+});
+
+describe('the choice copy across locales', () => {
+  const LOCALES = ['en', 'es', 'pt', 'fr', 'ar'] as const;
+
+  it('carries the new sentences in every fixture locale, apart from loading', () => {
+    for (const locale of LOCALES) {
+      const copy = formCopy(locale);
+      expect(copy.emptyOptions().length).toBeGreaterThan(0);
+      expect(copy.deprecatedSuffix().length).toBeGreaterThan(0);
+      expect(copy.comboboxHint().length).toBeGreaterThan(0);
+      expect(copy.emptyOptions()).not.toBe(copy.loadingOptions());
+    }
+    expect(formCopy('es').deprecatedSuffix()).not.toBe(formCopy('en').deprecatedSuffix());
+    expect(formCopy('fr').deprecatedSuffix()).not.toBe(formCopy('en').deprecatedSuffix());
+    expect(formCopy('ar').deprecatedSuffix()).not.toBe(formCopy('en').deprecatedSuffix());
+  });
+});

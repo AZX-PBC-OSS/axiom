@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.floor-division",
+  "description": "floor division rounds toward negative infinity",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": -10,
+      "f_b": 3
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_floor_division",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "37adbd09c7e582c4b4256b76f70492e607ad576fefc8a586c9595e4c7d417cfb",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_b",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "113f88a40bbe41788e3c75d2df3953d7660483aec771216bd50e83b8348838c4",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "b12e5eef2986dcf492bd51d27719c434933ff46596a4392490c6b801b43a9ffe"
+  }
+}

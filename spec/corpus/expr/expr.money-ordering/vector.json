@@ -1,0 +1,61 @@
+{
+  "vectorId": "expr.money-ordering",
+  "description": "money values compare only within one currency and scale",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": {
+        "minor": "1500",
+        "currency": "AUD",
+        "scale": 2
+      },
+      "f_b": {
+        "minor": "1250",
+        "currency": "AUD",
+        "scale": 2
+      }
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_money_ordering",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "ce97247e1258eb9ffac355af66d52c2e348289d95b9bf09abe67d1f4c38394ec",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_b",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "f4e82f36ff352e977197285c165d4b6f21cc4ab1c96ad5376be1b485191482db",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "4deb38684c453b987678eb4eb109f52f2ac9be3249322e3bf2b6c0dcb4b2ff1c"
+  }
+}

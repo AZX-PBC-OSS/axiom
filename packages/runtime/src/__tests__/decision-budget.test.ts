@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest';
+import { compile } from '@azx-pbc/axiom-compiler';
+import { describeFormState, evaluate } from '@azx-pbc/axiom-runtime';
+import type { CompiledRule, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import { NodeLedger, evaluationBudget } from '../eval/budget.js';
+
+/**
+ * The decision ceiling bounds the report a pass may allocate.
+ *
+ * A decision is one `rules[]` entry: a whole-record rule answers once, an item rule once per
+ * row. The recorded measurement is 301 bytes per decision (200,000 decisions canonicalise to
+ * 60.2 MB, measured by evaluating `AUDIT_ROWS` × `AUDIT_RULES`), so a million decisions is
+ * roughly a third of a gigabyte of report; nothing refused that shape before, and an artifact could
+ * exhaust a device's memory after every rule had run. The ceiling is a budget, so a shape below
+ * it evaluates and a shape above it refuses with `COST_BUDGET_EXCEEDED` for the `decisions`
+ * dimension — it is never a truncated report.
+ */
+
+/** The measured legal shape: 100,000 rows and two item rules, 200,000 decisions. */
+const AUDIT_ROWS = 100_000;
+const AUDIT_RULES = 2;
+
+/** One row over the ceiling, so the refusal happens before a result per row is allocated. */
+const OVER_CEILING_ROWS = 500_001;
+
+function itemArtifact(ruleCount: number): CompiledSchema {
+  const document = {
+    schemaId: 'decision_budget',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      {
+        fieldId: 'f_rows',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_code' },
+        fields: [
+          { fieldId: 'f_code', primitive: 'string', control: 'text' },
+          { fieldId: 'f_amount', primitive: 'integer', control: 'integer' },
+        ],
+      },
+    ],
+    rules: Array.from({ length: ruleCount }, (_unused, index) => ({
+      ruleId: `r_row_${String(index)}`,
+      kind: 'validate',
+      scope: 'item',
+      fieldId: 'f_rows',
+      severity: 'block',
+      evaluateOn: 'client',
+      messageKey: 'm.row',
+      expr: '$it.f_amount >= 0',
+    })),
+    messages: { 'm.row': { en: 'row' } },
+  };
+  const result = compile(JSON.stringify(document));
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  return result.schema;
+}
+
+function rows(count: number): readonly Record<string, unknown>[] {
+  return Array.from({ length: count }, (_unused, index) => ({
+    f_code: `c${String(index)}`,
+    f_amount: index % 10,
+  }));
+}
+
+describe('the decision ceiling', () => {
+  it('admits the measured 100,000-row, two-rule audit and reports its decision count', {
+    timeout: 60_000,
+  }, () => {
+    const report = evaluate(itemArtifact(AUDIT_RULES), {
+      values: { f_rows: rows(AUDIT_ROWS) },
+    });
+    expect(report.diagnostics).toEqual([]);
+    expect(report.rules).toHaveLength(AUDIT_ROWS * AUDIT_RULES);
+  });
+
+  it('refuses a shape above the ceiling before allocating a result per row', {
+    timeout: 60_000,
+  }, () => {
+    const report = evaluate(itemArtifact(1), {
+      values: { f_rows: rows(OVER_CEILING_ROWS) },
+    });
+    // The refused rule contributes one failed entry; the 500,000 legal rows are not a report.
+    expect(report.rules).toHaveLength(1);
+    const refusal = report.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'COST_BUDGET_EXCEEDED',
+    );
+    expect(refusal?.params).toEqual({
+      limit: 500_000,
+      dimension: 'decisions',
+      operation: 'item rule',
+      detail:
+        'the item rule would produce more report decisions than this evaluation allows (limit 500000)',
+    });
+  });
+
+  it('does not skip a gate whose post-body decision charge fails', { timeout: 60_000 }, () => {
+    const base = itemArtifact(5);
+    const gate = {
+      ruleId: 'r_gate',
+      kind: 'gate',
+      scope: 'record',
+      severity: 'block',
+      evaluateOn: 'client',
+      messageKey: 'm.gate',
+      expr: { kind: 'literal', domain: 'boolean', value: true },
+      gate: {
+        hard: false,
+        onReadOnlyError: 'block',
+        items: [
+          {
+            itemId: 'i_secret',
+            messageKey: 'm.secret',
+            expr: {
+              kind: 'compare',
+              op: '==',
+              args: [
+                { kind: 'path', path: 'f_secret' },
+                { kind: 'literal', domain: 'string', value: 'open' },
+              ],
+            },
+          },
+        ],
+      },
+    } satisfies CompiledRule;
+    const compiled: CompiledSchema = {
+      ...base,
+      fields: [...base.fields, { fieldId: 'f_secret', primitive: 'string', control: 'text' }],
+      rules: [...(base.rules ?? []), gate],
+    };
+    const state = describeFormState(compiled, {
+      values: { f_rows: rows(AUDIT_ROWS), f_secret: 'open' },
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: [{ kind: 'exact', match: 'f_secret', access: 'masked' }],
+      },
+    });
+    // Five item rules exhaust the decision allowance exactly. The gate evaluates its refused
+    // item, then its own result crosses the ceiling. That whole-rule error must not read as an
+    // access-only skip merely because the body also observed a refusal.
+    expect(state.report.diagnostics).toContainEqual(
+      expect.objectContaining({ code: 'COST_BUDGET_EXCEEDED', ruleId: 'r_gate' }),
+    );
+    expect(state.undeterminedChecks).toContainEqual({ kind: 'gate', gateId: 'r_gate' });
+    expect(state.verdict).toBe('UNDETERMINED');
+  });
+
+  it('checks the block before it commits the charge', () => {
+    // The ledger's own contract: `ensureDecisionRoom` refuses without spending, and
+    // `spendDecisions` records what a rule actually produced. Splitting them is what keeps a
+    // hostile row count from allocating the block a report would have carried.
+    const budget = evaluationBudget(0, 1);
+    const ledger = new NodeLedger(budget);
+    expect(() => ledger.ensureDecisionRoom(budget.decisions + 1, 'item rule')).toThrow(
+      /report decisions/,
+    );
+    ledger.ensureDecisionRoom(budget.decisions, 'item rule');
+    ledger.spendDecisions(budget.decisions, 'item rule');
+    expect(() => ledger.spendDecisions(1, 'item rule')).toThrow(/report decisions/);
+  });
+});

@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.ascii_match.anchors",
+  "description": "the pattern is anchored to the whole subject",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "xabc"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_ascii_match_anchors",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "08da4a9789e6d4d47e9e35b0bfcd97a22189bea0cc300892d71024e4545533cb",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "eb2d3c1364ad9f348d4c5df84c50db6f8b216c5da13fb1b6953b730cebb3a8b8",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "69150f864aab2e86546d9a8eb065317fda748b6dae6cda5594d3743300fffbbd"
+  }
+}

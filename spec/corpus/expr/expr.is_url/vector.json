@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.is_url",
+  "description": "is_url admits only an ASCII http or https URL",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "https://example.com/a?b=1"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_is_url",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "e8351d2f46ae6d5273668c8c61f0620e650e52b884319595380acf5becd1bd24",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "3e924b28c6f8e78f0fdba670670162ed6ca55e394819e1ce7b1fe7a577193c62",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "adf504ca3c10c12e1330e5f2793c5c45c91f24b823a225737772d9ead1124f4f"
+  }
+}

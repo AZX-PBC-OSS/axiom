@@ -1,0 +1,37 @@
+{
+  "schemaId": "expr_compute_container_presence",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    { "fieldId": "f_base", "primitive": "decimal", "control": "decimal" },
+    {
+      "fieldId": "f_summary",
+      "primitive": "record",
+      "fields": [{ "fieldId": "f_total", "primitive": "decimal", "control": "decimal" }]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total",
+      "evaluateOn": "client",
+      "expr": "f_base + 1"
+    },
+    {
+      "ruleId": "r_present",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.present",
+      "expr": "present(f_summary)"
+    }
+  ],
+  "messages": {
+    "m.present": { "en": "Message for m.present." }
+  }
+}

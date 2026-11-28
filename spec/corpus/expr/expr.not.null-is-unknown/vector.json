@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.not.null-is-unknown",
+  "description": "negating a null reading stays UNKNOWN and never passes",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_reading": null
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_not_null_is_unknown",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "1124e5b72430e0ebb5e378837a42f9fc2f78c680edf5b6332f38862498cf9588",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_reading",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "0a1a0efb8331c1f8e5a257324f70ed5f12f88af80aacd1b606d2e6807e16d435",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_reading"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "0823cc8aa80529a065bf91a9bb578617461e1dd72fad71cdee58429609df9549"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "schemaId": "expr_enabled_rule",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_show",
+      "primitive": "boolean",
+      "control": "switch"
+    },
+    {
+      "fieldId": "f_detail",
+      "primitive": "string",
+      "control": "text"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_enabled",
+      "kind": "enabled",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "path",
+        "path": "f_show"
+      },
+      "severity": "block",
+      "fieldId": "f_detail",
+      "messageKey": "m.check"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

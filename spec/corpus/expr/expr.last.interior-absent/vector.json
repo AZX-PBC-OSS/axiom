@@ -1,0 +1,35 @@
+{
+  "vectorId": "expr.last.interior-absent",
+  "description": "last reads every element, so an undetermined interior element makes the answer UNKNOWN rather than returning an earlier one",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_rate": "0"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_last_interior_absent",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "0638840feb1413e67e2f50297322d4e56f14fc6b51944c8789af59fbc4222327",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "31d565b02fc65eca354241fe3337027fa893f691220b06ad3dfc8f022d415445",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check"
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "2a0835314845b0f741e6bd4ae408deca420b80003cb7a9f4d72b88545b6f7eb4"
+  }
+}

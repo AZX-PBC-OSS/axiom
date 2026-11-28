@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.in.list",
+  "description": "membership compares under the equality rule of the language",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_int": 2
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_in_list",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "cc7a080fbeba404d4b563514ae0fb0f2f23b336746ec5c74f4722ed60640c2b5",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_int",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "ada7d74be89042a11900403d0a4bd6e40b8755ee1bf898f8a9399ed37c5cbbd8",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_int"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "65ba6a6d7a6e89b56fb1aee886f03608eb687b5dec77ee8baae79ebd546d6db4"
+  }
+}

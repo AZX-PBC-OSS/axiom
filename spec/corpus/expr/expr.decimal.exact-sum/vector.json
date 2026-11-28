@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.decimal.exact-sum",
+  "description": "decimal addition is exact rather than binary floating point",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": "0.1",
+      "f_b": "0.2"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_decimal_exact_sum",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "8ea147d60b81b3771d7475b6ad35d27b9f6868eadef6eaf23b86df00ad5d5804",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_b",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "2f52591484bf7bbbd42615d0aacfbaadb1dfdb115bc48677068b159d3aaf05be",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "e74dc040b44a441428c35d39fba6b31cba2115b9efb2c83fd0df40ed8fafdb52"
+  }
+}

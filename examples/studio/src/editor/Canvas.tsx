@@ -1,0 +1,671 @@
+import type { AuthoringDocument, LayoutPath } from '@azx-pbc/axiom-builder';
+import { layoutIndex } from '@azx-pbc/axiom-builder';
+import type { IndexedLayoutNode } from '@azx-pbc/axiom-builder';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  CornerDownRight,
+  GripVertical,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import type { ReactElement, ReactNode } from 'react';
+import { useState } from 'react';
+import type { CommandHandler } from '../studio/authoring.js';
+import { useStudioCopy } from '../copy.js';
+import { Chip } from '../ui/Chip.js';
+import { EmptyState } from '../ui/EmptyState.js';
+import { Icon } from '../ui/Icon.js';
+import { Menu } from '../ui/Menu.js';
+import type { MenuEntry } from '../ui/Menu.js';
+import {
+  containerLabel,
+  containerTypeLabel,
+  duplicateField,
+  fieldById,
+  fieldLabel,
+  fieldTypeLabel,
+  isContainerKind,
+  moveContainer,
+  moveDestinations,
+  moveField,
+  moveFieldTo,
+  pathKey,
+  collapseKey,
+  removeContainer,
+  removeField,
+} from './commands.js';
+import type { EditorSelection } from './selection.js';
+import { TRAY_ITEMS } from './tray-items.js';
+import type { TrayFieldItem } from './tray-items.js';
+
+/**
+ * The canvas: the document's structure as one 40px row per thing.
+ *
+ * A question row carries a drag handle, its single-line label, a `Required` tag, its type and an
+ * overflow menu; a container row carries a caret, its name, its child count and its own menu. The
+ * rows are nested lists rather than an ARIA tree, because every action a tree keyboard pattern
+ * would own is already a button or a menu item here — the caret toggles, the label selects, the
+ * menu moves — and a hand-rolled tree role would take those keys away from the controls.
+ *
+ * Drag-and-drop is an accelerator over the same `moveLayoutNode` command the menu dispatches; the
+ * insertion rule is the hover state the previous canvas kept.
+ */
+
+/** The quick shapes the end-of-list "Add question" menu offers. */
+const QUICK_ADD = [
+  'short_text',
+  'long_text',
+  'yes_no',
+  'number',
+  'date',
+  'single_choice',
+  'photo',
+] as const;
+
+const QUICK_ITEMS: readonly TrayFieldItem[] = QUICK_ADD.flatMap((id) => {
+  const item = TRAY_ITEMS.find((entry) => entry.id === id && entry.kind === 'field');
+  return item !== undefined && item.kind === 'field' ? [item] : [];
+});
+
+export interface CanvasProps {
+  readonly document: AuthoringDocument;
+  readonly locale: string;
+  readonly selection: EditorSelection | undefined;
+  readonly collapsed: ReadonlySet<string>;
+  readonly note: string | undefined;
+  readonly notice?: ReactNode;
+  /** Compact-width structural actions rendered above the scrolling row list when the tray is absent. */
+  readonly toolbar?: ReactNode;
+  readonly onToggleCollapse: (key: string) => void;
+  readonly onSelect: (selection: EditorSelection | undefined) => void;
+  readonly onCommand: CommandHandler;
+  readonly onAddField: (item: TrayFieldItem, parent: LayoutPath | undefined) => void;
+}
+
+/** The rows Actions menu for one question. */
+function fieldMenu(
+  document: AuthoringDocument,
+  node: IndexedLayoutNode,
+  fieldId: string,
+  onCommand: CommandHandler,
+  onSelect: (selection: EditorSelection | undefined) => void,
+): readonly MenuEntry[] {
+  const placement = layoutIndex(document).placementOf(fieldId);
+  const siblings =
+    placement?.node.parent === undefined
+      ? document.layout.length
+      : (layoutIndex(document).nodeAt(placement.node.parent)?.children.length ?? 0);
+  const index = placement?.node.index ?? 0;
+  const destinations = moveDestinations(document).filter(
+    (destination) =>
+      pathKey(destination.path) !==
+      (placement?.node.parent === undefined ? '' : pathKey(placement.node.parent)),
+  );
+  const duplicate = duplicateField(document, fieldId);
+  const entries: MenuEntry[] = [
+    { kind: 'label', label: 'Question' },
+    {
+      kind: 'item',
+      label: 'Move up',
+      icon: ArrowUp,
+      disabled: index <= 0,
+      onSelect: () => {
+        const command = moveField(document, fieldId, 'up');
+        if (command !== undefined) onCommand(command);
+      },
+    },
+    {
+      kind: 'item',
+      label: 'Move down',
+      icon: ArrowDown,
+      disabled: index >= siblings - 1,
+      onSelect: () => {
+        const command = moveField(document, fieldId, 'down');
+        if (command !== undefined) onCommand(command);
+      },
+    },
+  ];
+  if (destinations.length > 0) {
+    entries.push({ kind: 'separator' }, { kind: 'label', label: 'Move to' });
+    for (const destination of destinations) {
+      entries.push({
+        kind: 'item',
+        label: destination.label,
+        icon: CornerDownRight,
+        onSelect: () => {
+          const command = moveFieldTo(document, fieldId, destination.path);
+          if (command !== undefined) onCommand(command);
+        },
+      });
+    }
+  }
+  if (placement?.node.parent !== undefined) {
+    entries.push({
+      kind: 'item',
+      label: 'Top level',
+      icon: CornerDownRight,
+      onSelect: () => {
+        const command = moveFieldTo(document, fieldId, undefined);
+        if (command !== undefined) onCommand(command);
+      },
+    });
+  }
+  entries.push(
+    { kind: 'separator' },
+    {
+      kind: 'item',
+      label: 'Duplicate',
+      icon: Copy,
+      disabled: duplicate === undefined,
+      onSelect: () => {
+        if (duplicate === undefined) return;
+        for (const command of duplicate.commands) onCommand(command);
+        // The copy is what the author asked for; leaving the selection on the source makes the
+        // next action hunt for the row that was just added beside it.
+        onSelect({ kind: 'field', fieldId: duplicate.fieldId });
+      },
+    },
+    {
+      kind: 'item',
+      label: 'Remove',
+      icon: Trash2,
+      tone: 'danger',
+      onSelect: () => onCommand(removeField(fieldId)),
+    },
+  );
+  return entries;
+}
+
+/** The rows Actions menu for one container. */
+function containerMenu(
+  document: AuthoringDocument,
+  node: IndexedLayoutNode,
+  onCommand: CommandHandler,
+): readonly MenuEntry[] {
+  const siblings =
+    node.parent === undefined
+      ? document.layout.length
+      : (layoutIndex(document).nodeAt(node.parent)?.children.length ?? 0);
+  return [
+    { kind: 'label', label: containerTypeLabel(node) },
+    {
+      kind: 'item',
+      label: 'Move up',
+      icon: ArrowUp,
+      disabled: node.index <= 0,
+      onSelect: () => {
+        const command = moveContainer(node, 'up');
+        if (command !== undefined) onCommand(command);
+      },
+    },
+    {
+      kind: 'item',
+      label: 'Move down',
+      icon: ArrowDown,
+      disabled: node.index >= siblings - 1,
+      onSelect: () => {
+        const command = moveContainer(node, 'down');
+        if (command !== undefined) onCommand(command);
+      },
+    },
+    { kind: 'separator' },
+    {
+      kind: 'item',
+      label: 'Remove',
+      icon: Trash2,
+      tone: 'danger',
+      onSelect: () => onCommand(removeContainer(node)),
+    },
+  ];
+}
+
+/** The menu items the add row offers, bound to one target container. */
+function quickAddItems(
+  onAddField: (item: TrayFieldItem, parent: LayoutPath | undefined) => void,
+  parent: LayoutPath | undefined,
+): readonly MenuEntry[] {
+  return QUICK_ITEMS.map((item) => ({
+    kind: 'item' as const,
+    label: item.label,
+    icon: item.icon,
+    onSelect: () => onAddField(item, parent),
+  }));
+}
+
+/** The end-of-list add control. */
+function AddRow(props: {
+  readonly parent: LayoutPath | undefined;
+  readonly parentLabel?: string | undefined;
+  readonly onAddField: (item: TrayFieldItem, parent: LayoutPath | undefined) => void;
+}): ReactElement {
+  const copy = useStudioCopy();
+  return (
+    <li className="studio-add-row">
+      <Menu
+        label={copy.fields.addField}
+        accessibleLabel={
+          props.parentLabel === undefined
+            ? copy.fields.addField
+            : copy.editor.addQuestionTo(props.parentLabel)
+        }
+        icon={Plus}
+        variant="ghost"
+        align="start"
+        items={quickAddItems(props.onAddField, props.parent)}
+        className="studio-add-row__trigger"
+      />
+    </li>
+  );
+}
+
+/** One container's caret, name, count and menu, with its children when open. */
+function ContainerRow(props: {
+  readonly document: AuthoringDocument;
+  readonly locale: string;
+  readonly node: IndexedLayoutNode;
+  readonly selection: EditorSelection | undefined;
+  readonly collapsed: ReadonlySet<string>;
+  readonly onToggleCollapse: (key: string) => void;
+  readonly onSelect: (selection: EditorSelection | undefined) => void;
+  readonly onCommand: CommandHandler;
+  readonly onAddField: (item: TrayFieldItem, parent: LayoutPath | undefined) => void;
+  readonly onDragStart: (path: LayoutPath) => void;
+  readonly onDrop: (path: LayoutPath, onto: IndexedLayoutNode) => void;
+  readonly isOver: boolean;
+  readonly over: string | undefined;
+  readonly setOver: (key: string | undefined) => void;
+}): ReactElement {
+  const { document, locale, node } = props;
+  const path = pathKey(node.path);
+  const key = collapseKey(node);
+  const open = !props.collapsed.has(key);
+  const label = containerLabel(document, node, locale);
+  const selected = props.selection?.kind === 'container' && pathKey(props.selection.path) === path;
+  const depth = node.depth;
+  return (
+    <li className="studio-node">
+      <div
+        className="studio-row studio-row--container"
+        data-canvas-row=""
+        data-row-height="40"
+        data-container-row={node.kind}
+        data-path={path}
+        data-selected={selected ? 'true' : undefined}
+        style={{ paddingLeft: `${String(6 + depth * 20)}px` }}
+        draggable
+        onDragStart={() => props.onDragStart(node.path)}
+        onDragOver={(event) => {
+          event.preventDefault();
+          props.setOver(path);
+        }}
+        onDragLeave={() => props.setOver(undefined)}
+        onDrop={(event) => {
+          event.preventDefault();
+          props.onDrop(node.path, node);
+        }}
+      >
+        {node.children.length === 0 ? (
+          <span className="studio-row__caret-gap" aria-hidden="true" />
+        ) : (
+          <button
+            type="button"
+            className="studio-row__caret"
+            aria-label={open ? `Collapse ${label}` : `Expand ${label}`}
+            aria-expanded={open}
+            onClick={() => props.onToggleCollapse(key)}
+          >
+            <Icon icon={open ? ChevronDown : ChevronRight} />
+          </button>
+        )}
+        <span className="studio-row__grip" aria-hidden="true">
+          <Icon icon={GripVertical} className="studio-row__grip-icon" />
+        </span>
+        <button
+          type="button"
+          className="studio-row__label"
+          title={label}
+          aria-current={selected ? 'true' : undefined}
+          onClick={() => props.onSelect({ kind: 'container', path: node.path })}
+        >
+          {label}
+        </button>
+        <span
+          className="studio-row__count"
+          aria-label={`${String(node.children.length)} inside this group`}
+        >
+          {node.children.length}
+        </span>
+        <Chip>{containerTypeLabel(node)}</Chip>
+        <Menu
+          iconOnly
+          label={`Actions for ${label}`}
+          icon={MoreHorizontal}
+          variant="ghost"
+          items={containerMenu(document, node, props.onCommand)}
+          align="end"
+        />
+      </div>
+      {props.isOver ? <div className="studio-insertion" aria-hidden="true" /> : null}
+      {open ? (
+        <ul className="studio-nodes">
+          {node.children.map((child) => (
+            <Row
+              key={pathKey(child.path)}
+              document={document}
+              locale={locale}
+              node={child}
+              selection={props.selection}
+              collapsed={props.collapsed}
+              onToggleCollapse={props.onToggleCollapse}
+              onSelect={props.onSelect}
+              onCommand={props.onCommand}
+              onAddField={props.onAddField}
+              onDragStart={props.onDragStart}
+              onDrop={props.onDrop}
+              over={props.over}
+              setOver={props.setOver}
+            />
+          ))}
+          <AddRow parent={node.path} parentLabel={label} onAddField={props.onAddField} />
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+/** One question row, or one layout leaf that is not a container. */
+function FieldRow(props: {
+  readonly document: AuthoringDocument;
+  readonly locale: string;
+  readonly node: IndexedLayoutNode;
+  readonly selection: EditorSelection | undefined;
+  readonly onSelect: (selection: EditorSelection | undefined) => void;
+  readonly onCommand: CommandHandler;
+  readonly onDragStart: (path: LayoutPath) => void;
+  readonly onDrop: (path: LayoutPath, onto: IndexedLayoutNode) => void;
+  readonly over: boolean;
+  readonly setOver: (key: string | undefined) => void;
+}): ReactElement {
+  const { document, locale, node } = props;
+  const field = node.fieldId === undefined ? undefined : fieldById(document, node.fieldId);
+  const label =
+    field === undefined ? (node.fieldId ?? 'Question') : fieldLabel(document, field, locale);
+  const selected = props.selection?.kind === 'field' && props.selection.fieldId === node.fieldId;
+  return (
+    <li className="studio-node">
+      <div
+        className="studio-row"
+        data-canvas-row=""
+        data-row-height="40"
+        data-question-row={node.fieldId}
+        data-path={pathKey(node.path)}
+        data-selected={selected ? 'true' : undefined}
+        style={{ paddingLeft: `${String(6 + node.depth * 20)}px` }}
+        draggable
+        onDragStart={() => props.onDragStart(node.path)}
+        onDragOver={(event) => {
+          event.preventDefault();
+          props.setOver(pathKey(node.path));
+        }}
+        onDragLeave={() => props.setOver(undefined)}
+        onDrop={(event) => {
+          event.preventDefault();
+          props.onDrop(node.path, node);
+        }}
+      >
+        <span className="studio-row__caret-gap" aria-hidden="true" />
+        <span className="studio-row__grip" aria-hidden="true" title="Drag to move">
+          <Icon icon={GripVertical} className="studio-row__grip-icon" />
+        </span>
+        <button
+          type="button"
+          className="studio-row__label"
+          title={label}
+          aria-current={selected ? 'true' : undefined}
+          onClick={() =>
+            props.onSelect(
+              node.fieldId === undefined ? undefined : { kind: 'field', fieldId: node.fieldId },
+            )
+          }
+        >
+          {label}
+        </button>
+        {field?.required === true ? <Chip className="studio-row__required">Required</Chip> : null}
+        <Chip>{field === undefined ? 'Question' : fieldTypeLabel(field)}</Chip>
+        {node.fieldId === undefined ? null : (
+          <Menu
+            iconOnly
+            label={`Actions for ${label}`}
+            icon={MoreHorizontal}
+            variant="ghost"
+            items={fieldMenu(document, node, node.fieldId, props.onCommand, props.onSelect)}
+            align="end"
+          />
+        )}
+      </div>
+      {props.over ? <div className="studio-insertion" aria-hidden="true" /> : null}
+    </li>
+  );
+}
+
+/** A layout leaf that is neither a question nor a container: heading, callout, divider, summary. */
+function LeafRow(props: {
+  readonly document: AuthoringDocument;
+  readonly locale: string;
+  readonly node: IndexedLayoutNode;
+  readonly selection: EditorSelection | undefined;
+  readonly onSelect: (selection: EditorSelection | undefined) => void;
+  readonly onCommand: CommandHandler;
+  readonly onDragStart: (path: LayoutPath) => void;
+  readonly onDrop: (path: LayoutPath, onto: IndexedLayoutNode) => void;
+  readonly setOver: (key: string | undefined) => void;
+}): ReactElement {
+  const { document, locale, node } = props;
+  const label = containerLabel(document, node, locale);
+  const selected =
+    props.selection?.kind === 'container' && pathKey(props.selection.path) === pathKey(node.path);
+  return (
+    <li className="studio-node">
+      <div
+        className="studio-row"
+        data-canvas-row=""
+        data-row-height="40"
+        data-path={pathKey(node.path)}
+        data-selected={selected ? 'true' : undefined}
+        style={{ paddingLeft: `${String(6 + node.depth * 20)}px` }}
+        draggable
+        onDragStart={() => props.onDragStart(node.path)}
+        onDragOver={(event) => {
+          event.preventDefault();
+          props.setOver(pathKey(node.path));
+        }}
+        onDragLeave={() => props.setOver(undefined)}
+        onDrop={(event) => {
+          event.preventDefault();
+          props.onDrop(node.path, node);
+        }}
+      >
+        <span className="studio-row__caret-gap" aria-hidden="true" />
+        <span className="studio-row__grip" aria-hidden="true">
+          <Icon icon={GripVertical} className="studio-row__grip-icon" />
+        </span>
+        <button
+          type="button"
+          className="studio-row__label"
+          title={label}
+          aria-current={selected ? 'true' : undefined}
+          onClick={() => props.onSelect({ kind: 'container', path: node.path })}
+        >
+          {label}
+        </button>
+        <Chip>{containerTypeLabel(node)}</Chip>
+      </div>
+    </li>
+  );
+}
+
+/** One row, by what the layout node is. */
+function Row(props: {
+  readonly document: AuthoringDocument;
+  readonly locale: string;
+  readonly node: IndexedLayoutNode;
+  readonly selection: EditorSelection | undefined;
+  readonly collapsed: ReadonlySet<string>;
+  readonly onToggleCollapse: (key: string) => void;
+  readonly onSelect: (selection: EditorSelection | undefined) => void;
+  readonly onCommand: CommandHandler;
+  readonly onAddField: (item: TrayFieldItem, parent: LayoutPath | undefined) => void;
+  readonly onDragStart: (path: LayoutPath) => void;
+  readonly onDrop: (path: LayoutPath, onto: IndexedLayoutNode) => void;
+  readonly over: string | undefined;
+  readonly setOver: (key: string | undefined) => void;
+}): ReactElement {
+  if (props.node.kind === 'field') {
+    return (
+      <FieldRow
+        document={props.document}
+        locale={props.locale}
+        node={props.node}
+        selection={props.selection}
+        onSelect={props.onSelect}
+        onCommand={props.onCommand}
+        onDragStart={props.onDragStart}
+        onDrop={props.onDrop}
+        over={props.over === pathKey(props.node.path)}
+        setOver={props.setOver}
+      />
+    );
+  }
+  if (isContainerKind(props.node.kind)) {
+    return (
+      <ContainerRow
+        document={props.document}
+        locale={props.locale}
+        node={props.node}
+        selection={props.selection}
+        collapsed={props.collapsed}
+        onToggleCollapse={props.onToggleCollapse}
+        onSelect={props.onSelect}
+        onCommand={props.onCommand}
+        onAddField={props.onAddField}
+        onDragStart={props.onDragStart}
+        onDrop={props.onDrop}
+        isOver={props.over === pathKey(props.node.path)}
+        over={props.over}
+        setOver={props.setOver}
+      />
+    );
+  }
+  return (
+    <LeafRow
+      document={props.document}
+      locale={props.locale}
+      node={props.node}
+      selection={props.selection}
+      onSelect={props.onSelect}
+      onCommand={props.onCommand}
+      onDragStart={props.onDragStart}
+      onDrop={props.onDrop}
+      setOver={props.setOver}
+    />
+  );
+}
+
+/** The canvas column. */
+export function Canvas(props: CanvasProps): ReactElement {
+  const copy = useStudioCopy();
+  const [dragged, setDragged] = useState<LayoutPath | undefined>(undefined);
+  const [over, setOver] = useState<string | undefined>(undefined);
+  const roots = layoutIndex(props.document).root;
+  const nodeAt = (path: LayoutPath): IndexedLayoutNode | undefined =>
+    layoutIndex(props.document).nodeAt(path);
+
+  const drop = (path: LayoutPath, onto: IndexedLayoutNode): void => {
+    setOver(undefined);
+    if (dragged === undefined) return;
+    if (pathKey(dragged) === pathKey(path)) return;
+    const moving = nodeAt(dragged);
+    if (moving === undefined) return;
+    const target = onto;
+    const intoContainer = isContainerKind(target.kind) && target.kind !== 'wizard';
+    if (intoContainer) {
+      props.onCommand({
+        kind: 'moveLayoutNode',
+        target: dragged,
+        parent: target.path,
+      });
+      setDragged(undefined);
+      return;
+    }
+    const parent = target.parent;
+    // The store reads the index after the dragged node leaves its parent, so a move within one
+    // container lands one slot earlier when the source sat above the target.
+    const sameParent =
+      (moving.parent === undefined ? '' : pathKey(moving.parent)) ===
+      (parent === undefined ? '' : pathKey(parent));
+    const index = sameParent && moving.index < target.index ? target.index - 1 : target.index;
+    props.onCommand({
+      kind: 'moveLayoutNode',
+      target: dragged,
+      ...(parent === undefined ? {} : { parent }),
+      index,
+    });
+    setDragged(undefined);
+  };
+
+  return (
+    <div className="studio-canvas" data-region="canvas">
+      {props.toolbar}
+      <div className="studio-canvas__scroll" data-scroll-container>
+        {props.notice === undefined ? null : (
+          <div className="studio-canvas__note">{props.notice}</div>
+        )}
+        {props.note === undefined ? null : (
+          <div className="studio-canvas__note">
+            <p className="studio-note" role="status" data-inspector-note="">
+              {props.note}
+            </p>
+          </div>
+        )}
+        {roots.length === 0 ? (
+          <div className="studio-canvas__empty">
+            <EmptyState
+              title={copy.editor.emptyCanvasTitle}
+              description={copy.editor.emptyCanvasDescription}
+            />
+            <ul className="studio-nodes">
+              <AddRow parent={undefined} onAddField={props.onAddField} />
+            </ul>
+          </div>
+        ) : (
+          <ul className="studio-nodes" aria-label="Form structure">
+            {roots.map((node) => (
+              <Row
+                key={pathKey(node.path)}
+                document={props.document}
+                locale={props.locale}
+                node={node}
+                selection={props.selection}
+                collapsed={props.collapsed}
+                onToggleCollapse={props.onToggleCollapse}
+                onSelect={props.onSelect}
+                onCommand={props.onCommand}
+                onAddField={props.onAddField}
+                onDragStart={setDragged}
+                onDrop={drop}
+                over={over}
+                setOver={setOver}
+              />
+            ))}
+            <AddRow parent={undefined} onAddField={props.onAddField} />
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}

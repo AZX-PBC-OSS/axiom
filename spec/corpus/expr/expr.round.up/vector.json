@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.round.up",
+  "description": "round_up rounds away from zero whatever the sign",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_dec": "-1.21"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_round_up",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "00a60ed47b121c1471506cb76f8d6443cf36f9717c2459080fa0520a6f4f8256",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_dec",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "d7e21598454647822ed5630a19cd0187269a94c5c72eae3172efb81bf2bfbc33",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_dec"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "e66c5ca3e3e0b50f44f3470c24c87707d22abf981a8ba4b9b936cb3dd1a3576a"
+  }
+}

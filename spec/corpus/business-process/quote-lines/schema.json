@@ -1,0 +1,274 @@
+{
+  "schemaId": "s_quote_lines",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_quote",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_quote_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.quote_ref",
+      "required": true,
+      "requiredMessageKey": "validate.quote_ref_required"
+    },
+    {
+      "fieldId": "f_lines",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_line_code"
+      },
+      "labelKey": "field.lines",
+      "minItems": 1,
+      "fields": [
+        {
+          "fieldId": "f_line_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.line_code"
+        },
+        {
+          "fieldId": "f_line_description",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.line_description",
+          "required": true,
+          "requiredMessageKey": "validate.line_description_required"
+        },
+        {
+          "fieldId": "f_quantity",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.quantity",
+          "minimum": 1,
+          "minimumMessageKey": "validate.quantity_positive",
+          "required": true,
+          "requiredMessageKey": "validate.quantity_required"
+        },
+        {
+          "fieldId": "f_unit_price",
+          "primitive": "money",
+          "control": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "labelKey": "field.unit_price",
+          "required": true,
+          "requiredMessageKey": "validate.unit_price_required"
+        },
+        {
+          "fieldId": "f_line_total",
+          "primitive": "money",
+          "control": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "labelKey": "field.line_total"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_total",
+      "primitive": "money",
+      "control": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "labelKey": "field.total"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_line_total",
+      "kind": "compute",
+      "scope": "item",
+      "fieldId": "f_lines",
+      "targetFieldId": "f_line_total",
+      "evaluateOn": "client",
+      "expr": "money_from_minor(to_decimal($it.f_quantity) * money_minor($it.f_unit_price), \"AUD\", 2, \"half_up\")"
+    },
+    {
+      "ruleId": "r_line_codes_unique",
+      "kind": "validate",
+      "scope": "array",
+      "fieldId": "f_lines",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.line_codes_unique",
+      "expr": "is_unique(f_lines, f_line_code)"
+    },
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total",
+      "evaluateOn": "client",
+      "expr": "sum(l in f_lines: l.f_line_total)"
+    },
+    {
+      "ruleId": "r_total_matches",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_total",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.total_matches",
+      "expr": "f_total == sum(l in f_lines: l.f_line_total)"
+    },
+    {
+      "ruleId": "r_gate_quote",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.quote",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_reference",
+            "messageKey": "gate.item.reference",
+            "expr": "required_in(\"step_reference\")"
+          },
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_lines\")"
+          },
+          {
+            "itemId": "g_unique",
+            "messageKey": "gate.item.unique",
+            "expr": "rule_ok(\"r_line_codes_unique\")"
+          },
+          {
+            "itemId": "g_total",
+            "messageKey": "gate.item.total",
+            "expr": "rule_ok(\"r_total_matches\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_reference",
+          "titleKey": "layout.reference",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_quote_ref",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_lines",
+          "titleKey": "layout.lines",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_lines",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_total",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Quote lines"
+    },
+    "layout.heading": {
+      "en": "Price the work"
+    },
+    "layout.heading.text": {
+      "en": "One row per line. The line total and the quote total are computed from the quantity and the unit price."
+    },
+    "layout.lines": {
+      "en": "Lines"
+    },
+    "layout.reference": {
+      "en": "Reference"
+    },
+    "field.quote_ref": {
+      "en": "Quote reference"
+    },
+    "field.lines": {
+      "en": "Lines"
+    },
+    "field.line_code": {
+      "en": "Line code"
+    },
+    "field.line_description": {
+      "en": "Description"
+    },
+    "field.quantity": {
+      "en": "Quantity"
+    },
+    "field.unit_price": {
+      "en": "Unit price"
+    },
+    "field.line_total": {
+      "en": "Line total"
+    },
+    "field.total": {
+      "en": "Quote total"
+    },
+    "validate.quote_ref_required": {
+      "en": "The quote reference is required."
+    },
+    "validate.line_description_required": {
+      "en": "Every line needs a description."
+    },
+    "validate.quantity_positive": {
+      "en": "A quantity must be at least 1."
+    },
+    "validate.quantity_required": {
+      "en": "Every line needs a quantity."
+    },
+    "validate.unit_price_required": {
+      "en": "Every line needs a unit price."
+    },
+    "validate.line_codes_unique": {
+      "en": "Every line code must be different."
+    },
+    "validate.total_matches": {
+      "en": "The quote total does not match the line totals."
+    },
+    "gate.quote": {
+      "en": "The quote is not ready."
+    },
+    "gate.item.required": {
+      "en": "A required line value is missing."
+    },
+    "gate.item.reference": {
+      "en": "The quote reference is missing."
+    },
+    "gate.item.unique": {
+      "en": "Two lines share a line code."
+    },
+    "gate.item.total": {
+      "en": "The quote total does not match the line totals."
+    }
+  }
+}

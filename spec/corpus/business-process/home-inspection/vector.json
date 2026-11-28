@@ -1,0 +1,553 @@
+{
+  "vectorId": "workflow.home-inspection",
+  "description": "The seven-part close-out gate on a device: safety tests and the switch that disables one, tagged photos and a recorded position, a signature over the readings, the prior-visit barrier read from context, effective-dated and case-pinned tables, and the server checks deferring on the client tier.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_property_ref": "PROP-17",
+      "f_visit_date": "2026-09-10",
+      "f_jurisdiction": "metro",
+      "f_test_smoke": true,
+      "f_test_earth": true,
+      "f_test_rcbo": true,
+      "f_waiver": false,
+      "f_baseline": "12.5",
+      "f_measures": [
+        {
+          "f_measure_label": "kitchen",
+          "f_measure_value": "13.25"
+        },
+        {
+          "f_measure_label": "garage",
+          "f_measure_value": "12"
+        }
+      ],
+      "f_photos": [
+        {
+          "id": "m1",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "mime": "image/jpeg",
+          "byteSize": 2048,
+          "capturedAt": "2026-09-10T09:15:00.000Z",
+          "geo": {
+            "lat": "-37.81",
+            "lon": "144.96",
+            "accuracyM": "5"
+          },
+          "tags": [
+            "switchboard"
+          ],
+          "status": "CAPTURED"
+        }
+      ],
+      "f_geo_lat": "-37.81",
+      "f_geo_lon": "144.96",
+      "f_meter_reading": 48210,
+      "f_finding_code": "monitor",
+      "f_reinspect_days": 30,
+      "f_reading": "0.4",
+      "f_signature": {
+        "id": "sig_1",
+        "mediaRefId": "m2",
+        "signerRole": "OCCUPANT",
+        "signedAt": "2026-09-10T11:00:00.000Z",
+        "schemaVersion": 1,
+        "coveredTargets": [
+          {
+            "fieldId": "f_meter_reading"
+          },
+          {
+            "fieldId": "f_reading"
+          }
+        ],
+        "dataHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "status": "SIGNED"
+      },
+      "f_closeout_note": "Two circuits deviate within tolerance."
+    },
+    "context": {
+      "last_inspected_on": "2026-02-01"
+    }
+  },
+  "env": {
+    "tier": "client",
+    "recordDate": "2026-09-10"
+  },
+  "expectedReport": {
+    "schemaId": "s_home_inspection",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "183967ed99631ceb69632b8c76192541e50a1f1dca009cc1b580934eaae1ef50",
+    "status": "DEFERRED",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_baseline",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_finding_code",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_geo_lat",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_geo_lon",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_jurisdiction",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_measure_deviation",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_measures",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_meter_reading",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_reading",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_reading_delta",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_test_earth",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_test_rcbo",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_test_smoke",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_visit_date",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_waiver",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_earth_pass",
+        "ruleHash": "f1c17fffd2ced9b77c41c0882d6a84cb652958a450dc68a4f69efee8803c5375",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.earth_pass",
+        "fields": [
+          {
+            "fieldId": "f_test_earth"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_gate_closeout",
+        "ruleHash": "730eb0798aeb7f4e32bb0ed55d188b02ff15e8e23fb940fa2da085edbb8230dc",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "DEFERRED",
+        "messageKey": "gate.closeout"
+      },
+      {
+        "ruleId": "r_geo_range",
+        "ruleHash": "2aa834b3db21a877b8ca38e9fcd1679c3844182775599ee9e2f55c6585f16af6",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.geo_range",
+        "fields": [
+          {
+            "fieldId": "f_geo_lat"
+          },
+          {
+            "fieldId": "f_geo_lon"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_jurisdiction_published",
+        "ruleHash": "fee75c7d0887d8ef9c4ac2643eaea3c444934297e19aba8cae0e19d8e4d8b38b",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.jurisdiction_published",
+        "fields": [
+          {
+            "fieldId": "f_jurisdiction"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_measure_deviation",
+        "ruleHash": "5282d5b5df20e46153bbae82c399076bc250dcaa38f835383f3f947af5dc00bc",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "kitchen",
+        "fields": [
+          {
+            "fieldId": "f_baseline"
+          },
+          {
+            "fieldId": "f_measure_value",
+            "rowKey": "kitchen"
+          },
+          {
+            "fieldId": "f_measures"
+          }
+        ],
+        "value": "0.75"
+      },
+      {
+        "ruleId": "r_measure_deviation",
+        "ruleHash": "5282d5b5df20e46153bbae82c399076bc250dcaa38f835383f3f947af5dc00bc",
+        "kind": "compute",
+        "scope": "item",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "rowKey": "garage",
+        "fields": [
+          {
+            "fieldId": "f_baseline"
+          },
+          {
+            "fieldId": "f_measure_value",
+            "rowKey": "garage"
+          },
+          {
+            "fieldId": "f_measures"
+          }
+        ],
+        "value": "-0.5"
+      },
+      {
+        "ruleId": "r_meter_range",
+        "ruleHash": "e048fdd6f34ff99a9877f7771f2099549aa35cbbb174ce4f31b5069bc37f9f3e",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.meter_range",
+        "fields": [
+          {
+            "fieldId": "f_meter_reading"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_photos_required",
+        "ruleHash": "97beb8be70a2d30ac10a9a81ffd8f09360dde370154eb4bc11dba010dd28af6f",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_prior_visit_gap",
+        "ruleHash": "0ea5a19b04b51b0f7935f79ca7c596d9904d388c8ae832487a8f2488199f79b5",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.prior_visit_gap",
+        "fields": [
+          {
+            "fieldId": "f_visit_date"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_property_required",
+        "ruleHash": "46570e36e89aeeb876e84a30b2c9e5f2c207292621c0daadb3be9975594ab194",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_rcbo_enabled",
+        "ruleHash": "d86a32e70cd8a64b40e24e0ca1cfef8bdbf53c1b45c690303c7cf10f3ebff26a",
+        "kind": "enabled",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_waiver"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_rcbo_pass",
+        "ruleHash": "71663e4c6cf5d5eb781fb6c5f515f5969dd358e067a03cb99e5e5e1e31e570c1",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.rcbo_pass",
+        "fields": [
+          {
+            "fieldId": "f_test_rcbo"
+          },
+          {
+            "fieldId": "f_waiver"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_reading_delta",
+        "ruleHash": "961aba94db519a56d6c2e204c91c079a87072d2d49e6397a8463653cb691b1ce",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_baseline"
+          },
+          {
+            "fieldId": "f_reading"
+          }
+        ],
+        "value": "-12.1"
+      },
+      {
+        "ruleId": "r_screen_escalate",
+        "ruleHash": "cd50ecaf6930a0ae1939e362c1b2eb88dc65958f22ba809e1138989a30c9ef4b",
+        "kind": "screen",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "screen.escalate",
+        "fields": [
+          {
+            "fieldId": "f_finding_code"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_server_audit",
+        "ruleHash": "83a6c6b12453e1af17dad0272c52c9137970a1256fc8d07912ba2831159cf3d7",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "server",
+        "status": "DEFERRED",
+        "messageKey": "validate.server_audit",
+        "fields": [
+          {
+            "fieldId": "f_baseline"
+          },
+          {
+            "fieldId": "f_meter_reading"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_server_score",
+        "ruleHash": "3d1163e484dac60b3d215c8f9f0f142974846b12886250ccc088d3ba1eb7c094",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "server",
+        "status": "DEFERRED",
+        "fields": [
+          {
+            "fieldId": "f_reading_delta"
+          }
+        ],
+        "value": null
+      },
+      {
+        "ruleId": "r_severity_band",
+        "ruleHash": "ce5c0c5d87deea4c3cec9423c90c2043f36285595a99e47ecb8f99ea094df6db",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "server",
+        "status": "DEFERRED",
+        "messageKey": "validate.severity_band",
+        "fields": [
+          {
+            "fieldId": "f_finding_code"
+          },
+          {
+            "fieldId": "f_reinspect_days"
+          },
+          {
+            "fieldId": "max_days"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_signature_required",
+        "ruleHash": "39eddf1be0e16ccab58474a9d4803d66b5637254576bbafaa1940c97fd550216",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS"
+      },
+      {
+        "ruleId": "r_smoke_pass",
+        "ruleHash": "02f75c37e2c73d25efcb35024baef3f09d1ee639dc1b26ee1b4b9d45d0f878e5",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.smoke_pass",
+        "fields": [
+          {
+            "fieldId": "f_test_smoke"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_closeout": {
+        "items": [
+          {
+            "itemId": "g_smoke",
+            "ruleId": "r_smoke_pass",
+            "status": "PASS",
+            "messageKey": "gate.item.smoke"
+          },
+          {
+            "itemId": "g_earth",
+            "ruleId": "r_earth_pass",
+            "status": "PASS",
+            "messageKey": "gate.item.earth"
+          },
+          {
+            "itemId": "g_rcbo",
+            "ruleId": "r_rcbo_pass",
+            "status": "PASS",
+            "messageKey": "gate.item.rcbo"
+          },
+          {
+            "itemId": "g_photos",
+            "ruleId": "r_photos_required",
+            "status": "PASS",
+            "messageKey": "gate.item.photos"
+          },
+          {
+            "itemId": "g_geo",
+            "ruleId": "r_geo_range",
+            "status": "PASS",
+            "messageKey": "gate.item.geo"
+          },
+          {
+            "itemId": "g_jurisdiction",
+            "ruleId": "r_jurisdiction_published",
+            "status": "PASS",
+            "messageKey": "gate.item.jurisdiction"
+          },
+          {
+            "itemId": "g_prior_visit",
+            "ruleId": "r_prior_visit_gap",
+            "status": "PASS",
+            "messageKey": "gate.item.prior_visit"
+          },
+          {
+            "itemId": "g_severity",
+            "ruleId": "r_severity_band",
+            "status": "DEFERRED",
+            "messageKey": "gate.item.severity"
+          },
+          {
+            "itemId": "g_audit",
+            "ruleId": "r_server_audit",
+            "status": "DEFERRED",
+            "messageKey": "gate.item.audit"
+          },
+          {
+            "itemId": "g_signature",
+            "ruleId": "r_signature_required",
+            "status": "PASS",
+            "messageKey": "gate.item.signature"
+          }
+        ]
+      }
+    },
+    "screens": {
+      "r_screen_escalate": {
+        "outcome": "SCREEN_PASS",
+        "reasons": []
+      }
+    },
+    "primaryGateId": "r_gate_closeout",
+    "primaryScreenId": "r_screen_escalate",
+    "diagnostics": [
+      {
+        "code": "DEFERRED_SERVER_CHECK",
+        "severity": "info",
+        "messageKey": "runtime.deferred_server_check",
+        "ruleId": "r_server_audit"
+      },
+      {
+        "code": "DEFERRED_SERVER_CHECK",
+        "severity": "info",
+        "messageKey": "runtime.deferred_server_check",
+        "ruleId": "r_server_score",
+        "fieldId": "f_server_score"
+      },
+      {
+        "code": "DEFERRED_SERVER_CHECK",
+        "severity": "info",
+        "messageKey": "runtime.deferred_server_check",
+        "ruleId": "r_severity_band",
+        "fieldId": "f_reinspect_days"
+      }
+    ],
+    "lookups": [
+      {
+        "tableId": "t_jurisdiction_codes",
+        "tableVersion": 1,
+        "tableSha256": "0c7d2600018dbf74f4b9204abbadf6fc59e75a9906cae376d43b144b215d44be",
+        "asOfDate": "2026-09-10",
+        "key": [
+          "metro"
+        ],
+        "hit": true,
+        "matchedRowId": null
+      }
+    ],
+    "reportHash": "53fe23f7367e3bc3171eb286cf818d88ff93ab284325bca4fa40b43e3494b087"
+  }
+}

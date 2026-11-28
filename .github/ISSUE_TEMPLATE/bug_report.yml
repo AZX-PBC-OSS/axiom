@@ -1,0 +1,44 @@
+name: Bug report
+description: A behaviour that contradicts the documentation or the specification
+labels: ["bug"]
+body:
+  - type: input
+    id: package
+    attributes:
+      label: Package and version
+      placeholder: "@azx-pbc/axiom-runtime 0.0.1"
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Smallest input that reaches it
+      description: The artifact, the record and the environment. Redact secrets; a value the access answer withholds is not needed to describe a leak.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What the documentation or specification claims
+      description: Quote the sentence or clause. A link to the page is enough.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where the value or behaviour appeared
+      options:
+        - report
+        - diagnostics
+        - presentation or layout
+        - React binding
+        - submission projection
+        - compiler diagnostic
+        - CLI
+        - other

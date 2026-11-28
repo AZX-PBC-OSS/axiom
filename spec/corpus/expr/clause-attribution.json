@@ -1,0 +1,1099 @@
+{
+  "builtins": {
+    "between": {
+      "clauses": [
+        "EXPR-6.1.14"
+      ],
+      "examples": {
+        "between(2, 1, 3)": [
+          "EXPR-6.1.14"
+        ],
+        "between(1, 2, 3)": [
+          "EXPR-6.1.14"
+        ],
+        "between(UNKNOWN, 1, 3)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "rule_ok_in": {
+      "clauses": [
+        "EXPR-15.1.8"
+      ],
+      "examples": {
+        "rule_ok_in(\"s_details\")": [
+          "EXPR-15.1.8"
+        ],
+        "rule_ok_in(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "no_blocking_in": {
+      "clauses": [
+        "EXPR-15.1.8"
+      ],
+      "examples": {
+        "no_blocking_in(\"s_details\")": [
+          "EXPR-15.1.8"
+        ],
+        "no_blocking_in(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "required_in": {
+      "clauses": [
+        "EXPR-15.1.8"
+      ],
+      "examples": {
+        "required_in(\"s_details\")": [
+          "EXPR-15.1.8"
+        ],
+        "required_in(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "sum": {
+      "clauses": [
+        "EXPR-6.1.9",
+        "EXPR-10.1.5",
+        "EXPR-10.2.2",
+        "EXPR-10.2.3",
+        "EXPR-10.2.4"
+      ],
+      "examples": {
+        "sum([])": [
+          "EXPR-10.2.2"
+        ],
+        "sum([decimal \"10\", decimal \"15.5\"])": [
+          "EXPR-6.1.9"
+        ],
+        "sum(UNKNOWN)": [
+          "EXPR-10.1.5"
+        ],
+        "sum([decimal \"10\", UNKNOWN])": [
+          "EXPR-10.2.3",
+          "EXPR-10.2.4"
+        ],
+        "sum([decimal \"1.5\", decimal \"2.5\"])": [
+          "EXPR-2.1.4",
+          "EXPR-10.2.2"
+        ]
+      }
+    },
+    "money_minor": {
+      "clauses": [
+        "EXPR-12.1.1"
+      ],
+      "examples": {
+        "money_minor(money { \"minor\": \"1050\", \"currency\": \"AUD\", \"scale\": 2 })": [
+          "EXPR-12.1.1"
+        ],
+        "money_minor(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "money_from_minor": {
+      "clauses": [
+        "EXPR-12.1.2",
+        "EXPR-12.1.5"
+      ],
+      "examples": {
+        "money_from_minor(decimal \"13.5\", \"AUD\", 2, \"half_up\")": [
+          "EXPR-12.1.2"
+        ],
+        "money_from_minor(decimal \"-0.4\", \"AUD\", 0, \"half_up\")": [
+          "EXPR-12.1.5"
+        ],
+        "money_from_minor(DEFERRED, \"AUD\", 2, \"half_up\")": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "money_currency": {
+      "clauses": [
+        "EXPR-7.2.1",
+        "EXPR-7.2.11"
+      ],
+      "examples": {
+        "money_currency(money { \"minor\": \"1050\", \"currency\": \"AUD\", \"scale\": 2 })": [
+          "EXPR-7.2.11"
+        ],
+        "money_currency(UNKNOWN)": [
+          "EXPR-7.2.1"
+        ]
+      }
+    },
+    "money_scale": {
+      "clauses": [
+        "EXPR-7.2.1",
+        "EXPR-7.2.12"
+      ],
+      "examples": {
+        "money_scale(money { \"minor\": \"1050\", \"currency\": \"AUD\", \"scale\": 2 })": [
+          "EXPR-7.2.12"
+        ],
+        "money_scale(DEFERRED)": [
+          "EXPR-7.2.1"
+        ]
+      }
+    },
+    "add_days": {
+      "clauses": [
+        "EXPR-13.1.2"
+      ],
+      "examples": {
+        "add_days(date \"2026-01-31\", 1)": [
+          "EXPR-13.1.2",
+          "EXPR-2.1.4"
+        ],
+        "add_days(UNKNOWN, 1)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "add_months": {
+      "clauses": [
+        "EXPR-13.1.3"
+      ],
+      "examples": {
+        "add_months(date \"2026-01-31\", 1)": [
+          "EXPR-13.1.3",
+          "EXPR-2.1.4"
+        ],
+        "add_months(DEFERRED, 1)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "add_minutes": {
+      "clauses": [
+        "EXPR-13.1.8"
+      ],
+      "examples": {
+        "add_minutes(instant \"2026-01-31T23:30:00.000Z\", 45)": [
+          "EXPR-13.1.8"
+        ],
+        "add_minutes(UNKNOWN, 45)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "days_between": {
+      "clauses": [
+        "EXPR-13.1.4"
+      ],
+      "examples": {
+        "days_between(date \"2026-01-31\", date \"2026-03-01\")": [
+          "EXPR-13.1.4"
+        ],
+        "days_between(UNKNOWN, date \"2026-03-01\")": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "months_between": {
+      "clauses": [
+        "EXPR-13.1.4"
+      ],
+      "examples": {
+        "months_between(date \"2026-01-31\", date \"2026-04-30\")": [
+          "EXPR-13.1.4"
+        ],
+        "months_between(UNKNOWN, date \"2026-04-30\")": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "trim": {
+      "clauses": [
+        "EXPR-7.2.1",
+        "EXPR-7.2.2"
+      ],
+      "examples": {
+        "trim(\"  padded  \")": [
+          "EXPR-7.2.2"
+        ],
+        "trim(\"\\t x \\n\")": [
+          "EXPR-7.2.2"
+        ],
+        "trim(UNKNOWN)": [
+          "EXPR-7.2.1"
+        ]
+      }
+    },
+    "is_email": {
+      "clauses": [
+        "EXPR-7.2.1",
+        "EXPR-7.2.4"
+      ],
+      "examples": {
+        "is_email(\"clerk@example.com\")": [
+          "EXPR-7.2.4"
+        ],
+        "is_email(\"clerk@example\")": [
+          "EXPR-7.2.4"
+        ],
+        "is_email(UNKNOWN)": [
+          "EXPR-7.2.1"
+        ]
+      }
+    },
+    "is_phone": {
+      "clauses": [
+        "EXPR-7.2.1",
+        "EXPR-7.2.5"
+      ],
+      "examples": {
+        "is_phone(\"+61491570006\")": [
+          "EXPR-7.2.5"
+        ],
+        "is_phone(\"0491570006\")": [
+          "EXPR-7.2.5"
+        ],
+        "is_phone(DEFERRED)": [
+          "EXPR-7.2.1"
+        ]
+      }
+    },
+    "is_url": {
+      "clauses": [
+        "EXPR-7.2.1",
+        "EXPR-7.2.6"
+      ],
+      "examples": {
+        "is_url(\"https://example.com/a\")": [
+          "EXPR-7.2.6"
+        ],
+        "is_url(\"ftp://example.com\")": [
+          "EXPR-7.2.6"
+        ],
+        "is_url(UNKNOWN)": [
+          "EXPR-7.2.1"
+        ]
+      }
+    },
+    "empty": {
+      "clauses": [
+        "EXPR-7.2.1",
+        "EXPR-7.2.3"
+      ],
+      "examples": {
+        "empty(null)": [
+          "EXPR-7.2.3"
+        ],
+        "empty(\"\")": [
+          "EXPR-7.2.3"
+        ],
+        "empty([])": [
+          "EXPR-7.2.3"
+        ],
+        "empty(0)": [
+          "EXPR-7.2.3"
+        ],
+        "empty(parse_integer(\"nope\"))": [
+          "EXPR-7.2.3"
+        ],
+        "empty(UNKNOWN)": [
+          "EXPR-7.2.1"
+        ]
+      }
+    },
+    "to_decimal": {
+      "clauses": [
+        "EXPR-7.2.1",
+        "EXPR-7.2.7"
+      ],
+      "examples": {
+        "to_decimal(4)": [
+          "EXPR-7.2.7"
+        ],
+        "to_decimal(decimal \"1.5\")": [
+          "EXPR-7.2.7"
+        ],
+        "to_decimal(UNKNOWN)": [
+          "EXPR-7.2.1"
+        ]
+      }
+    },
+    "to_string": {
+      "clauses": [
+        "EXPR-7.2.1",
+        "EXPR-7.2.8"
+      ],
+      "examples": {
+        "to_string(42)": [
+          "EXPR-7.2.8"
+        ],
+        "to_string(true)": [
+          "EXPR-7.2.8"
+        ],
+        "to_string(money { \"minor\": \"1050\", \"currency\": \"AUD\", \"scale\": 2 })": [
+          "EXPR-7.2.8"
+        ],
+        "to_string(UNKNOWN)": [
+          "EXPR-7.2.1"
+        ]
+      }
+    },
+    "parse_integer": {
+      "clauses": [
+        "EXPR-7.2.1",
+        "EXPR-7.2.9"
+      ],
+      "examples": {
+        "parse_integer(\"42\")": [
+          "EXPR-7.2.9"
+        ],
+        "parse_integer(\"007\")": [
+          "EXPR-7.2.9"
+        ],
+        "parse_integer(UNKNOWN)": [
+          "EXPR-7.2.1"
+        ]
+      }
+    },
+    "parse_decimal": {
+      "clauses": [
+        "EXPR-7.2.1",
+        "EXPR-7.2.10"
+      ],
+      "examples": {
+        "parse_decimal(\"1.5\")": [
+          "EXPR-7.2.10"
+        ],
+        "parse_decimal(\"1.50\")": [
+          "EXPR-7.2.10"
+        ],
+        "parse_decimal(UNKNOWN)": [
+          "EXPR-7.2.1"
+        ]
+      }
+    },
+    "len": {
+      "clauses": [
+        "EXPR-14.1.1"
+      ],
+      "examples": {
+        "len(\"café\")": [
+          "EXPR-14.1.1"
+        ],
+        "len([\"a\", \"b\"])": [
+          "EXPR-14.1.1"
+        ],
+        "len(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "lower": {
+      "clauses": [
+        "EXPR-14.1.2"
+      ],
+      "examples": {
+        "lower(\"ABC\")": [
+          "EXPR-14.1.2"
+        ],
+        "lower(\"É\")": [
+          "EXPR-14.1.2"
+        ],
+        "lower(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "upper": {
+      "clauses": [
+        "EXPR-14.1.2"
+      ],
+      "examples": {
+        "upper(\"abc\")": [
+          "EXPR-14.1.2"
+        ],
+        "upper(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "starts_with": {
+      "clauses": [
+        "EXPR-14.1.6"
+      ],
+      "examples": {
+        "starts_with(\"abc\", \"ab\")": [
+          "EXPR-14.1.6"
+        ],
+        "starts_with(UNKNOWN, \"ab\")": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "ends_with": {
+      "clauses": [
+        "EXPR-14.1.6"
+      ],
+      "examples": {
+        "ends_with(\"abc\", \"bc\")": [
+          "EXPR-14.1.6"
+        ],
+        "ends_with(\"abc\", UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "contains": {
+      "clauses": [
+        "EXPR-14.1.6"
+      ],
+      "examples": {
+        "contains(\"abc\", \"b\")": [
+          "EXPR-14.1.6"
+        ],
+        "contains(\"abc\", UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "ascii_match": {
+      "clauses": [
+        "EXPR-14.1.4",
+        "EXPR-14.1.5"
+      ],
+      "examples": {
+        "ascii_match(\"A-12\", \"[A-Z]-[0-9]+\")": [
+          "EXPR-14.1.4",
+          "EXPR-14.1.5"
+        ],
+        "ascii_match(UNKNOWN, \"[A-Z]\")": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "round": {
+      "clauses": [
+        "EXPR-11.1.4"
+      ],
+      "examples": {
+        "round(decimal \"2.5\", 0)": [
+          "EXPR-11.1.4"
+        ],
+        "round(decimal \"1.25\", 1)": [
+          "EXPR-11.1.4"
+        ],
+        "round(UNKNOWN, 2)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "round_up": {
+      "clauses": [
+        "EXPR-11.1.4"
+      ],
+      "examples": {
+        "round_up(decimal \"1.21\", 1)": [
+          "EXPR-11.1.4"
+        ],
+        "round_up(decimal \"-1.21\", 1)": [
+          "EXPR-11.1.4"
+        ],
+        "round_up(UNKNOWN, 1)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "round_down": {
+      "clauses": [
+        "EXPR-11.1.4"
+      ],
+      "examples": {
+        "round_down(decimal \"1.29\", 1)": [
+          "EXPR-11.1.4"
+        ],
+        "round_down(decimal \"-1.29\", 1)": [
+          "EXPR-11.1.4"
+        ],
+        "round_down(UNKNOWN, 1)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "round_even": {
+      "clauses": [
+        "EXPR-11.1.4"
+      ],
+      "examples": {
+        "round_even(decimal \"2.5\", 0)": [
+          "EXPR-11.1.4"
+        ],
+        "round_even(decimal \"3.5\", 0)": [
+          "EXPR-11.1.4"
+        ],
+        "round_even(UNKNOWN, 0)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "pow": {
+      "clauses": [
+        "EXPR-11.1.8"
+      ],
+      "examples": {
+        "pow(2, 10)": [
+          "EXPR-11.1.8"
+        ],
+        "pow(decimal \"1.05\", 3)": [
+          "EXPR-11.1.8"
+        ],
+        "pow(2, 0)": [
+          "EXPR-11.1.8"
+        ],
+        "pow(UNKNOWN, 2)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "minutes_between": {
+      "clauses": [
+        "EXPR-13.1.5"
+      ],
+      "examples": {
+        "minutes_between(instant \"2026-01-31T00:00:00.000Z\", instant \"2026-01-31T01:30:00.000Z\")": [
+          "EXPR-13.1.5"
+        ],
+        "minutes_between(UNKNOWN, instant \"2026-01-31T01:30:00.000Z\")": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "duration_minutes": {
+      "clauses": [
+        "EXPR-13.1.11",
+        "EXPR-8.1.7"
+      ],
+      "examples": {
+        "duration_minutes(UNKNOWN)": [
+          "EXPR-13.1.11",
+          "EXPR-8.1.7"
+        ],
+        "duration_minutes(DEFERRED)": [
+          "EXPR-13.1.11",
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "duration_seconds": {
+      "clauses": [
+        "EXPR-13.1.11",
+        "EXPR-8.1.7"
+      ],
+      "examples": {
+        "duration_seconds(UNKNOWN)": [
+          "EXPR-13.1.11",
+          "EXPR-8.1.7"
+        ],
+        "duration_seconds(DEFERRED)": [
+          "EXPR-13.1.11",
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "abs": {
+      "clauses": [
+        "EXPR-11.1.11"
+      ],
+      "examples": {
+        "abs(-7)": [
+          "EXPR-11.1.11"
+        ],
+        "abs(decimal \"-2.5\")": [
+          "EXPR-11.1.11"
+        ],
+        "abs(money { \"minor\": \"-1050\", \"currency\": \"AUD\", \"scale\": 2 })": [
+          "EXPR-11.1.11"
+        ],
+        "abs(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "ceil": {
+      "clauses": [
+        "EXPR-11.1.12"
+      ],
+      "examples": {
+        "ceil(decimal \"2.1\")": [
+          "EXPR-11.1.12"
+        ],
+        "ceil(decimal \"-2.9\")": [
+          "EXPR-11.1.12"
+        ],
+        "ceil(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "floor": {
+      "clauses": [
+        "EXPR-11.1.13"
+      ],
+      "examples": {
+        "floor(decimal \"2.9\")": [
+          "EXPR-11.1.13"
+        ],
+        "floor(decimal \"-2.1\")": [
+          "EXPR-11.1.13"
+        ],
+        "floor(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "avg": {
+      "clauses": [
+        "EXPR-10.2.7"
+      ],
+      "examples": {
+        "avg([decimal \"1\", decimal \"2\", decimal \"3\"])": [
+          "EXPR-10.2.7"
+        ],
+        "avg([decimal \"0\", decimal \"1\"])": [
+          "EXPR-10.2.7"
+        ],
+        "avg([])": [
+          "EXPR-10.2.7"
+        ],
+        "avg([decimal \"1\", decimal \"2\", decimal \"2\"])": [
+          "EXPR-10.2.7"
+        ],
+        "avg(UNKNOWN)": [
+          "EXPR-10.1.5"
+        ]
+      }
+    },
+    "median": {
+      "clauses": [
+        "EXPR-10.2.8"
+      ],
+      "examples": {
+        "median([decimal \"1\", decimal \"2\"])": [
+          "EXPR-10.2.8"
+        ],
+        "median([decimal \"3\", decimal \"1\", decimal \"2\"])": [
+          "EXPR-10.2.8"
+        ],
+        "median([])": [
+          "EXPR-10.2.8"
+        ],
+        "median(UNKNOWN)": [
+          "EXPR-10.1.5"
+        ]
+      }
+    },
+    "first": {
+      "clauses": [
+        "EXPR-10.2.9"
+      ],
+      "examples": {
+        "first([decimal \"1\", decimal \"2\"])": [
+          "EXPR-10.2.9"
+        ],
+        "first([])": [
+          "EXPR-10.2.9"
+        ],
+        "first(UNKNOWN)": [
+          "EXPR-10.1.5"
+        ]
+      }
+    },
+    "last": {
+      "clauses": [
+        "EXPR-10.2.10"
+      ],
+      "examples": {
+        "last([decimal \"1\", decimal \"2\"])": [
+          "EXPR-10.2.10"
+        ],
+        "last([])": [
+          "EXPR-10.2.10"
+        ],
+        "last(UNKNOWN)": [
+          "EXPR-10.1.5"
+        ]
+      }
+    },
+    "replace": {
+      "clauses": [
+        "EXPR-14.1.7"
+      ],
+      "examples": {
+        "replace(\"a-b-a\", \"-\", \"+\")": [
+          "EXPR-14.1.7"
+        ],
+        "replace(\"banana\", \"na\", \"NA\")": [
+          "EXPR-14.1.7"
+        ],
+        "replace(UNKNOWN, \"-\", \"+\")": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "split": {
+      "clauses": [
+        "EXPR-14.1.8"
+      ],
+      "examples": {
+        "split(\"a,b,c\", \",\")": [
+          "EXPR-14.1.8"
+        ],
+        "split(\"\", \",\")": [
+          "EXPR-14.1.8"
+        ],
+        "split(UNKNOWN, \",\")": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "join": {
+      "clauses": [
+        "EXPR-14.1.11"
+      ],
+      "examples": {
+        "join([\"a\", \"b\"], \"-\")": [
+          "EXPR-14.1.11"
+        ],
+        "join([], \"-\")": [
+          "EXPR-14.1.11"
+        ],
+        "join(UNKNOWN, \"-\")": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "substring": {
+      "clauses": [
+        "EXPR-14.1.9"
+      ],
+      "examples": {
+        "substring(\"abcdef\", 2, 3)": [
+          "EXPR-14.1.9"
+        ],
+        "substring(\"abc\", 2, 5)": [
+          "EXPR-14.1.9"
+        ],
+        "substring(UNKNOWN, 1, 2)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "index_of": {
+      "clauses": [
+        "EXPR-14.1.10"
+      ],
+      "examples": {
+        "index_of(\"banana\", \"na\")": [
+          "EXPR-14.1.10"
+        ],
+        "index_of(\"abc\", \"z\")": [
+          "EXPR-14.1.10"
+        ],
+        "index_of(UNKNOWN, \"a\")": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "add_years": {
+      "clauses": [
+        "EXPR-13.1.9"
+      ],
+      "examples": {
+        "add_years(date \"2024-02-29\", 1)": [
+          "EXPR-13.1.9"
+        ],
+        "add_years(date \"2024-02-29\", 4)": [
+          "EXPR-13.1.9"
+        ],
+        "add_years(UNKNOWN, 1)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "start_of_day": {
+      "clauses": [
+        "EXPR-13.1.10"
+      ],
+      "examples": {
+        "start_of_day(instant \"2026-03-01T13:45:12.345Z\")": [
+          "EXPR-13.1.10"
+        ],
+        "start_of_day(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "civil_date": {
+      "clauses": [
+        "EXPR-13.1.10"
+      ],
+      "examples": {
+        "civil_date(instant \"2026-03-01T13:45:12.345Z\")": [
+          "EXPR-13.1.10"
+        ],
+        "civil_date(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "matches": {
+      "clauses": [
+        "EXPR-14.1.12"
+      ],
+      "examples": {
+        "matches(\"张伟\", \"^\\\\p{Script=Han}{2,}$\")": [
+          "EXPR-14.1.12"
+        ],
+        "matches(\"مرحبا\", \"^\\\\p{Script=Arabic}+$\")": [
+          "EXPR-14.1.12"
+        ],
+        "matches(\"José\", \"^[A-Za-zÀ-ÿ' -]+$\")": [
+          "EXPR-14.1.12"
+        ],
+        "matches(\"😀\", \"^\\\\p{Emoji}$\")": [
+          "EXPR-14.1.12"
+        ],
+        "matches(\"ABC\", \"^abc$\", \"i\")": [
+          "EXPR-14.1.12"
+        ],
+        "matches(\"abc\", \"b\")": [
+          "EXPR-14.1.12"
+        ],
+        "matches(UNKNOWN, \"a\")": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "mode": {
+      "clauses": [
+        "EXPR-10.2.13"
+      ],
+      "examples": {
+        "mode([decimal \"1\", decimal \"2\", decimal \"2\"])": [
+          "EXPR-10.2.13"
+        ],
+        "mode([decimal \"3\", decimal \"2\"])": [
+          "EXPR-10.2.13"
+        ],
+        "mode([])": [
+          "EXPR-10.2.13"
+        ],
+        "mode(UNKNOWN)": [
+          "EXPR-10.1.5"
+        ]
+      }
+    },
+    "concat": {
+      "clauses": [
+        "EXPR-14.1.15"
+      ],
+      "examples": {
+        "concat(\"a\", \"b\")": [
+          "EXPR-14.1.15"
+        ],
+        "concat(\"a\", \" \", \"b\")": [
+          "EXPR-14.1.15"
+        ],
+        "concat(\"a\", \"-\", \"b\", \"-\", \"c\")": [
+          "EXPR-14.1.15"
+        ],
+        "concat(UNKNOWN, \"b\")": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "year": {
+      "clauses": [
+        "EXPR-13.1.12"
+      ],
+      "examples": {
+        "year(date \"2026-01-31\")": [
+          "EXPR-13.1.12"
+        ],
+        "year(date \"1999-12-31\")": [
+          "EXPR-13.1.12"
+        ],
+        "year(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "month": {
+      "clauses": [
+        "EXPR-13.1.12"
+      ],
+      "examples": {
+        "month(date \"2026-01-31\")": [
+          "EXPR-13.1.12"
+        ],
+        "month(date \"2026-12-01\")": [
+          "EXPR-13.1.12"
+        ],
+        "month(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "day": {
+      "clauses": [
+        "EXPR-13.1.12"
+      ],
+      "examples": {
+        "day(date \"2026-01-31\")": [
+          "EXPR-13.1.12"
+        ],
+        "day(date \"2024-02-29\")": [
+          "EXPR-13.1.12"
+        ],
+        "day(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "weekday": {
+      "clauses": [
+        "EXPR-13.1.12"
+      ],
+      "examples": {
+        "weekday(date \"2026-01-01\")": [
+          "EXPR-13.1.12"
+        ],
+        "weekday(date \"2026-01-04\")": [
+          "EXPR-13.1.12"
+        ],
+        "weekday(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "parse_date": {
+      "clauses": [
+        "EXPR-13.1.13"
+      ],
+      "examples": {
+        "parse_date(\"2026-01-31\")": [
+          "EXPR-13.1.13"
+        ],
+        "parse_date(\"2026-02-30\")": [
+          "EXPR-13.1.13"
+        ],
+        "parse_date(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "parse_instant": {
+      "clauses": [
+        "EXPR-13.1.14"
+      ],
+      "examples": {
+        "parse_instant(\"2026-01-31T00:00:00.000Z\")": [
+          "EXPR-13.1.14"
+        ],
+        "parse_instant(\"2026-02-30T00:00:00.000Z\")": [
+          "EXPR-13.1.14"
+        ],
+        "parse_instant(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "sort": {
+      "clauses": [
+        "EXPR-10.2.14"
+      ],
+      "examples": {
+        "sort([decimal \"10\", decimal \"9\"])": [
+          "EXPR-10.2.14"
+        ],
+        "sort([\"b\", \"a\", \"c\"])": [
+          "EXPR-10.2.14"
+        ],
+        "sort([3, 1, 2])": [
+          "EXPR-10.2.14"
+        ],
+        "sort(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "slice": {
+      "clauses": [
+        "EXPR-10.2.15"
+      ],
+      "examples": {
+        "slice([1, 2, 3, 4], 1, 2)": [
+          "EXPR-10.2.15"
+        ],
+        "slice([1, 2, 3], 5, 2)": [
+          "EXPR-10.2.15"
+        ],
+        "slice(UNKNOWN, 0, 1)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "distinct": {
+      "clauses": [
+        "EXPR-10.2.16"
+      ],
+      "examples": {
+        "distinct([decimal \"1\", 1, decimal \"2\"])": [
+          "EXPR-10.2.16"
+        ],
+        "distinct([\"a\", \"b\", \"a\"])": [
+          "EXPR-10.2.16"
+        ],
+        "distinct(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    },
+    "reverse": {
+      "clauses": [
+        "EXPR-10.2.17"
+      ],
+      "examples": {
+        "reverse([1, 2, 3])": [
+          "EXPR-10.2.17"
+        ],
+        "reverse([\"a\"])": [
+          "EXPR-10.2.17"
+        ],
+        "reverse(UNKNOWN)": [
+          "EXPR-8.1.7"
+        ]
+      }
+    }
+  },
+  "connectives": {
+    "and": [
+      "EXPR-8.1.2"
+    ],
+    "or": [
+      "EXPR-8.1.3"
+    ],
+    "not": [
+      "EXPR-8.1.4"
+    ],
+    "if": [
+      "EXPR-9.1.2"
+    ],
+    "coalesce": [
+      "EXPR-9.1.3"
+    ]
+  },
+  "sentinels": [
+    "EXPR-5.1.7"
+  ]
+}

@@ -1,0 +1,234 @@
+/*
+ * The Axiom reference theme — the token contract.
+ *
+ * One flat, editorial system: square corners, hairline separators, one accent and two weights.
+ * This file carries no component rules (see `base.css`), and `base.css` names no colour, size or
+ * duration that is not declared here. An adopter may replace this file or override a token in
+ * place; the class hooks and the state attributes stay the same either way.
+ *
+ * Axes, each an attribute on the element that owns the subtree:
+ *   - scheme:  [data-ax-scheme="light" | "dark" | "auto"]
+ *   - density: [data-ax-density="comfortable" | "compact"]
+ * Radius is not an axis. The shape is square. The accent is one colour, and a host restates
+ * it through `applyBrandAccent` rather than by replacing this sheet: the call writes the
+ * accent role as scoped overrides and refuses a pair below the AA threshold, so the contrast
+ * below keeps holding after a brand lands.
+ *
+ * The colour set is five roles plus a step: background, surface, hairline, text, secondary text,
+ * the one accent and the one danger. `--ax-border` is the darker boundary because WCAG 1.4.11
+ * asks an input's edge to be distinguishable (3:1); it is a neutral, not a component shade.
+ * Every body and secondary pairing below is AA on its surface, and `theme-contract.test.ts`
+ * recomputes the matrix from this text.
+ */
+
+:root {
+  /* Shape. Square everywhere; a 2px radius is permitted only for a tick/focus chip. */
+  --ax-radius-0: 0px;
+  --ax-radius-xs: 2px;
+  --ax-radius-sm: 0px;
+  --ax-radius-md: 0px;
+  --ax-radius-lg: 0px;
+  --ax-radius-full: 0px;
+
+  /* Spacing: the 4px scale. 4 / 8 / 12 / 16 / 24 / 32 / 48 / 64. */
+  --ax-space-0: 0px;
+  --ax-space-1: 4px;
+  --ax-space-2: 8px;
+  --ax-space-3: 12px;
+  --ax-space-4: 16px;
+  --ax-space-5: 24px;
+  --ax-space-6: 32px;
+  --ax-space-7: 48px;
+  --ax-space-8: 64px;
+
+  /* Type: one stack, two weights. */
+  --ax-font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    "Noto Sans", sans-serif;
+  --ax-font-mono: var(--ax-font-sans);
+  --ax-text-xs: 11px;
+  --ax-text-sm: 12px;
+  --ax-text-base: 13px;
+  --ax-text-lg: 15px;
+  --ax-text-xl: 24px;
+  --ax-text-2xl: 24px;
+
+  /* The named roles a form actually uses. */
+  --ax-text-label: 11px;
+  --ax-text-hint: 12px;
+  --ax-text-error: 12px;
+  --ax-text-body: 13px;
+  --ax-text-control: 16px;
+  --ax-text-question: 16px;
+  --ax-text-group: 13px;
+  --ax-text-section: 15px;
+  --ax-text-page: 24px;
+  --ax-leading-body: 1.45;
+  --ax-leading-tight: 1.25;
+  --ax-letter-label: 0.06em;
+
+  --ax-weight-regular: 400;
+  --ax-weight-medium: 600;
+  --ax-weight-semibold: 600;
+  --ax-weight-bold: 700;
+
+  /* The checkpoint circle's diameter: one endpoint of the hairline between two steps. */
+  --ax-checkpoint-size: 28px;
+
+  /* Widths a host can ask for without inventing a class. `custom` comes from a host number. */
+  --ax-measure: 46rem;
+  --ax-width-fill: 72rem;
+  --ax-width-narrow: 390px;
+
+  /* Dialog, overlay and scrim: reserved for the configurator's choice list and dialogs.
+   * The names below are the contract before the markup exists; `base.css` gives each its
+   * first paint so a surface built on them is born themed. The scrim is the one
+   * translucent fill in the system; everything else stays flat. */
+  --ax-overlay-scrim: rgb(17 17 19 / 0.5);
+  --ax-dialog-surface: #ffffff;
+  --ax-dialog-width: 32rem;
+
+  /* Rhythm. A row is 36px, a form control 40px, a touch target 44px, editor chrome 32px. */
+  --ax-row-height: 36px;
+  --ax-control-height: 40px;
+  --ax-touch-height: 44px;
+  --ax-chrome-height: 32px;
+  --ax-control-mark: 18px;
+  --ax-control-switch-inline: 36px;
+  --ax-control-switch-block: 20px;
+  --ax-control-switch-thumb: 18px;
+  --ax-duration-fast: 120ms;
+  --ax-duration-base: 200ms;
+  --ax-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  color-scheme: light;
+
+  /* Light scheme. */
+  --ax-bg: #f7f7f8;
+  --ax-surface: #ffffff;
+  --ax-surface-2: #f2f2f4;
+  --ax-surface-3: #f2f2f4;
+  --ax-fg: #111113;
+  --ax-fg-muted: #6c6c74;
+  --ax-fg-subtle: #6c6c74;
+  --ax-fg-on-accent: #ffffff;
+  --ax-border: #767680;
+  --ax-border-strong: #111113;
+  --ax-divider: #e4e4e7;
+  --ax-accent: #2b5cff;
+  --ax-accent-hover: #1f46cc;
+  --ax-accent-soft: #eef2ff;
+  --ax-accent-contrast: #1b3575;
+  --ax-ok: #2b5cff;
+  --ax-ok-soft: #eef2ff;
+  --ax-warn: #111113;
+  --ax-warn-soft: #f2f2f4;
+  --ax-danger: #b42318;
+  --ax-danger-soft: #fdf1f0;
+  --ax-info: #2b5cff;
+  --ax-info-soft: #eef2ff;
+  --ax-focus-ring: #2b5cff;
+}
+
+[data-ax-scheme="light"] {
+  color-scheme: light;
+}
+
+[data-ax-scheme="dark"] {
+  color-scheme: dark;
+
+  --ax-bg: #0f0f11;
+  --ax-surface: #161618;
+  --ax-surface-2: #1d1d20;
+  --ax-surface-3: #1d1d20;
+  --ax-fg: #f4f4f5;
+  --ax-fg-muted: #a1a1aa;
+  --ax-fg-subtle: #a1a1aa;
+  --ax-fg-on-accent: #0b1020;
+  --ax-border: #8b8b93;
+  --ax-border-strong: #f4f4f5;
+  --ax-divider: #2a2a2e;
+  --ax-accent: #6d8bff;
+  --ax-accent-hover: #8ca4ff;
+  --ax-accent-soft: #1a2240;
+  --ax-accent-contrast: #cfe0ff;
+  --ax-ok: #6d8bff;
+  --ax-ok-soft: #1a2240;
+  --ax-warn: #f4f4f5;
+  --ax-warn-soft: #1d1d20;
+  --ax-danger: #ff8a80;
+  --ax-danger-soft: #2b1715;
+  --ax-info: #6d8bff;
+  --ax-info-soft: #1a2240;
+  --ax-focus-ring: #6d8bff;
+  --ax-overlay-scrim: rgb(0 0 0 / 0.6);
+  --ax-dialog-surface: #161618;
+  --ax-dialog-width: 32rem;
+}
+
+/*
+ * `auto` takes the light values declared on `:root` and the dark values below when the operating
+ * system asks for dark. The two blocks are kept identical to `[data-ax-scheme="dark"]`; a test
+ * compares them so the copy cannot drift.
+ */
+[data-ax-scheme="auto"] {
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-ax-scheme="auto"] {
+    --ax-bg: #0f0f11;
+    --ax-surface: #161618;
+    --ax-surface-2: #1d1d20;
+    --ax-surface-3: #1d1d20;
+    --ax-fg: #f4f4f5;
+    --ax-fg-muted: #a1a1aa;
+    --ax-fg-subtle: #a1a1aa;
+    --ax-fg-on-accent: #0b1020;
+    --ax-border: #8b8b93;
+    --ax-border-strong: #f4f4f5;
+    --ax-divider: #2a2a2e;
+    --ax-accent: #6d8bff;
+    --ax-accent-hover: #8ca4ff;
+    --ax-accent-soft: #1a2240;
+    --ax-accent-contrast: #cfe0ff;
+    --ax-ok: #6d8bff;
+    --ax-ok-soft: #1a2240;
+    --ax-warn: #f4f4f5;
+    --ax-warn-soft: #1d1d20;
+    --ax-danger: #ff8a80;
+    --ax-danger-soft: #2b1715;
+    --ax-info: #6d8bff;
+    --ax-info-soft: #1a2240;
+    --ax-focus-ring: #6d8bff;
+    --ax-overlay-scrim: rgb(0 0 0 / 0.6);
+    --ax-dialog-surface: #161618;
+    --ax-dialog-width: 32rem;
+  }
+}
+
+[data-ax-density="comfortable"] {
+  --ax-space-1: 4px;
+  --ax-space-2: 8px;
+  --ax-space-3: 12px;
+  --ax-space-4: 16px;
+  --ax-space-5: 24px;
+  --ax-space-6: 32px;
+  --ax-space-7: 48px;
+  --ax-space-8: 64px;
+}
+
+/*
+ * Compact tightens the rhythm one 4px step between blocks. It deliberately keeps the control,
+ * touch and chrome heights: a dense form on a touch device still needs its 44px target.
+ */
+[data-ax-density="compact"] {
+  --ax-space-1: 4px;
+  --ax-space-2: 8px;
+  --ax-space-3: 12px;
+  --ax-space-4: 12px;
+  --ax-space-5: 16px;
+  --ax-space-6: 24px;
+  --ax-space-7: 32px;
+  --ax-space-8: 48px;
+}

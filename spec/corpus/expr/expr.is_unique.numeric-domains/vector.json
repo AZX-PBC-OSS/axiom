@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.is_unique.numeric-domains",
+  "description": "Uniqueness compares an integer and a decimal numerically, so one value twice repeats.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_int": 1
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_is_unique_numeric_domains",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "ab3001600e45b8b7bfbe46d06d7f8534abed9556c2dcaefb121b202784d721ea",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_int",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "63ab331a6058038ac976695c75aea9b90e3b7dc11ef94ee04abd7328df23e9fb",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_int"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "13ca307f027d11bd185e2965a73339c928aa4924765a1cd61545b00d8bd37b53"
+  }
+}

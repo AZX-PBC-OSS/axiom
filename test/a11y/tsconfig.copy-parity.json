@@ -1,0 +1,31 @@
+{
+  // The copy-parity gate reads three catalogues from three projects at once: the published
+  // renderer, the Studio example and the native example. `tsconfig.tools.json` cannot own it —
+  // importing an example's source from that project is a cross-project import — so this small
+  // project owns exactly the gate and the two catalogue modules it compares. It has its own
+  // module format because the native example is a CommonJS package and the gate is not.
+  "extends": "../../tsconfig.base.json",
+  "references": [
+    { "path": "../../packages/runtime" },
+    { "path": "../../packages/react" },
+    { "path": "../../packages/web" },
+    { "path": "../../packages/native" }
+  ],
+  "compilerOptions": {
+    "composite": true,
+    // Non-emitting test project: no external `.d.ts` surface is emitted.
+    "noEmit": true,
+    "isolatedDeclarations": false,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": ["node"],
+    "tsBuildInfoFile": "../../node_modules/.cache/tsconfig.copy-parity/tsconfig.tsbuildinfo"
+  },
+  "include": [
+    "copy-parity.test.ts",
+    "../../examples/studio/src/copy.ts",
+    "../../examples/studio/src/template-id.ts"
+  ]
+}

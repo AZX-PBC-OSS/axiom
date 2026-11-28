@@ -1,0 +1,9 @@
+{
+  "tableId": "t_codes",
+  "tableVersion": 1,
+  "binding": "data",
+  "kind": "set",
+  "effectiveFrom": "2026-01-01",
+  "effectiveTo": "2027-01-01",
+  "values": ["JOB-100", "JOB-200", "JOB-300"]
+}

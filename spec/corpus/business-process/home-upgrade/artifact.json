@@ -1,0 +1,1028 @@
+{
+  "schemaId": "s_home_upgrade",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_heating",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.heating",
+      "options": [
+        {
+          "code": "gas_boiler",
+          "labelKey": "option.heating.gas_boiler"
+        },
+        {
+          "code": "heat_pump",
+          "labelKey": "option.heating.heat_pump"
+        },
+        {
+          "code": "electric",
+          "labelKey": "option.heating.electric"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_income_band",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.income_band",
+      "descriptionKey": "field.income_band.help",
+      "options": [
+        {
+          "code": "low",
+          "labelKey": "option.band.low"
+        },
+        {
+          "code": "middle",
+          "labelKey": "option.band.middle"
+        },
+        {
+          "code": "high",
+          "labelKey": "option.band.high"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_subsidy",
+      "primitive": "boolean",
+      "control": "radio",
+      "labelKey": "field.subsidy",
+      "descriptionKey": "field.subsidy.help",
+      "options": [
+        {
+          "code": "true",
+          "labelKey": "option.subsidy.claim",
+          "availableWhen": {
+            "kind": "and",
+            "args": [
+              {
+                "kind": "compare",
+                "op": "==",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_heating"
+                  },
+                  {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": "heat_pump"
+                  }
+                ]
+              },
+              {
+                "kind": "not",
+                "args": [
+                  {
+                    "kind": "compare",
+                    "op": "in",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_income_band"
+                      },
+                      {
+                        "kind": "list",
+                        "items": [
+                          {
+                            "kind": "literal",
+                            "domain": "string",
+                            "value": "high"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "unavailableMessageKey": "option.subsidy.reason",
+          "suggests": [
+            {
+              "labelKey": "suggest.drop_grant",
+              "operations": [
+                {
+                  "kind": "value",
+                  "ref": {
+                    "fieldId": "f_subsidy"
+                  },
+                  "value": {
+                    "kind": "literal",
+                    "domain": "boolean",
+                    "value": false
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "false",
+          "labelKey": "option.subsidy.decline"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_grant",
+      "primitive": "money",
+      "currency": "GBP",
+      "scale": 2,
+      "control": "money",
+      "labelKey": "field.grant"
+    },
+    {
+      "fieldId": "f_works",
+      "primitive": "array",
+      "labelKey": "field.works",
+      "fields": [
+        {
+          "fieldId": "f_work_code",
+          "primitive": "string",
+          "control": "select",
+          "labelKey": "field.work_code",
+          "options": [
+            {
+              "code": "heat_pump_install",
+              "labelKey": "option.work.heat_pump_install"
+            },
+            {
+              "code": "solar_thermal",
+              "labelKey": "option.work.solar_thermal"
+            },
+            {
+              "code": "loft_insulation",
+              "labelKey": "option.work.loft_insulation"
+            }
+          ]
+        },
+        {
+          "fieldId": "f_work_cost",
+          "primitive": "money",
+          "currency": "GBP",
+          "scale": 2,
+          "control": "money",
+          "labelKey": "field.work_cost"
+        }
+      ],
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_work_code"
+      },
+      "minItems": 1,
+      "maxItems": 5
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "section",
+      "titleKey": "layout.home",
+      "columns": 2,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_heating",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_income_band",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_subsidy",
+          "colSpan": 2
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_grant",
+          "colSpan": 2
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_works",
+          "colSpan": 2
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_grant",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "if",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_subsidy"
+              },
+              {
+                "kind": "literal",
+                "domain": "boolean",
+                "value": true
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "money",
+            "value": {
+              "minor": "600000",
+              "currency": "GBP",
+              "scale": 2
+            }
+          },
+          {
+            "kind": "literal",
+            "domain": "money",
+            "value": {
+              "minor": "0",
+              "currency": "GBP",
+              "scale": 2
+            }
+          }
+        ]
+      },
+      "fieldId": "f_grant"
+    },
+    {
+      "ruleId": "r_grant_eligibility",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "server",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "!=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_subsidy"
+              },
+              {
+                "kind": "literal",
+                "domain": "boolean",
+                "value": true
+              }
+            ]
+          },
+          {
+            "kind": "not",
+            "args": [
+              {
+                "kind": "compare",
+                "op": "in",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "f_income_band"
+                  },
+                  {
+                    "kind": "list",
+                    "items": [
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": "high"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_subsidy",
+      "messageKey": "validate.grant_eligibility"
+    },
+    {
+      "ruleId": "r_grant_needs_heat_pump",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "!=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_subsidy"
+              },
+              {
+                "kind": "literal",
+                "domain": "boolean",
+                "value": true
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_heating"
+              },
+              {
+                "kind": "literal",
+                "domain": "string",
+                "value": "heat_pump"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "in",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_income_band"
+              },
+              {
+                "kind": "list",
+                "items": [
+                  {
+                    "kind": "literal",
+                    "domain": "string",
+                    "value": "high"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_subsidy",
+      "messageKey": "validate.grant_needs_heat_pump",
+      "suggests": [
+        {
+          "labelKey": "suggest.heating_heat_pump",
+          "operations": [
+            {
+              "kind": "value",
+              "ref": {
+                "fieldId": "f_heating"
+              },
+              "value": {
+                "kind": "literal",
+                "domain": "string",
+                "value": "heat_pump"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ruleId": "r_work_cap",
+      "kind": "validate",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "!=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_subsidy"
+              },
+              {
+                "kind": "literal",
+                "domain": "boolean",
+                "value": true
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "money_minor",
+                "args": [
+                  {
+                    "kind": "path",
+                    "path": "$it.f_work_cost"
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 600000
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_works",
+      "messageKey": "validate.work_over_cap",
+      "suggests": [
+        {
+          "labelKey": "suggest.remove_work",
+          "operations": [
+            {
+              "kind": "removeRow",
+              "fieldId": "f_works",
+              "rowKey": "current"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ruleId": "r_heat_pump_quoted",
+      "kind": "validate",
+      "scope": "array",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "compare",
+            "op": "!=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_subsidy"
+              },
+              {
+                "kind": "literal",
+                "domain": "boolean",
+                "value": true
+              }
+            ]
+          },
+          {
+            "kind": "call",
+            "op": "any",
+            "args": [
+              {
+                "kind": "comprehension",
+                "binder": {
+                  "name": "w"
+                },
+                "source": {
+                  "kind": "path",
+                  "path": "f_works"
+                },
+                "predicate": {
+                  "kind": "compare",
+                  "op": "==",
+                  "args": [
+                    {
+                      "kind": "path",
+                      "path": "w.f_work_code"
+                    },
+                    {
+                      "kind": "literal",
+                      "domain": "string",
+                      "value": "heat_pump_install"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_works",
+      "messageKey": "validate.heat_pump_quoted",
+      "suggests": [
+        {
+          "labelKey": "suggest.add_heat_pump",
+          "operations": [
+            {
+              "kind": "append",
+              "fieldId": "f_works",
+              "row": {
+                "f_work_code": {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "heat_pump_install"
+                },
+                "f_work_cost": {
+                  "kind": "literal",
+                  "domain": "money",
+                  "value": {
+                    "minor": "600000",
+                    "currency": "GBP",
+                    "scale": 2
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ruleId": "r_f_heating_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_heating",
+      "messageKey": "validate.heating_required"
+    },
+    {
+      "ruleId": "r_f_income_band_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_income_band",
+      "messageKey": "validate.income_band_required"
+    },
+    {
+      "ruleId": "r_f_work_cost_required",
+      "kind": "required",
+      "scope": "item",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_works",
+      "targetFieldId": "f_work_cost",
+      "messageKey": "validate.work_cost_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Apply for the home upgrade grant",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Apply for the home upgrade grant"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Upgrade your home heating",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Upgrade your home heating"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "The heat pump grant is offered only for a home heated by a heat pump, in a household below the high income band. A server check confirms the band.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The heat pump grant is offered only for a home heated by a heat pump, in a household below the high income band. A server check confirms the band."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.home": {
+      "en": {
+        "source": "Your home",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Your home"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.heating": {
+      "en": {
+        "source": "Heating",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Heating"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.income_band": {
+      "en": {
+        "source": "Household income band",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Household income band"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.income_band.help": {
+      "en": {
+        "source": "The band the household falls in. A high band is not eligible for the grant.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The band the household falls in. A high band is not eligible for the grant."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.subsidy": {
+      "en": {
+        "source": "Grant",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Grant"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.subsidy.help": {
+      "en": {
+        "source": "Claim the 6000 pound grant towards a heat pump installation.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Claim the 6000 pound grant towards a heat pump installation."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.grant": {
+      "en": {
+        "source": "Grant amount",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Grant amount"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.works": {
+      "en": {
+        "source": "Quoted works",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Quoted works"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.work_code": {
+      "en": {
+        "source": "Work",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Work"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.work_cost": {
+      "en": {
+        "source": "Quoted cost",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Quoted cost"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.heating.gas_boiler": {
+      "en": {
+        "source": "Gas boiler",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Gas boiler"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.heating.heat_pump": {
+      "en": {
+        "source": "Heat pump",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Heat pump"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.heating.electric": {
+      "en": {
+        "source": "Electric heating",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Electric heating"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.band.low": {
+      "en": {
+        "source": "Low",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Low"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.band.middle": {
+      "en": {
+        "source": "Middle",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Middle"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.band.high": {
+      "en": {
+        "source": "High",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "High"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.subsidy.claim": {
+      "en": {
+        "source": "Claim the grant",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Claim the grant"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.subsidy.decline": {
+      "en": {
+        "source": "Do not claim",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Do not claim"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.subsidy.reason": {
+      "en": {
+        "source": "The grant is offered only for a heat pump, in a household below the high income band.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The grant is offered only for a heat pump, in a household below the high income band."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.work.heat_pump_install": {
+      "en": {
+        "source": "Heat pump installation",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Heat pump installation"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.work.solar_thermal": {
+      "en": {
+        "source": "Solar thermal",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Solar thermal"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.work.loft_insulation": {
+      "en": {
+        "source": "Loft insulation",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Loft insulation"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "suggest.heating_heat_pump": {
+      "en": {
+        "source": "Switch the heating to a heat pump",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Switch the heating to a heat pump"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "suggest.drop_grant": {
+      "en": {
+        "source": "Do not claim the grant",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Do not claim the grant"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "suggest.remove_work": {
+      "en": {
+        "source": "Remove this quoted work",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Remove this quoted work"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "suggest.add_heat_pump": {
+      "en": {
+        "source": "Add the heat pump installation to the quoted works",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Add the heat pump installation to the quoted works"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.heating_required": {
+      "en": {
+        "source": "Choose how the home is heated.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose how the home is heated."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.income_band_required": {
+      "en": {
+        "source": "Choose the household income band.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose the household income band."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.work_cost_required": {
+      "en": {
+        "source": "Every quoted work needs a cost.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every quoted work needs a cost."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.work_over_cap": {
+      "en": {
+        "source": "One quoted work costs more than the grant covers.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "One quoted work costs more than the grant covers."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.heat_pump_quoted": {
+      "en": {
+        "source": "The quoted works do not include the heat pump installation the grant pays for.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The quoted works do not include the heat pump installation the grant pays for."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.grant_eligibility": {
+      "en": {
+        "source": "The grant is not available to a household in the high income band.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The grant is not available to a household in the high income band."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.grant_needs_heat_pump": {
+      "en": {
+        "source": "The grant pays for a heat pump installation.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The grant pays for a heat pump installation."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

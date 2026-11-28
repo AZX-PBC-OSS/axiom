@@ -1,0 +1,56 @@
+{
+  "vectorId": "example.context",
+  "description": "The capability document at spec/corpus/example/context.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_reference": "C-1"
+    },
+    "context": {
+      "region": "north"
+    },
+    "access": [
+      {
+        "fieldId": "f_reference",
+        "access": "read_write"
+      }
+    ]
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "example_context",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "9c532bfbda40960ff4c7b749305d48a6669a4e73ab6e0fd4f2d6c1c983b87b97",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [],
+    "rules": [
+      {
+        "ruleId": "r_f_reference_required",
+        "ruleHash": "910baeaf75e53badf66394a2b28102bd0a334b0f17d6e9b0264c2fe622d3605c",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.reference_required"
+      },
+      {
+        "ruleId": "r_region_north",
+        "ruleHash": "1064faa1222d956267ca0ec3bd8542d066f7efa108e24d8ec15c8cdc2ba18a55",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.region_north"
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "f39078bd7d75717be0715e2dd82663402d7fe5407d8ea3f6e084e9045ec8ff4a"
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "schemaId": "expr_screen_reason_missing_params",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_missing",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryScreenId": "r_screen",
+  "rules": [
+    {
+      "ruleId": "r_screen",
+      "kind": "screen",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "warn",
+      "messageKey": "m.screen",
+      "reasons": [
+        {
+          "code": "NEEDS_REVIEW",
+          "messageKey": "m.reason",
+          "when": {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          },
+          "params": {
+            "count": {
+              "kind": "path",
+              "path": "f_missing"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "m.screen": {
+      "en": {
+        "source": "Message for m.screen.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.screen."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "m.reason": {
+      "en": {
+        "source": "Message for m.reason.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.reason."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

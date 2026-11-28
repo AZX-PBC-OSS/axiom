@@ -1,0 +1,114 @@
+name: dependency audit
+
+on:
+  pull_request:
+  # Weekly, so an advisory published against an unchanged lockfile still reaches us.
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A superseded pull request run is wasted work, so it is cancelled. A push to `main` is
+  # the record of what landed, so that run is allowed to finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: 26.13.1
+
+jobs:
+  audit:
+    name: vulnerabilities and licences
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      # `pnpm audit` and the vulnerability scan read the committed lockfile. The licence scan
+      # reads the licence metadata of installed packages, so the tree is installed first: with
+      # no `node_modules` Trivy reports the lockfile as "not scanned" and exits 0, which would be
+      # a green lane with no evidence behind it.
+      - name: install
+        run: pnpm install --frozen-lockfile
+      - name: audit the lockfile (pnpm)
+        # `moderate`, not `high`: an accepted advisory is named in `auditConfig.ignoreGhsas` in
+        # `pnpm-workspace.yaml` with its reason in `SECURITY.md`, so a new moderate fails here
+        # instead of waiting to become a high. A lower floor with no waiver list would be noise;
+        # this floor with one is a decision record.
+        run: pnpm audit --audit-level=moderate
+      # The scanner version is part of the policy: `.github/trivyignore.yaml` accepts two
+      # dual-licensed dependencies by the compound expression Trivy's normaliser produces, so a
+      # scanner whose spelling differs would stop matching them.
+      - name: scan for HIGH and CRITICAL vulnerabilities (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: 0.76.2
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          skip-dirs: "**/node_modules"
+          trivyignores: .github/trivyignore.yaml
+      # Trivy maps a licence category to a severity (forbidden CRITICAL, restricted HIGH,
+      # reciprocal MEDIUM, unknown UNKNOWN) and `trivy.yaml` narrows `notice` to this
+      # repository's allow-list, so a licence outside it lands in `unknown` and fails here.
+      - name: scan for disallowed licences (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: 0.76.2
+          scan-type: fs
+          scan-ref: .
+          scanners: license
+          severity: UNKNOWN,MEDIUM,HIGH,CRITICAL
+          exit-code: "1"
+          trivy-config: trivy.yaml
+          trivyignores: .github/trivyignore.yaml
+
+  report:
+    # GitHub creates no Dependabot alerts and no security-update pull requests for this
+    # repository's lockfile: pnpm writes `pnpm-lock.yaml` as two YAML documents when the root
+    # pins `packageManager`, and that shape is outside the advisory pipeline. So the weekly run
+    # is the only thing that notices an advisory published against an unchanged lockfile, and a
+    # red run nobody sees is the same as no run at all.
+    name: open an issue when the audit fails
+    needs: audit
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update the audit issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          RUN_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          title="dependency audit failed"
+          body="The scheduled dependency audit failed on ${RUN_DATE}.
+
+          Run: ${RUN_URL}
+
+          Dependabot advisories are not created for this repository's lockfile, so this issue is
+          the notification. Read the run, patch or add a scoped override, and close this once the
+          next scheduled run is green."
+          existing="$(gh issue list --state open --search "\"${title}\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "${existing}" ]; then
+            gh issue comment "${existing}" --body "${body}"
+          else
+            gh issue create --title "${title}" --body "${body}"
+          fi

@@ -1,0 +1,25 @@
+{
+  "name": "record-lookups",
+  "artifactSha256": "b36a7bfb00529e7ac8a4e3b3629ea271f5aed49bf78d3e67824b5be054f5dab9",
+  "artifactCanonicalSha256": "f1dfe37c590d1b0c34b62fdf888d0034cd14fe22469ae223d845ec673e3beac5",
+  "datasets": [
+    {
+      "file": "codes.v1.json"
+    },
+    {
+      "file": "services.v1.json"
+    },
+    {
+      "file": "rates.v1.json"
+    },
+    {
+      "file": "rates.v2.json"
+    }
+  ],
+  "successor": {
+    "source": "schema.v2.json",
+    "artifact": "artifact.v2.json",
+    "artifactSha256": "f5461b2474e518a274e750d0e46f1fbf22512cf0e273215c78cd32d2543f1269",
+    "artifactCanonicalSha256": "f0119482067cb4e6f0acf5c1ea8e999c8919f146c3c368abe618ecf0859f3c33"
+  }
+}

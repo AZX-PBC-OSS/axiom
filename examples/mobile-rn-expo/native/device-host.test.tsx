@@ -1,0 +1,815 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { compile } from '@azx-pbc/axiom-compiler';
+import { FormProvider, seededIdFactory } from '@azx-pbc/axiom-react';
+import type { OptionLoader, RenderTranslate } from '@azx-pbc/axiom-react';
+import type { CompiledSchema, FieldAccess, WireValue } from '@azx-pbc/axiom-runtime';
+import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
+import type {
+  ArtifactPin,
+  DatasetPin,
+  EnqueueOutcome,
+  PublishRequest,
+  PublishResult,
+  StoredArtifact,
+  StoredDataset,
+  SubmissionEnvelope,
+} from '@azx-pbc/axiom-runtime/cache';
+import { HOST_COPY_LOCALES, HostCopyContext, RenderedForm, hostCopy } from '@azx-pbc/axiom-native';
+import App from '../App';
+import { FIXTURES } from '../src/artifacts';
+import CacheScreen from '../src/offline/CacheScreen';
+import type { ClosableOfflineStore } from '../src/offline/CacheScreen';
+import { availabilitySource } from '../src/options';
+import { admitFixture } from '../src/readiness';
+import type { AdmittedFixture } from '../src/readiness';
+
+/**
+ * Mounted regression proofs for native device host accessibility, copy, wizard state, and
+ * CacheScreen SQLite handle lifetime.
+ *
+ * Collected automatically by `examples/mobile-rn-expo/vitest.config.mts` (`native/**\/*.test.tsx`)
+ * against `react-native-web`.
+ */
+
+beforeEach(() => {
+  document.body.innerHTML = '';
+});
+
+afterEach(cleanup);
+
+function admitted(name: string): AdmittedFixture {
+  const source = FIXTURES.find((fixture) => fixture.name === name);
+  if (source === undefined) throw new Error(`no ${name} fixture`);
+  const admission = admitFixture(source);
+  if (admission.kind !== 'ready') throw new Error(`${name} was refused`);
+  return admission;
+}
+
+function compileOrThrow(source: Readonly<Record<string, unknown>>): CompiledSchema {
+  const result = compile(JSON.stringify(source));
+  if (!result.ok) {
+    throw new Error(`compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+  }
+  return result.schema;
+}
+
+function accessOf(
+  fields: readonly string[],
+  level: FieldAccess = 'read_write',
+): readonly { readonly fieldId: string; readonly access: FieldAccess }[] {
+  return fields.map((fieldId) => ({ fieldId, access: level }));
+}
+
+function translateFrom(table: Readonly<Record<string, string>>): RenderTranslate {
+  return (key) => table[key] ?? key;
+}
+
+/** A boundary double over `MemoryOfflineStore` that counts open and close calls. */
+interface HandleTracker {
+  opens: number;
+  closes: number;
+  readonly backing: MemoryOfflineStore;
+}
+
+function trackedStore(
+  tracker: HandleTracker,
+  overrides: {
+    readonly publish?: (request: PublishRequest) => Promise<PublishResult>;
+    readonly readArtifact?: (pin: ArtifactPin) => Promise<StoredArtifact | undefined>;
+    readonly readDatasets?: (pins: readonly DatasetPin[]) => Promise<readonly StoredDataset[]>;
+    readonly enqueue?: (submission: SubmissionEnvelope) => Promise<EnqueueOutcome>;
+  } = {},
+): ClosableOfflineStore {
+  tracker.opens += 1;
+  const backing = tracker.backing;
+  return {
+    readArtifact: (pin) =>
+      overrides.readArtifact ? overrides.readArtifact(pin) : backing.readArtifact(pin),
+    readDatasets: (pins) =>
+      overrides.readDatasets ? overrides.readDatasets(pins) : backing.readDatasets(pins),
+    publish: (request) =>
+      overrides.publish ? overrides.publish(request) : backing.publish(request),
+    saveDraft: (draft) => backing.saveDraft(draft),
+    readDraft: (draftId) => backing.readDraft(draftId),
+    deleteDraft: (draftId) => backing.deleteDraft(draftId),
+    saveReport: (report) => backing.saveReport(report),
+    readReport: (reportId) => backing.readReport(reportId),
+    enqueue: (submission) =>
+      overrides.enqueue ? overrides.enqueue(submission) : backing.enqueue(submission),
+    readSubmissions: () => backing.readSubmissions(),
+    claimNext: (request) => backing.claimNext(request),
+    markSent: (claimToken, sentAt) => backing.markSent(claimToken, sentAt),
+    deleteSubmission: (submissionId) => backing.deleteSubmission(submissionId),
+    requeue: (claimToken) => backing.requeue(claimToken),
+    reclaimStale: (request) => backing.reclaimStale(request),
+    close: async () => {
+      tracker.closes += 1;
+    },
+  };
+}
+
+describe('W-046: mounted choice, disclosure, and step states expose aria-* attributes', () => {
+  it('exposes aria-checked on radio options and updates it on selection', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('request-info'));
+
+    const rating = screen.getByTestId('control:f_visit_rating:');
+    const radios = [...rating.querySelectorAll('[role="radio"]')];
+    expect(radios.length).toBeGreaterThan(1);
+    for (const radio of radios) {
+      expect(['true', 'false']).toContain(radio.getAttribute('aria-checked'));
+    }
+
+    const first = radios[0];
+    if (!(first instanceof HTMLElement)) throw new Error('no first radio');
+    fireEvent.click(first);
+    expect(first.getAttribute('aria-checked')).toBe('true');
+    const second = radios[1];
+    if (!(second instanceof HTMLElement)) throw new Error('no second radio');
+    expect(second.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('exposes aria-checked on boolean choice and quantity unit radios', () => {
+    const doc = compileOrThrow({
+      schemaId: 's_aria_radios',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_flag',
+          primitive: 'boolean',
+          control: 'radio',
+          labelKey: 'l.flag',
+          options: [
+            { code: 'true', labelKey: 'l.yes' },
+            { code: 'false', labelKey: 'l.no' },
+          ],
+        },
+        {
+          fieldId: 'f_area',
+          primitive: 'quantity',
+          control: 'quantity',
+          units: ['sqm', 'sqft'],
+          scale: 0,
+          labelKey: 'l.area',
+        },
+      ],
+      rules: [],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [
+            { kind: 'field', fieldId: 'f_flag', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_area', colSpan: 1 },
+          ],
+        },
+      ],
+      messages: {
+        'l.section': { en: 'Choices' },
+        'l.flag': { en: 'Proceed' },
+        'l.yes': { en: 'Yes' },
+        'l.no': { en: 'No' },
+        'l.area': { en: 'Area' },
+      },
+    });
+    const translate = translateFrom({
+      'l.section': 'Choices',
+      'l.flag': 'Proceed',
+      'l.yes': 'Yes',
+      'l.no': 'No',
+      'l.area': 'Area',
+    });
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={doc}
+          initialValues={{ f_flag: true }}
+          access={accessOf(['f_flag', 'f_area'])}
+          idPrefix="aria-radios"
+          idFactory={seededIdFactory('aria-radios')}
+        >
+          <RenderedForm fields={doc.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    const yesRadio = screen.getByText('Yes').closest('[role="radio"]');
+    const noRadio = screen.getByText('No').closest('[role="radio"]');
+    expect(yesRadio?.getAttribute('aria-checked')).toBe('true');
+    expect(noRadio?.getAttribute('aria-checked')).toBe('false');
+
+    const sqm = screen.getByText('sqm').closest('[role="radio"]');
+    const sqft = screen.getByText('sqft').closest('[role="radio"]');
+    expect(sqm?.getAttribute('aria-checked')).toBe('true');
+    expect(sqft?.getAttribute('aria-checked')).toBe('false');
+    if (sqft instanceof HTMLElement) fireEvent.click(sqft);
+    expect(sqm?.getAttribute('aria-checked')).toBe('false');
+    expect(sqft?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('exposes aria-checked on multi-select checkboxes and updates it on toggle', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+
+    const channels = screen.getByTestId('control:f_channels:');
+    const boxes = [...channels.querySelectorAll('[role="checkbox"]')];
+    expect(boxes.length).toBeGreaterThan(0);
+    for (const box of boxes) {
+      expect(['true', 'false']).toContain(box.getAttribute('aria-checked'));
+    }
+
+    const first = boxes[0];
+    if (!(first instanceof HTMLElement)) throw new Error('no first checkbox');
+    const before = first.getAttribute('aria-checked');
+    fireEvent.click(first);
+    expect(first.getAttribute('aria-checked')).toBe(before === 'true' ? 'false' : 'true');
+  });
+
+  it('exposes aria-expanded on collapsible section disclosures', () => {
+    const doc = compileOrThrow({
+      schemaId: 's_collapsible_disclosure',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' }],
+      rules: [],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          collapsible: true,
+          defaultExpanded: true,
+          children: [{ kind: 'field', fieldId: 'f_note', colSpan: 1 }],
+        },
+      ],
+      messages: {
+        'l.section': { en: 'Notes' },
+        'l.note': { en: 'Note' },
+      },
+    });
+    const translate = translateFrom({ 'l.section': 'Notes', 'l.note': 'Note' });
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={doc}
+          initialValues={{}}
+          access={accessOf(['f_note'])}
+          idPrefix="disclosure"
+          idFactory={seededIdFactory('disclosure')}
+        >
+          <RenderedForm fields={doc.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    const toggle = screen.getByRole('button', { name: 'Hide Notes' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+    fireEvent.click(toggle);
+    const collapsed = screen.getByRole('button', { name: 'Show Notes' });
+    expect(collapsed.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('exposes aria-selected on wizard step and fixture buttons and updates on switch', () => {
+    render(<App />);
+    const inspectionButton = screen.getByRole('button', { name: 'home-inspection' });
+    fireEvent.click(inspectionButton);
+    expect(inspectionButton.getAttribute('aria-selected')).toBe('true');
+
+    const intake = screen.getByRole('button', { name: 'Intake' });
+    const safety = screen.getByRole('button', { name: 'Safety checks' });
+    expect(intake.getAttribute('aria-selected')).toBe('true');
+    expect(safety.getAttribute('aria-selected')).toBe('false');
+
+    fireEvent.click(safety);
+    expect(intake.getAttribute('aria-selected')).toBe('false');
+    expect(safety.getAttribute('aria-selected')).toBe('true');
+  });
+});
+
+describe('W-049: field errors link to inputs via aria-invalid and aria-describedby', () => {
+  it('marks an invalid text input with aria-invalid and connects its error element via aria-describedby', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+
+    const control = screen.getByTestId('control:f_full_name:');
+    const input = control.querySelector('input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no full name input');
+
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    const describedBy = input.getAttribute('aria-describedby') ?? '';
+    expect(describedBy).not.toBe('');
+    const ids = describedBy.split(/\s+/u).filter((token) => token !== '');
+    const describedText = ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+    expect(describedText).toContain('required');
+  });
+
+  it('connects a non-blocking warning via aria-describedby without marking the input invalid', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+
+    const input = document.querySelector('[data-testid="control:f_site:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no website input');
+    fireEvent.change(input, { target: { value: 'not-a-url' } });
+
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+    const describedBy = input.getAttribute('aria-describedby') ?? '';
+    expect(describedBy).not.toBe('');
+    const ids = describedBy.split(/\s+/u).filter((token) => token !== '');
+    const describedText = ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+    expect(describedText).toContain('This is not a website address.');
+  });
+
+  it('marks a buffered input invalid and links its parse refusal via aria-describedby', () => {
+    const doc = compileOrThrow({
+      schemaId: 's_buffered_invalid',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        { fieldId: 'f_count', primitive: 'integer', control: 'integer', labelKey: 'l.count' },
+      ],
+      rules: [],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_count', colSpan: 1 }],
+        },
+      ],
+      messages: {
+        'l.section': { en: 'Numbers' },
+        'l.count': { en: 'Count' },
+      },
+    });
+    const translate = translateFrom({ 'l.section': 'Numbers', 'l.count': 'Count' });
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={doc}
+          initialValues={{}}
+          access={accessOf(['f_count'])}
+          idPrefix="buf-err"
+          idFactory={seededIdFactory('buf-err')}
+        >
+          <RenderedForm fields={doc.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    const input = document.querySelector('[data-testid="control:f_count:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no count input');
+    fireEvent.change(input, { target: { value: '12.5' } });
+
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    const describedBy = input.getAttribute('aria-describedby') ?? '';
+    const ids = describedBy.split(/\s+/u).filter((token) => token !== '');
+    const describedText = ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+    expect(describedText).toContain('no decimal point');
+  });
+});
+
+describe('W-051: signature field with no signer paints localized signatureUnavailable copy', () => {
+  it.each(HOST_COPY_LOCALES)(
+    'displays the %s signatureUnavailable sentence when captureSignature is absent',
+    (locale) => {
+      const fixture = admitted('request-info');
+      const copy = hostCopy(locale);
+      render(
+        <HostCopyContext.Provider value={copy}>
+          <FormProvider
+            compiled={fixture.artifact}
+            initialValues={{}}
+            access={accessOf(['f_signature'])}
+            idFactory={seededIdFactory(`sig-${locale}`)}
+          >
+            <RenderedForm
+              fields={fixture.artifact.fields}
+              translate={(key) => (key === 'field.signature' ? 'Consent' : key)}
+            />
+          </FormProvider>
+        </HostCopyContext.Provider>,
+      );
+
+      const control = screen.getByTestId('control:f_signature:');
+      expect(control.textContent).toContain(copy.signatureUnavailable('Consent'));
+      expect(screen.queryByLabelText(copy.captureSignature('Consent'))).toBeNull();
+    },
+  );
+});
+
+describe('W-052: availability field with unset dependencies explains missing prerequisites', () => {
+  it('explains missing date prerequisites instead of claiming no options are offered', async () => {
+    const fixture = admitted('scheduling');
+    const translate = translateFrom({
+      'field.start_date': 'Start date',
+      'field.end_date': 'End date',
+      'field.slot': 'Visit slot',
+    });
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={fixture.artifact}
+          initialValues={{}}
+          access={accessOf(['f_start_date', 'f_end_date', 'f_slot'])}
+          idFactory={seededIdFactory('sched-missing')}
+          optionSources={{ s_availability: availabilitySource }}
+        >
+          <RenderedForm fields={fixture.artifact.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    const slot = screen.getByTestId('control:f_slot:');
+    await waitFor(() => {
+      expect(slot.textContent).toContain(
+        hostCopy('en').optionsNeedDependencies(['Start date', 'End date']),
+      );
+    });
+    expect(slot.textContent).not.toContain(hostCopy('en').emptyOptions());
+  });
+
+  it('names only the still-missing prerequisite when one date is already filled', async () => {
+    const fixture = admitted('scheduling');
+    const translate = translateFrom({
+      'field.start_date': 'Start date',
+      'field.end_date': 'End date',
+      'field.slot': 'Visit slot',
+    });
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={fixture.artifact}
+          initialValues={{ f_start_date: '2026-09-01' }}
+          access={accessOf(['f_start_date', 'f_end_date', 'f_slot'])}
+          idFactory={seededIdFactory('sched-partial')}
+          optionSources={{ s_availability: availabilitySource }}
+        >
+          <RenderedForm fields={fixture.artifact.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    const slot = screen.getByTestId('control:f_slot:');
+    await waitFor(() => {
+      expect(slot.textContent).toContain(hostCopy('en').optionsNeedDependencies(['End date']));
+    });
+    expect(slot.textContent).not.toContain('Start date');
+  });
+
+  it('still reports emptyOptions when prerequisites are met and the loader returns no items', async () => {
+    const fixture = admitted('scheduling');
+    const emptyLoader: OptionLoader = async () => ({ items: [], nextCursor: null });
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={fixture.artifact}
+          initialValues={{ f_start_date: '2026-09-01', f_end_date: '2026-09-02' }}
+          access={accessOf(['f_start_date', 'f_end_date', 'f_slot'])}
+          idFactory={seededIdFactory('sched-empty')}
+          optionSources={{ s_availability: emptyLoader }}
+        >
+          <RenderedForm fields={fixture.artifact.fields} translate={(key) => key} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    expect(await screen.findByText(hostCopy('en').emptyOptions())).toBeDefined();
+  });
+});
+
+describe('W-054 / F6, W-055, and C-08: CacheScreen handle lifetime, clean alerts, and principal', () => {
+  it('closes the SQLite handle on unmount after reaching ready state and queues principal', async () => {
+    const tracker: HandleTracker = { opens: 0, closes: 0, backing: new MemoryOfflineStore() };
+    const { unmount } = render(
+      <CacheScreen openStore={async () => trackedStore(tracker)} principal="user:field-tech-42" />,
+    );
+
+    const submitButton = await screen.findByRole('button', {
+      name: hostCopy('en').cacheSubmit(),
+    });
+    expect(tracker.opens).toBe(1);
+    expect(tracker.closes).toBe(0);
+
+    fireEvent.click(submitButton);
+    await waitFor(() => {
+      expect(document.querySelector('[data-testid^="cache-status:"]')).not.toBeNull();
+    });
+
+    const submissions = await tracker.backing.readSubmissions();
+    expect(submissions).toHaveLength(1);
+    expect(submissions[0]?.submission.principal).toBe('user:field-tech-42');
+
+    unmount();
+    expect(tracker.opens).toBe(1);
+    expect(tracker.closes).toBe(1);
+  });
+
+  it('defaults SubmissionEnvelope.principal to a non-blank local device authority', async () => {
+    const tracker: HandleTracker = { opens: 0, closes: 0, backing: new MemoryOfflineStore() };
+    const { unmount } = render(<CacheScreen openStore={async () => trackedStore(tracker)} />);
+
+    const submitButton = await screen.findByRole('button', {
+      name: hostCopy('en').cacheSubmit(),
+    });
+    fireEvent.click(submitButton);
+    await waitFor(() => {
+      expect(document.querySelector('[data-testid^="cache-status:"]')).not.toBeNull();
+    });
+
+    const submissions = await tracker.backing.readSubmissions();
+    expect(submissions).toHaveLength(1);
+    expect(submissions[0]?.submission.principal).toBe('device:local');
+
+    unmount();
+    expect(tracker.closes).toBe(1);
+  });
+
+  it('closes the handle on error and retry, keeping machine codes out of visible alert text', async () => {
+    const tracker: HandleTracker = { opens: 0, closes: 0, backing: new MemoryOfflineStore() };
+    let attempts = 0;
+    const { unmount } = render(
+      <CacheScreen
+        openStore={async () => {
+          attempts += 1;
+          if (attempts === 1) {
+            return trackedStore(tracker, {
+              publish: async () => ({
+                kind: 'refused',
+                reason: 'dataset_conflict',
+                tables: [
+                  {
+                    tableId: 't_schedule',
+                    tableVersion: 1,
+                    expected: 'a'.repeat(64),
+                    actual: 'b'.repeat(64),
+                  },
+                ],
+              }),
+            });
+          }
+          if (attempts === 2) {
+            return trackedStore(tracker, {
+              readArtifact: async () => {
+                throw new Error('SQLITE_CORRUPT: raw internal engine detail');
+              },
+            });
+          }
+          return trackedStore(tracker);
+        }}
+      />,
+    );
+
+    // Attempt 1: publish refusal closes handle immediately and hides raw machine code.
+    const conflictAlert = await screen.findByTestId('cache-failure:dataset_conflict');
+    expect(conflictAlert.textContent).not.toContain('dataset_conflict');
+    expect(conflictAlert.textContent).not.toContain('aaaa');
+    expect(tracker.opens).toBe(1);
+    expect(tracker.closes).toBe(1);
+
+    // Retry 1 -> Attempt 2: thrown error closes handle and hides raw error.message.
+    fireEvent.click(screen.getByRole('button', { name: hostCopy('en').cacheRetry() }));
+    const errorAlert = await screen.findByTestId('cache-failure');
+    expect(errorAlert.textContent).toContain(hostCopy('en').cacheOpenFailedDetail());
+    expect(errorAlert.textContent).not.toContain('SQLITE_CORRUPT');
+    expect(tracker.opens).toBe(2);
+    expect(tracker.closes).toBe(2);
+
+    // Retry 2 -> Attempt 3: succeeds; unmount closes the third handle.
+    fireEvent.click(screen.getByRole('button', { name: hostCopy('en').cacheRetry() }));
+    await screen.findByRole('button', { name: hostCopy('en').cacheSubmit() });
+    expect(tracker.opens).toBe(3);
+    expect(tracker.closes).toBe(2);
+
+    unmount();
+    expect(tracker.opens).toBe(3);
+    expect(tracker.closes).toBe(3);
+  });
+
+  it('closes the handle on offline admission refusal and hides the refusal reason code', async () => {
+    const tracker: HandleTracker = { opens: 0, closes: 0, backing: new MemoryOfflineStore() };
+    const { unmount } = render(
+      <CacheScreen
+        openStore={async () =>
+          trackedStore(tracker, {
+            readDatasets: async () => [],
+          })
+        }
+      />,
+    );
+
+    const refusalAlert = await screen.findByTestId('cache-refusal:table_missing');
+    expect(refusalAlert.textContent).toContain(hostCopy('en').cacheOffline());
+    expect(refusalAlert.textContent).not.toContain('table_missing');
+    expect(tracker.opens).toBe(1);
+    expect(tracker.closes).toBe(1);
+
+    unmount();
+    expect(tracker.closes).toBe(1);
+  });
+
+  it('hides raw error messages on submit write failure', async () => {
+    const tracker: HandleTracker = { opens: 0, closes: 0, backing: new MemoryOfflineStore() };
+    const { unmount } = render(
+      <CacheScreen
+        openStore={async () =>
+          trackedStore(tracker, {
+            enqueue: async () => {
+              throw new Error('SQLITE_FULL: database or disk is full');
+            },
+          })
+        }
+      />,
+    );
+
+    const submitButton = await screen.findByRole('button', {
+      name: hostCopy('en').cacheSubmit(),
+    });
+    fireEvent.click(submitButton);
+
+    const writeAlert = await screen.findByTestId('cache-submit-failure');
+    expect(writeAlert.textContent).toContain(hostCopy('en').cacheSubmitWriteFailed());
+    expect(writeAlert.textContent).not.toContain('SQLITE_FULL');
+
+    unmount();
+    expect(tracker.opens).toBe(1);
+    expect(tracker.closes).toBe(1);
+  });
+
+  it('closes a handle whose open resolves after the screen has unmounted (cancel exit)', async () => {
+    const tracker: HandleTracker = { opens: 0, closes: 0, backing: new MemoryOfflineStore() };
+    let resolveOpen: ((store: ClosableOfflineStore) => void) | undefined;
+    const pendingOpen = new Promise<ClosableOfflineStore>((resolve) => {
+      resolveOpen = resolve;
+    });
+
+    const { unmount } = render(<CacheScreen locale="es" openStore={() => pendingOpen} />);
+    expect(screen.getByText(hostCopy('es').cacheLoading())).toBeDefined();
+
+    unmount();
+    resolveOpen?.(trackedStore(tracker));
+    await waitFor(() => {
+      expect(tracker.opens).toBe(1);
+      expect(tracker.closes).toBe(1);
+    });
+  });
+});
+
+describe('W-057: wizard step switches preserve section collapse and row refusal state', () => {
+  const wizardDoc = compileOrThrow({
+    schemaId: 's_wizard_state',
+    schemaVersion: 1,
+    exprVersion: 1,
+    locales: ['en'],
+    defaultLocale: 'en',
+    fields: [
+      { fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' },
+      {
+        fieldId: 'f_rows',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_code' },
+        labelKey: 'l.rows',
+        fields: [
+          { fieldId: 'f_code', primitive: 'integer', control: 'integer', labelKey: 'l.code' },
+        ],
+      },
+    ],
+    rules: [],
+    layout: [
+      {
+        kind: 'wizard',
+        children: [
+          {
+            kind: 'step',
+            stepId: 'step_one',
+            titleKey: 'l.step_one',
+            columns: 1,
+            children: [
+              {
+                kind: 'section',
+                titleKey: 'l.section',
+                columns: 1,
+                collapsible: true,
+                defaultExpanded: true,
+                children: [{ kind: 'field', fieldId: 'f_note', colSpan: 1 }],
+              },
+            ],
+          },
+          {
+            kind: 'step',
+            stepId: 'step_two',
+            titleKey: 'l.step_two',
+            columns: 1,
+            children: [{ kind: 'field', fieldId: 'f_rows', colSpan: 1 }],
+          },
+        ],
+      },
+    ],
+    messages: {
+      'l.step_one': { en: 'Step One' },
+      'l.step_two': { en: 'Step Two' },
+      'l.section': { en: 'Details' },
+      'l.note': { en: 'Note' },
+      'l.rows': { en: 'Items' },
+      'l.code': { en: 'Code' },
+    },
+  });
+
+  const translate = translateFrom({
+    'l.step_one': 'Step One',
+    'l.step_two': 'Step Two',
+    'l.section': 'Details',
+    'l.note': 'Note',
+    'l.rows': 'Items',
+    'l.code': 'Code',
+  });
+
+  it('keeps a collapsed section closed and a row refusal visible after switching steps and returning', () => {
+    const initial: Readonly<Record<string, WireValue>> = { f_rows: [{ f_code: 1 }] };
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={wizardDoc}
+          initialValues={initial}
+          access={accessOf(['f_note', 'f_rows', 'f_code'])}
+          idPrefix="wiz-state"
+          idFactory={seededIdFactory('wiz-state')}
+        >
+          <RenderedForm fields={wizardDoc.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    // Step 1: collapse the section.
+    expect(screen.getByTestId('control:f_note:')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Details' }));
+    expect(screen.queryByTestId('control:f_note:')).toBeNull();
+
+    // Step 2: trigger a structural row refusal on append (natural key is integer, generated key is string).
+    fireEvent.click(screen.getByRole('button', { name: 'Step Two' }));
+    expect(screen.getByTestId('step:step_two')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: hostCopy('en').addRow() }));
+    expect(screen.getByRole('alert').textContent).toContain(hostCopy('en').rowAddFailed());
+
+    // Return to Step 1: collapsed section stays collapsed.
+    fireEvent.click(screen.getByRole('button', { name: 'Step One' }));
+    expect(screen.queryByTestId('control:f_note:')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show Details' }).getAttribute('aria-expanded')).toBe(
+      'false',
+    );
+
+    // Return to Step 2: row refusal message is still painted.
+    fireEvent.click(screen.getByRole('button', { name: 'Step Two' }));
+    expect(screen.getByRole('alert').textContent).toContain(hostCopy('en').rowAddFailed());
+  });
+});
+
+describe('W-055, W-056, and W-057: source hygiene guards', () => {
+  const appRoot = resolve(import.meta.dirname, '..');
+  const readAppFile = (relativePath: string): string =>
+    readFileSync(resolve(appRoot, relativePath), 'utf8');
+
+  it('uses hostCopy cacheLoading instead of hardcoded English Suspense fallback in App.tsx', () => {
+    const source = readAppFile('App.tsx');
+    expect(source).not.toContain('Opening the cached form');
+    expect(source).toContain('cacheLoading()');
+  });
+
+  it('cites examples/mobile-rn-expo/bench/harness.ts and drops the gitignored blueprint ref', () => {
+    const source = readAppFile('src/bench/screen.ts');
+    expect(source).toContain('examples/mobile-rn-expo/bench/harness.ts');
+    expect(source).not.toContain('tools/bench-client-screen.ts');
+    expect(source).not.toContain('references/axiom-v0-blueprint.md');
+    expect(existsSync(resolve(appRoot, 'bench/harness.ts'))).toBe(true);
+  });
+
+  const nativePackageRoot = resolve(import.meta.dirname, '../../../packages/native');
+  const readNativePackageFile = (relativePath: string): string =>
+    readFileSync(resolve(nativePackageRoot, relativePath), 'utf8');
+
+  it('updates src/copy.ts ownership header to match owned keys', () => {
+    const source = readNativePackageFile('src/copy.ts');
+    expect(source).not.toContain('is the one key this example owns');
+    expect(source).toContain('optionsNeedDependencies');
+    expect(source).toContain('cacheLoading');
+  });
+
+  it('does not allocate a throwaway Map inside useRef on every render in src/render/tree.tsx', () => {
+    const source = readNativePackageFile('src/render/tree.tsx');
+    expect(source).not.toMatch(/useRef\s*\(\s*new\s+Map/u);
+  });
+});

@@ -1,0 +1,52 @@
+{
+  "vectorId": "expr.screen.unknown",
+  "description": "a screen over an undecided condition states UNKNOWN",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_amount": null
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_screen_unknown",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "81fd8267dfd4fc44e5ca89b759a848a336900b7ab454f531937ea36679388bae",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_amount",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_screen",
+        "ruleHash": "938bf5d548ff017acf86154cfff5c47c5e48030ddfbc1f841b228ac0df6d0559",
+        "kind": "screen",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.screen",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          }
+        ]
+      }
+    ],
+    "screens": {
+      "r_screen": {
+        "outcome": "UNKNOWN",
+        "reasons": []
+      }
+    },
+    "primaryScreenId": "r_screen",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "8a99549bde3fc9b54ad4d40d8e9b4a470621c9034cc1342e03d6d39952e6d3ef"
+  }
+}

@@ -1,0 +1,250 @@
+{
+  "schemaId": "s_case_review",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_case",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "context": {
+    "roots": [
+      {
+        "path": "role",
+        "primitive": "string",
+        "nullability": "optional"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "fieldId": "f_case_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.case_ref",
+      "required": true,
+      "requiredMessageKey": "validate.case_ref_required"
+    },
+    {
+      "fieldId": "f_visit_date",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.visit_date",
+      "required": true,
+      "requiredMessageKey": "validate.visit_date_required"
+    },
+    {
+      "fieldId": "f_visit_summary",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.visit_summary",
+      "required": true,
+      "requiredMessageKey": "validate.visit_summary_required",
+      "minLength": 20,
+      "minLengthMessageKey": "validate.visit_summary_min_length"
+    },
+    {
+      "fieldId": "f_supervisor_decision",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.supervisor_decision",
+      "annotations": {
+        "sectionId": "sec_supervisor"
+      },
+      "options": [
+        {
+          "code": "approve",
+          "labelKey": "option.supervisor_decision.approve"
+        },
+        {
+          "code": "return",
+          "labelKey": "option.supervisor_decision.return"
+        }
+      ],
+      "requiredWhen": "context.role == \"SUPERVISOR\"",
+      "requiredMessageKey": "validate.supervisor_decision_required"
+    },
+    {
+      "fieldId": "f_supervisor_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.supervisor_note",
+      "annotations": {
+        "sectionId": "sec_supervisor"
+      },
+      "requiredWhen": "context.role == \"SUPERVISOR\"",
+      "requiredMessageKey": "validate.supervisor_note_required"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_gate_case",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.case",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_case\")"
+          },
+          {
+            "itemId": "g_summary",
+            "messageKey": "gate.item.summary",
+            "expr": "rule_ok(\"r_f_visit_summary_min_length\")"
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_gate_review",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.review",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "activeWhen": "context.role == \"SUPERVISOR\"",
+        "items": [
+          {
+            "itemId": "g_review_required",
+            "messageKey": "gate.item.review_required",
+            "expr": "required_in(\"step_review\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_case",
+          "titleKey": "layout.case",
+          "gateId": "r_gate_case",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_case_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_visit_date",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_visit_summary",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_review",
+          "titleKey": "layout.review",
+          "gateId": "r_gate_review",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_supervisor_decision",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_supervisor_note",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Case review"
+    },
+    "layout.heading": {
+      "en": "Close out the visit"
+    },
+    "layout.heading.text": {
+      "en": "Two pages. The review page is part of the record only for a supervisor."
+    },
+    "layout.case": {
+      "en": "Visit"
+    },
+    "layout.review": {
+      "en": "Supervisor review"
+    },
+    "field.case_ref": {
+      "en": "Case reference"
+    },
+    "field.visit_date": {
+      "en": "Visit date"
+    },
+    "field.visit_summary": {
+      "en": "Visit summary"
+    },
+    "field.supervisor_decision": {
+      "en": "Decision"
+    },
+    "field.supervisor_note": {
+      "en": "Review note"
+    },
+    "option.supervisor_decision.approve": {
+      "en": "Approve"
+    },
+    "option.supervisor_decision.return": {
+      "en": "Return to the visit"
+    },
+    "validate.case_ref_required": {
+      "en": "The case reference is required."
+    },
+    "validate.visit_date_required": {
+      "en": "The visit date is required."
+    },
+    "validate.visit_summary_required": {
+      "en": "A visit summary is required."
+    },
+    "validate.visit_summary_min_length": {
+      "en": "Describe the visit in at least 20 characters."
+    },
+    "validate.supervisor_decision_required": {
+      "en": "A supervisor must record a decision."
+    },
+    "validate.supervisor_note_required": {
+      "en": "A supervisor must record a review note."
+    },
+    "gate.case": {
+      "en": "The visit page is not ready."
+    },
+    "gate.review": {
+      "en": "The review page is not ready."
+    },
+    "gate.item.required": {
+      "en": "A required answer is missing."
+    },
+    "gate.item.summary": {
+      "en": "The summary is too short."
+    },
+    "gate.item.review_required": {
+      "en": "A required review answer is missing."
+    }
+  }
+}

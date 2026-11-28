@@ -1,0 +1,675 @@
+import { describe, expect, it } from 'vitest';
+import { checkSchema, parseDocumentPath } from '@azx-pbc/axiom-compiler';
+import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
+import { documentPath } from '../document-path.js';
+
+/**
+ * One document mistake produces one diagnostic. The closed metaschema is validated
+ * exhaustively, so a single wrong value arrives as a stack of failing keywords — the root
+ * `properties`, the `items` of the list it sits in, a `$ref`, and the `unevaluatedProperties`
+ * of the object that refused the member. Only the leaf reason is actionable, and it carries
+ * its location structurally so an editor or a repair loop need not parse English.
+ */
+
+const BASE = { schemaId: 'diagnostics', schemaVersion: 1, exprVersion: 1 } as const;
+
+function diagnosticsOf(document: unknown): readonly SchemaDiagnostic[] {
+  const result = checkSchema(JSON.stringify(document));
+  return result.ok ? [] : result.diagnostics;
+}
+
+function only(diagnostics: readonly SchemaDiagnostic[]): SchemaDiagnostic {
+  expect(diagnostics).toHaveLength(1);
+  return diagnostics[0] as SchemaDiagnostic;
+}
+
+describe('a single document mistake', () => {
+  it('reports an undeclared member once, at the member', () => {
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text', extra: 1 }],
+        rules: [],
+      }),
+    );
+    expect(diagnostic.code).toBe('SCHEMA_INVALID');
+    expect(diagnostic.path).toBe('$.fields[0].extra');
+    expect(diagnostic.keyword).toBe('unevaluatedProperties');
+    // The wrapper's own message is what names the member; carrying it to the member's
+    // location is what makes the single remaining diagnostic actionable.
+    expect(diagnostic.detail).toContain('`extra`');
+    expect(diagnostic.instancePath).toEqual(['fields', 0, 'extra']);
+    // Root-member suggestions are scoped to the document root: a member inside a field is not
+    // scored against the root vocabulary, which would offer `context` for `extra`.
+    expect(diagnostic.suggestions).toBeUndefined();
+  });
+
+  it('suggests the nearest root member an unknown member probably meant', () => {
+    // `field` for `fields` is the first typo a document usually has, and the suggestion is the
+    // same nearest-name score the identifier checks already use.
+    const diagnostic = diagnosticsOf({ ...BASE, field: [] }).find(
+      (entry) => entry.path === '$.field',
+    );
+    expect(diagnostic?.keyword).toBe('unevaluatedProperties');
+    expect(diagnostic?.suggestions).toEqual(['fields']);
+  });
+
+  it('reports a camelCase identifier once, with the grammar it missed', () => {
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ fieldId: 'fBadId', primitive: 'string', control: 'text' }],
+        rules: [],
+      }),
+    );
+    expect(diagnostic.path).toBe('$.fields[0].fieldId');
+    expect(diagnostic.keyword).toBe('pattern');
+    expect(diagnostic.detail).toContain('^[a-z][a-z0-9_]{0,63}$');
+    expect(diagnostic.detail).toContain('lower-case identifier');
+    expect(diagnostic.instancePath).toEqual(['fields', 0, 'fieldId']);
+    expect(diagnostic.schemaPath?.at(-1)).toBe('pattern');
+    expect(diagnostic.expected).toBe('^[a-z][a-z0-9_]{0,63}$');
+  });
+
+  it('reports a raw JSON number in a decimal slot once, saying how to spell it', () => {
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ fieldId: 'f_amount', primitive: 'decimal', control: 'decimal' }],
+        messages: { m_amount: { en: 'amount' } },
+        rules: [
+          {
+            ruleId: 'r_amount',
+            kind: 'validate',
+            scope: 'field',
+            fieldId: 'f_amount',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'm_amount',
+            expr: 'f_amount > decimal "0"',
+            testCases: [
+              { caseId: 'c_probe', values: { f_amount: 1.5 }, expected: 'PASS' },
+              { caseId: 'c_empty', values: {}, expected: 'UNKNOWN' },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(diagnostic.code).toBe('JSON_INGEST_ERROR');
+    expect(diagnostic.path).toBe('$.rules[0].testCases[0].values.f_amount');
+    expect(diagnostic.detail).toContain('write decimals');
+    expect(typeof diagnostic.offset).toBe('number');
+  });
+
+  it('keeps two independent mistakes apart, even on one object', () => {
+    const diagnostics = diagnosticsOf({
+      ...BASE,
+      fields: [{ fieldId: 'fBadId', primitive: 'string', control: 'text', extra: 1 }],
+      rules: [],
+    });
+    expect(diagnostics.map((entry) => entry.path)).toEqual([
+      '$.fields[0].fieldId',
+      '$.fields[0].extra',
+    ]);
+    // Each cause stays with the member it is about: the refused identifier is a pattern
+    // failure, and the undeclared member is the one its own message names.
+    expect(diagnostics.map((entry) => entry.detail)).toEqual([
+      expect.stringContaining('lower-case identifier'),
+      expect.stringContaining('`extra`'),
+    ]);
+  });
+
+  it('keeps each of two undeclared members of one object with its own cause', () => {
+    // The collapsed `false` leaf takes the wrapper's message, and a closed object can refuse
+    // two members at once: each cause must stay with the member its own message names.
+    const diagnostics = diagnosticsOf({
+      ...BASE,
+      fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text', extra: 1, other: 2 }],
+      rules: [],
+    });
+    expect(diagnostics.map((entry) => entry.path)).toEqual([
+      '$.fields[0].extra',
+      '$.fields[0].other',
+    ]);
+    expect(diagnostics.map((entry) => entry.detail)).toEqual([
+      expect.stringContaining('`extra`'),
+      expect.stringContaining('`other`'),
+    ]);
+  });
+
+  it('reports a second mistake at one location when the wrapper is the only cause', () => {
+    // A string field that declares an item domain (refused by a `not`) and a `covers` list
+    // without `signature_capture` (refused by another `not`) makes two mistakes at
+    // `$.fields[0]`. The curated member check explains `covers` with its cause and repair;
+    // the metaschema's generic refusal for the item domain is still reported, so the two
+    // mistakes stay two diagnostics.
+    const diagnostics = diagnosticsOf({
+      ...BASE,
+      fields: [
+        {
+          fieldId: 'f_ok',
+          primitive: 'string',
+          control: 'text',
+          items: { primitive: 'string' },
+          covers: ['f_ok'],
+        },
+      ],
+      rules: [],
+    });
+    expect(diagnostics.map((entry) => entry.path)).toEqual(['$.fields[0].covers', '$.fields[0]']);
+    expect(diagnostics[0]?.detail).toContain('`covers`');
+    expect(diagnostics[1]?.keyword).toBe('not');
+  });
+
+  it('never reports an ancestor wrapper of the field it refused', () => {
+    const diagnostics = diagnosticsOf({
+      ...BASE,
+      fields: [{ fieldId: 'fBadId', primitive: 'string', control: 'text' }],
+      rules: [],
+    });
+    expect(diagnostics.some((entry) => entry.path === '$' || entry.path === '$.fields')).toBe(
+      false,
+    );
+    expect(diagnostics.some((entry) => entry.keyword === 'unevaluatedProperties')).toBe(false);
+  });
+
+  it('keeps the rendered path and the structured instance path in step', () => {
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text', extra: 1 }],
+        rules: [],
+      }),
+    );
+    // `path` is the notation every compiler diagnostic uses; `instancePath` is the same
+    // location as steps, so a caller can build its own rendering from it.
+    expect(diagnostic.path).toBe('$.fields[0].extra');
+    expect(diagnostic.instancePath).toEqual(['fields', 0, 'extra']);
+  });
+
+  it('distinguishes an array index from a member named like one', () => {
+    // The two steps that could disagree: the field is element `0` of `fields`, and the
+    // refused member is the text `"0"`. `path` quotes it; `instancePath` keeps it text.
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text', '0': true }],
+        rules: [],
+      }),
+    );
+    expect(diagnostic.path).toBe('$.fields[0]["0"]');
+    expect(diagnostic.instancePath).toEqual(['fields', 0, '0']);
+  });
+
+  it('carries a suggestion structurally as well as in prose', () => {
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+        messages: { m_ok: { en: 'ok' } },
+        rules: [
+          {
+            ruleId: 'r_ok',
+            kind: 'validate',
+            scope: 'field',
+            fieldId: 'f_okk',
+            evaluateOn: 'client',
+            severity: 'block',
+            messageKey: 'm_ok',
+            expr: 'present(f_ok)',
+          },
+        ],
+      }),
+    );
+    expect(diagnostic.code).toBe('UNKNOWN_IDENTIFIER');
+    expect(diagnostic.suggestions).toEqual(['f_ok']);
+    expect(diagnostic.detail).toContain('did you mean f_ok?');
+  });
+});
+
+describe('actionable refusals', () => {
+  it('names the missing root member instead of quoting the required keyword', () => {
+    const diagnostic = only(diagnosticsOf({ ...BASE }));
+    expect(diagnostic.keyword).toBe('required');
+    expect(diagnostic.path).toBe('$');
+    expect(diagnostic.instancePath).toEqual([]);
+    // The validator's wording (`Instance does not have required property "fields"`) names no
+    // repair; the metaschema's required list and the instance's own members say which member
+    // is missing, which is the fact an author adds.
+    expect(diagnostic.detail).toBe('the document must declare the required root member `fields`');
+    expect(diagnostic.detail).not.toContain('Instance');
+  });
+
+  it('names the undeclared member a missing root member was probably spelled as', () => {
+    const diagnostics = diagnosticsOf({ ...BASE, field: [] });
+    const [missing, undeclared] = diagnostics;
+    expect(missing?.keyword).toBe('required');
+    expect(missing?.detail).toContain('`fields`');
+    expect(missing?.detail).toContain('`field` is not a root member');
+    // The suggestion stays on the member that was actually declared: the root vocabulary
+    // scores `field`, and the missing member names the spelling an author meant.
+    expect(undeclared?.keyword).toBe('unevaluatedProperties');
+    expect(undeclared?.suggestions).toEqual(['fields']);
+  });
+
+  it('names the nearest admitted value for a misspelt enum member', () => {
+    // `txt` for `text` is the first control typo a field usually has; the enum's values come
+    // from the metaschema at the keyword location, so the suggestion is the contract's own.
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'txt' }],
+        rules: [],
+      }),
+    );
+    expect(diagnostic.keyword).toBe('enum');
+    expect(diagnostic.path).toBe('$.fields[0].control');
+    expect(diagnostic.detail).toBe(
+      '`txt` is not one of the values this member admits; did you mean `text`?',
+    );
+    expect(diagnostic.suggestions).toEqual(['text']);
+    expect(diagnostic.detail).not.toContain('Instance');
+  });
+
+  it('suggests the nearest primitive as well as the nearest control', () => {
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ fieldId: 'f_ok', primitive: 'strng', control: 'text' }],
+        rules: [],
+      }),
+    );
+    expect(diagnostic.path).toBe('$.fields[0].primitive');
+    expect(diagnostic.suggestions).toEqual(['string']);
+  });
+
+  it('keeps the admitted values when no spelling is near', () => {
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'zzzzzzz' }],
+        rules: [],
+      }),
+    );
+    // With no near miss the list *is* the fact an author needs, so it is not dropped.
+    expect(diagnostic.suggestions).toBeUndefined();
+    expect(diagnostic.detail).toContain('it admits `text`');
+    expect(diagnostic.detail).toContain('`timeslot`');
+  });
+
+  it('names the missing member of a nested declaration too', () => {
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+        messages: { m_ok: { en: 'ok' } },
+        rules: [
+          {
+            ruleId: 'r_ok',
+            kind: 'validate',
+            scope: 'field',
+            fieldId: 'f_ok',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'm_ok',
+            expr: { kind: 'path' },
+          },
+        ],
+      }),
+    );
+    expect(diagnostic.keyword).toBe('required');
+    expect(diagnostic.path).toBe('$.rules[0].expr');
+    // The root vocabulary is not offered for a member inside a rule: nothing there is `path`.
+    expect(diagnostic.detail).toBe('the object must declare the required member `path`');
+  });
+
+  it('refuses two requirements on one field, naming the member to remove', () => {
+    // The metaschema states this as a bare `not`, which says only that the field matched a
+    // forbidden shape. The author needs the two members and which one to remove.
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [
+          VALID_FIELD,
+          {
+            fieldId: 'f_note',
+            primitive: 'string',
+            control: 'text',
+            required: true,
+            requiredWhen: 'present(f_ok)',
+          },
+        ],
+        rules: [],
+      }),
+    );
+    expect(diagnostic.code).toBe('SCHEMA_INVALID');
+    expect(diagnostic.path).toBe('$.fields[1].requiredWhen');
+    expect(diagnostic.keyword).toBeUndefined();
+    expect(diagnostic.detail).toContain('`required`');
+    expect(diagnostic.detail).toContain('`requiredWhen`');
+    expect(diagnostic.detail).toContain('remove `required`');
+    expect(diagnostic.detail).toContain('remove `requiredWhen`');
+    expect(diagnostic.detail).not.toContain('Instance matched');
+  });
+});
+
+describe('a pasted publish vector', () => {
+  const DOCUMENT = {
+    schemaId: 'publish_demo',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [{ fieldId: 'f_ok', primitive: 'string', control: 'text' }],
+  } as const;
+
+  it.each<{ readonly name: string; readonly vector: unknown }>([
+    {
+      name: 'a cases-and-schema wrapper',
+      vector: {
+        cases: [{ caseId: 'c_ok', values: { f_ok: 'x' }, expected: 'PASS' }],
+        schema: DOCUMENT,
+      },
+    },
+    {
+      name: 'a schema-input-env-expect wrapper',
+      vector: {
+        schema: DOCUMENT,
+        input: { values: { f_ok: 'x' } },
+        env: { tier: 'server' },
+        expect: { status: 'PASS' },
+      },
+    },
+  ])('reports $name once, naming the document inside it', ({ vector }) => {
+    const diagnostic = only(diagnosticsOf(vector));
+    expect(diagnostic.code).toBe('SCHEMA_INVALID');
+    expect(diagnostic.path).toBe('$');
+    // One refusal for the one mistake: the wrapper must not also read as a root missing every
+    // required member and carrying members it cannot admit.
+    expect(diagnostic.detail).toContain('publish vector');
+    expect(diagnostic.detail).toContain('`schema` member');
+    expect(diagnostic.detail).toContain('save that member alone');
+    // `schema` is not a misspelling of `schemaId`; it is the member that holds the document.
+    expect(diagnostic.suggestions).toBeUndefined();
+  });
+
+  it('leaves a `schema` member that holds no document to the metaschema', () => {
+    // The wrapper is recognised by the document inside it, so a plain `schema` string is not
+    // silently reframed as a vector: the ordinary root refusals still apply.
+    const diagnostics = diagnosticsOf({ schema: 'publish_demo' });
+    expect(diagnostics.some((entry) => entry.detail.includes('publish vector'))).toBe(false);
+    expect(diagnostics.some((entry) => entry.keyword === 'required')).toBe(true);
+  });
+});
+
+/** The field an array mistake declares: both `fields` and `items`, which the metaschema refuses. */
+const AMBIGUOUS_ARRAY_FIELD = {
+  fieldId: 'f_arr',
+  primitive: 'array',
+  rowKey: { mode: 'assigned' },
+  fields: [{ fieldId: 'f_member', primitive: 'string', control: 'text' }],
+  items: { primitive: 'string' },
+} as const;
+
+const VALID_FIELD = { fieldId: 'f_ok', primitive: 'string', control: 'text' } as const;
+
+describe('cascade collapse', () => {
+  it('reports one actionable diagnostic for a single array mistake', () => {
+    // The whole failure is a wrapper chain — root `properties`, `items`, `$ref`, `allOf`, `if`
+    // and the closed `unevaluatedProperties`/`false` pair — so a collapse that can only keep
+    // non-wrapper reasons has nothing to fall back to but the raw eight reasons.
+    const diagnostic = only(diagnosticsOf({ ...BASE, fields: [AMBIGUOUS_ARRAY_FIELD], rules: [] }));
+    expect(diagnostic.code).toBe('SCHEMA_INVALID');
+    expect(diagnostic.path).toBe('$.fields[0]');
+    // The one keyword at that location that names a real refusal rather than restating it.
+    expect(diagnostic.keyword).toBe('oneOf');
+    expect(diagnostic.detail).toContain('it must match exactly one');
+  });
+
+  it('keeps the array mistake when an unrelated identifier mistake exists', () => {
+    // The presence of a non-wrapper leaf elsewhere used to make the collapse keep only that
+    // leaf, silently deleting the array mistake. Two mistakes mean two diagnostics.
+    const diagnostics = diagnosticsOf({
+      ...BASE,
+      fields: [AMBIGUOUS_ARRAY_FIELD, { ...VALID_FIELD, fieldId: 'fBadId' }],
+      rules: [],
+    });
+    expect(diagnostics.map((entry) => entry.path)).toEqual(['$.fields[0]', '$.fields[1].fieldId']);
+    expect(diagnostics.map((entry) => entry.keyword)).toEqual(['oneOf', 'pattern']);
+  });
+});
+
+describe('propertyNames', () => {
+  it('reports a malformed catalogue key once, at the catalogue node', () => {
+    const document = {
+      ...BASE,
+      fields: [VALID_FIELD],
+      messages: { m_BAD: { en: 'ok' } },
+      rules: [],
+    };
+    const diagnostics = diagnosticsOf(document);
+    const diagnostic = only(diagnostics);
+    expect(diagnostic.path).toBe('$.messages');
+    expect(diagnostic.keyword).toBe('propertyNames');
+    expect(diagnostic.detail).toContain('m_BAD');
+    // `instancePath` is a node in the document. The property name is not: the validator
+    // reports it as one more instance location, which no editor can resolve.
+    expect(diagnostic.instancePath).toEqual(['messages']);
+    expect((document as { messages: Record<string, unknown> }).messages['m_BAD']).toBeDefined();
+    // The phantom child reason is gone rather than reported beside the container.
+    expect(diagnostics.some((entry) => entry.path.includes('m_BAD'))).toBe(false);
+  });
+
+  it('reports a malformed locale key once, at the message entry', () => {
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [VALID_FIELD],
+        messages: { m_ok: { EN_us: 'ok' } },
+        rules: [],
+      }),
+    );
+    expect(diagnostic.path).toBe('$.messages.m_ok');
+    expect(diagnostic.keyword).toBe('propertyNames');
+    expect(diagnostic.detail).toContain('EN_us');
+    expect(diagnostic.instancePath).toEqual(['messages', 'm_ok']);
+  });
+});
+
+describe('per-variant node closure', () => {
+  it('refuses a content message node that also carries an argument name', () => {
+    const result = checkSchema(
+      JSON.stringify({
+        ...BASE,
+        fields: [VALID_FIELD],
+        messages: {
+          m_ok: {
+            en: { source: 'x', nodes: [{ kind: 'content', value: 'a', name: 'zzz' }] },
+          },
+        },
+        rules: [],
+      }),
+    );
+    expect(result.ok).toBe(false);
+  });
+
+  it('refuses a content message node that declares no value', () => {
+    const result = checkSchema(
+      JSON.stringify({
+        ...BASE,
+        fields: [VALID_FIELD],
+        messages: { m_ok: { en: { source: 'x', nodes: [{ kind: 'content' }] } } },
+        rules: [],
+      }),
+    );
+    expect(result.ok).toBe(false);
+  });
+
+  it('refuses a path expression node that also carries arguments', () => {
+    const result = checkSchema(
+      JSON.stringify({
+        ...BASE,
+        fields: [VALID_FIELD],
+        messages: { m_ok: { en: 'ok' } },
+        rules: [
+          {
+            ruleId: 'r_ok',
+            kind: 'validate',
+            scope: 'field',
+            fieldId: 'f_ok',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'm_ok',
+            expr: { kind: 'path', path: 'f_ok', args: [{ kind: 'path', path: 'f_ok' }] },
+            testCases: [
+              { caseId: 'c_one', values: {}, expected: 'PASS' },
+              { caseId: 'c_two', values: {}, expected: 'PASS' },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe('union diagnostics', () => {
+  it('reports one option-source refusal instead of both exclusive branches', () => {
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [{ ...VALID_FIELD, optionSource: { kind: 'zzz', sourceId: 's_x' } }],
+        rules: [],
+      }),
+    );
+    expect(diagnostic.path).toBe('$.fields[0].optionSource');
+    expect(diagnostic.keyword).toBe('oneOf');
+    expect(diagnostic.detail).toContain('it must match exactly one');
+  });
+
+  it('reports one option-code refusal instead of each alternative type', () => {
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [
+          {
+            ...VALID_FIELD,
+            control: 'select',
+            options: [{ code: true, labelKey: 'field.title' }],
+          },
+        ],
+        rules: [],
+      }),
+    );
+    expect(diagnostic.path).toBe('$.fields[0].options[0].code');
+    expect(diagnostic.keyword).toBe('anyOf');
+    expect(diagnostic.detail).toContain('none of the admitted forms');
+  });
+
+  it('reports the branch reason for a compiled expression object', () => {
+    // The slot is a union of authored text and a compiled node. The instance is an object, so
+    // only the node branch is plausible: its `required` is the fault, and the union message
+    // would only say the instance is not a string.
+    const diagnostic = only(
+      diagnosticsOf({
+        ...BASE,
+        fields: [VALID_FIELD],
+        messages: { m_ok: { en: 'ok' } },
+        rules: [
+          {
+            ruleId: 'r_ok',
+            kind: 'validate',
+            scope: 'field',
+            fieldId: 'f_ok',
+            severity: 'block',
+            evaluateOn: 'client',
+            messageKey: 'm_ok',
+            expr: { kind: 'path' },
+            testCases: [
+              { caseId: 'c_one', values: {}, expected: 'PASS' },
+              { caseId: 'c_two', values: {}, expected: 'PASS' },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(diagnostic.path).toBe('$.rules[0].expr');
+    expect(diagnostic.keyword).toBe('required');
+    expect(diagnostic.detail).toContain('path');
+  });
+});
+
+describe('a message compile refusal names the catalogue member', () => {
+  /**
+   * A document whose only defect is one catalogue entry's ICU source, so the diagnostic under
+   * test is the message compiler's own and no earlier stage stops the compile.
+   */
+  function messageDocument(
+    messages: Readonly<Record<string, Readonly<Record<string, string>>>>,
+    locale = 'en',
+  ): unknown {
+    return {
+      schemaId: 'messages',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [VALID_FIELD],
+      messages,
+      locales: [locale],
+      defaultLocale: locale,
+    };
+  }
+
+  /** The catalogue value a parsed path names, or `undefined` where no member is there. */
+  function memberAt(root: unknown, segments: readonly (string | number)[]): unknown {
+    let current = root;
+    for (const segment of segments) {
+      if (typeof current !== 'object' || current === null) return undefined;
+      current = Reflect.get(current, segment);
+    }
+    return current;
+  }
+
+  it.each([
+    ['a simple key', 'title', 'en', '$.messages.title.en'],
+    ['a dotted key', 'a.b', 'en', '$.messages["a.b"].en'],
+    ['a dotted key and a regional locale', 'a.b', 'pt-BR', '$.messages["a.b"]["pt-BR"]'],
+  ])(
+    'renders %s the way every other member is rendered, and reads back',
+    (_label, key, locale, path) => {
+      const document = messageDocument({ [key]: { [locale]: '{oops' } }, locale);
+      const diagnostic = only(
+        diagnosticsOf(document).filter((entry) => entry.code === 'MESSAGE_COMPILE_ERROR'),
+      );
+
+      expect(diagnostic.path).toBe(path);
+      // The producer is the renderer every other diagnostic uses: this is its answer for the pair.
+      expect(documentPath(`#/messages/${key}/${locale}`, document)).toBe(path);
+      expect(diagnostic.messageKey).toBe(key);
+      expect(diagnostic.locale).toBe(locale);
+
+      const parsed = parseDocumentPath(diagnostic.path);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+      expect(parsed.segments).toEqual(['messages', key, locale]);
+      // The member a card or an editor resolves the path to is the malformed text itself.
+      expect(memberAt(document, parsed.segments)).toBe('{oops');
+    },
+  );
+
+  it('keeps the message-internal location after the quoted entry path', () => {
+    // A `plural` in a locale with no CLDR rules is refused at the node inside the message. The
+    // entry is quoted; the token path follows as the relative steps it is, so the whole path
+    // still parses and a caller can find the catalogue member.
+    const source = '{n, plural, one {# one} other {# many}}';
+    const document = messageDocument({ 'msg.plural': { tlh: source } }, 'tlh');
+    const diagnostic = only(
+      diagnosticsOf(document).filter((entry) => entry.code === 'MESSAGE_COMPILE_ERROR'),
+    );
+
+    expect(diagnostic.path).toBe('$.messages["msg.plural"].tlh.nodes[0]');
+    expect(diagnostic.messageKey).toBe('msg.plural');
+    const parsed = parseDocumentPath(diagnostic.path);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.segments).toEqual(['messages', 'msg.plural', 'tlh', 'nodes', 0]);
+    expect(memberAt(document, ['messages', 'msg.plural', 'tlh'])).toBe(source);
+  });
+});

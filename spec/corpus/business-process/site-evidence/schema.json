@@ -1,0 +1,185 @@
+{
+  "schemaId": "s_site_evidence",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_evidence",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_site_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.site_ref",
+      "required": true,
+      "requiredMessageKey": "validate.site_ref_required"
+    },
+    {
+      "fieldId": "f_captured_at",
+      "primitive": "instant",
+      "control": "datetime",
+      "labelKey": "field.captured_at",
+      "required": true,
+      "requiredMessageKey": "validate.captured_at_required"
+    },
+    {
+      "fieldId": "f_cover_photo",
+      "primitive": "media_ref",
+      "control": "media_capture",
+      "labelKey": "field.cover_photo",
+      "required": true,
+      "requiredMessageKey": "validate.cover_photo_required"
+    },
+    {
+      "fieldId": "f_photos",
+      "primitive": "array",
+      "control": "tags",
+      "items": {
+        "primitive": "media_ref"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "labelKey": "field.photos",
+      "minItems": 1,
+      "maxItems": 12
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_photos_count",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_photos",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.photos_count",
+      "expr": "len(f_photos) >= 1"
+    },
+    {
+      "ruleId": "r_gate_evidence",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.evidence",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_evidence\")"
+          },
+          {
+            "itemId": "g_photos",
+            "messageKey": "gate.item.photos",
+            "expr": "rule_ok(\"r_photos_count\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_evidence",
+          "titleKey": "layout.evidence",
+          "children": [
+            {
+              "kind": "callout",
+              "tone": "info",
+              "titleKey": "layout.evidence.callout",
+              "textKey": "layout.evidence.callout.text"
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_site_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_captured_at",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_cover_photo",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_photos",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Site evidence"
+    },
+    "layout.heading": {
+      "en": "Record the evidence"
+    },
+    "layout.heading.text": {
+      "en": "A cover photo and at least one supporting photo, captured at the site."
+    },
+    "layout.evidence": {
+      "en": "Evidence"
+    },
+    "layout.evidence.callout": {
+      "en": "One supporting photo minimum"
+    },
+    "layout.evidence.callout.text": {
+      "en": "Add at least one supporting photo before you submit."
+    },
+    "field.site_ref": {
+      "en": "Site reference"
+    },
+    "field.captured_at": {
+      "en": "Captured at"
+    },
+    "field.cover_photo": {
+      "en": "Cover photo"
+    },
+    "field.photos": {
+      "en": "Supporting photos"
+    },
+    "validate.site_ref_required": {
+      "en": "The site reference is required."
+    },
+    "validate.captured_at_required": {
+      "en": "The capture time is required."
+    },
+    "validate.cover_photo_required": {
+      "en": "A cover photo is required."
+    },
+    "validate.photos_count": {
+      "en": "Attach at least one supporting photo."
+    },
+    "gate.evidence": {
+      "en": "The evidence set is not ready."
+    },
+    "gate.item.required": {
+      "en": "A required value is missing."
+    },
+    "gate.item.photos": {
+      "en": "No supporting photo is attached."
+    }
+  }
+}

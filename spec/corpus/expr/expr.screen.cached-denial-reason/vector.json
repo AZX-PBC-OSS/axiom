@@ -1,0 +1,85 @@
+{
+  "vectorId": "expr.screen.cached-denial-reason",
+  "description": "A screen states the refusal its own read observed even when an earlier rule already reported it.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_secret": "x"
+    },
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_screen_cached_denial_reason",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "0ca4faa240926633cc3e7449084d2553308658ec9acbf7a607606da9f20f5a55",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_early",
+        "ruleHash": "59c7499721908e6d01ace01543823c6a55e7783a1a4e4cabdb0490fbb0d626f0",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_secret"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_screen",
+        "ruleHash": "96cb3d6709cba11580dad5bda1be505afcfa2d7763310de97712cf42355d32ab",
+        "kind": "screen",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.screen",
+        "fields": [
+          {
+            "fieldId": "f_secret"
+          }
+        ]
+      }
+    ],
+    "screens": {
+      "r_screen": {
+        "outcome": "UNKNOWN",
+        "reasons": [
+          {
+            "code": "ACCESS_DENIED",
+            "messageKey": "runtime.access_denied"
+          }
+        ]
+      }
+    },
+    "primaryScreenId": "r_screen",
+    "diagnostics": [
+      {
+        "code": "ACCESS_DENIED",
+        "severity": "warn",
+        "messageKey": "runtime.access_denied",
+        "fieldId": "f_secret"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "0d0d8c96f774404f958fe85f73576c9199744391db51abcb05321d5532912b07"
+  }
+}

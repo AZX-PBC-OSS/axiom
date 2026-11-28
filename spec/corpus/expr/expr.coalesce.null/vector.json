@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.coalesce.null",
+  "description": "coalesce falls through an explicit null",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": null
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_coalesce_null",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "84eb90f78067b1415ab9775cec878282a8ffe7b3f093c9ed922dd0769adbf203",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "1d22300c4b4b76b2164f62141e02c39cfe3794e43076bf2cd90c75374c7b51a9",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "20c08736f5466e9f15173dbae2745ec02d03c6d5bcb6bf52ee834f9a259add5b"
+  }
+}

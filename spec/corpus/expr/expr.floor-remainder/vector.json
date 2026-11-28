@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.floor-remainder",
+  "description": "floor remainder takes the divisor's sign",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": -10,
+      "f_b": 3
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_floor_remainder",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "31e7c9d5572dd677554351474fb422cff0df5efda400ef7c0f2f29b60b75268a",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_b",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "8e7c18bddb0cff7fafe18c7af6c737c06bd13acc82ec89cc0b59f17c0c21a154",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "ca63e14c6909d93ec9f0ca78274fe2eecdfd871cc63ab2cde4efce97a61f63dc"
+  }
+}

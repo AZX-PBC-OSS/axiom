@@ -1,0 +1,508 @@
+{
+  "schemaId": "s_rate_table",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_request_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.request_ref"
+    },
+    {
+      "fieldId": "f_band",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.band",
+      "options": [
+        {
+          "code": "standard",
+          "labelKey": "option.band.standard"
+        },
+        {
+          "code": "priority",
+          "labelKey": "option.band.priority"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_region",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.region",
+      "options": [
+        {
+          "code": "metro",
+          "labelKey": "option.region.metro"
+        },
+        {
+          "code": "regional",
+          "labelKey": "option.region.regional"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_rate",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.rate"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_rate",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_rate",
+          "titleKey": "layout.rate",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_request_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_band",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_region",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_rate",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_rate",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "member",
+        "args": [
+          {
+            "kind": "call",
+            "op": "decide_keys",
+            "args": [
+              {
+                "kind": "path",
+                "path": "t_rate_card"
+              },
+              {
+                "kind": "list",
+                "items": [
+                  {
+                    "kind": "path",
+                    "path": "f_band"
+                  },
+                  {
+                    "kind": "path",
+                    "path": "f_region"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "rate"
+          }
+        ]
+      },
+      "fieldId": "f_rate"
+    },
+    {
+      "ruleId": "r_rate_in_range",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "and",
+        "args": [
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_rate"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "0"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_rate"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "1"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_rate",
+      "messageKey": "validate.rate_in_range"
+    },
+    {
+      "ruleId": "r_gate_rate",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.rate",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_rate"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_rate",
+            "messageKey": "gate.item.rate",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_rate_in_range"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_request_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_request_ref",
+      "messageKey": "validate.request_ref_required"
+    },
+    {
+      "ruleId": "r_f_band_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_band",
+      "messageKey": "validate.band_required"
+    },
+    {
+      "ruleId": "r_f_region_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_region",
+      "messageKey": "validate.region_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Rate table",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rate table"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Pick the rate",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Pick the rate"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "The rate is looked up from a published table by two keys, and the report names the table version, digest and matched row.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The rate is looked up from a published table by two keys, and the report names the table version, digest and matched row."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.rate": {
+      "en": {
+        "source": "Rate",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rate"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.request_ref": {
+      "en": {
+        "source": "Request reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Request reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.band": {
+      "en": {
+        "source": "Band",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Band"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.region": {
+      "en": {
+        "source": "Region",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Region"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.rate": {
+      "en": {
+        "source": "Rate",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rate"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.band.standard": {
+      "en": {
+        "source": "Standard",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Standard"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.band.priority": {
+      "en": {
+        "source": "Priority",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Priority"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.region.metro": {
+      "en": {
+        "source": "Metro",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Metro"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.region.regional": {
+      "en": {
+        "source": "Regional",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Regional"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.request_ref_required": {
+      "en": {
+        "source": "The request reference is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The request reference is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.band_required": {
+      "en": {
+        "source": "Choose a band.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose a band."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.region_required": {
+      "en": {
+        "source": "Choose a region.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose a region."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.rate_in_range": {
+      "en": {
+        "source": "The table must resolve a rate between 0 and 1.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The table must resolve a rate between 0 and 1."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.rate": {
+      "en": {
+        "source": "The rate is not resolved.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The rate is not resolved."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required answer is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required answer is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.rate": {
+      "en": {
+        "source": "The table did not resolve a rate between 0 and 1.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The table did not resolve a rate between 0 and 1."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  },
+  "datasets": [
+    {
+      "tableId": "t_rate_card",
+      "tableVersion": 1,
+      "sha256": "4fb37d7dcc11cb36b1fcfecf6c08edec9238826b2b1aee244ce253dcb40929ef"
+    }
+  ]
+}

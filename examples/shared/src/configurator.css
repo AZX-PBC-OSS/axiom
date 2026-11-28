@@ -1,0 +1,87 @@
+/*
+ * The configurator confirmation surface: the readiness summary, its alternatives and the modal
+ * that states a change set before it is committed.
+ *
+ * One sheet for both example hosts. The classes it defines are the only ones the shared
+ * component emits beyond the renderer's own `ax-button` and `ax-actions` hooks, so the panel is
+ * the same surface in the Web example and in the review storybook. Every value reads a token
+ * from `@azx-pbc/axiom-web/tokens.css`, and the sheet is logical-property only, so it mirrors
+ * under `dir="rtl"` the way the form beside it does.
+ */
+
+.ax-configurator {
+  margin-block-start: var(--ax-space-6);
+  padding: var(--ax-space-4);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+}
+
+.ax-configurator__title {
+  margin: 0 0 var(--ax-space-2);
+  font-size: var(--ax-text-section);
+  font-weight: var(--ax-weight-semibold);
+}
+
+.ax-configurator__section {
+  margin: var(--ax-space-4) 0 var(--ax-space-2);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+}
+
+.ax-configurator__verdict {
+  margin: 0;
+}
+
+.ax-configurator__blockers,
+.ax-configurator__computations,
+.ax-configurator__pending ul,
+.ax-configurator__alternatives {
+  margin: 0;
+  padding-inline-start: var(--ax-space-4);
+  display: grid;
+  gap: var(--ax-space-2);
+}
+
+.ax-configurator__blockers > li > p,
+.ax-configurator__computations > li,
+.ax-configurator__pending > p {
+  margin: 0;
+}
+
+.ax-configurator__row-label {
+  font-weight: var(--ax-weight-semibold);
+}
+
+.ax-configurator__row-label::after {
+  content: ": ";
+}
+
+.ax-configurator__notice {
+  margin: var(--ax-space-4) 0 0;
+}
+
+.ax-configurator__dialog {
+  inline-size: min(40rem, calc(100vw - 2rem));
+  max-block-size: calc(100vh - 2rem);
+  padding: var(--ax-space-5);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+  overflow: auto;
+}
+
+.ax-configurator__dialog::backdrop {
+  background: color-mix(in srgb, var(--ax-fg) 55%, transparent);
+}
+
+.ax-configurator__dialog h2:focus-visible {
+  outline: 2px solid var(--ax-accent);
+  outline-offset: 2px;
+}
+
+.ax-configurator__actions {
+  margin-block-start: var(--ax-space-5);
+}

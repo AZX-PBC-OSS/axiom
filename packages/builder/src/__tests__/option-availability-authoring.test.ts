@@ -1,0 +1,367 @@
+import { printExpr } from '@azx-pbc/axiom-compiler';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
+import { describe, expect, it } from 'vitest';
+import {
+  buildDocument,
+  createAuthoringStore,
+  createEmptySchema,
+  readDocument,
+  serializeDocument,
+} from '@azx-pbc/axiom-builder';
+import type { AuthoringDocument, AuthoringStore, DispatchOutcome } from '@azx-pbc/axiom-builder';
+import { optionAvailabilityMessageKey, suggestionMessageKey } from '../schema/document.js';
+
+/**
+ * The journey an author takes to limit a choice, end to end.
+ *
+ * The store writes the authored text; the compiler compiles it onto the option the runtime reads;
+ * and the undo step behind the edit restores the exact bytes the document had, so an author can
+ * take an availability back without a byte of the document moving. The refusals for these members
+ * are the compiler's own suite's; what is proved here is that the three doors agree.
+ */
+
+const CPU = 'f_cpu';
+
+function commit(store: AuthoringStore, outcome: DispatchOutcome): void {
+  if (!outcome.ok) throw new Error(`${outcome.refusal.path}: ${outcome.refusal.detail}`);
+}
+
+function documentOf(store: AuthoringStore) {
+  return store.getState().document;
+}
+
+/** A store with two processors declared, the second limited to the smaller machine. */
+function store(): AuthoringStore {
+  const created = createAuthoringStore(
+    createEmptySchema({ schemaId: 's_available', defaultLocale: 'en', locales: ['en'] }),
+  );
+  commit(
+    created,
+    created.dispatch({
+      kind: 'addField',
+      field: {
+        fieldId: CPU,
+        label: 'Processor',
+        primitive: 'string',
+        control: 'select',
+        options: [
+          { code: 'c40', label: '40-core' },
+          { code: 'c24', label: '24-core' },
+        ],
+      },
+    }),
+  );
+  return created;
+}
+
+/** The compiled option, read from the artifact a device receives. */
+function compiledOption(schema: CompiledSchema, code: string) {
+  return schema.fields
+    .find((field) => field.fieldId === CPU)
+    ?.options?.find((option) => option.code === code);
+}
+
+/** The artifact, or the diagnostics that stopped it. */
+function buildArtifact(document: ReturnType<typeof documentOf>): CompiledSchema {
+  const built = buildDocument(document);
+  if (!built.ok) {
+    throw new Error(built.diagnostics.map((entry) => `${entry.code} ${entry.detail}`).join('\n'));
+  }
+  return built.schema;
+}
+
+describe('authoring an option’s availability', () => {
+  it('writes, reloads and compiles the condition, the reason and the alternative', () => {
+    const authoring = store();
+    commit(
+      authoring,
+      authoring.dispatch({
+        kind: 'setOptionAvailability',
+        fieldId: CPU,
+        code: 'c24',
+        availability: {
+          availableWhen: 'f_cpu != "c40"',
+          reason: 'The {selected} processor does not support this.',
+          params: { selected: 'f_cpu' },
+          suggests: [
+            {
+              label: 'Switch to the 40-core processor',
+              operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
+            },
+          ],
+        },
+      }),
+    );
+
+    // The authored JSON is what a host saves, and it reads back into the same document.
+    const bytes = serializeDocument(documentOf(authoring));
+    const loaded = readDocument(JSON.parse(bytes));
+    if (!loaded.ok) throw new Error(`${loaded.refusal.path}: ${loaded.refusal.detail}`);
+    expect(serializeDocument(loaded.document)).toBe(bytes);
+
+    const schema = buildArtifact(loaded.document);
+    const option = compiledOption(schema, 'c24');
+    const condition = option?.availableWhen;
+    if (condition === undefined) throw new Error('the artifact states no availability');
+    const printed = printExpr(condition);
+    expect(printed.ok && printed.source).toBe('f_cpu != "c40"');
+    expect(option?.unavailableMessageKey).toBe(optionAvailabilityMessageKey([CPU], 'c24'));
+    expect(option?.unavailableParams?.['selected']).toBeDefined();
+    const alternative = option?.suggests?.[0];
+    expect(alternative?.labelKey).toBe(
+      suggestionMessageKey('option.f_cpu.c24', 'Switch to the 40-core processor'),
+    );
+    expect(alternative?.operations).toMatchObject([
+      { kind: 'value', ref: { fieldId: CPU }, value: { kind: 'literal', value: 'c40' } },
+    ]);
+  });
+
+  it('undoes, redoes and re-reads the bytes the document had', () => {
+    const authoring = store();
+    const before = serializeDocument(documentOf(authoring));
+    commit(
+      authoring,
+      authoring.dispatch({
+        kind: 'setOptionAvailability',
+        fieldId: CPU,
+        code: 'c24',
+        availability: { availableWhen: 'f_cpu != "c40"', reason: 'Only the small machine.' },
+      }),
+    );
+    const edited = serializeDocument(documentOf(authoring));
+    expect(edited).not.toBe(before);
+    const reasonKey = optionAvailabilityMessageKey([CPU], 'c24');
+    expect(documentOf(authoring).messages[reasonKey]).toEqual({ en: 'Only the small machine.' });
+
+    authoring.undo();
+    expect(serializeDocument(documentOf(authoring))).toBe(before);
+    // The reason's sentence leaves the catalogue with the member that named it.
+    expect(documentOf(authoring).messages).not.toHaveProperty(reasonKey);
+
+    authoring.redo();
+    expect(serializeDocument(documentOf(authoring))).toBe(edited);
+    // The saved JSON is a document, not a store state: what a host reloads re-serialises to the
+    // same bytes, so the edit survives the round trip rather than only the undo chain.
+    const loaded = readDocument(JSON.parse(edited));
+    if (!loaded.ok) throw new Error(`${loaded.refusal.path}: ${loaded.refusal.detail}`);
+    expect(serializeDocument(loaded.document)).toBe(edited);
+  });
+
+  it('keeps two consecutive availability dispatches as two undo steps', () => {
+    const authoring = store();
+    const before = serializeDocument(documentOf(authoring));
+    const first = authoring.dispatch({
+      kind: 'setOptionAvailability',
+      fieldId: CPU,
+      code: 'c24',
+      availability: { availableWhen: 'f_cpu != "c40"' },
+    });
+    commit(authoring, first);
+    const afterFirst = serializeDocument(documentOf(authoring));
+    const second = authoring.dispatch({
+      kind: 'setOptionAvailability',
+      fieldId: CPU,
+      code: 'c24',
+      availability: { availableWhen: 'f_cpu == "c24"' },
+    });
+    commit(authoring, second);
+    const afterSecond = serializeDocument(documentOf(authoring));
+
+    // `coalesceKeyOf` states none for this command, so these guard a future change rather than
+    // witness one.
+    expect(first.ok && first.effects.coalesced).toBe(false);
+    expect(second.ok && second.effects.coalesced).toBe(false);
+    expect(afterSecond).not.toBe(afterFirst);
+
+    // Two edits, two steps: the first undo reaches the first edit, the second the opening bytes.
+    authoring.undo();
+    expect(serializeDocument(documentOf(authoring))).toBe(afterFirst);
+    authoring.undo();
+    expect(serializeDocument(documentOf(authoring))).toBe(before);
+  });
+
+  it('refuses arguments without the sentence they fill, at the authored member', () => {
+    const authoring = store();
+    const refused = authoring.dispatch({
+      kind: 'setOptionAvailability',
+      fieldId: CPU,
+      code: 'c24',
+      availability: { availableWhen: 'false', params: { selected: CPU } },
+    });
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.refusal.code).toBe('MALFORMED_COMMAND');
+    expect(refused.refusal.path).toBe('#.availability');
+    expect(refused.refusal.detail).toContain('`params`');
+    expect(refused.refusal.detail).toContain('`reason`');
+  });
+
+  it('keeps imported reason and alternative keys and translations when the condition changes', () => {
+    const initial = documentOf(store());
+    const custom: AuthoringDocument = {
+      ...initial,
+      locales: ['en', 'es'],
+      fields: initial.fields.map((field) => ({
+        ...field,
+        ...(field.options === undefined
+          ? {}
+          : {
+              options: field.options.map((option) =>
+                option.code === 'c24'
+                  ? {
+                      ...option,
+                      availableWhen: 'true',
+                      unavailableMessageKey: 'suggest.unavailable',
+                      suggests: [
+                        {
+                          labelKey: 'suggest.processor',
+                          operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
+                        },
+                      ],
+                    }
+                  : option,
+              ),
+            }),
+      })),
+      messages: {
+        ...initial.messages,
+        'suggest.processor': { en: 'Switch the processor', es: 'Cambiar el procesador' },
+        'suggest.unavailable': { en: 'Not with this processor', es: 'No con este procesador' },
+      },
+    };
+    const authoring = createAuthoringStore(custom);
+
+    commit(
+      authoring,
+      authoring.dispatch({
+        kind: 'setOptionAvailability',
+        fieldId: CPU,
+        code: 'c24',
+        availability: {
+          availableWhen: 'false',
+          reason: 'Not with this processor',
+          suggests: [
+            {
+              label: 'Switch the processor',
+              operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
+            },
+          ],
+        },
+      }),
+    );
+
+    const edited = documentOf(authoring)
+      .fields.find((field) => field.fieldId === CPU)
+      ?.options?.find((declared) => declared.code === 'c24');
+    expect(edited?.unavailableMessageKey).toBe('suggest.unavailable');
+    expect(edited?.suggests?.[0]?.labelKey).toBe('suggest.processor');
+    expect(documentOf(authoring).messages['suggest.unavailable']).toEqual({
+      en: 'Not with this processor',
+      es: 'No con este procesador',
+    });
+    expect(documentOf(authoring).messages['suggest.processor']).toEqual({
+      en: 'Switch the processor',
+      es: 'Cambiar el procesador',
+    });
+  });
+
+  it('keeps the document identity when an always-available choice is cleared again', () => {
+    const authoring = store();
+    const before = authoring.getState();
+    const history = authoring.history();
+
+    const outcome = authoring.dispatch({
+      kind: 'setOptionAvailability',
+      fieldId: CPU,
+      code: 'c24',
+      availability: null,
+    });
+    commit(authoring, outcome);
+
+    // A content-neutral command is not a history edit and must not hand the preview a fresh
+    // artifact under the same draft key.
+    expect(serializeDocument(documentOf(authoring))).toBe(serializeDocument(before.document));
+    expect(documentOf(authoring)).toBe(before.document);
+    expect(outcome.ok && outcome.state).toBe(before);
+    expect(authoring.history()).toEqual(history);
+  });
+
+  it('mints one option’s reason key when another option already names the imported key', () => {
+    const initial = documentOf(store());
+    const shared = 'Only the big machine.';
+    const custom: AuthoringDocument = {
+      ...initial,
+      fields: initial.fields.map((field) =>
+        field.fieldId === CPU && field.options !== undefined
+          ? {
+              ...field,
+              options: field.options.map((option) => ({
+                ...option,
+                availableWhen: 'true',
+                unavailableMessageKey: 'shared.reason',
+              })),
+            }
+          : field,
+      ),
+      messages: { ...initial.messages, 'shared.reason': { en: shared } },
+    };
+    const authoring = createAuthoringStore(custom);
+    const reason = 'The small machine does not support this.';
+
+    commit(
+      authoring,
+      authoring.dispatch({
+        kind: 'setOptionAvailability',
+        fieldId: CPU,
+        code: 'c24',
+        availability: { availableWhen: 'f_cpu != "c40"', reason },
+      }),
+    );
+
+    const options = documentOf(authoring).fields.find((field) => field.fieldId === CPU)?.options;
+    const edited = options?.find((declared) => declared.code === 'c24');
+    const minted = optionAvailabilityMessageKey([CPU], 'c24');
+    expect(edited?.unavailableMessageKey).toBe(minted);
+    // The key both options imported still says what it said; only c24 moved off it.
+    expect(options?.find((declared) => declared.code === 'c40')?.unavailableMessageKey).toBe(
+      'shared.reason',
+    );
+    expect(documentOf(authoring).messages['shared.reason']).toEqual({ en: shared });
+    expect(documentOf(authoring).messages[minted]).toEqual({ en: reason });
+  });
+
+  it('clears every member when the condition is taken away', () => {
+    const authoring = store();
+    const before = serializeDocument(documentOf(authoring));
+    commit(
+      authoring,
+      authoring.dispatch({
+        kind: 'setOptionAvailability',
+        fieldId: CPU,
+        code: 'c24',
+        availability: {
+          availableWhen: 'f_cpu != "c40"',
+          reason: 'Only the small machine.',
+          suggests: [
+            {
+              label: 'Switch to the 40-core processor',
+              operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
+            },
+          ],
+        },
+      }),
+    );
+    commit(
+      authoring,
+      authoring.dispatch({
+        kind: 'setOptionAvailability',
+        fieldId: CPU,
+        code: 'c24',
+        availability: null,
+      }),
+    );
+
+    // Clearing states the option it was, and nothing about an availability that no longer exists.
+    expect(serializeDocument(documentOf(authoring))).toBe(before);
+  });
+});

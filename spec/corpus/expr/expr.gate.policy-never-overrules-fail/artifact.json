@@ -1,0 +1,87 @@
+{
+  "schemaId": "expr_gate_policy_never_overrules_fail",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_secret",
+      "primitive": "string",
+      "control": "text"
+    },
+    {
+      "fieldId": "f_flag",
+      "primitive": "boolean",
+      "control": "switch"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate",
+  "rules": [
+    {
+      "ruleId": "r_gate",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "path",
+        "path": "f_flag"
+      },
+      "severity": "warn",
+      "messageKey": "m.gate",
+      "gate": {
+        "hard": false,
+        "items": [
+          {
+            "itemId": "i_secret",
+            "messageKey": "m.item",
+            "expr": {
+              "kind": "compare",
+              "op": "==",
+              "args": [
+                {
+                  "kind": "path",
+                  "path": "f_secret"
+                },
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "x"
+                }
+              ]
+            }
+          }
+        ],
+        "onReadOnlyError": "warn"
+      }
+    }
+  ],
+  "messages": {
+    "m.gate": {
+      "en": {
+        "source": "Message for m.gate.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.gate."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "m.item": {
+      "en": {
+        "source": "Message for m.item.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.item."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "tableId": "t_service_floor",
+  "tableVersion": 1,
+  "binding": "behavior",
+  "kind": "decision_table",
+  "hitPolicy": "COLLECT",
+  "collectLimit": 10,
+  "columns": [
+    { "columnId": "service", "primitive": "string", "role": "key" },
+    { "columnId": "floor_minor", "primitive": "integer", "role": "output" }
+  ]
+}

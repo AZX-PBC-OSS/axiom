@@ -1,0 +1,75 @@
+{
+  "vectorId": "expr.gate.policy-undeclared-blocks",
+  "description": "A non-hard gate that declares no read-only policy blocks: silence must fail closed.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_secret": "x"
+    },
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_policy_undeclared_blocks",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "e915427b7ba3aa6becec77fefc227eeea19309c2afd0883a74f2432d6d06a014",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "518cb2edb6a2fcf84fe90f70ed74407aa3201c3a6d41c590a74c5b96eb330caf",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.gate",
+        "fields": [
+          {
+            "fieldId": "f_secret"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_secret",
+            "status": "UNKNOWN",
+            "messageKey": "m.item",
+            "fields": [
+              {
+                "fieldId": "f_secret"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [
+      {
+        "code": "ACCESS_DENIED",
+        "severity": "warn",
+        "messageKey": "runtime.access_denied",
+        "fieldId": "f_secret"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "c674c8c4a2362897ae654227fa8b5c3c32e45f550f4a5d9773ba9ca1d694da17"
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "schemaId": "expr_gate_section_fold_block",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "primaryGateId": "r_gate",
+  "fields": [
+    {
+      "fieldId": "f_a",
+      "primitive": "string",
+      "control": "text",
+      "annotations": {
+        "sectionId": "s_review"
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "sectionId": "s_review",
+      "titleKey": "section.review",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_a",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_a",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_a",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.a",
+      "expr": "false"
+    },
+    {
+      "ruleId": "r_gate",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "m.gate",
+      "expr": "true",
+      "gate": {
+        "hard": false,
+        "items": [
+          {
+            "itemId": "g_review",
+            "messageKey": "m.item",
+            "expr": "rule_ok_in(\"s_review\")"
+          }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "m.a": {
+      "en": "A."
+    },
+    "m.gate": {
+      "en": "Gate."
+    },
+    "m.item": {
+      "en": "Item."
+    },
+    "section.review": {
+      "en": "Review"
+    }
+  }
+}

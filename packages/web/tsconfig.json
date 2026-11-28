@@ -1,0 +1,25 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [{ "path": "../runtime" }, { "path": "../react" }],
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    // Incremental state lives outside `dist/`, so the packed tarball (`files: ["dist"]`)
+    // cannot ship it.
+    "tsBuildInfoFile": ".tsbuildinfo",
+    "jsx": "react-jsx",
+    // The renderer paints DOM elements, so it declares the DOM library. It still declares no
+    // host *types*: a Node global reaching the renderer is a compile error, not a lint finding.
+    "types": [],
+    // The browser target the renderer paints into, over the same ECMAScript floor as the
+    // packages it composes.
+    "lib": ["es2023", "dom", "dom.iterable"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  // The `./format` door is `src/format/index.ts`. `rootDir` and `outDir` emit it at
+  // `dist/format/index.js` with `dist/format/index.d.ts` beside it, which is the pair the
+  // manifest's `./format` entry names. No source alias is declared: a consumer resolves the
+  // shipped pair through the exports map, as it does every other door.
+  // Tests are typechecked by the tools project, never emitted into `dist`.
+  "exclude": ["src/__tests__/**"]
+}

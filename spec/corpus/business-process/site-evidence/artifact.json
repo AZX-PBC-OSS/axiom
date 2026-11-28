@@ -1,0 +1,416 @@
+{
+  "schemaId": "s_site_evidence",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_site_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.site_ref"
+    },
+    {
+      "fieldId": "f_captured_at",
+      "primitive": "instant",
+      "control": "datetime",
+      "labelKey": "field.captured_at"
+    },
+    {
+      "fieldId": "f_cover_photo",
+      "primitive": "media_ref",
+      "control": "media_capture",
+      "labelKey": "field.cover_photo"
+    },
+    {
+      "fieldId": "f_photos",
+      "primitive": "array",
+      "control": "tags",
+      "labelKey": "field.photos",
+      "items": {
+        "primitive": "media_ref"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "minItems": 1,
+      "maxItems": 12
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_evidence",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_evidence",
+          "titleKey": "layout.evidence",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "callout",
+              "tone": "info",
+              "titleKey": "layout.evidence.callout",
+              "textKey": "layout.evidence.callout.text"
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_site_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_captured_at",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_cover_photo",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_photos",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_photos_count",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">=",
+        "args": [
+          {
+            "kind": "call",
+            "op": "len",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_photos"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "integer",
+            "value": 1
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_photos",
+      "messageKey": "validate.photos_count"
+    },
+    {
+      "ruleId": "r_gate_evidence",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.evidence",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_evidence"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_photos",
+            "messageKey": "gate.item.photos",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_photos_count"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_site_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_site_ref",
+      "messageKey": "validate.site_ref_required"
+    },
+    {
+      "ruleId": "r_f_captured_at_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_captured_at",
+      "messageKey": "validate.captured_at_required"
+    },
+    {
+      "ruleId": "r_f_cover_photo_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_cover_photo",
+      "messageKey": "validate.cover_photo_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Site evidence",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Site evidence"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Record the evidence",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Record the evidence"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "A cover photo and at least one supporting photo, captured at the site.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A cover photo and at least one supporting photo, captured at the site."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.evidence": {
+      "en": {
+        "source": "Evidence",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Evidence"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.evidence.callout": {
+      "en": {
+        "source": "One supporting photo minimum",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "One supporting photo minimum"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.evidence.callout.text": {
+      "en": {
+        "source": "Add at least one supporting photo before you submit.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Add at least one supporting photo before you submit."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.site_ref": {
+      "en": {
+        "source": "Site reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Site reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.captured_at": {
+      "en": {
+        "source": "Captured at",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Captured at"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.cover_photo": {
+      "en": {
+        "source": "Cover photo",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Cover photo"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.photos": {
+      "en": {
+        "source": "Supporting photos",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Supporting photos"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.site_ref_required": {
+      "en": {
+        "source": "The site reference is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The site reference is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.captured_at_required": {
+      "en": {
+        "source": "The capture time is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The capture time is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.cover_photo_required": {
+      "en": {
+        "source": "A cover photo is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A cover photo is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.photos_count": {
+      "en": {
+        "source": "Attach at least one supporting photo.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Attach at least one supporting photo."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.evidence": {
+      "en": {
+        "source": "The evidence set is not ready.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The evidence set is not ready."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required value is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required value is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.photos": {
+      "en": {
+        "source": "No supporting photo is attached.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "No supporting photo is attached."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

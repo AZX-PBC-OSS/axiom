@@ -1,0 +1,171 @@
+{
+  "schemaId": "s_demo_compiled",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "context": {
+    "roots": [{ "path": "context.params", "primitive": "record", "nullability": "optional" }]
+  },
+  "fields": [
+    { "fieldId": "f_amount", "primitive": "money", "currency": "AUD", "scale": 2, "control": "money" },
+    { "fieldId": "f_category", "primitive": "string", "control": "text" },
+    {
+      "fieldId": "f_measures",
+      "primitive": "array",
+      "rowKey": { "mode": "assigned" },
+      "fields": [
+        { "fieldId": "f_measure_code", "primitive": "string", "control": "text" },
+        { "fieldId": "f_measure_points", "primitive": "integer", "control": "integer" }
+      ]
+    },
+    { "fieldId": "f_default_points", "primitive": "decimal", "control": "decimal" },
+    { "fieldId": "f_total_points", "primitive": "decimal", "control": "decimal" },
+    {
+      "fieldId": "f_measure_points_override",
+      "primitive": "record",
+      "fields": [
+        { "fieldId": "f_override_original", "primitive": "decimal", "control": "decimal" },
+        { "fieldId": "f_override_reason", "primitive": "string", "control": "text" },
+        { "fieldId": "f_override_note", "primitive": "string", "control": "textarea" },
+        { "fieldId": "f_override_by", "primitive": "string", "control": "text" }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_validate_amount",
+      "kind": "validate",
+      "scope": "field",
+      "severity": "block",
+      "evaluateOn": "client",
+      "fieldId": "f_amount",
+      "messageKey": "validate.amount.non_negative",
+      "params": { "limit": { "kind": "literal", "domain": "decimal", "value": "0" } },
+      "expr": {
+        "kind": "and",
+        "args": [
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "money_minor",
+                "args": [{ "kind": "path", "path": "f_amount" }]
+              },
+              {
+                "kind": "call",
+                "op": "sum",
+                "args": [
+                  {
+                    "kind": "list",
+                    "items": [{ "kind": "literal", "domain": "decimal", "value": "0" }]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "or",
+            "args": [
+              {
+                "kind": "call",
+                "op": "present",
+                "args": [{ "kind": "path", "path": "f_category" }]
+              },
+              {
+                "kind": "not",
+                "args": [
+                  {
+                    "kind": "compare",
+                    "op": "in",
+                    "args": [
+                      { "kind": "path", "path": "f_category" },
+                      {
+                        "kind": "list",
+                        "items": [{ "kind": "literal", "domain": "string", "value": "M01" }]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_total_compute",
+      "kind": "compute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "fieldId": "f_total_points",
+      "expr": {
+        "kind": "call",
+        "op": "sum",
+        "args": [
+          {
+            "kind": "comprehension",
+            "binder": { "name": "m" },
+            "source": { "kind": "path", "path": "f_measures" },
+            "valueExpr": { "kind": "path", "path": "m.f_measure_points" },
+            "predicate": {
+              "kind": "call",
+              "op": "present",
+              "args": [{ "kind": "path", "path": "m.f_measure_code" }]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_default_points",
+      "kind": "defaultCompute",
+      "scope": "field",
+      "evaluateOn": "client",
+      "fieldId": "f_default_points",
+      "overrideFieldId": "f_measure_points_override",
+      "expr": {
+        "kind": "if",
+        "args": [
+          {
+            "kind": "call",
+            "op": "present",
+            "args": [{ "kind": "path", "path": "f_category" }]
+          },
+          {
+            "kind": "call",
+            "op": "sum",
+            "args": [
+              {
+                "kind": "list",
+                "items": [{ "kind": "literal", "domain": "decimal", "value": "1" }]
+              }
+            ]
+          },
+          {
+            "kind": "call",
+            "op": "sum",
+            "args": [
+              {
+                "kind": "list",
+                "items": [{ "kind": "literal", "domain": "decimal", "value": "0" }]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "messages": {
+    "validate.amount.non_negative": {
+      "en": {
+        "source": "Amount must be at least {limit}.",
+        "nodes": [
+          { "kind": "content", "value": "Amount must be at least " },
+          { "kind": "argument", "name": "limit" },
+          { "kind": "content", "value": "." }
+        ]
+      }
+    }
+  }
+}

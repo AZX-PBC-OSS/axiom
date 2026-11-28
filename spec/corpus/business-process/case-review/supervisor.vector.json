@@ -1,0 +1,178 @@
+{
+  "vectorId": "workflow.case-review.supervisor",
+  "description": "The same case review read by a supervisor: the overlay grants the supervisor section and the review page gate is in force. Bound to spec/corpus/business-process/case-review.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_case_ref": "CASE-2291",
+      "f_visit_date": "2026-11-18",
+      "f_visit_summary": "Visited the site, checked the riser and recorded the readings.",
+      "f_supervisor_decision": "approve",
+      "f_supervisor_note": "Readings are within tolerance."
+    },
+    "context": {
+      "role": "SUPERVISOR"
+    },
+    "overlay": {
+      "accessVersion": 4,
+      "defaultAccess": "read_write",
+      "rules": [
+        {
+          "kind": "section",
+          "match": "sec_supervisor",
+          "access": "read_write"
+        }
+      ]
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_case_review",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "855ba5d691478d1afd7c0bd56b8e75bf08c8da53952bd7abf56d839fe79b8a0a",
+    "status": "PASS",
+    "accessVersion": 4,
+    "access": [
+      {
+        "fieldId": "f_case_ref",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_supervisor_decision",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_supervisor_note",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_visit_date",
+        "access": "read_write"
+      },
+      {
+        "fieldId": "f_visit_summary",
+        "access": "read_write"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_case_ref_required",
+        "ruleHash": "db7de5f4187444a4204a0534a6cc49fa50361e724dc1c20fac84bb1e7920de92",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.case_ref_required"
+      },
+      {
+        "ruleId": "r_f_supervisor_decision_required",
+        "ruleHash": "7238bbe3eece48d40f741cef203f31e29a64c5837fb5aa344395058e3de15a79",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.supervisor_decision_required"
+      },
+      {
+        "ruleId": "r_f_supervisor_note_required",
+        "ruleHash": "7741583e534fa92d02204e2aaf6b39c8eb0ff4b18a603cfb27a2266a48e7f351",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.supervisor_note_required"
+      },
+      {
+        "ruleId": "r_f_visit_date_required",
+        "ruleHash": "d686a75ce8281230d37effb5eea8efad283b7abb29cad795a83adfbc1f31daff",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.visit_date_required"
+      },
+      {
+        "ruleId": "r_f_visit_summary_min_length",
+        "ruleHash": "91e83ab46aa7a0ae4f52bb9ccbb69fd74018500edc1987faf7715fe21b29e7ec",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.visit_summary_min_length",
+        "fields": [
+          {
+            "fieldId": "f_visit_summary"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_visit_summary_required",
+        "ruleHash": "d11b399adb67aa5be1267c0d4b8695e574530635d1ca58b20c7a1222dcb19195",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.visit_summary_required"
+      },
+      {
+        "ruleId": "r_gate_case",
+        "ruleHash": "071b5e64a56f26faeccc43965a159303515cc25a64fb0e87d5fa9eaaf8895e72",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.case"
+      },
+      {
+        "ruleId": "r_gate_review",
+        "ruleHash": "b34673fccb8d3a7ca2e4f34a88de8310060bb75c7b13aacfaa1120f5aa521ae6",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.review"
+      }
+    ],
+    "gates": {
+      "r_gate_case": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_summary",
+            "ruleId": "r_f_visit_summary_min_length",
+            "status": "PASS",
+            "messageKey": "gate.item.summary"
+          }
+        ]
+      },
+      "r_gate_review": {
+        "items": [
+          {
+            "itemId": "g_review_required",
+            "status": "PASS",
+            "messageKey": "gate.item.review_required"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_case",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "3a6649dd2efd6970d966003ca98fbaf07f3f4bd34e353c91af3d2eaca5f504da"
+  }
+}

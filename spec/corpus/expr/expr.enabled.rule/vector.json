@@ -1,0 +1,46 @@
+{
+  "vectorId": "expr.enabled.rule",
+  "description": "an enabled rule states whether its target control is writable",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_show": true,
+      "f_detail": "x"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_enabled_rule",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "8b8c9cd77c48d949ac8649149c1259b709f4f8b2defeb3e526dd9697e0d5fd45",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_show",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_enabled",
+        "ruleHash": "68c1ade37b476868ae434b3a5a4284f7cffe68fd15091953cf256962188c82c6",
+        "kind": "enabled",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_show"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "5885859166512159c08df618814aefba98722ae69ab69bbce3dce003e385e8e8"
+  }
+}

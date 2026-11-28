@@ -1,0 +1,48 @@
+{
+  "schemaId": "expr_screen_reason_dedupe",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_flag",
+      "primitive": "boolean",
+      "control": "switch"
+    }
+  ],
+  "primaryScreenId": "r_screen",
+  "rules": [
+    {
+      "ruleId": "r_screen",
+      "kind": "screen",
+      "scope": "record",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "m.screen",
+      "expr": "true",
+      "reasons": [
+        {
+          "code": "NEEDS_REVIEW",
+          "messageKey": "m.reason",
+          "when": "f_flag"
+        },
+        {
+          "code": "NEEDS_REVIEW",
+          "messageKey": "m.reason",
+          "when": "f_flag"
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "m.screen": {
+      "en": "Message for m.screen."
+    },
+    "m.reason": {
+      "en": "Message for m.reason."
+    }
+  }
+}

@@ -1,0 +1,122 @@
+{
+  "schemaId": "example_branching",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_request_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.request_ref",
+      "required": true,
+      "requiredMessageKey": "validate.request_ref_required"
+    },
+    {
+      "fieldId": "f_needs_follow_up",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.needs_follow_up"
+    },
+    {
+      "fieldId": "f_follow_up_owner",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.follow_up_owner"
+    },
+    {
+      "fieldId": "f_follow_up_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.follow_up_note"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_request",
+          "titleKey": "layout.request",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_request_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_needs_follow_up",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_follow_up",
+          "titleKey": "layout.follow_up",
+          "children": [
+            {
+              "kind": "section",
+              "titleKey": "layout.follow_up",
+              "columns": 1,
+              "visibleWhen": "f_needs_follow_up == true",
+              "children": [
+                {
+                  "kind": "field",
+                  "fieldId": "f_follow_up_owner",
+                  "colSpan": 1
+                },
+                {
+                  "kind": "field",
+                  "fieldId": "f_follow_up_note",
+                  "colSpan": 1
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "field.request_ref": {
+      "en": "Request reference"
+    },
+    "field.needs_follow_up": {
+      "en": "Does this request need a follow-up?"
+    },
+    "field.follow_up_owner": {
+      "en": "Who owns the follow-up?"
+    },
+    "field.follow_up_note": {
+      "en": "Follow-up note"
+    },
+    "layout.request": {
+      "en": "Request"
+    },
+    "layout.follow_up": {
+      "en": "Follow-up page"
+    },
+    "validate.request_ref_required": {
+      "en": "The request reference is required."
+    },
+    "validate.request_ref_allowed": {
+      "en": "The request reference REQ-BAD is reserved."
+    }
+  },
+  "rules": [
+    {
+      "ruleId": "r_request_ref_allowed",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_request_ref",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.request_ref_allowed",
+      "expr": "f_request_ref != \"REQ-BAD\""
+    }
+  ]
+}

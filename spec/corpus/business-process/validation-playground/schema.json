@@ -1,0 +1,443 @@
+{
+  "schemaId": "s_validation_playground",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_playground",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "datasets": [
+    {
+      "tableId": "t_category_codes",
+      "tableVersion": 1
+    }
+  ],
+  "fields": [
+    {
+      "fieldId": "f_score",
+      "primitive": "integer",
+      "control": "integer",
+      "labelKey": "field.score",
+      "descriptionKey": "field.score.help",
+      "required": true,
+      "requiredMessageKey": "validate.score_required",
+      "minimum": 3,
+      "minimumMessageKey": "validate.score_low",
+      "maximum": 7,
+      "maximumMessageKey": "validate.score_high"
+    },
+    {
+      "fieldId": "f_quantity",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.quantity",
+      "descriptionKey": "field.quantity.help",
+      "minimum": "3",
+      "minimumMessageKey": "validate.quantity_low",
+      "maximum": "7",
+      "maximumMessageKey": "validate.quantity_high"
+    },
+    {
+      "fieldId": "f_code",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.code",
+      "descriptionKey": "field.code.help"
+    },
+    {
+      "fieldId": "f_choice",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.choice",
+      "descriptionKey": "field.choice.help",
+      "options": [
+        {
+          "code": "alpha",
+          "labelKey": "option.choice.alpha"
+        },
+        {
+          "code": "beta",
+          "labelKey": "option.choice.beta"
+        },
+        {
+          "code": "gamma",
+          "labelKey": "option.choice.gamma"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_window",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.window",
+      "descriptionKey": "field.window.help"
+    },
+    {
+      "fieldId": "f_lines",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_line_code"
+      },
+      "labelKey": "field.lines",
+      "descriptionKey": "field.lines.help",
+      "minItems": 1,
+      "fields": [
+        {
+          "fieldId": "f_line_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.line_code",
+          "descriptionKey": "field.line_code.help"
+        },
+        {
+          "fieldId": "f_amount",
+          "primitive": "money",
+          "control": "money",
+          "currency": "AUD",
+          "scale": 2,
+          "labelKey": "field.amount",
+          "descriptionKey": "field.amount.help"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_code_shape",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_code",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.code_shape",
+      "params": {
+        "code": "f_code"
+      },
+      "expr": "ascii_match(f_code, \"[A-Z]{3}\")"
+    },
+    {
+      "ruleId": "r_choice_published",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_choice",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.choice_published",
+      "params": {
+        "choice": "f_choice"
+      },
+      "expr": "in_set(t_category_codes, f_choice)"
+    },
+    {
+      "ruleId": "r_window_in_range",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_window",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.window_range",
+      "params": {
+        "start": "f_window"
+      },
+      "expr": "between(f_window, date \"2026-01-01\", date \"2026-12-31\")"
+    },
+    {
+      "ruleId": "r_line_codes_unique",
+      "kind": "validate",
+      "scope": "array",
+      "fieldId": "f_lines",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.line_codes_unique",
+      "expr": "is_unique(f_lines, f_line_code)"
+    },
+    {
+      "ruleId": "r_gate_playground",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.playground",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": "required_in(\"step_values\")"
+          },
+          {
+            "itemId": "g_score_min",
+            "messageKey": "gate.item.score_low",
+            "expr": "rule_ok(\"r_f_score_minimum\")"
+          },
+          {
+            "itemId": "g_score_max",
+            "messageKey": "gate.item.score_high",
+            "expr": "rule_ok(\"r_f_score_maximum\")"
+          },
+          {
+            "itemId": "g_quantity_min",
+            "messageKey": "gate.item.quantity_low",
+            "expr": "rule_ok(\"r_f_quantity_minimum\")"
+          },
+          {
+            "itemId": "g_quantity_max",
+            "messageKey": "gate.item.quantity_high",
+            "expr": "rule_ok(\"r_f_quantity_maximum\")"
+          },
+          {
+            "itemId": "g_code",
+            "messageKey": "gate.item.code",
+            "expr": "rule_ok(\"r_code_shape\")"
+          },
+          {
+            "itemId": "g_choice",
+            "messageKey": "gate.item.choice",
+            "expr": "rule_ok(\"r_choice_published\")"
+          },
+          {
+            "itemId": "g_window",
+            "messageKey": "gate.item.window",
+            "expr": "rule_ok(\"r_window_in_range\")"
+          },
+          {
+            "itemId": "g_lines",
+            "messageKey": "gate.item.lines",
+            "expr": "rule_ok(\"r_line_codes_unique\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_values",
+          "titleKey": "layout.values",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_score",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_quantity",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_code",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_choice",
+          "titleKey": "layout.choice",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_choice",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_window",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_lines",
+          "titleKey": "layout.lines",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_lines",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "summary_card",
+      "titleKey": "layout.summary",
+      "readouts": [
+        {
+          "labelKey": "layout.summary.score",
+          "value": "f_score"
+        },
+        {
+          "labelKey": "layout.summary.quantity",
+          "value": "f_quantity"
+        },
+        {
+          "labelKey": "layout.summary.window",
+          "value": "f_window"
+        }
+      ],
+      "fields": ["f_lines"]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Validation playground"
+    },
+    "layout.heading": {
+      "en": "Every field states its rule"
+    },
+    "layout.heading.text": {
+      "en": "Each description says the rule in plain words. Change one value and the report names the rule that fired."
+    },
+    "layout.values": {
+      "en": "Numbers and code"
+    },
+    "layout.choice": {
+      "en": "Category and date"
+    },
+    "layout.lines": {
+      "en": "Lines"
+    },
+    "layout.summary": {
+      "en": "Summary"
+    },
+    "layout.summary.score": {
+      "en": "Score"
+    },
+    "layout.summary.quantity": {
+      "en": "Quantity"
+    },
+    "layout.summary.window": {
+      "en": "Start date"
+    },
+    "field.score": {
+      "en": "Score"
+    },
+    "field.score.help": {
+      "en": "Enter a number from 3 to 7."
+    },
+    "field.quantity": {
+      "en": "Quantity"
+    },
+    "field.quantity.help": {
+      "en": "Enter an amount from 3 to 7."
+    },
+    "field.code": {
+      "en": "Reference code"
+    },
+    "field.code.help": {
+      "en": "Enter exactly three capital letters, for example ABC."
+    },
+    "field.choice": {
+      "en": "Category"
+    },
+    "field.choice.help": {
+      "en": "Choose one of the published categories: alpha, beta, or gamma."
+    },
+    "field.window": {
+      "en": "Start date"
+    },
+    "field.window.help": {
+      "en": "Choose a date from 2026-01-01 to 2026-12-31."
+    },
+    "field.lines": {
+      "en": "Lines"
+    },
+    "field.lines.help": {
+      "en": "Add at least one line. Every line code in the table must be different."
+    },
+    "field.line_code": {
+      "en": "Line code"
+    },
+    "field.line_code.help": {
+      "en": "A short code for the line; it must not repeat."
+    },
+    "field.amount": {
+      "en": "Amount"
+    },
+    "field.amount.help": {
+      "en": "The line amount in AUD."
+    },
+    "option.choice.alpha": {
+      "en": "Alpha"
+    },
+    "option.choice.beta": {
+      "en": "Beta"
+    },
+    "option.choice.gamma": {
+      "en": "Gamma"
+    },
+    "validate.score_required": {
+      "en": "The score is required."
+    },
+    "validate.score_low": {
+      "en": "The score must be at least 3."
+    },
+    "validate.score_high": {
+      "en": "The score must be at most 7."
+    },
+    "validate.quantity_low": {
+      "en": "The quantity must be at least 3."
+    },
+    "validate.quantity_high": {
+      "en": "The quantity must be at most 7."
+    },
+    "validate.code_shape": {
+      "en": "The reference code must be exactly three capital letters, for example ABC."
+    },
+    "validate.choice_published": {
+      "en": "The category must be one of alpha, beta, or gamma."
+    },
+    "validate.window_range": {
+      "en": "The start date must fall between 2026-01-01 and 2026-12-31."
+    },
+    "validate.line_codes_unique": {
+      "en": "Every line code must be different."
+    },
+    "gate.playground": {
+      "en": "The record is not ready: one or more validations fail."
+    },
+    "gate.item.required": {
+      "en": "A required value is missing."
+    },
+    "gate.item.score_low": {
+      "en": "The score is below 3."
+    },
+    "gate.item.score_high": {
+      "en": "The score is above 7."
+    },
+    "gate.item.quantity_low": {
+      "en": "The quantity is below 3."
+    },
+    "gate.item.quantity_high": {
+      "en": "The quantity is above 7."
+    },
+    "gate.item.code": {
+      "en": "The reference code is not three capital letters."
+    },
+    "gate.item.choice": {
+      "en": "The category is not a published code."
+    },
+    "gate.item.window": {
+      "en": "The start date is outside the window."
+    },
+    "gate.item.lines": {
+      "en": "Two lines share a line code."
+    }
+  }
+}

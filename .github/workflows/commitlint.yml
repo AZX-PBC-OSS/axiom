@@ -1,0 +1,53 @@
+# The pull request title is the commit release-please reads: merges are squash-only, so the title
+# becomes the one commit on `main`, and it is the only input to the next version and CHANGELOG
+# entry. Without this gate a pull request titled "update stuff" merges green and releases nothing
+# at all — no changelog entry, no version bump, no error.
+
+name: commitlint
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  commitlint:
+    # The job name *is* the required status check's context, so it must be `commitlint`: a ruleset
+    # requiring a context no job produces blocks every pull request forever.
+    name: commitlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: amannn/action-semantic-pull-request@2252a14e810aa9b85c2d560bd7070c802206ecf6 # v6.1.2
+        # Dependabot titles come from dependabot.yml's commit-message prefixes and release-please
+        # titles its own pull request `chore(main): release X.Y.Z`, so both are already
+        # conventional. Neither bot can edit a title in response to this gate, so checking them
+        # would deadlock the pull request it is meant to protect.
+        if: github.actor != 'dependabot[bot]' && github.actor != 'github-actions[bot]'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            style
+            refactor
+            perf
+            test
+            chore
+            ci
+            build
+            revert
+          subjectPattern: ^[a-z].+
+          subjectPatternError: |
+            The subject "{subject}" in the title "{title}" is not a release input. Start it with a
+            lowercase letter: release-please reads this title to choose the next version and write
+            the CHANGELOG entry.

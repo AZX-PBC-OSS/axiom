@@ -1,0 +1,129 @@
+{
+  "vectorId": "workflow.project.v2",
+  "description": "The same case draft answered by version 2, whose new required close-consent field is absent: the gate fails, which is what re-judging an in-flight draft under the newer document would do. Bound to spec/corpus/business-process/project.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_case_ref": "CASE-441",
+      "f_contact_name": "Amara Okafor",
+      "f_summary": "Routine case opened at intake."
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_case_file",
+    "schemaVersion": 2,
+    "exprVersion": 1,
+    "behaviorHash": "cbdef573a4f37efaa8e9ad8c8315ac3293ec3fd26e61a35c097a74d82b713bf4",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_case_ref",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_close_consent",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_contact_name",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_summary",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_f_case_ref_required",
+        "ruleHash": "db7de5f4187444a4204a0534a6cc49fa50361e724dc1c20fac84bb1e7920de92",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.case_ref_required"
+      },
+      {
+        "ruleId": "r_f_close_consent_required",
+        "ruleHash": "ff5359c88134c46c1d6e14abfca23ce24164e773f0bd06f6c3ba544292366768",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.close_consent_required"
+      },
+      {
+        "ruleId": "r_f_contact_name_required",
+        "ruleHash": "d751a583f65f2f9e157abe2c8e58e79051ed7a49e6d6e4793ef6b4b6b974e3fc",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.contact_name_required"
+      },
+      {
+        "ruleId": "r_f_summary_min_length",
+        "ruleHash": "13c57e06ac927d942c8a244b3f51c657e141166d9f24ea16112475a75e1c69d0",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.summary_min_length",
+        "fields": [
+          {
+            "fieldId": "f_summary"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_f_summary_required",
+        "ruleHash": "92adfeb7eb383ba45cc61abdd177c92043b0c2b4bc29927ffed3d47eb283a694",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.summary_required"
+      },
+      {
+        "ruleId": "r_gate_case",
+        "ruleHash": "c8b91c4e25fbd91d2e2c50a0aedf736f2ba156f57853f2f851c8791b8b23a3a1",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "gate.case"
+      }
+    ],
+    "gates": {
+      "r_gate_case": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "FAIL",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_summary",
+            "ruleId": "r_f_summary_min_length",
+            "status": "PASS",
+            "messageKey": "gate.item.summary"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_case",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "98e5aee3ed93a1d1ec8c6fb2012569b91078c8f282b6bb521fb274574d8b2671"
+  }
+}

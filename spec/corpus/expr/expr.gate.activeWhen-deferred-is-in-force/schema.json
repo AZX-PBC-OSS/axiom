@@ -1,0 +1,52 @@
+{
+  "schemaId": "expr_gate_active_hen_deferred_is_in_force",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_count",
+      "primitive": "integer",
+      "control": "integer"
+    },
+    {
+      "fieldId": "f_hold",
+      "primitive": "string",
+      "control": "text"
+    }
+  ],
+  "primaryGateId": "r_gate",
+  "rules": [
+    {
+      "ruleId": "r_gate",
+      "kind": "gate",
+      "scope": "record",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "m.gate",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "i_count",
+            "messageKey": "m.item",
+            "expr": "f_count > 10"
+          }
+        ],
+        "activeWhen": "f_hold == \"no\""
+      }
+    }
+  ],
+  "messages": {
+    "m.gate": {
+      "en": "Message for m.gate."
+    },
+    "m.item": {
+      "en": "Message for m.item."
+    }
+  }
+}

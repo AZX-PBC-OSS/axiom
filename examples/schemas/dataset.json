@@ -1,0 +1,31 @@
+{
+  "schemaId": "example_dataset",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "messages": {
+    "field.category.label": { "en": "Category" },
+    "rule.category.message": { "en": "Choose a declared category" }
+  },
+  "fields": [
+    {
+      "fieldId": "f_category",
+      "primitive": "string",
+      "control": "select",
+      "labelKey": "field.category.label",
+      "optionSource": { "kind": "host", "sourceId": "categories" }
+    }
+  ],
+  "datasets": [{ "tableId": "t_categories", "tableVersion": 1 }],
+  "rules": [
+    {
+      "ruleId": "r_category",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_category",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "rule.category.message",
+      "expr": "in_set(t_categories, f_category)"
+    }
+  ]
+}

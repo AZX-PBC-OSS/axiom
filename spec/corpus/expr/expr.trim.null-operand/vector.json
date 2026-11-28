@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.trim.null-operand",
+  "description": "trim lifts a explicit null operand to UNKNOWN",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": null
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_trim_null_operand",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "c0dfa99a4fc009146b36d4b4ff219b447ec848c076a49731fc9d2ec443c50078",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "781ab42eb22182a1849bfc83d3c8cff52570d47dea414116f11c6cc0e5794963",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "83198ad8b20dd9e514c95688b644ff9b0d61911e4d9f84230ddfb9583bd7a625"
+  }
+}

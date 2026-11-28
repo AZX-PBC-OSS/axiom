@@ -1,0 +1,46 @@
+{
+  "schemaId": "expr_compute_shadows_input",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_a",
+      "primitive": "integer",
+      "control": "integer"
+    },
+    {
+      "fieldId": "f_total",
+      "primitive": "integer",
+      "control": "integer"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_total",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_total",
+      "severity": "block",
+      "evaluateOn": "client",
+      "expr": "f_a + 1"
+    },
+    {
+      "ruleId": "r_check_value",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "f_total == 3"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

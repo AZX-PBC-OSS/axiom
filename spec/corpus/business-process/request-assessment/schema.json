@@ -1,0 +1,549 @@
+{
+  "schemaId": "s_request_assessment",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_request",
+  "locales": [
+    "en",
+    "es"
+  ],
+  "defaultLocale": "en",
+  "onHide": "exclude",
+  "fields": [
+    {
+      "fieldId": "f_applicant_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.applicant_name",
+      "required": true,
+      "requiredMessageKey": "validate.applicant_name_required"
+    },
+    {
+      "fieldId": "f_applicant_email",
+      "primitive": "string",
+      "control": "email",
+      "labelKey": "field.applicant_email",
+      "required": true,
+      "requiredMessageKey": "validate.applicant_email_required"
+    },
+    {
+      "fieldId": "f_applicant_phone",
+      "primitive": "string",
+      "control": "phone",
+      "labelKey": "field.applicant_phone",
+      "requiredWhen": "f_contact_preference == \"phone\"",
+      "requiredMessageKey": "validate.f_applicant_phone_required"
+    },
+    {
+      "fieldId": "f_contact_preference",
+      "primitive": "string",
+      "control": "radio",
+      "labelKey": "field.contact_preference",
+      "options": [
+        {
+          "code": "email",
+          "labelKey": "option.contact.email"
+        },
+        {
+          "code": "phone",
+          "labelKey": "option.contact.phone"
+        }
+      ],
+      "required": true,
+      "requiredMessageKey": "validate.contact_preference_required"
+    },
+    {
+      "fieldId": "f_property_address",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.property_address",
+      "required": true,
+      "requiredMessageKey": "validate.property_address_required"
+    },
+    {
+      "fieldId": "f_tenure",
+      "primitive": "string",
+      "control": "radio",
+      "labelKey": "field.tenure",
+      "options": [
+        {
+          "code": "owner",
+          "labelKey": "option.tenure.owner"
+        },
+        {
+          "code": "rental",
+          "labelKey": "option.tenure.rental"
+        }
+      ],
+      "required": true,
+      "requiredMessageKey": "validate.tenure_required"
+    },
+    {
+      "fieldId": "f_landlord_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.landlord_name",
+      "requiredWhen": "f_tenure == \"rental\"",
+      "requiredMessageKey": "validate.f_landlord_name_required"
+    },
+    {
+      "fieldId": "f_landlord_phone",
+      "primitive": "string",
+      "control": "phone",
+      "labelKey": "field.landlord_phone",
+      "requiredWhen": "f_tenure == \"rental\"",
+      "requiredMessageKey": "validate.f_landlord_phone_required"
+    },
+    {
+      "fieldId": "f_garage_appliances",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_appliance_serial"
+      },
+      "labelKey": "field.garage_appliances",
+      "fields": [
+        {
+          "fieldId": "f_appliance_serial",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.appliance_serial"
+        },
+        {
+          "fieldId": "f_appliance_make",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.appliance_make",
+          "required": true,
+          "requiredMessageKey": "validate.appliance_make_required"
+        },
+        {
+          "fieldId": "f_appliance_model",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.appliance_model",
+          "required": true,
+          "requiredMessageKey": "validate.appliance_model_required"
+        },
+        {
+          "fieldId": "f_appliance_year",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.appliance_year",
+          "required": true,
+          "requiredMessageKey": "validate.appliance_year_required",
+          "minimum": 1890,
+          "minimumMessageKey": "validate.appliance_year_minimum",
+          "maximum": 2100,
+          "maximumMessageKey": "validate.appliance_year_maximum"
+        },
+        {
+          "fieldId": "f_appliance_notes",
+          "primitive": "string",
+          "control": "textarea",
+          "labelKey": "field.appliance_notes",
+          "descriptionKey": "field.appliance_notes.help"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_access_restricted",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.access_restricted"
+    },
+    {
+      "fieldId": "f_access_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.access_notes",
+      "descriptionKey": "field.access_notes.help",
+      "visibleWhen": "f_access_restricted == true"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_email_shape",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_applicant_email",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.email_shape",
+      "expr": "is_email(f_applicant_email)"
+    },
+    {
+      "ruleId": "r_phone_shape",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_applicant_phone",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "validate.phone_shape",
+      "expr": "is_phone(f_applicant_phone)"
+    },
+    {
+      "ruleId": "r_landlord_visible",
+      "kind": "visible",
+      "scope": "record",
+      "fieldIds": [
+        "f_landlord_name",
+        "f_landlord_phone"
+      ],
+      "evaluateOn": "client",
+      "expr": "f_tenure == \"rental\""
+    },
+    {
+      "ruleId": "r_gate_request",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.request",
+      "expr": "true",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_applicant",
+            "messageKey": "gate.item.applicant",
+            "expr": "required_in(\"step_applicant\")"
+          },
+          {
+            "itemId": "g_contact",
+            "messageKey": "gate.item.contact",
+            "expr": "rule_ok(\"r_email_shape\")"
+          },
+          {
+            "itemId": "g_landlord",
+            "messageKey": "gate.item.landlord",
+            "expr": "required_in(\"step_landlord\")"
+          },
+          {
+            "itemId": "g_appliances",
+            "messageKey": "gate.item.appliances",
+            "expr": "required_in(\"step_appliances\")"
+          },
+          {
+            "itemId": "g_appliance_years",
+            "messageKey": "gate.item.appliance_years",
+            "expr": "rule_ok(\"r_f_appliance_year_minimum\") and rule_ok(\"r_f_appliance_year_maximum\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_applicant",
+          "titleKey": "layout.applicant",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_applicant_name",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_applicant_email",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_applicant_phone",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_contact_preference",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_property_address",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_tenure",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_landlord",
+          "titleKey": "layout.landlord",
+          "hideWhenEmpty": true,
+          "children": [
+            {
+              "kind": "callout",
+              "tone": "info",
+              "titleKey": "layout.landlord.callout",
+              "textKey": "layout.landlord.callout.text"
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_landlord_name",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_landlord_phone",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_appliances",
+          "titleKey": "layout.appliances",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_garage_appliances",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_access",
+          "titleKey": "layout.access",
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_access_restricted",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_access_notes",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Request a home energy assessment",
+      "es": "Solicitar una evaluación energética"
+    },
+    "layout.heading": {
+      "en": "Request an assessment",
+      "es": "Solicitar una evaluación"
+    },
+    "layout.heading.text": {
+      "en": "Tell us who you are, where the property is, and what is in the garage.",
+      "es": "Cuéntenos quién es, dónde está la vivienda y qué hay en el garaje."
+    },
+    "layout.applicant": {
+      "en": "Applicant and property",
+      "es": "Solicitante y vivienda"
+    },
+    "layout.landlord": {
+      "en": "Landlord",
+      "es": "Arrendador"
+    },
+    "layout.landlord.callout": {
+      "en": "Rental property",
+      "es": "Vivienda alquilada"
+    },
+    "layout.landlord.callout.text": {
+      "en": "These fields appear only when the property is rented.",
+      "es": "Estos campos solo aparecen cuando la vivienda está alquilada."
+    },
+    "layout.appliances": {
+      "en": "Garage appliances",
+      "es": "Aparatos del garaje"
+    },
+    "layout.access": {
+      "en": "Access",
+      "es": "Acceso"
+    },
+    "field.applicant_name": {
+      "en": "Full name",
+      "es": "Nombre completo"
+    },
+    "field.applicant_email": {
+      "en": "Email address",
+      "es": "Correo electrónico"
+    },
+    "field.applicant_phone": {
+      "en": "Mobile number",
+      "es": "Número de móvil"
+    },
+    "field.contact_preference": {
+      "en": "Preferred contact",
+      "es": "Contacto preferido"
+    },
+    "field.property_address": {
+      "en": "Property address",
+      "es": "Dirección de la vivienda"
+    },
+    "field.tenure": {
+      "en": "Do you own or rent?",
+      "es": "¿Es propietario o inquilino?"
+    },
+    "field.landlord_name": {
+      "en": "Landlord name",
+      "es": "Nombre del arrendador"
+    },
+    "field.landlord_phone": {
+      "en": "Landlord phone",
+      "es": "Teléfono del arrendador"
+    },
+    "field.garage_appliances": {
+      "en": "Appliances",
+      "es": "Aparatos"
+    },
+    "field.appliance_serial": {
+      "en": "Serial number",
+      "es": "Número de serie"
+    },
+    "field.appliance_make": {
+      "en": "Make",
+      "es": "Marca"
+    },
+    "field.appliance_model": {
+      "en": "Model",
+      "es": "Modelo"
+    },
+    "field.appliance_year": {
+      "en": "Year",
+      "es": "Año"
+    },
+    "field.appliance_notes": {
+      "en": "Notes",
+      "es": "Notas"
+    },
+    "field.appliance_notes.help": {
+      "en": "Optional: anything the assessor should know.",
+      "es": "Opcional: cualquier dato que deba conocer el evaluador."
+    },
+    "field.access_restricted": {
+      "en": "Is access restricted?",
+      "es": "¿El acceso está restringido?"
+    },
+    "field.access_notes": {
+      "en": "Access notes",
+      "es": "Notas de acceso"
+    },
+    "field.access_notes.help": {
+      "en": "Tell us about gates, keys, pets or parking.",
+      "es": "Indíquenos portones, llaves, mascotas o aparcamiento."
+    },
+    "option.contact.email": {
+      "en": "Email",
+      "es": "Correo"
+    },
+    "option.contact.phone": {
+      "en": "Phone",
+      "es": "Teléfono"
+    },
+    "option.tenure.owner": {
+      "en": "Owner",
+      "es": "Propietario"
+    },
+    "option.tenure.rental": {
+      "en": "Rental",
+      "es": "Alquilada"
+    },
+    "validate.email_shape": {
+      "en": "This is not an email address.",
+      "es": "Esto no es una dirección de correo."
+    },
+    "validate.phone_shape": {
+      "en": "This is not an international mobile number.",
+      "es": "Esto no es un número de móvil internacional."
+    },
+    "gate.request": {
+      "en": "The request is not ready to submit.",
+      "es": "La solicitud no está lista para enviar."
+    },
+    "gate.item.applicant": {
+      "en": "A required applicant or property field is empty.",
+      "es": "Falta un campo obligatorio del solicitante o de la vivienda."
+    },
+    "gate.item.contact": {
+      "en": "The email address is not valid.",
+      "es": "La dirección de correo no es válida."
+    },
+    "gate.item.landlord": {
+      "en": "A landlord field is empty on a rental property.",
+      "es": "Falta un dato del arrendador en una vivienda alquilada."
+    },
+    "gate.item.appliances": {
+      "en": "One or more appliance rows are incomplete.",
+      "es": "Una o más filas de aparatos están incompletas."
+    },
+    "gate.item.appliance_years": {
+      "en": "An appliance year is outside the supported range.",
+      "es": "El año de un aparato está fuera del rango admitido."
+    },
+    "validate.applicant_name_required": {
+      "en": "An applicant name is required.",
+      "es": "Se requiere un nombre de solicitante."
+    },
+    "validate.applicant_email_required": {
+      "en": "An email address is required.",
+      "es": "Se requiere una dirección de correo."
+    },
+    "validate.contact_preference_required": {
+      "en": "Choose how we should make contact.",
+      "es": "Elija cómo debemos contactarle."
+    },
+    "validate.property_address_required": {
+      "en": "A property address is required.",
+      "es": "Se requiere la dirección de la vivienda."
+    },
+    "validate.tenure_required": {
+      "en": "Choose the tenure of the property.",
+      "es": "Elija el régimen de tenencia de la vivienda."
+    },
+    "validate.f_applicant_phone_required": {
+      "en": "A phone number is required for phone contact.",
+      "es": "Se requiere un teléfono para el contacto telefónico."
+    },
+    "validate.f_landlord_name_required": {
+      "en": "A landlord name is required for a rental.",
+      "es": "Se requiere el nombre del arrendador en un alquiler."
+    },
+    "validate.f_landlord_phone_required": {
+      "en": "A landlord phone is required for a rental.",
+      "es": "Se requiere el teléfono del arrendador en un alquiler."
+    },
+    "validate.appliance_make_required": {
+      "en": "Every appliance needs a make.",
+      "es": "Cada aparato necesita una marca."
+    },
+    "validate.appliance_model_required": {
+      "en": "Every appliance needs a model.",
+      "es": "Cada aparato necesita un modelo."
+    },
+    "validate.appliance_year_required": {
+      "en": "Every appliance needs a year.",
+      "es": "Cada aparato necesita un año."
+    },
+    "validate.appliance_year_minimum": {
+      "en": "The appliance year is before the supported range.",
+      "es": "El año del aparato es anterior al rango admitido."
+    },
+    "validate.appliance_year_maximum": {
+      "en": "The appliance year is after the supported range.",
+      "es": "El año del aparato es posterior al rango admitido."
+    }
+  }
+}

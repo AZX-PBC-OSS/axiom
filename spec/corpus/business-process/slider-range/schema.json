@@ -1,0 +1,102 @@
+{
+  "schemaId": "s_slider_range",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_score",
+      "primitive": "integer",
+      "control": "slider",
+      "minimum": 0,
+      "maximum": 10,
+      "step": 1,
+      "minimumMessageKey": "validate.score_min",
+      "maximumMessageKey": "validate.score_max",
+      "labelKey": "field.score",
+      "descriptionKey": "field.score.help",
+      "required": true,
+      "requiredMessageKey": "validate.score_required"
+    },
+    {
+      "fieldId": "f_weight",
+      "primitive": "decimal",
+      "control": "slider",
+      "minimum": "0",
+      "maximum": "100",
+      "step": "0.5",
+      "minimumMessageKey": "validate.weight_min",
+      "maximumMessageKey": "validate.weight_max",
+      "labelKey": "field.weight"
+    },
+    {
+      "fieldId": "f_visit_on",
+      "primitive": "date",
+      "control": "date",
+      "minimum": "2026-01-01",
+      "maximum": "2026-12-31",
+      "minimumMessageKey": "validate.visit_min",
+      "maximumMessageKey": "validate.visit_max",
+      "labelKey": "field.visit_on"
+    },
+    {
+      "fieldId": "f_arrive_at",
+      "primitive": "instant",
+      "control": "datetime",
+      "minimum": "2026-01-01T00:00:00.000Z",
+      "maximum": "2026-12-31T23:59:59.999Z",
+      "minimumMessageKey": "validate.arrive_min",
+      "maximumMessageKey": "validate.arrive_max",
+      "labelKey": "field.arrive_at"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Slider range"
+    },
+    "field.score": {
+      "en": "Score"
+    },
+    "field.score.help": {
+      "en": "A slider paints the declared range; the bounds are still validated by compiled rules."
+    },
+    "field.weight": {
+      "en": "Weight"
+    },
+    "field.visit_on": {
+      "en": "Visit date"
+    },
+    "field.arrive_at": {
+      "en": "Arrival"
+    },
+    "validate.score_min": {
+      "en": "The score is below the slider's range."
+    },
+    "validate.score_max": {
+      "en": "The score is above the slider's range."
+    },
+    "validate.score_required": {
+      "en": "A score is required."
+    },
+    "validate.weight_min": {
+      "en": "The weight is below the slider's range."
+    },
+    "validate.weight_max": {
+      "en": "The weight is above the slider's range."
+    },
+    "validate.visit_min": {
+      "en": "The visit date is earlier than the declared range."
+    },
+    "validate.visit_max": {
+      "en": "The visit date is later than the declared range."
+    },
+    "validate.arrive_min": {
+      "en": "The arrival is earlier than the declared range."
+    },
+    "validate.arrive_max": {
+      "en": "The arrival is later than the declared range."
+    }
+  }
+}

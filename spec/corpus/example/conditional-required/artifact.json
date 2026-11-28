@@ -1,0 +1,181 @@
+{
+  "schemaId": "example_conditional_required",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_needs_badge",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.needs_badge"
+    },
+    {
+      "fieldId": "f_badge_id",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.badge_id"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_badge",
+  "layout": [
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_badge",
+          "titleKey": "layout.badge",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_needs_badge",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_badge_id",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_gate_badge",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.badge",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_badge"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_badge_id_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_needs_badge"
+          },
+          {
+            "kind": "literal",
+            "domain": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "fieldId": "f_badge_id",
+      "messageKey": "validate.badge_required"
+    }
+  ],
+  "messages": {
+    "field.needs_badge": {
+      "en": {
+        "source": "Does this visitor need a badge?",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Does this visitor need a badge?"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.badge_id": {
+      "en": {
+        "source": "Badge identifier",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Badge identifier"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.badge": {
+      "en": {
+        "source": "Badge",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Badge"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.badge_required": {
+      "en": {
+        "source": "A badge identifier is required when a badge is needed.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A badge identifier is required when a badge is needed."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.badge": {
+      "en": {
+        "source": "The badge page is not complete.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The badge page is not complete."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required answer is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required answer is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

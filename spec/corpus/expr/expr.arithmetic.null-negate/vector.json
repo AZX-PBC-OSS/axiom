@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.arithmetic.null-negate",
+  "description": "unary minus of a null reading is UNKNOWN",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": null
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_arithmetic_null_negate",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "3fa0472b7345839e8bac67aa2fab89ad68ffd522be6205004a8ac3fac82e3c73",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "f7fb573b6203d000152dad1e87750d0402d0256a74626f12e7ba1067ae1f9725",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "8042c8b830ca63e288806903531e0156defafa30c26ff92b00760d46d40610d6"
+  }
+}

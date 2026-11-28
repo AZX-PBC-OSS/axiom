@@ -1,0 +1,383 @@
+{
+  "schemaId": "s_case_file",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_case_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.case_ref"
+    },
+    {
+      "fieldId": "f_contact_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.contact_name"
+    },
+    {
+      "fieldId": "f_summary",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.summary"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_case",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_case",
+          "titleKey": "layout.case",
+          "gateId": "r_gate_case",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_case_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_contact_name",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_summary",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_gate_case",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.case",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_case"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_summary",
+            "messageKey": "gate.item.summary",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_f_summary_min_length"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_case_ref_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_case_ref",
+      "messageKey": "validate.case_ref_required"
+    },
+    {
+      "ruleId": "r_f_contact_name_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_contact_name",
+      "messageKey": "validate.contact_name_required"
+    },
+    {
+      "ruleId": "r_f_summary_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_summary",
+      "messageKey": "validate.summary_required"
+    },
+    {
+      "ruleId": "r_f_summary_min_length",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "absent",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_summary"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_summary"
+              },
+              {
+                "kind": "literal",
+                "domain": "null",
+                "value": null
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "len",
+                "args": [
+                  {
+                    "kind": "coalesce",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_summary"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": ""
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 10
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_summary",
+      "messageKey": "validate.summary_min_length"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Case file",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Case file"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Open the case",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Open the case"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.case": {
+      "en": {
+        "source": "Case",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Case"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.case_ref": {
+      "en": {
+        "source": "Case reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Case reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.contact_name": {
+      "en": {
+        "source": "Contact",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Contact"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.summary": {
+      "en": {
+        "source": "Summary",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Summary"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.case_ref_required": {
+      "en": {
+        "source": "The case reference is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The case reference is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.contact_name_required": {
+      "en": {
+        "source": "A contact is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A contact is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.summary_required": {
+      "en": {
+        "source": "A summary is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A summary is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.summary_min_length": {
+      "en": {
+        "source": "Describe the case in at least 10 characters.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Describe the case in at least 10 characters."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.case": {
+      "en": {
+        "source": "The case is not ready.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The case is not ready."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required answer is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required answer is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.summary": {
+      "en": {
+        "source": "The summary is too short.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The summary is too short."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.string-ordering",
+  "description": "text orders by code point, not by locale",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_a": "Z",
+      "f_b": "a"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_string_ordering",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "59ff56f729ee9f88cd85291faa6def5639a6242e1d33a229e610e2b10b47d801",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_a",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_b",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "ec7378a27203160d090238d81f9b8dcad57159ea3f3246f4a0e8e0e6e9da514e",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "726956e1190f0ec9fb3144128c01890937b0ff68d8d1952da08f2e88d206fbd4"
+  }
+}

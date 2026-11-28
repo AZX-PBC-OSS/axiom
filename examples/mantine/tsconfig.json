@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "references": [{ "path": "../../packages/runtime" }, { "path": "../../packages/react" }],
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "isolatedDeclarations": false,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": ["node"],
+    "resolveJsonModule": true
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"]
+}

@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.pow.fractional-exponent",
+  "description": "pow accepts a fractional exponent and rounding is a separate named step",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_base": 2,
+      "f_exp": "3.3"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_pow_fractional_exponent",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "312c70f67d4d2a46d0970f2d9f80ac8b805769b3f110f97454eef3b25c7f9acc",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_base",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_exp",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "a96730243e93ae94aed17d2855417c4d79e99c633bb82c3aef0a36f5181d993c",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_base"
+          },
+          {
+            "fieldId": "f_exp"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "abb30f198b39ea59b55a237e10de72b7b88786187cf8afd58622a3cebc3c0392"
+  }
+}

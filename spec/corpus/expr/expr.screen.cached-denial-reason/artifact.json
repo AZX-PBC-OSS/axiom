@@ -1,0 +1,91 @@
+{
+  "schemaId": "expr_screen_cached_denial_reason",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_secret",
+      "primitive": "string",
+      "control": "text"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryScreenId": "r_screen",
+  "rules": [
+    {
+      "ruleId": "r_early",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_secret"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "x"
+          }
+        ]
+      },
+      "severity": "warn",
+      "messageKey": "m.check"
+    },
+    {
+      "ruleId": "r_screen",
+      "kind": "screen",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_secret"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "x"
+          }
+        ]
+      },
+      "severity": "warn",
+      "messageKey": "m.screen"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "m.screen": {
+      "en": {
+        "source": "Message for m.screen.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.screen."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

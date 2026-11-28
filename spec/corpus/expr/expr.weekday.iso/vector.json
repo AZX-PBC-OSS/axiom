@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.weekday.iso",
+  "description": "weekday is the ISO 8601 weekday: Monday is 1 and Sunday is 7",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_date": "2026-01-05"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_weekday_iso",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "055fc2a43f81fea4867dffc6cf151789261d7e6ba2d0783ac35d4a05b5446e11",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_date",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "938ba1014a0dcaefdf78f9750fa4c82b04b4fb0b91cc24b36e9f56b54077c9c0",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_date"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "13dc3a10ab4d8b32d7b6681f7b7525643ca5360bcafd0ccf9a845b109747b3b6"
+  }
+}

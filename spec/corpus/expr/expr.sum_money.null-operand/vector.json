@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.sum_money.null-operand",
+  "description": "`sum` lifts a null money list operand to UNKNOWN",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_nums": null
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_sum_money_null_operand",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "5727f672fbc4437f4ed97524d4cc0cb5b00fe6cfb6423d4f8255f687a8cceae0",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "85ed37e10eec31e6b1ca3f62879c0f097e9d927846bee0a111b2a7b9c98b7bbf",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "803160ca5642ec160c8c5b7e1a31ec881463b3efe1c9d6a2aac64c4207ea7ec5"
+  }
+}

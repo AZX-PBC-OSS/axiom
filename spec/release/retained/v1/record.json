@@ -1,0 +1,14 @@
+{
+  "description": "The record the retained v1 artifact is evaluated against. It selects the standard rate, carries two rows so the item-scope compute runs, and supplies a positive quantity so every gate item passes.",
+  "input": {
+    "values": {
+      "f_category": "standard",
+      "f_quantity": 3,
+      "f_rows": [
+        { "f_row_label": "alpha", "f_row_value": 2 },
+        { "f_row_label": "beta", "f_row_value": 1 }
+      ]
+    }
+  },
+  "env": { "tier": "client" }
+}

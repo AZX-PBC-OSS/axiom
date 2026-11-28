@@ -1,0 +1,78 @@
+{
+  "schemaId": "expr_if_both_branches",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_bool",
+      "primitive": "boolean",
+      "control": "switch"
+    },
+    {
+      "fieldId": "f_a",
+      "primitive": "string",
+      "control": "text"
+    },
+    {
+      "fieldId": "f_b",
+      "primitive": "string",
+      "control": "text"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": "==",
+        "args": [
+          {
+            "kind": "if",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_bool"
+              },
+              {
+                "kind": "path",
+                "path": "f_a"
+              },
+              {
+                "kind": "path",
+                "path": "f_b"
+              }
+            ]
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "a"
+          }
+        ]
+      },
+      "severity": "block",
+      "messageKey": "m.check"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": {
+        "source": "Message for m.check.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Message for m.check."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

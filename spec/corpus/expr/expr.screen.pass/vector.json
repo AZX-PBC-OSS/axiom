@@ -1,0 +1,52 @@
+{
+  "vectorId": "expr.screen.pass",
+  "description": "a screen whose condition passes reports SCREEN_PASS",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_amount": 5
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_screen_pass",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "eaa268fa9f658c6a268b687fdb2840fcaf627ff4954d6fe8e2aa884f5db90f49",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_amount",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_screen",
+        "ruleHash": "800ae47da913e3b97a8a4486ff48edee4d4a5ae74e05052f5f38a92971191f62",
+        "kind": "screen",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.screen",
+        "fields": [
+          {
+            "fieldId": "f_amount"
+          }
+        ]
+      }
+    ],
+    "screens": {
+      "r_screen": {
+        "outcome": "SCREEN_PASS",
+        "reasons": []
+      }
+    },
+    "primaryScreenId": "r_screen",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "d532323d45418ed7ca74794fe58009e37bea9eb9d9729d91285c14d5daf56475"
+  }
+}

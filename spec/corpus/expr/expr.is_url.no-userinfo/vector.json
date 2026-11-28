@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.is_url.no-userinfo",
+  "description": "a URL carrying user-info is refused",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "https://user:secret@example.com"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_is_url_no_userinfo",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "89c6989f70a408e0a3b344cc7bb90821f3f8a889c15736de722b955a61ede0ee",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "3e924b28c6f8e78f0fdba670670162ed6ca55e394819e1ce7b1fe7a577193c62",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "403fd73d8c2493239f6fe4aa72b16ea73e4dc36e947c181c2df36ed2a13b9eba"
+  }
+}

@@ -1,0 +1,147 @@
+import type {
+  CandidateDelta,
+  Engine,
+  EngineCandidate,
+  EngineFieldExplanation,
+  EngineOperation,
+  EngineOutcome,
+  EnginePorts,
+  EvaluationEnv,
+  EvaluationInput,
+  FormBlocker,
+  FormState,
+  ReportFacts,
+  SessionRefusal,
+} from '@azx-pbc/axiom-runtime';
+import type { SchemaDiagnostic, TranslationGap } from '@azx-pbc/axiom-compiler';
+
+/**
+ * The preview handle a builder renders from.
+ *
+ * A preview is a live, ephemeral form: it evaluates the document an author is editing so the UI
+ * can show it, and it is *not* a deployable artifact. The distinction is the type, not a naming
+ * convention. The handle carries a derived `FormState` whose report states no digest, and an
+ * engine whose every report-bearing member is narrowed the same way. No member returns the
+ * compiled schema, the artifact, or anything from which one could be serialised into a
+ * deployment.
+ *
+ * **Both** digests a build states are withheld, not only the report's. `ReportFacts` is the
+ * report body without `reportHash`, and it still carries `behaviorHash` — the artifact's own
+ * behaviour commitment, which the compiler's publish gate compares evidence against
+ * (`readinessGaps`). Because behaviour hashes strip presentation, the preview's value is
+ * *identical* to the strict build's, so a preview that stated it would hand a host a correct
+ * answer to "what will this ship" for a document that has not even been translated. A preview
+ * therefore narrows the body to `PreviewReportFacts` and states neither digest.
+ */
+
+/** A report body without either digest a deployment is read from. */
+export type PreviewReportFacts = Omit<ReportFacts, 'behaviorHash'>;
+
+/** The derived form state a preview states: the runtime's own, with its report narrowed. */
+export type PreviewFormState = Omit<FormState, 'report'> & {
+  readonly report: PreviewReportFacts;
+};
+
+/** What a caller may supply to a preview engine; the artifact is already fixed. */
+export interface PreviewEngineConfig {
+  /** The record the session starts from; an empty record when the caller states none. */
+  readonly input?: EvaluationInput;
+  readonly env?: EvaluationEnv;
+  readonly ports?: EnginePorts;
+}
+
+/**
+ * A proposal a preview session can commit, with its report and form state narrowed.
+ *
+ * `Engine.preview` seals the report of the state the operations would produce, and a sealed
+ * report carries a digest. That digest is one of the two values a preview must not hand a
+ * caller, so the proposal states the report's body and nothing a build could be mistaken for.
+ * Commit maps this narrowed view back to the session's original owned candidate.
+ */
+export type PreviewCandidate = Omit<EngineCandidate, 'report' | 'form' | 'session'> & {
+  readonly report: PreviewReportFacts;
+  readonly form: PreviewFormState;
+};
+
+/** The audit trail behind one binding, without either digest a deployment is read from. */
+export type PreviewFieldExplanation = Omit<EngineFieldExplanation, 'reportHash' | 'behaviorHash'>;
+
+/**
+ * A delta stated by a preview, with the two report digests withheld.
+ *
+ * The candidate delta names the reports before and after a change set, and both are digests a
+ * build is read from. A preview states the same facts with those two members removed, exactly as
+ * it states a proposal without a sealed report's digest.
+ */
+export type PreviewCandidateDelta = Omit<CandidateDelta, 'baseReportHash' | 'candidateReportHash'>;
+
+/** A proposal a preview session can commit, with its report, form state and delta narrowed. */
+export type PreviewProposal = {
+  readonly outcome: 'proposed';
+  readonly candidate: PreviewCandidate;
+  /**
+   * The blockers the change set adds, computed without sealing either report.
+   *
+   * A host that only decides whether a write is worth confirming reads this and nothing else, so
+   * a staged write that is never inspected pays no canonicalisation or hash.
+   */
+  readonly addedBlockers: readonly FormBlocker[];
+  /**
+   * The whole delta, built lazily on first read with the two report digests withheld.
+   */
+  readonly delta: PreviewCandidateDelta;
+};
+
+/**
+ * A live session over the preview artifact, with every hash a deployment could be read from
+ * removed.
+ *
+ * Every operation, subscription and derived state of `Engine` is available. Five members answer
+ * with a sealed report or a state that carries one — `report`, `getFormState`, `preview`,
+ * `propose` and `explainField` — and each is narrowed here to the report's digest-free body.
+ * `commit` maps the narrowed proposal to the original candidate, whose owning session checks its
+ * basis and operations.
+ */
+export type PreviewEngine = Omit<
+  Engine,
+  'report' | 'getFormState' | 'preview' | 'propose' | 'explainField' | 'commit'
+> & {
+  readonly report: () => PreviewReportFacts;
+  readonly getFormState: () => PreviewFormState;
+  readonly preview: (operations: readonly EngineOperation[]) => PreviewCandidate | SessionRefusal;
+  readonly propose: (operations: readonly EngineOperation[]) => PreviewProposal | SessionRefusal;
+  readonly commit: (candidate: PreviewCandidate) => EngineOutcome;
+  readonly explainField: (fieldId: string, rowKey?: string | number) => PreviewFieldExplanation;
+};
+
+/** The preview could not be built: the document does not compile, or the locale is not carried. */
+export interface PreviewFailure {
+  readonly ok: false;
+  readonly previewOnly: true;
+  /** Why no preview exists, in the compiler's own vocabulary, so an editor underlines them. */
+  readonly diagnostics: readonly SchemaDiagnostic[];
+}
+
+/** A live preview of the document, with every member opaque about the artifact beneath it. */
+export interface PreviewSuccess {
+  readonly ok: true;
+  readonly previewOnly: true;
+  /**
+   * SHA-256 of the authored source document the preview was built from.
+   *
+   * It identifies *the draft*, not a build: two edits to one field produce two hashes, and the
+   * same draft always produces the same one. It is deliberately not a report hash.
+   */
+  readonly sourceHash: string;
+  /** The form the preview's record evaluates to, with no digest in its report. */
+  readonly state: PreviewFormState;
+  /** Every declared locale a catalogue entry is missing, from the compiler's own walk. */
+  readonly translationGaps: readonly TranslationGap[];
+  /** Evaluates another record against the same preview artifact, purely. */
+  readonly evaluatePreview: (input: EvaluationInput, env?: EvaluationEnv) => PreviewFormState;
+  /** Opens a live session over the same preview artifact. */
+  readonly createPreviewEngine: (config?: PreviewEngineConfig) => PreviewEngine;
+}
+
+/** A preview or the reasons there is none. */
+export type PreviewCompileResult = PreviewSuccess | PreviewFailure;

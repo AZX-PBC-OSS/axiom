@@ -1,0 +1,38 @@
+{
+  "schemaId": "story_columns",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "messages": {
+    "layout.columns": { "en": "Three columns" },
+    "layout.name": { "en": "Full name" },
+    "layout.email": { "en": "Email address" },
+    "layout.phone": { "en": "Phone number" },
+    "layout.notes": { "en": "Notes" }
+  },
+  "fields": [
+    { "fieldId": "f_name", "primitive": "string", "control": "text", "labelKey": "layout.name" },
+    { "fieldId": "f_email", "primitive": "string", "control": "email", "labelKey": "layout.email" },
+    { "fieldId": "f_phone", "primitive": "string", "control": "phone", "labelKey": "layout.phone" },
+    {
+      "fieldId": "f_notes",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "layout.notes"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "layout.columns",
+      "columns": 3,
+      "children": [
+        { "kind": "field", "fieldId": "f_name", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_email", "colSpan": 2 },
+        { "kind": "field", "fieldId": "f_phone", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_notes", "colSpan": 2 }
+      ]
+    }
+  ]
+}

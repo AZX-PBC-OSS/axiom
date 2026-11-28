@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.trim.nbsp-is-data",
+  "description": "a no-break space is not ASCII whitespace, so trim leaves it",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "a "
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_trim_nbsp_is_data",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "f24744c93ba10ac0d98beaccaf02437fff8ade89c8e324bf4e7524c1d330444b",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "dd6a5f04771f4127eea12e5f3f4771e227b5fed7b828990602467a9329b7a305",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "3b2482db799aa6b6ccda201185913ceabab9f019f960bfde627ef0d95177b43d"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "vectorId": "expr.absent-lifts-unknown",
+  "description": "a path this device does not hold is UNKNOWN, not null",
+  "schema": "artifact.json",
+  "input": {
+    "values": {}
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_absent_lifts_unknown",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "d149346d5a5652a66ce7e07b68990b235a7bb5edf7925a7f5a25d80d5edeeb18",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "53695034d2020f9d11230d24a733ee1f9f0813d4a24a216e6de0fadb944fbc67",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "727d7fda5119326f5b14a666bae8aebe9ce32a67f71201b2f5ba6c5a546b0d8c"
+  }
+}

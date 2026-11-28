@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.if.unknown-condition",
+  "description": "if over an undecided condition is undecided, not a branch",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_bool": null,
+      "f_a": "a",
+      "f_b": "b"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_if_unknown_condition",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "bd851ef07659d7c7d374c79e9d3990cea11fbccee9ecd3469f5870ce2f4ca80f",
+    "status": "UNKNOWN",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_bool",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "b1afbcf8c5439556db0047e7925248ad1cb6858f178e90e053d53bdbefae0610",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "UNKNOWN",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_a"
+          },
+          {
+            "fieldId": "f_b"
+          },
+          {
+            "fieldId": "f_bool"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "f73474df72d8a1858e914c81f8951358802c1717f57efa167fb038af24e155c6"
+  }
+}

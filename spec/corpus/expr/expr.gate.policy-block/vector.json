@@ -1,0 +1,75 @@
+{
+  "vectorId": "expr.gate.policy-block",
+  "description": "A hard gate whose item could not read a masked field fails: silence is `block`, never permission.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_secret": "x"
+    },
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_policy_block",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "fd9a756c5d9edba898f00836de432e3d14956fedb515cfb61d2c3c449f6b4331",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "masked"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "c93ec357ebf920f264d6d8ccab4be6056f281920d432a225b69d2d84be69b1e0",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "warn",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.gate",
+        "fields": [
+          {
+            "fieldId": "f_secret"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_secret",
+            "status": "UNKNOWN",
+            "messageKey": "m.item",
+            "fields": [
+              {
+                "fieldId": "f_secret"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [
+      {
+        "code": "ACCESS_DENIED",
+        "severity": "warn",
+        "messageKey": "runtime.access_denied",
+        "fieldId": "f_secret"
+      }
+    ],
+    "lookups": [],
+    "reportHash": "8f8c191141a6a0853575435d9ebf6692a19e4eaeb677df3fa4ac592105ec17b7"
+  }
+}

@@ -1,0 +1,4 @@
+rowId,code,max_days,outcome
+row_clear,clear,365,PASS
+row_monitor,monitor,90,PASS
+row_urgent,urgent,7,PASS

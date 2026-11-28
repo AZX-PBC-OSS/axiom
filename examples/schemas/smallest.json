@@ -1,0 +1,6 @@
+{
+  "schemaId": "smallest",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [{ "fieldId": "f_note", "primitive": "string", "control": "text" }]
+}

@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.to_string",
+  "description": "to_string renders a boolean as its literal text",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_bool": true
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_to_string",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "671baa5aac327bb9c8ff8e1337b0caac5bf58b851c5ae09c66278f7d074ab362",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_bool",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "9d4c10124ba401ff02c5c88258efa4e696e3c7b7c025ffa67b653da35efc194d",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_bool"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "e2f5e7ac3ce3bd9bb1fb2b4d9309ab98e07068db483a585ec04583864efd4ae1"
+  }
+}

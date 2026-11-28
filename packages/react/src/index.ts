@@ -1,0 +1,163 @@
+/**
+ * `@azx-pbc/axiom-react` — Axiom's headless React bindings.
+ *
+ * The package renders nothing itself: a host mounts one `FormProvider` for a compiled artifact
+ * and binds a control to each field or row with `useField`, so the same code runs on React 19
+ * Web and React Native 0.88. There is no DOM, CSS or UI dependency here — and no compiler
+ * either, because the dependency graph runs compiler -> runtime <- react.
+ *
+ * `useField`, `useFormState` and `useForm` each state two doors. The typed door takes the
+ * artifact `@azx-pbc/axiom-builder`'s `defineDocument` returns, so the field ids, the row-key
+ * requirement and the submit record type come from the document literal. The untyped door keeps
+ * its signature for a host holding a runtime artifact that names no types.
+ */
+export { FormProvider } from './FormProvider.js';
+export type { FormProviderProps } from './FormProvider.js';
+export type { FormRenderError } from './FormErrorBoundary.js';
+export { seededIdFactory } from './store/ids.js';
+export { useField } from './useField.js';
+export { useFieldValue } from './render/field-value.js';
+export type { FieldValue } from './render/field-value.js';
+export { useFieldArray } from './useFieldArray.js';
+export { useBufferedInput } from './useBufferedInput.js';
+export { useAsyncOptions, DEFAULT_OPTION_PAGE_SIZE } from './useAsyncOptions.js';
+export { useGate } from './useGate.js';
+export { useLayout, useLayoutNode, useSection } from './useLayout.js';
+export { useFields, useIdPrefix, useSchema } from './render/schema.js';
+export { freeNaturalKey, renderErrorSummary, renderLayout, renderRowName } from './render/nodes.js';
+export {
+  UNDECIDED_VALUE_TEXT,
+  renderDisplayText,
+  renderFieldText,
+  renderValueText,
+} from './render/value-text.js';
+export type { ValueDisplay } from './render/value-text.js';
+export type {
+  RenderCalloutNode,
+  RenderControlNode,
+  RenderDividerNode,
+  RenderErrorInput,
+  RenderErrorItem,
+  RenderErrorSummaryInput,
+  RenderErrorSummaryNode,
+  RenderGroupNode,
+  RenderHeadingLevel,
+  RenderHeadingNode,
+  RenderLayoutInput,
+  RenderNode,
+  RenderReadout,
+  RenderRecordsNode,
+  RenderRecordNode,
+  RenderSectionNode,
+  RenderSopBlockNode,
+  RenderStepNode,
+  RenderSummaryCardNode,
+  RenderTranslate,
+  RenderWizardNode,
+} from './render/nodes.js';
+export { useWizard, useStep } from './useWizard.js';
+export { useMessage, useFormatMessage, useDirection, useLocaleAttributes } from './useMessage.js';
+export type { LocaleAttributes } from './useMessage.js';
+export { useForm, useFormHandle } from './useForm.js';
+export { useFormState } from './useFormState.js';
+export { useWatch } from './useWatch.js';
+export { getInputHints } from './hints.js';
+export { fieldDescriptionId, fieldDomId, fieldErrorId } from './field-props.js';
+export { errorKey } from './store/visibility.js';
+export type {
+  InputHintOptions,
+  InputHints,
+  NativeAutoCapitalize,
+  NativeInputHints,
+  NativeKeyboardType,
+  NativeTextContentType,
+  PasswordPurpose,
+  WebInputHints,
+  WebInputMode,
+  WebInputType,
+} from './hints.js';
+export { AccessSourceError } from './store/inputs.js';
+export type {
+  FieldArray,
+  FieldArrayControls,
+  FieldArrayMutations,
+  FieldArrayView,
+  RowRef,
+} from './store/array-bindings.js';
+export type { BufferedInput } from './useBufferedInput.js';
+export type {
+  BufferedFormat,
+  BufferRefusal,
+  BufferRefusalReason,
+  FormatContract,
+  ParseOutcome,
+} from './store/parse-print.js';
+export type {
+  AsyncOptionList,
+  OptionBasis,
+  OptionControls,
+  OptionLoader,
+  OptionPageState,
+  OptionRequest,
+  QueryDefer,
+} from './store/option-pages.js';
+export type { GateView } from './store/gates.js';
+export type { LayoutSlice } from './store/layout.js';
+export type {
+  StepBlocker,
+  StepState,
+  StepStatus,
+  Wizard,
+  WizardProblem,
+  WizardStep,
+} from './useWizard.js';
+export type {
+  DeclaredMessageValue,
+  FormatValue,
+  MessageArgument,
+  MessageFormatter,
+  MessageValueKind,
+} from './store/messages.js';
+export type {
+  FormHandle,
+  FormSummary,
+  Proposal,
+  PublishTrace,
+  WriteProposal,
+} from './form-store.js';
+// A staged proposal the store refused is a host-visible outcome: a host branches on
+// `PROPOSAL_SUPERSEDED` to show the newer change set instead of retrying the older one.
+export type {
+  PendingProposalSummary,
+  ProposalRefusal,
+  ProposalRefusalCode,
+} from './store/proposals.js';
+export type {
+  AccessFieldError,
+  CardinalityFieldError,
+  FieldError,
+  GateFieldError,
+  InvalidValueFieldError,
+  RequiredFieldError,
+  RowKeyFieldError,
+  RuleFieldError,
+  ScreenFieldError,
+} from './field-error.js';
+export type {
+  ArrayFieldIdsOf,
+  BindingKeyOf,
+  BindingRefOf,
+  FieldBindingArgs,
+  TypedFieldProps,
+  TypedFormHandle,
+  TypedFormSummary,
+  TypedValueState,
+} from './typed.js';
+export { parseBindingKey } from './typed.js';
+export type {
+  FieldA11y,
+  FieldComputation,
+  FieldMessage,
+  FieldProps,
+} from './field-props.js';
+export type { ShowErrorsPolicy } from './store/visibility.js';

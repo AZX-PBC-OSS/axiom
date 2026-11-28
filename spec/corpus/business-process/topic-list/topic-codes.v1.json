@@ -1,0 +1,12 @@
+{
+  "tableId": "t_topic_codes",
+  "tableVersion": 1,
+  "binding": "behavior",
+  "kind": "set",
+  "values": [
+    "welcome",
+    "follow_up",
+    "urgent",
+    "resolved"
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "vectorId": "expr.sum",
+  "description": "sum totals a decimal list exactly",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_nums": [
+        "1.5",
+        "2",
+        "3"
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_sum",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "a9aa86f3c7200c8e24a0ab91f7466b8eae8ad8ce994bdf1dda7df81864cbf7a4",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "adf49ba9653ab9a82d069e11244177531d69ad4613ce2dc37116c11a9925f01f",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "f21d679c4610b6b92e7ee5a63292cc8378d587f9439abcf84515699e2dba7742"
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "vectorId": "expr.gate.items",
+  "description": "a gate folds its own expression and every item into one verdict",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_count": 5
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_gate_items",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "b5d25422d8976dd1509d041a3d39fdbcb69d6d79696e3db159fe49813f1e304b",
+    "status": "FAIL",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_count",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_gate",
+        "ruleHash": "7a6554968f3fb0c7ab541bc960c624b7826201084d13d47184ca91c4855bd27b",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "FAIL",
+        "messageKey": "m.gate",
+        "fields": [
+          {
+            "fieldId": "f_count"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate": {
+        "items": [
+          {
+            "itemId": "i_three",
+            "status": "PASS",
+            "messageKey": "m.item",
+            "params": {
+              "count": 5
+            },
+            "fields": [
+              {
+                "fieldId": "f_count"
+              }
+            ]
+          },
+          {
+            "itemId": "i_ten",
+            "status": "FAIL",
+            "messageKey": "m.item",
+            "fields": [
+              {
+                "fieldId": "f_count"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate",
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "14ace71f2200ad99f3cad335d9e4fc595b70f2de7e00b1c2469e0631dcf30534"
+  }
+}

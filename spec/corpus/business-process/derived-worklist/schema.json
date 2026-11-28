@@ -1,0 +1,445 @@
+{
+  "schemaId": "s_derived_worklist",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "primaryGateId": "r_gate_worklist",
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "context": {
+    "roots": [
+      {
+        "path": "reviewer_active",
+        "primitive": "boolean",
+        "nullability": "required"
+      },
+      {
+        "path": "review_limit",
+        "primitive": "integer",
+        "nullability": "optional"
+      },
+      {
+        "path": "region_rate",
+        "primitive": "decimal",
+        "nullability": "optional"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "fieldId": "f_case_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.case_ref",
+      "annotations": {
+        "sectionId": "s_intake"
+      },
+      "required": true,
+      "requiredMessageKey": "validate.case_ref_required"
+    },
+    {
+      "fieldId": "f_intake_on",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.intake_on",
+      "required": true,
+      "requiredMessageKey": "validate.intake_on_required"
+    },
+    {
+      "fieldId": "f_review_due",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.review_due"
+    },
+    {
+      "fieldId": "f_grace_until",
+      "primitive": "date",
+      "control": "date",
+      "labelKey": "field.grace_until"
+    },
+    {
+      "fieldId": "f_started_at",
+      "primitive": "instant",
+      "control": "datetime",
+      "labelKey": "field.started_at"
+    },
+    {
+      "fieldId": "f_next_contact",
+      "primitive": "instant",
+      "control": "datetime",
+      "labelKey": "field.next_contact"
+    },
+    {
+      "fieldId": "f_hold",
+      "primitive": "boolean",
+      "control": "switch",
+      "labelKey": "field.hold"
+    },
+    {
+      "fieldId": "f_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.note"
+    },
+    {
+      "fieldId": "f_note_override",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.note_override"
+    },
+    {
+      "fieldId": "f_items",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_item_code"
+      },
+      "labelKey": "field.items",
+      "minItems": 1,
+      "fields": [
+        {
+          "fieldId": "f_item_code",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.item_code"
+        },
+        {
+          "fieldId": "f_item_owner",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.item_owner"
+        },
+        {
+          "fieldId": "f_item_effort",
+          "primitive": "integer",
+          "control": "integer",
+          "labelKey": "field.item_effort"
+        },
+        {
+          "fieldId": "f_item_blocked",
+          "primitive": "boolean",
+          "control": "switch",
+          "labelKey": "field.item_blocked"
+        },
+        {
+          "fieldId": "f_item_default",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.item_default"
+        },
+        {
+          "fieldId": "f_item_default_override",
+          "primitive": "string",
+          "control": "text",
+          "labelKey": "field.item_default_override"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_review_due",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_review_due",
+      "evaluateOn": "client",
+      "expr": "add_months(f_intake_on, 1)"
+    },
+    {
+      "ruleId": "r_grace_until",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_grace_until",
+      "evaluateOn": "client",
+      "expr": "add_days(f_intake_on, 10)"
+    },
+    {
+      "ruleId": "r_review_due_check",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_review_due",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.review_due_check",
+      "expr": "months_between(f_intake_on, f_review_due) == 1"
+    },
+    {
+      "ruleId": "r_next_contact",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_next_contact",
+      "evaluateOn": "client",
+      "expr": "add_minutes(f_started_at, 60)"
+    },
+    {
+      "ruleId": "r_next_contact_check",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_next_contact",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.next_contact_check",
+      "expr": "minutes_between(f_started_at, f_next_contact) == 60"
+    },
+    {
+      "ruleId": "r_default_note",
+      "kind": "defaultCompute",
+      "scope": "field",
+      "fieldId": "f_note",
+      "overrideFieldId": "f_note_override",
+      "evaluateOn": "client",
+      "expr": "\"Standard handling note\""
+    },
+    {
+      "ruleId": "r_note_enabled",
+      "kind": "enabled",
+      "scope": "record",
+      "fieldIds": [
+        "f_note"
+      ],
+      "evaluateOn": "client",
+      "expr": "f_hold == false"
+    },
+    {
+      "ruleId": "r_owner_enabled",
+      "kind": "enabled",
+      "scope": "item",
+      "fieldId": "f_items",
+      "targetFieldId": "f_item_owner",
+      "evaluateOn": "client",
+      "expr": "$it.f_item_blocked == false"
+    },
+    {
+      "ruleId": "r_item_default",
+      "kind": "defaultCompute",
+      "scope": "item",
+      "fieldId": "f_items",
+      "targetFieldId": "f_item_default",
+      "overrideFieldId": "f_item_default_override",
+      "evaluateOn": "client",
+      "expr": "\"pending\""
+    },
+    {
+      "ruleId": "r_reviewer_required",
+      "kind": "required",
+      "scope": "field",
+      "fieldId": "f_case_ref",
+      "evaluateOn": "client",
+      "expr": "context.reviewer_active == true"
+    },
+    {
+      "ruleId": "r_gate_worklist",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "severity": "block",
+      "messageKey": "gate.worklist",
+      "expr": "true",
+      "gate": {
+        "hard": false,
+        "onReadOnlyError": "defer",
+        "items": [
+          {
+            "itemId": "g_intake",
+            "messageKey": "gate.item.intake",
+            "expr": "required_in(\"step_intake\")"
+          },
+          {
+            "itemId": "g_step_ok",
+            "messageKey": "gate.item.step_ok",
+            "expr": "rule_ok_in(\"step_intake\")"
+          },
+          {
+            "itemId": "g_clear",
+            "messageKey": "gate.item.clear",
+            "expr": "no_blocking(\"validate\")"
+          },
+          {
+            "itemId": "g_step_clear",
+            "messageKey": "gate.item.step_clear",
+            "expr": "no_blocking_in(\"step_intake\")"
+          }
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_intake",
+          "titleKey": "layout.intake",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_case_ref",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_intake_on",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_review_due",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_grace_until",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_started_at",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_next_contact",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_work",
+          "titleKey": "layout.work",
+          "columns": 1,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_hold",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_note",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_note_override",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_items",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "sectionId": "s_intake",
+      "titleKey": "layout.signoff",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "heading",
+          "titleKey": "layout.signoff.heading"
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Derived worklist"
+    },
+    "layout.intake": {
+      "en": "Intake and derived dates"
+    },
+    "layout.work": {
+      "en": "Rows and defaults"
+    },
+    "layout.signoff": {
+      "en": "Sign-off"
+    },
+    "layout.signoff.heading": {
+      "en": "The dates above are derived; the note and each row's default are computed only while no override is stated."
+    },
+    "field.case_ref": {
+      "en": "Case reference"
+    },
+    "field.intake_on": {
+      "en": "Intake date"
+    },
+    "field.review_due": {
+      "en": "Review due"
+    },
+    "field.grace_until": {
+      "en": "Grace until"
+    },
+    "field.started_at": {
+      "en": "Started at"
+    },
+    "field.next_contact": {
+      "en": "Next contact"
+    },
+    "field.hold": {
+      "en": "Hold"
+    },
+    "field.note": {
+      "en": "Handling note"
+    },
+    "field.note_override": {
+      "en": "Handling note override"
+    },
+    "field.items": {
+      "en": "Work items"
+    },
+    "field.item_code": {
+      "en": "Item code"
+    },
+    "field.item_owner": {
+      "en": "Owner"
+    },
+    "field.item_effort": {
+      "en": "Effort"
+    },
+    "field.item_blocked": {
+      "en": "Blocked"
+    },
+    "field.item_default": {
+      "en": "Default state"
+    },
+    "field.item_default_override": {
+      "en": "Default state override"
+    },
+    "validate.case_ref_required": {
+      "en": "A case reference is required."
+    },
+    "validate.intake_on_required": {
+      "en": "An intake date is required."
+    },
+    "validate.review_due_check": {
+      "en": "The review date is not one month after intake."
+    },
+    "validate.next_contact_check": {
+      "en": "The next contact is not one hour after the start."
+    },
+    "gate.worklist": {
+      "en": "The worklist is not ready."
+    },
+    "gate.item.intake": {
+      "en": "A required value is missing."
+    },
+    "gate.item.step_ok": {
+      "en": "A rule in the intake step did not pass."
+    },
+    "gate.item.clear": {
+      "en": "A validation still blocks."
+    },
+    "gate.item.step_clear": {
+      "en": "A validation in the intake step still blocks."
+    }
+  }
+}

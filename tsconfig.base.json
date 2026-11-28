@@ -1,0 +1,38 @@
+{
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitReturns": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUncheckedSideEffectImports": true,
+
+    "isolatedModules": true,
+    "isolatedDeclarations": true,
+    "verbatimModuleSyntax": true,
+    // Every source is also transpiled by esbuild/rolldown (tsx, vitest, tsdown),
+    // so syntax that needs a real transform pass would break those lanes.
+    "erasableSyntaxOnly": true,
+
+    "composite": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    // A shipped map must be usable from the tarball alone: `src` is not in `files`, so without
+    // this every map points at a file the consumer does not have.
+    "inlineSources": true,
+    "noEmitOnError": true,
+
+    "forceConsistentCasingInFileNames": true,
+    // Third-party declaration files are outside this repository's control; the
+    // project's own sources are still checked in full.
+    "skipLibCheck": true
+  }
+}

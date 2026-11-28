@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.parse_integer",
+  "description": "parse_integer accepts only canonical integer text",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "42"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_parse_integer",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "a31e25c5f935bb9674f7e86baa19add9e88d0fc58e48b1d2004794b299657a34",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "dc0d6f01439d1a26ed5be394239836f64b87fe07977e8fd81659306fb65301c2",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "44a95da9a59e2779f5aa3ade14828bb978174fb7484e5772b4279964fdc09897"
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "vectorId": "expr.distinct.first-order",
+  "description": "distinct keeps the first occurrence of each value in input order",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_nums": [
+        2,
+        1,
+        2
+      ]
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_distinct_first_order",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "2db2664c9fe678c5a98f29883f87276f53e1d7455124420b7ddfc4137ae9bc95",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_nums",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "890664834a24a0c93c8da9bfd56e5ce95f826b1d40fc877b8d5588b18e0a2119",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_nums"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "856097b57a4bc380df56f9e7e41cf50940085179072592247f23247aa42af9f5"
+  }
+}

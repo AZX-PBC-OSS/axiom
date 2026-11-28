@@ -1,0 +1,47 @@
+{
+  "schemaId": "expr_is_unique_record_key",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_rows",
+      "primitive": "array",
+      "rowKey": {
+        "mode": "natural",
+        "fieldId": "f_row"
+      },
+      "fields": [
+        {
+          "fieldId": "f_row",
+          "primitive": "string",
+          "control": "text"
+        },
+        {
+          "fieldId": "f_code",
+          "primitive": "string",
+          "control": "text"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_check",
+      "kind": "validate",
+      "scope": "record",
+      "severity": "warn",
+      "evaluateOn": "client",
+      "messageKey": "m.check",
+      "expr": "is_unique(f_rows, f_code)"
+    }
+  ],
+  "messages": {
+    "m.check": {
+      "en": "Message for m.check."
+    }
+  }
+}

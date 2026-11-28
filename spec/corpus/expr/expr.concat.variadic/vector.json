@@ -1,0 +1,53 @@
+{
+  "vectorId": "expr.concat.variadic",
+  "description": "concat joins five operands in order",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_first": "Ada",
+      "f_last": "Lovelace"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_concat_variadic",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "7b7a65cd0b3caa7da7829bec441a2ed1e66da8f94f465a6ce849409b7ea53096",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_first",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_last",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "eea30e0bca2995cfb3b1bfec3ecca66619dfb550a4415518bf5876468c907f3b",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_first"
+          },
+          {
+            "fieldId": "f_last"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "b71c59bf170a007c3d756fbc364b298f87e25ba184d2ad49ec295224aa735f81"
+  }
+}

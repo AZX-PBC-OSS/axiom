@@ -1,0 +1,10 @@
+{
+  "name": "booking-form",
+  "artifactSha256": "4ad4e1de0567aac1b5e0d30eb43e96169b4c8f9b99a81f525851f5f7d540d3d8",
+  "artifactCanonicalSha256": "a4970d1687fe74af6e5e30d85e287c311bdef0dc288219340921ac2f47da0734",
+  "datasets": [
+    {
+      "file": "slot-capacity.v1.json"
+    }
+  ]
+}

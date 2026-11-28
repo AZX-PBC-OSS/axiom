@@ -1,0 +1,312 @@
+{
+  "vectorId": "workflow.lookup-workflow.server",
+  "description": "The same record answered on the server: the deferred server-tier rule decides, the report is PASS, and the lookup is recorded. Bound to spec/corpus/business-process/record-lookups.",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_request_ref": "REQ-58",
+      "f_region": "metro",
+      "f_service": "heat_pump_service",
+      "f_band": "priority",
+      "f_code": "JOB-200",
+      "f_hours": {
+        "value": "3",
+        "unit": "hour"
+      }
+    }
+  },
+  "env": {
+    "tier": "server"
+  },
+  "expectedReport": {
+    "schemaId": "s_lookup_workflow",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "6e172576181bc67580a1b421d22c9513cb4a44a8449ccb9834079a6190c99dcf",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_band",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_code",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_contact_note",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_fee",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_hours",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_note_override",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_rate",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_region",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_request_ref",
+        "access": "read_only"
+      },
+      {
+        "fieldId": "f_service",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_code_published",
+        "ruleHash": "0500a7f4e7296fcfab23a6c59acfe339b5e569a01b71c4bbcc566b20273bebb9",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.code_published",
+        "fields": [
+          {
+            "fieldId": "f_code"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_default_note",
+        "ruleHash": "9b932c982dfaa33562924e4501beba330c703ed9e6cc4a33b765f2ddcfd54c09",
+        "kind": "defaultCompute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "value": "Quoted from the published rate card"
+      },
+      {
+        "ruleId": "r_f_band_required",
+        "ruleHash": "788e0aee14d963f2594e1198dfef8398604409d1501a2e1fb623d6f61c3adfdc",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.band_required"
+      },
+      {
+        "ruleId": "r_f_code_required",
+        "ruleHash": "b4c6fc73eea8d648f19644a89b9be4185a59e6018555ec72594d7ae6667efc67",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.code_required"
+      },
+      {
+        "ruleId": "r_f_hours_required",
+        "ruleHash": "19c3a5cd12b6cfe770652f4a6abd2c460f5390fed5f9971e488e03329e95aaef",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.hours_required"
+      },
+      {
+        "ruleId": "r_f_region_required",
+        "ruleHash": "2d55c875cb4fa33f8e38677e16db188904ff797cb3d5a50a16897cf7bb4a0491",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.region_required"
+      },
+      {
+        "ruleId": "r_f_request_ref_required",
+        "ruleHash": "e102f6e6a298af97e4c6fd2a781015ecae756c89dd60c4163c68e55bbee054b4",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.request_ref_required"
+      },
+      {
+        "ruleId": "r_f_service_required",
+        "ruleHash": "8390ce67ede1cf12e3001841cad59585706b56a14e569b35164900d0e9e19b3f",
+        "kind": "required",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.service_required"
+      },
+      {
+        "ruleId": "r_fee",
+        "ruleHash": "cc88647e9db3be2332cddbfacb45d2bdc2613aaacb9de7bdab429e8cb1fd3130",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_hours"
+          },
+          {
+            "fieldId": "f_rate"
+          },
+          {
+            "fieldId": "value"
+          }
+        ],
+        "value": {
+          "minor": "54000",
+          "currency": "AUD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_gate_quote",
+        "ruleHash": "529cadaf5e35cc2e572a7ff53794e4d22cf40f5ed29548515d32116951b62e1d",
+        "kind": "gate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "gate.quote"
+      },
+      {
+        "ruleId": "r_rate",
+        "ruleHash": "a8604920ab0fe8f720115959fa6910ed90d2c60fb39e1621b1926f577afc775f",
+        "kind": "compute",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "fields": [
+          {
+            "fieldId": "f_band"
+          },
+          {
+            "fieldId": "f_region"
+          }
+        ],
+        "value": {
+          "minor": "18000",
+          "currency": "AUD",
+          "scale": 2
+        }
+      },
+      {
+        "ruleId": "r_rate_positive",
+        "ruleHash": "70751e6144e9888c31f53e9983c42061dd69fc88fd742974dd27d2720cb59ae5",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "validate.rate_positive",
+        "fields": [
+          {
+            "fieldId": "f_rate"
+          }
+        ]
+      },
+      {
+        "ruleId": "r_service_approved",
+        "ruleHash": "316a59eac412c23b7f23b9964d97fcf6c0e849014745d62805c3cc1239be13d2",
+        "kind": "validate",
+        "scope": "field",
+        "severity": "block",
+        "evaluateOn": "server",
+        "status": "PASS",
+        "messageKey": "validate.service_approved",
+        "fields": [
+          {
+            "fieldId": "f_service"
+          }
+        ]
+      }
+    ],
+    "gates": {
+      "r_gate_quote": {
+        "items": [
+          {
+            "itemId": "g_required",
+            "status": "PASS",
+            "messageKey": "gate.item.required"
+          },
+          {
+            "itemId": "g_code",
+            "ruleId": "r_code_published",
+            "status": "PASS",
+            "messageKey": "gate.item.code"
+          },
+          {
+            "itemId": "g_rate",
+            "ruleId": "r_rate_positive",
+            "status": "PASS",
+            "messageKey": "gate.item.rate"
+          },
+          {
+            "itemId": "g_service",
+            "ruleId": "r_service_approved",
+            "status": "PASS",
+            "messageKey": "gate.item.service"
+          }
+        ]
+      }
+    },
+    "primaryGateId": "r_gate_quote",
+    "diagnostics": [],
+    "lookups": [
+      {
+        "tableId": "t_rates",
+        "tableVersion": 1,
+        "tableSha256": "4e97052e4b3e933597bc522b1816ab92fdb5502b62e8f77d2c4503283a9111b3",
+        "asOfDate": "2026-03-01",
+        "key": [
+          "metro",
+          "priority"
+        ],
+        "hit": true,
+        "matchedRowId": "row_metro_priority"
+      },
+      {
+        "tableId": "t_codes",
+        "tableVersion": 1,
+        "tableSha256": "8f58ed525b5039c8a3ef50c832eaa850cc494d423c1e63872ab5df11c6664e01",
+        "asOfDate": "2026-06-01",
+        "key": [
+          "JOB-200"
+        ],
+        "hit": true,
+        "matchedRowId": null
+      },
+      {
+        "tableId": "t_approved_services",
+        "tableVersion": 1,
+        "tableSha256": "a27f723a4887cc08e4500cb9946d3c4d5cf2f7d04850624f7ec16ad357efe299",
+        "key": [
+          "heat_pump_service"
+        ],
+        "hit": true,
+        "matchedRowId": null
+      }
+    ],
+    "reportHash": "5018d31b31fd3a340a13664c241c4af9d5282ec9d56f89055bc8ea6f30b814a1"
+  }
+}

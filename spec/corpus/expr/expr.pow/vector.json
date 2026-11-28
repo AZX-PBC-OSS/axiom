@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.pow",
+  "description": "pow raises an integer to an integer exponent",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_base": 3
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_pow",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "776edcf3be974f0a04d090fa8d6847d18516df121ccb8aad6809060b5fd46dfd",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_base",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "466183a4f0690447f65575ea3c92220f5f560a196a541e5b08277a4573e5282e",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_base"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "6237065841cbbde7f24aeb15b7698aeeba052dbe1781fd0811d25b322b82396e"
+  }
+}

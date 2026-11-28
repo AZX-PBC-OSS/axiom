@@ -1,0 +1,1583 @@
+{
+  "schemaId": "s_preference_profile",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_display_name",
+      "primitive": "string",
+      "control": "combobox",
+      "labelKey": "field.display_name",
+      "options": [
+        {
+          "code": "plain",
+          "labelKey": "option.display_name.plain"
+        },
+        {
+          "code": "rich",
+          "labelKey": "option.display_name.rich"
+        }
+      ],
+      "annotations": {
+        "pii": true,
+        "sectionId": "s_identity"
+      }
+    },
+    {
+      "fieldId": "f_bio",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.bio",
+      "descriptionKey": "field.bio.help",
+      "placeholderKey": "field.bio.placeholder",
+      "annotations": {
+        "pii": true,
+        "mergeClass": "PERSON",
+        "retentionClass": "LONG"
+      }
+    },
+    {
+      "fieldId": "f_acknowledge",
+      "primitive": "string",
+      "control": "checkbox",
+      "labelKey": "field.acknowledge",
+      "annotations": {
+        "searchable": true
+      }
+    },
+    {
+      "fieldId": "f_notify",
+      "primitive": "boolean",
+      "control": "radio",
+      "labelKey": "field.notify",
+      "options": [
+        {
+          "code": "true",
+          "labelKey": "option.notify.on"
+        },
+        {
+          "code": "false",
+          "labelKey": "option.notify.off"
+        }
+      ],
+      "annotations": {
+        "searchable": true
+      }
+    },
+    {
+      "fieldId": "f_digest",
+      "primitive": "boolean",
+      "control": "select",
+      "labelKey": "field.digest",
+      "options": [
+        {
+          "code": "true",
+          "labelKey": "option.digest.on"
+        },
+        {
+          "code": "false",
+          "labelKey": "option.digest.off"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_priority",
+      "primitive": "integer",
+      "control": "select",
+      "labelKey": "field.priority",
+      "options": [
+        {
+          "code": 1,
+          "labelKey": "option.priority.low"
+        },
+        {
+          "code": 2,
+          "labelKey": "option.priority.normal"
+        },
+        {
+          "code": 3,
+          "labelKey": "option.priority.high"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_band",
+      "primitive": "integer",
+      "control": "radio",
+      "labelKey": "field.band",
+      "options": [
+        {
+          "code": 1,
+          "labelKey": "option.band.one"
+        },
+        {
+          "code": 2,
+          "labelKey": "option.band.two"
+        },
+        {
+          "code": 3,
+          "labelKey": "option.band.three"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_threshold",
+      "primitive": "integer",
+      "control": "combobox",
+      "labelKey": "field.threshold",
+      "options": [
+        {
+          "code": 10,
+          "labelKey": "option.threshold.ten"
+        },
+        {
+          "code": 20,
+          "labelKey": "option.threshold.twenty"
+        },
+        {
+          "code": 30,
+          "labelKey": "option.threshold.thirty"
+        }
+      ]
+    },
+    {
+      "fieldId": "f_completion",
+      "primitive": "integer",
+      "control": "percentage",
+      "labelKey": "field.completion",
+      "minimum": 0,
+      "maximum": 100
+    },
+    {
+      "fieldId": "f_weight",
+      "primitive": "decimal",
+      "control": "percentage",
+      "labelKey": "field.weight",
+      "minimum": "0",
+      "maximum": "1"
+    },
+    {
+      "fieldId": "f_scores",
+      "primitive": "array",
+      "control": "tags",
+      "labelKey": "field.scores",
+      "items": {
+        "primitive": "integer"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      },
+      "minItems": 1,
+      "maxItems": 10
+    },
+    {
+      "fieldId": "f_weights",
+      "primitive": "array",
+      "control": "tags",
+      "labelKey": "field.weights",
+      "items": {
+        "primitive": "decimal"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      }
+    },
+    {
+      "fieldId": "f_milestones",
+      "primitive": "array",
+      "control": "tags",
+      "labelKey": "field.milestones",
+      "items": {
+        "primitive": "date"
+      },
+      "rowKey": {
+        "mode": "assigned"
+      }
+    },
+    {
+      "fieldId": "f_fee",
+      "primitive": "money",
+      "currency": "AUD",
+      "scale": 2,
+      "control": "money",
+      "labelKey": "field.fee",
+      "annotations": {
+        "promote": true
+      }
+    },
+    {
+      "fieldId": "f_legacy_ref",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.legacy_ref",
+      "annotations": {
+        "deprecated": true,
+        "retentionClass": "SHORT"
+      }
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "primaryGateId": "r_gate_profile",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "heading",
+      "titleKey": "layout.heading",
+      "textKey": "layout.heading.text"
+    },
+    {
+      "kind": "wizard",
+      "children": [
+        {
+          "kind": "step",
+          "stepId": "step_identity",
+          "titleKey": "layout.identity",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_display_name",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_bio",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_acknowledge",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_choices",
+          "titleKey": "layout.choices",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_notify",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_digest",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_priority",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_band",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_threshold",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_completion",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_weight",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_fee",
+              "colSpan": 1
+            }
+          ]
+        },
+        {
+          "kind": "step",
+          "stepId": "step_lists",
+          "titleKey": "layout.lists",
+          "columns": 2,
+          "children": [
+            {
+              "kind": "field",
+              "fieldId": "f_scores",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_weights",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_milestones",
+              "colSpan": 1
+            },
+            {
+              "kind": "field",
+              "fieldId": "f_legacy_ref",
+              "colSpan": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_fee_positive",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "compare",
+        "op": ">=",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_fee"
+          },
+          {
+            "kind": "literal",
+            "domain": "money",
+            "value": {
+              "minor": "0",
+              "currency": "AUD",
+              "scale": 2
+            }
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_fee",
+      "messageKey": "validate.fee_positive"
+    },
+    {
+      "ruleId": "r_legacy_hint",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "absent",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_legacy_ref"
+          }
+        ]
+      },
+      "severity": "info",
+      "fieldId": "f_legacy_ref",
+      "messageKey": "validate.legacy_hint"
+    },
+    {
+      "ruleId": "r_gate_profile",
+      "kind": "gate",
+      "scope": "record",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "severity": "block",
+      "messageKey": "gate.profile",
+      "gate": {
+        "hard": true,
+        "items": [
+          {
+            "itemId": "g_required",
+            "messageKey": "gate.item.required",
+            "expr": {
+              "kind": "call",
+              "op": "required_in",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "step_identity"
+                }
+              ]
+            }
+          },
+          {
+            "itemId": "g_fee",
+            "messageKey": "gate.item.fee",
+            "expr": {
+              "kind": "call",
+              "op": "rule_ok",
+              "args": [
+                {
+                  "kind": "literal",
+                  "domain": "string",
+                  "value": "r_fee_positive"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "ruleId": "r_f_display_name_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_display_name",
+      "messageKey": "validate.display_name_required"
+    },
+    {
+      "ruleId": "r_f_display_name_min_length",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "absent",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_display_name"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_display_name"
+              },
+              {
+                "kind": "literal",
+                "domain": "null",
+                "value": null
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "len",
+                "args": [
+                  {
+                    "kind": "coalesce",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_display_name"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": ""
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_display_name",
+      "messageKey": "validate.display_name_short"
+    },
+    {
+      "ruleId": "r_f_display_name_max_length",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "absent",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_display_name"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_display_name"
+              },
+              {
+                "kind": "literal",
+                "domain": "null",
+                "value": null
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "len",
+                "args": [
+                  {
+                    "kind": "coalesce",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_display_name"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": ""
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 60
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_display_name",
+      "messageKey": "validate.display_name_long"
+    },
+    {
+      "ruleId": "r_f_bio_min_length",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "absent",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_bio"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_bio"
+              },
+              {
+                "kind": "literal",
+                "domain": "null",
+                "value": null
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "len",
+                "args": [
+                  {
+                    "kind": "coalesce",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_bio"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": ""
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 20
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_bio",
+      "messageKey": "validate.bio_short"
+    },
+    {
+      "ruleId": "r_f_bio_max_length",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "absent",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_bio"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "==",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_bio"
+              },
+              {
+                "kind": "literal",
+                "domain": "null",
+                "value": null
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "call",
+                "op": "len",
+                "args": [
+                  {
+                    "kind": "coalesce",
+                    "args": [
+                      {
+                        "kind": "path",
+                        "path": "f_bio"
+                      },
+                      {
+                        "kind": "literal",
+                        "domain": "string",
+                        "value": ""
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 400
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_bio",
+      "messageKey": "validate.bio_long"
+    },
+    {
+      "ruleId": "r_f_acknowledge_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_acknowledge",
+      "messageKey": "validate.acknowledge_required"
+    },
+    {
+      "ruleId": "r_f_notify_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_notify",
+      "messageKey": "validate.notify_required"
+    },
+    {
+      "ruleId": "r_f_priority_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_priority",
+      "messageKey": "validate.priority_required"
+    },
+    {
+      "ruleId": "r_f_completion_minimum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_completion"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_completion"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_completion",
+      "messageKey": "validate.completion_low"
+    },
+    {
+      "ruleId": "r_f_completion_maximum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_completion"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_completion"
+              },
+              {
+                "kind": "literal",
+                "domain": "integer",
+                "value": 100
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_completion",
+      "messageKey": "validate.completion_high"
+    },
+    {
+      "ruleId": "r_f_weight_minimum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_weight"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": ">=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_weight"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "0"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_weight",
+      "messageKey": "validate.weight_low"
+    },
+    {
+      "ruleId": "r_f_weight_maximum",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "or",
+        "args": [
+          {
+            "kind": "call",
+            "op": "empty",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_weight"
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "op": "<=",
+            "args": [
+              {
+                "kind": "path",
+                "path": "f_weight"
+              },
+              {
+                "kind": "literal",
+                "domain": "decimal",
+                "value": "1"
+              }
+            ]
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_weight",
+      "messageKey": "validate.weight_high"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Preference profile",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Preference profile"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading": {
+      "en": {
+        "source": "Choose how this record is presented",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose how this record is presented"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.heading.text": {
+      "en": {
+        "source": "Every control hint a primitive admits appears in this short profile.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Every control hint a primitive admits appears in this short profile."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.identity": {
+      "en": {
+        "source": "Identity",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Identity"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.choices": {
+      "en": {
+        "source": "Choices and ranges",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choices and ranges"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "layout.lists": {
+      "en": {
+        "source": "Typed lists",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Typed lists"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.display_name": {
+      "en": {
+        "source": "Display name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Display name"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.bio": {
+      "en": {
+        "source": "Short biography",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Short biography"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.bio.help": {
+      "en": {
+        "source": "Between 20 and 400 characters.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Between 20 and 400 characters."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.notify": {
+      "en": {
+        "source": "Send notifications",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Send notifications"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.digest": {
+      "en": {
+        "source": "Include a digest",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Include a digest"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.priority": {
+      "en": {
+        "source": "Priority",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Priority"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.band": {
+      "en": {
+        "source": "Band",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Band"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.threshold": {
+      "en": {
+        "source": "Threshold",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Threshold"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.completion": {
+      "en": {
+        "source": "Completion",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Completion"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.weight": {
+      "en": {
+        "source": "Weight",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Weight"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.scores": {
+      "en": {
+        "source": "Scores",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Scores"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.weights": {
+      "en": {
+        "source": "Weights",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Weights"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.milestones": {
+      "en": {
+        "source": "Milestones",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Milestones"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.fee": {
+      "en": {
+        "source": "Fee (AUD)",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Fee (AUD)"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.legacy_ref": {
+      "en": {
+        "source": "Legacy reference",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Legacy reference"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.display_name.plain": {
+      "en": {
+        "source": "Plain",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Plain"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.display_name.rich": {
+      "en": {
+        "source": "Rich",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Rich"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.notify.on": {
+      "en": {
+        "source": "On",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "On"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.notify.off": {
+      "en": {
+        "source": "Off",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Off"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.digest.on": {
+      "en": {
+        "source": "On",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "On"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.digest.off": {
+      "en": {
+        "source": "Off",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Off"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.priority.low": {
+      "en": {
+        "source": "Low",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Low"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.priority.normal": {
+      "en": {
+        "source": "Normal",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Normal"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.priority.high": {
+      "en": {
+        "source": "High",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "High"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.band.one": {
+      "en": {
+        "source": "One",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "One"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.band.two": {
+      "en": {
+        "source": "Two",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Two"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.band.three": {
+      "en": {
+        "source": "Three",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Three"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.threshold.ten": {
+      "en": {
+        "source": "Ten",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Ten"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.threshold.twenty": {
+      "en": {
+        "source": "Twenty",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Twenty"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "option.threshold.thirty": {
+      "en": {
+        "source": "Thirty",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Thirty"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.display_name_required": {
+      "en": {
+        "source": "A display name is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A display name is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.display_name_short": {
+      "en": {
+        "source": "The display name is too short.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The display name is too short."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.display_name_long": {
+      "en": {
+        "source": "The display name is too long.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The display name is too long."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.bio_short": {
+      "en": {
+        "source": "The biography is too short.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The biography is too short."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.bio_long": {
+      "en": {
+        "source": "The biography is too long.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The biography is too long."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.notify_required": {
+      "en": {
+        "source": "Choose whether notifications are sent.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose whether notifications are sent."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.priority_required": {
+      "en": {
+        "source": "Choose a priority.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Choose a priority."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.completion_low": {
+      "en": {
+        "source": "Completion cannot be below zero.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Completion cannot be below zero."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.completion_high": {
+      "en": {
+        "source": "Completion cannot exceed one hundred.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Completion cannot exceed one hundred."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.weight_low": {
+      "en": {
+        "source": "Weight cannot be below zero.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Weight cannot be below zero."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.weight_high": {
+      "en": {
+        "source": "Weight cannot exceed one.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Weight cannot exceed one."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.fee_positive": {
+      "en": {
+        "source": "The fee cannot be negative.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The fee cannot be negative."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.legacy_hint": {
+      "en": {
+        "source": "A legacy reference is still unset.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A legacy reference is still unset."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.profile": {
+      "en": {
+        "source": "The profile is not ready.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The profile is not ready."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.required": {
+      "en": {
+        "source": "A required value is missing.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A required value is missing."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "gate.item.fee": {
+      "en": {
+        "source": "The fee is not valid.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The fee is not valid."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.acknowledge": {
+      "en": {
+        "source": "Acknowledge the profile",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Acknowledge the profile"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.acknowledge_required": {
+      "en": {
+        "source": "Acknowledge the profile to continue.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Acknowledge the profile to continue."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.bio.placeholder": {
+      "en": {
+        "source": "A few sentences about you.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A few sentences about you."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

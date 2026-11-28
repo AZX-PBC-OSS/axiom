@@ -1,0 +1,4051 @@
+/*
+ * The demo's whole surface, in one sheet: tokens, host chrome, the inspection views and the
+ * form the shared renderer paints.
+ *
+ * Tokens are the contract. Scheme and density are attributes on the document root; accent and
+ * radius are custom properties set there by the theme panel. Every rule below reads a token
+ * rather than a literal colour, so the reference theme and the Studio can describe the same
+ * surface. The sheet is logical-property only (`*-inline-*`, `start`/`end`), because the form
+ * mirrors under `dir="rtl"` and the host chrome must not break away from it.
+ */
+
+/* ---------------------------------------------------------------------------------------
+ * 1. Tokens
+ * ------------------------------------------------------------------------------------- */
+
+/*
+ * The demo runs on the shared token contract. There is one palette, one type scale, one spacing
+ * scale and one shape, and it is the same file the shared renderer and the builder ship; the
+ * only value this sheet adds is the height of the demo's own application bar.
+ */
+@import "@azx-pbc/axiom-web/tokens.css";
+@import "@azx-pbc/axiom-web/styles.css";
+@import "../../shared/src/configurator.css";
+
+:root {
+  --app-bar-height: 3rem;
+}
+
+/* ---------------------------------------------------------------------------------------
+ * 2. Base
+ * ------------------------------------------------------------------------------------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--ax-bg);
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--ax-bg);
+  color: var(--ax-fg);
+  font-family: var(--ax-font-sans);
+  font-size: var(--ax-text-body);
+  line-height: var(--ax-leading-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+main {
+  inline-size: min(88rem, calc(100% - 32px));
+  margin-inline: auto;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin-block: 0 0;
+  color: var(--ax-fg);
+  font-weight: var(--ax-weight-semibold);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: var(--ax-text-page);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: 0;
+  line-height: var(--ax-leading-tight);
+}
+
+h2 {
+  font-size: var(--ax-text-section);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: 0;
+  line-height: var(--ax-leading-tight);
+}
+
+h3 {
+  margin-block-start: var(--ax-space-5);
+  font-size: var(--ax-text-group);
+  font-weight: var(--ax-weight-semibold);
+}
+
+h4 {
+  font-size: var(--ax-text-body);
+  font-weight: var(--ax-weight-semibold);
+}
+
+p,
+li,
+dt,
+dd,
+label,
+legend,
+output,
+pre {
+  overflow-wrap: anywhere;
+}
+
+p {
+  margin-block: var(--ax-space-2);
+}
+
+/* Links keep the body's ink and take the accent in the underline: one accent preset then has
+ * readable link text in both schemes without a second colour token. */
+a {
+  color: var(--ax-fg);
+  text-decoration-line: underline;
+  text-decoration-color: var(--ax-accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.15em;
+}
+
+code {
+  font-family: var(--ax-font-mono);
+  font-size: 0.9em;
+}
+
+hr {
+  block-size: 0;
+  margin-block: var(--ax-space-5);
+  border: 0;
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ax-accent);
+  outline-offset: 2px;
+  border-radius: var(--ax-radius-0);
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  line-height: var(--ax-leading-tight);
+  text-transform: uppercase;
+}
+
+.lede {
+  max-inline-size: 66ch;
+  margin: 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-body);
+  line-height: var(--ax-leading-body);
+}
+
+.axiom-visually-hidden,
+.ax-visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The wrapper that carries the shared renderer's English chrome; it must add no box. */
+.axiom-lang-scope {
+  display: contents;
+}
+
+/* One line a host chooses to shorten; the full text stays in `title`. */
+.axiom-truncate {
+  display: block;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------------------
+ * 3. Controls and surfaces
+ * ------------------------------------------------------------------------------------- */
+
+button,
+input[type="button"],
+input[type="submit"] {
+  min-block-size: var(--ax-touch-height);
+  min-inline-size: var(--ax-touch-height);
+  padding-inline: var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-xs);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+  font: inherit;
+  font-size: var(--ax-text-sm);
+  font-weight: var(--ax-weight-medium);
+  cursor: pointer;
+  transition:
+    background-color var(--ax-duration-fast) var(--ax-ease),
+    border-color var(--ax-duration-fast) var(--ax-ease);
+}
+
+button:hover:not(:disabled) {
+  background: var(--ax-surface-2);
+  border-color: var(--ax-fg);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+button[type="submit"] {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+  color: var(--ax-fg-on-accent);
+}
+
+button[type="submit"]:hover:not(:disabled) {
+  border-color: var(--ax-accent-hover);
+  background: var(--ax-accent-hover);
+}
+
+select,
+input:not([type="checkbox"]):not([type="radio"]):not(.ax-control--switch),
+textarea {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  /* A text field is a pointer target of its own, not a 40px box inside a 44px row. */
+  min-block-size: var(--ax-touch-height);
+  padding: var(--ax-space-1) var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+  font: inherit;
+  font-size: var(--ax-text-control);
+}
+
+/* The shipped `.ax-control` states the 40px visual height; this host promises a 44px target,
+ * and a class-qualified `select` or `textarea` must not keep the library's number. */
+.ax-form
+  :is(select, textarea, input:not([type="checkbox"]):not([type="radio"]):not(.ax-control--switch)) {
+  min-block-size: var(--ax-touch-height);
+}
+
+/* The stepper's two cells are controls: square at the touch height, like the field they flank. */
+.ax-stepper__button {
+  min-block-size: var(--ax-touch-height);
+  inline-size: var(--ax-touch-height);
+}
+
+textarea {
+  min-block-size: 6rem;
+  padding-block: var(--ax-space-2);
+}
+
+select[multiple] {
+  min-block-size: 7rem;
+}
+
+select[multiple] option {
+  padding: var(--ax-space-1) var(--ax-space-2);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+}
+
+select[multiple] option:checked {
+  background: var(--ax-accent-soft);
+  color: var(--ax-fg);
+}
+
+select:disabled,
+input:disabled,
+textarea:disabled {
+  background: var(--ax-surface-2);
+  color: var(--ax-fg-subtle);
+  cursor: not-allowed;
+}
+
+input[readonly],
+textarea[readonly] {
+  background: var(--ax-surface-2);
+  color: var(--ax-fg);
+}
+
+input[aria-invalid="true"],
+textarea[aria-invalid="true"],
+select[aria-invalid="true"] {
+  border-color: var(--ax-danger);
+}
+
+.notice {
+  margin-block: var(--ax-space-4);
+  padding: var(--ax-space-3) 0 var(--ax-space-3) var(--ax-space-4);
+  border: 0;
+  border-inline-start: 2px solid var(--ax-accent);
+  background: transparent;
+}
+
+.notice h2,
+.notice h3 {
+  margin-block: 0 var(--ax-space-1);
+  font-size: var(--ax-text-base);
+}
+
+.notice--warning {
+  border-inline-start-color: var(--ax-accent);
+  background: transparent;
+}
+
+.notice--danger {
+  border-inline-start-color: var(--ax-danger);
+  background: transparent;
+}
+
+.empty {
+  padding-block: var(--ax-space-4);
+  border-block-start: 1px solid var(--ax-divider);
+  color: var(--ax-fg-muted);
+}
+
+.disclosure {
+  margin-block: var(--ax-space-4);
+  border-block: 1px solid var(--ax-divider);
+  background: transparent;
+}
+
+.disclosure > summary {
+  min-block-size: var(--ax-touch-height);
+  padding-block: var(--ax-space-2);
+  cursor: pointer;
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+}
+
+.disclosure > pre {
+  margin: 0;
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+pre {
+  max-block-size: 32rem;
+  margin: 0;
+  padding: var(--ax-space-3);
+  border: 0;
+  background: var(--ax-surface-2);
+  color: var(--ax-fg);
+  font-family: var(--ax-font-mono);
+  font-size: var(--ax-text-sm);
+  line-height: var(--ax-leading-body);
+  white-space: pre-wrap;
+  overflow: auto;
+}
+
+/* ---------------------------------------------------------------------------------------
+ * 4. Landing
+ * ------------------------------------------------------------------------------------- */
+
+.landing__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ax-space-4);
+  padding-block: var(--ax-space-6) var(--ax-space-5);
+  padding-inline: var(--ax-space-5);
+  border-block-end: 1px solid var(--ax-divider);
+}
+
+.landing__intro {
+  display: flex;
+  flex: 1 1 30rem;
+  flex-direction: column;
+  gap: var(--ax-space-2);
+  min-inline-size: 0;
+}
+
+.landing__header h1 {
+  margin-block: 0;
+}
+
+.settings {
+  position: relative;
+  margin-inline-start: auto;
+}
+
+.settings > summary {
+  min-block-size: var(--ax-control-height);
+  padding: var(--ax-space-2) var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+  cursor: pointer;
+  font-weight: var(--ax-weight-semibold);
+}
+
+.settings[open] > summary {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent-soft);
+}
+
+.settings > .theme {
+  position: absolute;
+  z-index: 30;
+  inset-block-start: calc(100% + var(--ax-space-1));
+  inset-inline-end: 0;
+  inline-size: min(22rem, calc(100vw - 2rem));
+  max-block-size: min(70vh, 40rem);
+  overflow: auto;
+}
+
+.card__more {
+  margin: 0;
+}
+
+.card__more > summary {
+  min-block-size: var(--ax-control-height);
+  color: var(--ax-fg-subtle);
+  cursor: pointer;
+  font-size: var(--ax-text-xs);
+}
+
+.card__more .chips {
+  margin-block-start: var(--ax-space-1);
+}
+
+.coverage-line {
+  margin: 0;
+  color: var(--ax-fg-muted);
+}
+
+.appearance {
+  align-self: start;
+  inline-size: 100%;
+  max-inline-size: 28rem;
+  border: 0;
+  background: transparent;
+}
+
+.appearance > summary {
+  min-block-size: var(--ax-control-height);
+  padding: var(--ax-space-2) var(--ax-space-3);
+  cursor: pointer;
+  font-weight: var(--ax-weight-semibold);
+}
+
+.appearance .theme {
+  border: 0;
+  border-block-start: 1px solid var(--ax-divider);
+  border-radius: var(--ax-radius-0);
+}
+
+.group {
+  margin-block-start: var(--ax-space-7);
+  padding-inline: var(--ax-space-5);
+}
+
+.start,
+.fixtures {
+  padding-inline: var(--ax-space-5);
+}
+
+.group__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-1);
+}
+
+.group__header p {
+  margin: 0;
+  color: var(--ax-fg-muted);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin: var(--ax-space-4) 0 0;
+  padding: 0;
+  list-style: none;
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+.cards > li {
+  border-block-end: 1px solid var(--ax-divider);
+}
+
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--ax-space-1) var(--ax-space-5);
+  align-items: start;
+  padding-block: var(--ax-space-5);
+}
+
+.card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ax-space-1) var(--ax-space-3);
+  grid-column: 1 / -1;
+}
+
+.card h3 {
+  margin: 0;
+  font-size: var(--ax-text-section);
+  font-weight: var(--ax-weight-semibold);
+}
+
+.card__machine {
+  color: var(--ax-fg-subtle);
+  font-size: var(--ax-text-xs);
+}
+
+.card p {
+  margin: 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-body);
+}
+
+.card > :is(.chips, .signals, .card__more) {
+  grid-column: 1 / -1;
+}
+
+.chips,
+.signals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ax-space-1);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-regular);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.chip--quiet {
+  border-color: var(--ax-border);
+  background: transparent;
+  color: var(--ax-fg-muted);
+  font-family: var(--ax-font-mono);
+  font-weight: var(--ax-weight-regular);
+}
+
+.signal {
+  color: var(--ax-fg-subtle);
+  font-size: var(--ax-text-xs);
+}
+
+.card__evidence {
+  margin: 0;
+}
+
+.card__evidence > summary {
+  min-block-size: var(--ax-control-height);
+  color: var(--ax-fg-subtle);
+  font-size: var(--ax-text-xs);
+  cursor: pointer;
+}
+
+.evidence {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-1);
+  margin: 0;
+  padding: 0;
+  color: var(--ax-fg-subtle);
+  font-size: var(--ax-text-xs);
+  list-style: none;
+}
+
+.card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 2;
+  grid-row: 2 / span 6;
+  align-items: start;
+  gap: var(--ax-space-2);
+  padding-block-start: 0;
+}
+
+.card__actions button {
+  flex: 1 1 auto;
+}
+
+.card__actions button:first-child {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+  color: var(--ax-fg-on-accent);
+}
+
+.card__actions button:first-child:hover {
+  border-color: var(--ax-accent-hover);
+  background: var(--ax-accent-hover);
+}
+
+/* ---------------------------------------------------------------------------------------
+ * 5. Workspace shell
+ * ------------------------------------------------------------------------------------- */
+
+.workspace__header {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  gap: var(--ax-space-2);
+  padding-block: var(--ax-space-4) var(--ax-space-5);
+  padding-inline: var(--ax-space-5);
+  border-block-end: 1px solid var(--ax-divider);
+}
+
+.back {
+  align-self: start;
+  border-color: var(--ax-border);
+  background: transparent;
+}
+
+.workspace__body {
+  display: grid;
+  inline-size: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ax-space-6);
+  margin-block-start: 0;
+  padding-inline: var(--ax-space-5);
+  padding-block-end: var(--ax-space-6);
+}
+
+.workspace__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-4);
+  min-inline-size: 0;
+}
+
+.workspace__main {
+  min-inline-size: 0;
+}
+
+@media (min-width: 68.75rem) {
+  .workspace__body {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+    align-items: start;
+  }
+
+  .workspace__body--solo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-3);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-1);
+  min-inline-size: 0;
+  color: var(--ax-fg);
+  font-size: var(--ax-text-sm);
+  font-weight: var(--ax-weight-medium);
+}
+
+.control__label,
+.control > label {
+  color: var(--ax-fg-muted);
+}
+
+.control nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-1);
+  margin: 0;
+}
+
+.control nav button {
+  min-inline-size: var(--ax-control-height);
+  font-family: var(--ax-font-mono);
+  font-size: var(--ax-text-sm);
+}
+
+.control nav button[aria-pressed="true"] {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent-soft);
+  color: var(--ax-fg);
+  font-weight: var(--ax-weight-semibold);
+}
+
+.control--toggle {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--ax-space-2);
+  min-block-size: var(--ax-control-height);
+}
+
+.control--toggle input[type="checkbox"] {
+  inline-size: var(--ax-control-height);
+  block-size: var(--ax-control-height);
+  margin: 0;
+  accent-color: var(--ax-accent);
+}
+
+.control--action {
+  align-self: stretch;
+}
+
+.controls .notice {
+  margin: 0;
+  font-size: var(--ax-text-sm);
+}
+
+/* ---------------------------------------------------------------------------------------
+ * 6. Tabs
+ * ------------------------------------------------------------------------------------- */
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-1);
+  padding-block-end: var(--ax-space-2);
+  border-block-end: 1px solid var(--ax-divider);
+}
+
+.tabs [role="tab"] {
+  min-block-size: var(--ax-touch-height);
+  padding-inline: var(--ax-space-2);
+  border: 0;
+  border-block-end: 2px solid transparent;
+  border-radius: var(--ax-radius-0);
+  background: transparent;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-regular);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+}
+
+.tabs [role="tab"]:hover {
+  background: transparent;
+  color: var(--ax-fg);
+}
+
+.tabs [role="tab"][aria-selected="true"] {
+  background: transparent;
+  border-block-end-color: var(--ax-accent);
+  color: var(--ax-fg);
+  font-weight: var(--ax-weight-semibold);
+}
+
+.tab-panel {
+  padding-block-start: var(--ax-space-4);
+}
+
+.tab-panel:focus-visible {
+  outline-offset: 4px;
+}
+
+/* ---------------------------------------------------------------------------------------
+ * 7. Theme panel
+ * ------------------------------------------------------------------------------------- */
+
+.theme {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-3);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.theme__title {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+}
+
+.theme__title {
+  margin: 0;
+  color: var(--ax-fg);
+  font-size: var(--ax-text-base);
+  font-weight: var(--ax-weight-semibold);
+}
+
+.theme__hint {
+  margin: 0;
+  color: var(--ax-fg-subtle);
+  font-size: var(--ax-text-xs);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-1);
+  min-inline-size: 0;
+}
+
+.field label {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+}
+
+.field__token {
+  color: var(--ax-fg-subtle);
+  font-size: var(--ax-text-xs);
+}
+
+.submit-area__verdict {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--ax-control-height);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+  font-weight: var(--ax-weight-medium);
+}
+
+.theme__tokens {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-1);
+  margin: 0;
+  padding: var(--ax-space-2) 0 0;
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+.theme__tokens > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ax-space-2);
+}
+
+.theme__tokens dt {
+  color: var(--ax-fg-subtle);
+  font-size: var(--ax-text-xs);
+}
+
+.theme__tokens dd {
+  margin: 0;
+  font-size: var(--ax-text-xs);
+}
+
+/* ---------------------------------------------------------------------------------------
+ * 8. Inspection views
+ * ------------------------------------------------------------------------------------- */
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--ax-space-2);
+  margin: var(--ax-space-4) 0;
+  padding: 0;
+}
+
+.facts > div {
+  min-inline-size: 0;
+  padding-block: var(--ax-space-3);
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+.facts dt {
+  color: var(--ax-fg-subtle);
+  font-size: var(--ax-text-xs);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.facts dd {
+  margin: var(--ax-space-1) 0 0;
+  color: var(--ax-fg);
+}
+
+.rule-group {
+  margin-block-start: var(--ax-space-5);
+}
+
+.rule-group h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--ax-space-2);
+  text-transform: capitalize;
+}
+
+.count {
+  padding: 0;
+  color: var(--ax-fg-muted);
+  font-family: var(--ax-font-mono);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-regular);
+}
+
+.rule-list,
+.failures,
+.records,
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule {
+  padding-block: var(--ax-space-3);
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+.rule__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ax-space-2);
+}
+
+.rule__expr,
+.rule__status {
+  margin: var(--ax-space-2) 0 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.rule__expr code {
+  color: var(--ax-fg);
+}
+
+.failures li {
+  padding-block: var(--ax-space-3);
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+.nested {
+  margin: var(--ax-space-2) 0 0;
+  padding-inline-start: var(--ax-space-4);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.matrix {
+  inline-size: 100%;
+  margin-block: var(--ax-space-4);
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--ax-text-sm);
+}
+
+.matrix caption {
+  padding-block-end: var(--ax-space-2);
+  color: var(--ax-fg-muted);
+  text-align: start;
+}
+
+.matrix th,
+.matrix td {
+  padding: var(--ax-space-2);
+  border-block-end: 1px solid var(--ax-divider);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.matrix thead th {
+  color: var(--ax-fg-subtle);
+  font-size: var(--ax-text-xs);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.matrix tbody tr:hover {
+  background: var(--ax-surface-2);
+}
+
+.steps {
+  margin-block-start: var(--ax-space-4);
+  padding-inline-start: var(--ax-space-5);
+  list-style: decimal;
+}
+
+.steps li {
+  padding: var(--ax-space-1) var(--ax-space-2);
+}
+
+.records {
+  margin-block-start: var(--ax-space-4);
+}
+
+.record {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ax-space-2) var(--ax-space-3);
+  inline-size: 100%;
+  padding-block: var(--ax-space-3);
+  padding-inline-start: var(--ax-space-2);
+  border: 0;
+  border-block-start: 1px solid var(--ax-divider);
+  border-inline-start: 2px solid var(--ax-border);
+  background: transparent;
+  text-align: start;
+}
+
+.record:hover {
+  background: var(--ax-surface-2);
+}
+
+.record__hash {
+  flex: 1 1 16rem;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-xs);
+}
+
+.record time,
+.record__fixture,
+.record__principal {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-xs);
+}
+
+.record[data-record-status="PASS"] {
+  border-inline-start-color: var(--ax-accent);
+}
+
+.record[data-record-status="FAIL"] {
+  border-inline-start-color: var(--ax-danger);
+}
+
+.record[data-record-status="UNKNOWN"],
+.record[data-record-status="DEFERRED"] {
+  border-inline-start-color: var(--ax-border);
+}
+
+/* ---------------------------------------------------------------------------------------
+ * 9. The form the shared renderer paints
+ * ------------------------------------------------------------------------------------- */
+
+.axiom-locale {
+  text-align: start;
+}
+
+[data-node] {
+  min-inline-size: 0;
+}
+
+.axiom-grid-item {
+  min-inline-size: 0;
+}
+
+[data-control] {
+  margin-block-end: var(--ax-space-3);
+}
+
+[data-control] > label,
+[data-control] > legend {
+  display: block;
+  margin-block-end: var(--ax-space-1);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  line-height: var(--ax-leading-tight);
+  text-transform: uppercase;
+}
+
+/* The renderer states a required field with an asterisk; it is text, not only a colour. */
+[data-control] > label span[aria-hidden="true"] {
+  color: var(--ax-danger);
+  font-weight: var(--ax-weight-semibold);
+}
+
+[data-control] > p {
+  margin: var(--ax-space-1) 0 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-hint);
+}
+
+/* A failure is a paragraph inside the error container the binding owns. */
+[data-control] > div > p {
+  margin: var(--ax-space-1) 0 0;
+  padding-inline-start: var(--ax-space-2);
+  border-inline-start: 2px solid var(--ax-danger);
+  color: var(--ax-danger);
+  font-size: var(--ax-text-error);
+  font-weight: var(--ax-weight-regular);
+}
+
+[data-control] input:not([type="checkbox"]):not([type="radio"]):not(.ax-control--switch),
+[data-control] select,
+[data-control] textarea {
+  display: block;
+}
+
+/* A choice mark is a 20 px box with a 4 px corner, filled with the accent when chosen, in a
+ * 44 px row. The shared reference theme (`examples/shared/src/theme/base.css`) states exactly
+ * this; this demo paints its own theme sheet rather than importing that one, so the mark is
+ * declared here in the host's tokens. A host rule that forced the mark to the control height
+ * made a boolean a giant native square. */
+input.ax-control--checkbox,
+input.ax-control--radio,
+.ax-check input[type="checkbox"] {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  flex: none;
+  inline-size: var(--ax-control-mark);
+  block-size: var(--ax-control-mark);
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ax-border-strong);
+  border-radius: var(--ax-radius-xs);
+  background: var(--ax-surface);
+  cursor: pointer;
+}
+
+input.ax-control--checkbox::after,
+.ax-check input[type="checkbox"]::after {
+  content: "";
+  inline-size: 0.5rem;
+  block-size: 0.3rem;
+  border: solid var(--ax-fg-on-accent);
+  border-width: 0 0 2px 2px;
+  opacity: 0;
+  transform: rotate(-45deg) translateY(-1px);
+}
+
+input.ax-control--checkbox:checked,
+.ax-check input[type="checkbox"]:checked {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+}
+
+input.ax-control--checkbox:checked::after,
+.ax-check input[type="checkbox"]:checked::after {
+  opacity: 1;
+}
+
+input.ax-control--radio {
+  border-radius: var(--ax-radius-xs);
+}
+
+input.ax-control--radio::after {
+  content: "";
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: var(--ax-radius-xs);
+  background: var(--ax-fg-on-accent);
+  opacity: 0;
+}
+
+input.ax-control--radio:checked {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+}
+
+input.ax-control--radio:checked::after {
+  opacity: 1;
+}
+
+/* A switch keeps the same mark language: a compact track with the thumb on one side. */
+input.ax-control--switch {
+  appearance: none;
+  display: inline-block;
+  flex: none;
+  inline-size: 2.25rem;
+  block-size: 1.25rem;
+  margin: 0;
+  padding: 1px;
+  border: 1px solid var(--ax-border-strong);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface-2);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+input.ax-control--switch::after {
+  content: "";
+  display: block;
+  inline-size: 1rem;
+  block-size: 1rem;
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-fg-subtle);
+  transition: transform var(--ax-duration-fast) var(--ax-ease);
+}
+
+input.ax-control--switch:checked {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+}
+
+input.ax-control--switch:checked::after {
+  background: var(--ax-fg-on-accent);
+  transform: translateX(1rem);
+}
+
+[dir="rtl"] input.ax-control--switch:checked::after {
+  transform: translateX(-1rem);
+}
+
+input.ax-control--checkbox:focus-visible,
+input.ax-control--radio:focus-visible,
+input.ax-control--switch:focus-visible,
+.ax-check input:focus-visible {
+  outline: 2px solid var(--ax-accent);
+  outline-offset: 2px;
+}
+
+input.ax-control--checkbox:disabled,
+input.ax-control--radio:disabled,
+input.ax-control--switch:disabled,
+.ax-check input:disabled {
+  border-color: var(--ax-border);
+  border-style: dashed;
+  background: var(--ax-surface-2);
+  cursor: not-allowed;
+}
+
+/* The standalone boolean and each checklist choice: one 44 px row with the label beside it. */
+.ax-choice,
+.ax-check {
+  display: flex;
+  align-items: center;
+  gap: var(--ax-space-3);
+  min-block-size: var(--ax-touch-height);
+  cursor: pointer;
+}
+
+.ax-checklist {
+  display: grid;
+  gap: var(--ax-space-1);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* A bare boolean's label is painted above its input by the field wrapper; lay that one field
+ * out as a row so the mark and its label share the 44 px target. */
+[data-control]:has(> input.ax-control--checkbox),
+[data-control]:has(> input.ax-control--switch) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--ax-space-3);
+  min-block-size: var(--ax-touch-height);
+}
+
+[data-control]:has(> input.ax-control--checkbox) > label,
+[data-control]:has(> input.ax-control--switch) > label {
+  margin: 0;
+}
+
+[data-control]:has(> input.ax-control--checkbox) > input,
+[data-control]:has(> input.ax-control--switch) > input {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+[data-control]:has(> input.ax-control--checkbox) > label,
+[data-control]:has(> input.ax-control--switch) > label {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+[data-readonly] {
+  display: block;
+  min-block-size: var(--ax-control-height);
+  padding: var(--ax-space-2) var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface-2);
+  color: var(--ax-fg);
+}
+
+[data-readonly] bdi,
+dd bdi,
+[data-summary] bdi {
+  unicode-bidi: isolate;
+}
+
+[data-deferred-note] {
+  color: var(--ax-warn);
+  font-size: var(--ax-text-sm);
+  font-weight: var(--ax-weight-medium);
+}
+
+/* A signature is a ceremony, not a text box: it reads as a distinct panel with its action. */
+[data-control="signature_capture"] {
+  padding-block: var(--ax-space-3);
+  border-block: 1px solid var(--ax-divider);
+  background: transparent;
+}
+
+[data-control="signature_capture"] button {
+  margin-block-start: var(--ax-space-2);
+}
+
+[data-records] {
+  margin-block-end: var(--ax-space-4);
+  padding: 0;
+  border: 0;
+  border-block-start: 1px solid var(--ax-divider);
+  background: transparent;
+}
+
+[data-records] > legend {
+  padding: 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+}
+
+[data-records] > [data-rows] {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* One record row: a row of controls that follows the writing direction. The probe's measured
+ * mirror test depends on this 2px inline-start border. */
+[data-records] [data-row] {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ax-space-3);
+  padding-block: var(--ax-space-4);
+  border-block-start: 1px solid var(--ax-divider);
+  border-inline-start: 2px solid var(--ax-border-strong);
+}
+
+[data-records] [data-row]:first-child {
+  border-block-start: 0;
+}
+
+[data-records] [data-row] > [role="group"] {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ax-space-3);
+  min-inline-size: 0;
+}
+
+[data-records] [data-row] > [role="group"] > [data-control] {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+}
+
+[data-records] > button {
+  margin-block-start: var(--ax-space-2);
+}
+
+[data-summary] {
+  margin-block: var(--ax-space-4);
+  padding-block: var(--ax-space-4);
+  border-block: 1px solid var(--ax-divider);
+  background: transparent;
+}
+
+[data-summary] dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--ax-space-3);
+  margin: 0;
+}
+
+[data-summary] dt {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  text-transform: uppercase;
+  letter-spacing: var(--ax-letter-label);
+}
+
+[data-summary] dd {
+  margin: var(--ax-space-1) 0 0;
+  font-weight: var(--ax-weight-medium);
+}
+
+[data-callout],
+[role="note"] {
+  margin-block: var(--ax-space-3);
+  padding: var(--ax-space-3) 0 var(--ax-space-3) var(--ax-space-4);
+  border: 0;
+  border-inline-start: 2px solid var(--ax-accent);
+  border-radius: var(--ax-radius-0);
+  background: transparent;
+}
+
+[role="note"][data-tone="warning"] {
+  border-inline-start-color: var(--ax-border);
+  background: transparent;
+}
+
+[role="note"][data-tone="danger"] {
+  border-inline-start-color: var(--ax-danger);
+  background: transparent;
+}
+
+[role="note"][data-tone="success"] {
+  border-inline-start-color: var(--ax-accent);
+  background: transparent;
+}
+
+/* Wizard navigation: one row of pages, the current one stated by `aria-current`. */
+[data-wizard] nav,
+nav[aria-label="Language"] {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ax-space-1);
+  margin-block-end: var(--ax-space-2);
+}
+
+[data-wizard] nav button[aria-current="step"] {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent-soft);
+  font-weight: var(--ax-weight-semibold);
+}
+
+[data-step-status] {
+  margin: 0 0 var(--ax-space-3);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+[data-step] > h2,
+[data-step] > h3 {
+  margin-block-start: var(--ax-space-2);
+}
+
+/* The one status: a compact chip beside the title, never a banner. ------------------------ */
+
+.workspace__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ax-space-3);
+}
+
+.workspace__title-row h1 {
+  margin: 0;
+}
+
+.form-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ax-space-2);
+}
+
+.form-status__live {
+  display: inline-flex;
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--ax-chrome-height);
+  padding-inline: var(--ax-space-2);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-xs);
+  background: transparent;
+  color: var(--ax-fg);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+button.status-chip {
+  cursor: pointer;
+}
+
+.status-chip--blocked {
+  border-color: var(--ax-danger);
+  color: var(--ax-danger);
+}
+
+.status-chip--ready {
+  border-color: var(--ax-accent);
+  color: var(--ax-accent);
+}
+
+.status-chip--checking {
+  border-color: var(--ax-border);
+  color: var(--ax-fg-muted);
+}
+
+.form-status__coverage {
+  flex-basis: 100%;
+  margin: 0;
+  padding-inline-start: var(--ax-space-3);
+  border-inline-start: 2px solid var(--ax-danger);
+  color: var(--ax-danger);
+  font-size: var(--ax-text-sm);
+}
+
+.form-status__open {
+  flex-basis: 100%;
+  margin: 0;
+  padding-inline-start: var(--ax-space-5);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+/* The one summary: a plain list with a left rule, not a filled red block. The shared adapter's
+ * `.ax-summary` already states this; a host block that filled it was the duplicate the audit
+ * saw. Kept here only so the list sits close to the title. */
+.workspace__issues:empty {
+  display: none;
+}
+
+.workspace__issues {
+  margin-block-start: var(--ax-space-2);
+}
+
+[data-error-summary] {
+  margin: 0;
+  padding: 0 0 0 var(--ax-space-3);
+  border: 0;
+  border-inline-start: 2px solid var(--ax-danger);
+  border-radius: var(--ax-radius-0);
+  background: transparent;
+}
+
+[data-error-summary] a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--ax-control-height);
+  color: var(--ax-danger);
+  font-weight: var(--ax-weight-medium);
+}
+
+/* A page's own count rides on its tab, so the footer need not restate the reasons. */
+.step-tab-count {
+  margin-inline-start: var(--ax-space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.submit-area {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-2);
+  margin-block-start: var(--ax-space-5);
+  padding-block-start: var(--ax-space-4);
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+.submit-area [data-submit-status] {
+  margin: 0;
+  min-block-size: 1.5rem;
+  color: var(--ax-ok);
+  font-weight: var(--ax-weight-medium);
+}
+
+.submit-area__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-2);
+}
+
+.submit-area [role="alert"] {
+  margin: 0;
+  padding: var(--ax-space-2) var(--ax-space-3);
+  border-inline-start: 3px solid var(--ax-danger);
+  background: var(--ax-danger-soft);
+  color: var(--ax-danger);
+  font-weight: var(--ax-weight-medium);
+}
+
+[data-inspection-action] {
+  margin: 0;
+  color: var(--ax-fg-muted);
+}
+
+/* ---------------------------------------------------------------------------------------
+ * 10. Motion
+ * ------------------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------
+ * 11. Narrow screens
+ * ------------------------------------------------------------------------------------- */
+
+@media (max-width: 34rem) {
+  body {
+    padding: var(--ax-space-3);
+  }
+
+  h1 {
+    font-size: var(--ax-text-xl);
+  }
+
+  .card__actions button {
+    flex-basis: 100%;
+  }
+}
+
+/* Coverage by capability: a compact matrix, one row per group. */
+.coverage {
+  margin-block-start: var(--ax-space-7);
+}
+
+.coverage__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: var(--ax-space-3);
+  margin: var(--ax-space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coverage__row {
+  padding: var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+}
+
+.coverage__row p {
+  margin: var(--ax-space-1) 0 var(--ax-space-2);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.coverage__row .empty {
+  margin: 0;
+  padding: var(--ax-space-2);
+  font-size: var(--ax-text-xs);
+}
+
+.coverage__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ax-space-2);
+}
+
+.coverage__head h3 {
+  margin: 0;
+  font-size: var(--ax-text-base);
+}
+
+.coverage__fixtures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip--link {
+  min-block-size: var(--ax-control-height);
+  cursor: pointer;
+}
+
+.chip--link:hover {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent-soft);
+}
+
+.fixtures {
+  margin-block-start: var(--ax-space-8);
+}
+
+/* Start here and the job gallery ---------------------------------------------------------- */
+
+.start {
+  margin-block-start: var(--ax-space-6);
+  padding-block: var(--ax-space-5);
+  border-block: 1px solid var(--ax-divider);
+}
+
+.start h2 {
+  margin-block: 0 var(--ax-space-2);
+}
+
+.start p {
+  max-inline-size: 72ch;
+  margin: 0;
+  color: var(--ax-fg-muted);
+}
+
+.start__steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-2);
+  margin: var(--ax-space-3) 0 0;
+  padding-inline-start: var(--ax-space-5);
+}
+
+.start__steps li {
+  padding-inline-start: var(--ax-space-1);
+}
+
+.start__action {
+  margin-inline-start: var(--ax-space-2);
+  vertical-align: middle;
+}
+
+.job {
+  margin-block-start: var(--ax-space-7);
+}
+
+.job__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-1);
+  padding-block-end: var(--ax-space-2);
+}
+
+.job__header p {
+  max-inline-size: 66ch;
+  margin: 0;
+  color: var(--ax-fg-muted);
+}
+
+.card__try {
+  padding-inline-start: var(--ax-space-2);
+  border-inline-start: 2px solid var(--ax-border-strong);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+/* Live capability demos ------------------------------------------------------------------ */
+
+.demo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: var(--ax-space-4);
+  margin-block-start: var(--ax-space-4);
+}
+
+.demo {
+  min-inline-size: 0;
+  padding-block: var(--ax-space-4);
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+.demo h3 {
+  margin: 0 0 var(--ax-space-1);
+  font-size: var(--ax-text-base);
+}
+
+.demo p {
+  margin-block: var(--ax-space-1) var(--ax-space-2);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.demo__result {
+  padding: var(--ax-space-2) var(--ax-space-3);
+  border: 0;
+  background: var(--ax-surface-2);
+  color: var(--ax-fg);
+  font-family: var(--ax-font-mono);
+  font-size: var(--ax-text-sm);
+}
+
+.demo__money {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-1);
+  margin: 0 0 var(--ax-space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.demo__money li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ax-space-2);
+  padding: var(--ax-space-1) 0;
+  border-block-end: 1px solid var(--ax-divider);
+  font-family: var(--ax-font-mono);
+}
+
+.demo__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--ax-space-2);
+  margin-block: var(--ax-space-2);
+}
+
+.demo__line label {
+  flex: 1 1 100%;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+  font-weight: var(--ax-weight-medium);
+}
+
+.demo__line input,
+.demo__line select {
+  flex: 1 1 8rem;
+  min-inline-size: 0;
+}
+
+.demo__check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--ax-space-2);
+  min-block-size: var(--ax-control-height);
+  color: var(--ax-fg);
+  font-size: var(--ax-text-sm);
+  font-weight: var(--ax-weight-medium);
+}
+
+.demo__check input[type="checkbox"] {
+  inline-size: var(--ax-control-height);
+  block-size: var(--ax-control-height);
+  margin: 0;
+  accent-color: var(--ax-accent);
+}
+
+.demo__branch {
+  margin-block-start: var(--ax-space-2);
+  padding: var(--ax-space-2) var(--ax-space-3);
+  border-inline-start: 2px solid var(--ax-accent);
+  background: var(--ax-accent-soft);
+}
+
+.demo__branch label {
+  display: block;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.demo__branch input {
+  inline-size: 100%;
+  margin-block-start: var(--ax-space-1);
+}
+
+.demo__hint {
+  color: var(--ax-fg-subtle);
+  font-size: var(--ax-text-xs);
+}
+
+.demo-table {
+  inline-size: 100%;
+  margin-block: var(--ax-space-2);
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--ax-text-sm);
+}
+
+.demo-table caption {
+  padding-block-end: var(--ax-space-1);
+  color: var(--ax-fg-subtle);
+  font-size: var(--ax-text-xs);
+  text-align: start;
+}
+
+.demo-table th,
+.demo-table td {
+  padding: var(--ax-space-1);
+  border-block-end: 1px solid var(--ax-divider);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.demo-table thead th {
+  color: var(--ax-fg-subtle);
+  font-size: var(--ax-text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.demo-table input {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.demo-table button {
+  min-inline-size: 0;
+  padding-inline: var(--ax-space-2);
+}
+
+.tryit {
+  margin-block: var(--ax-space-4);
+  padding: var(--ax-space-3) var(--ax-space-4);
+  border: 1px solid var(--ax-border);
+  border-inline-start: 3px solid var(--ax-accent);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-accent-soft);
+}
+
+.tryit h2 {
+  margin: 0 0 var(--ax-space-1);
+  font-size: var(--ax-text-base);
+}
+
+.tryit p {
+  margin-block: var(--ax-space-1);
+  font-size: var(--ax-text-sm);
+}
+
+.tryit__state {
+  font-family: var(--ax-font-mono);
+  font-size: var(--ax-text-xs);
+}
+
+/* The demo controls are a settings disclosure after the form, never the first screen. */
+.workspace__settings {
+  margin-block-start: var(--ax-space-6);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+}
+
+.workspace__settings > summary {
+  min-block-size: var(--ax-control-height);
+  padding: var(--ax-space-2) var(--ax-space-3);
+  cursor: pointer;
+  font-weight: var(--ax-weight-semibold);
+}
+
+.settings__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-3);
+  padding: var(--ax-space-3);
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+.settings__body .controls {
+  padding: 0;
+  border: 0;
+}
+
+/* A successful submit leaves a receipt, not a live form. */
+.receipt {
+  margin-block: var(--ax-space-6) var(--ax-space-4);
+  padding-block: var(--ax-space-6);
+  border-block: 1px solid var(--ax-divider);
+  background: transparent;
+}
+
+.receipt h2 {
+  margin: 0 0 var(--ax-space-2);
+  font-size: var(--ax-text-page);
+  font-weight: var(--ax-weight-semibold);
+  line-height: var(--ax-leading-tight);
+}
+
+.receipt p {
+  margin-block: var(--ax-space-1);
+  color: var(--ax-fg-muted);
+}
+
+.receipt [data-receipt-subject] {
+  color: var(--ax-fg);
+  font-weight: var(--ax-weight-semibold);
+}
+
+.receipt [data-receipt-record-id] {
+  color: var(--ax-fg);
+}
+
+.receipt [data-receipt-record-id] code {
+  font-size: var(--ax-text-sm);
+}
+
+.receipt code {
+  overflow-wrap: anywhere;
+}
+
+.draft-note {
+  margin: 0 0 var(--ax-space-2);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.submit-gate {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ax-space-2);
+}
+
+.submit-gate--compact {
+  gap: var(--ax-space-1);
+}
+
+/* Attached photos: a host preview beside the adapter's reference and remove control. */
+.media-preview {
+  margin-block: var(--ax-space-4);
+  padding-block: var(--ax-space-4);
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+.media-preview h2 {
+  margin: 0 0 var(--ax-space-2);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+}
+
+.media-preview ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.media-preview__items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-2);
+  margin-block-start: var(--ax-space-1);
+}
+
+.media-preview figure {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface-2);
+}
+
+.media-preview img {
+  display: block;
+  inline-size: 96px;
+  block-size: 72px;
+  object-fit: cover;
+  border-radius: var(--ax-radius-0);
+}
+
+.media-preview figcaption {
+  margin-block-start: var(--ax-space-1);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-xs);
+}
+
+/* The verdict and Submit in thumb reach on a phone; hidden on a pointer device. */
+.actionbar {
+  display: none;
+}
+
+@media (max-width: 34rem) {
+  .submit-area__actions {
+    display: none;
+  }
+
+  .actionbar {
+    position: fixed;
+    z-index: 40;
+    inset-inline: 0;
+    inset-block-end: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ax-space-2);
+    padding: var(--ax-space-2) var(--ax-space-3);
+    padding-block-end: calc(var(--ax-space-2) + env(safe-area-inset-bottom));
+    border-block-start: 1px solid var(--ax-border-strong);
+    background: var(--ax-surface);
+  }
+
+  .actionbar__state {
+    color: var(--ax-fg-muted);
+    font-size: var(--ax-text-xs);
+  }
+
+  .actionbar [data-submit-verdict="BLOCKED"] {
+    border-color: var(--ax-danger);
+  }
+
+  .workspace {
+    padding-block-end: 5rem;
+  }
+}
+
+/* Readability corrections the respondent audit measured. */
+.eyebrow {
+  color: var(--ax-fg-muted);
+}
+
+.ax-readout dt {
+  color: var(--ax-fg-muted);
+}
+
+.ax-row-key {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-records] fieldset > legend {
+  padding-inline: var(--ax-space-1);
+}
+
+@media (max-width: 34rem) {
+  [data-node] > [id$=".children"] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+.field-hints {
+  display: contents;
+}
+
+@media (max-width: 34rem) {
+  [data-control] input,
+  [data-control] select,
+  [data-control] textarea {
+    font-size: 1rem;
+  }
+
+  .form > .submit-area,
+  form {
+    padding-block-end: calc(var(--ax-action-bar-height, 5rem) + 1rem);
+  }
+}
+
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--ax-control-height);
+  padding-inline: var(--ax-space-4);
+  border: 1px solid var(--ax-accent);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-accent);
+  color: var(--ax-fg-on-accent);
+  font-weight: var(--ax-weight-semibold);
+  text-decoration: none;
+}
+
+.button-link:hover {
+  border-color: var(--ax-accent-hover);
+  background: var(--ax-accent-hover);
+}
+
+/* The wizard's only navigation: it follows the reader down a long page and stays in reach. */
+.wizard-footer {
+  position: sticky;
+  z-index: 30;
+  inset-block-end: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ax-space-2);
+  margin-block-start: var(--ax-space-4);
+  padding: var(--ax-space-2) 0;
+  padding-block-end: calc(var(--ax-space-2) + env(safe-area-inset-bottom));
+  border-block-start: 1px solid var(--ax-divider);
+  background: var(--ax-surface);
+}
+
+.wizard-footer__progress {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.wizard-footer__actions {
+  display: flex;
+  gap: var(--ax-space-2);
+}
+
+.wizard-next {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+  color: var(--ax-fg-on-accent);
+}
+
+@media (max-width: 34rem) {
+  .wizard-footer {
+    inset-block-end: calc(4.25rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* The receipt's own actions: prove, save, print, or start another. */
+.receipt__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-2);
+  margin-block: var(--ax-space-3);
+}
+
+.receipt__verify {
+  margin: 0 0 var(--ax-space-3);
+  padding-inline-start: var(--ax-space-3);
+  border-inline-start: 2px solid var(--ax-ok);
+  font-size: var(--ax-text-sm);
+}
+
+.receipt__verify[data-verify="mismatch"] {
+  border-inline-start-color: var(--ax-danger);
+  color: var(--ax-danger);
+}
+
+/* Print the receipt and its report, and nothing else. The disclosure is forced open so the
+ * canonical body is on the paper even when the reader left it closed on screen. */
+@media print {
+  @page {
+    margin: 16mm;
+  }
+
+  body {
+    background: #fff;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  [data-receipt],
+  [data-receipt] * {
+    visibility: visible;
+  }
+
+  [data-receipt] {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    inline-size: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: #fff;
+    color: #000;
+  }
+
+  [data-receipt] details,
+  [data-receipt] details > *:not(summary) {
+    display: block;
+  }
+
+  /* A closed details hides its content in Chromium through ::details-content, which a child's
+   * display rule does not override. Print still owes the reader the sealed body. */
+  [data-receipt] details::details-content {
+    content-visibility: visible;
+  }
+
+  [data-receipt] details > summary,
+  [data-receipt] button {
+    display: none;
+  }
+
+  [data-receipt] pre {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: #fff;
+    color: #000;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------
+ * App chrome: one sticky bar, one slim footer, and the width the reader chose.
+ * ------------------------------------------------------------------------------------- */
+
+:root {
+  --app-bar-height: 3.5rem;
+}
+
+body {
+  padding: 0;
+}
+
+/* The page is one flat surface: the page background frames a white sheet, and sections inside
+ * it are separated by hairlines. There is no card drawn around the sheet. */
+main {
+  inline-size: min(88rem, calc(100% - 32px));
+  margin-inline: auto;
+  padding-inline: 0;
+  border-inline: 1px solid var(--ax-divider);
+  background: var(--ax-surface);
+}
+
+.app-bar {
+  position: sticky;
+  z-index: 80;
+  inset-block-start: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ax-space-4);
+  min-block-size: var(--app-bar-height);
+  padding-inline: max(16px, calc((100vw - 88rem) / 2));
+  border-block-end: 1px solid var(--ax-divider);
+  background: var(--ax-surface);
+}
+
+.app-bar__identity {
+  display: flex;
+  align-items: center;
+  gap: var(--ax-space-3);
+  min-inline-size: 0;
+}
+
+.app-bar__wordmark {
+  color: var(--ax-fg);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.app-bar__crumbs {
+  display: flex;
+  align-items: center;
+  gap: var(--ax-space-2);
+  min-inline-size: 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.app-bar__crumbs a {
+  color: var(--ax-fg-muted);
+}
+
+/* The way back is a link, and a link is a target: the word hides at the phone breakpoint but
+ * the arrow still has to be big enough to hit (44 × 44, not the 12 × 21 the text alone gave). */
+.app-bar__back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ax-space-1);
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  padding-inline: var(--ax-space-2);
+  border-radius: var(--ax-radius-0);
+  text-decoration: none;
+}
+
+.app-bar__current {
+  overflow: hidden;
+  color: var(--ax-fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-bar__tools {
+  display: flex;
+  align-items: center;
+  gap: var(--ax-space-3);
+}
+
+.app-bar__settings,
+.app-bar__overflow {
+  position: relative;
+}
+
+.app-bar__settings > summary,
+.app-bar__overflow > summary {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--ax-chrome-height);
+  padding-inline: var(--ax-space-2);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-xs);
+  background: transparent;
+  color: var(--ax-fg);
+  cursor: pointer;
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  list-style: none;
+  text-transform: uppercase;
+}
+
+.app-bar__settings > summary::-webkit-details-marker,
+.app-bar__overflow > summary::-webkit-details-marker {
+  display: none;
+}
+
+.app-bar__panel {
+  position: absolute;
+  z-index: 90;
+  inset-block-start: calc(100% + var(--ax-space-1));
+  inset-inline-end: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-3);
+  inline-size: min(24rem, calc(100vw - 2rem));
+  max-block-size: min(70vh, 40rem);
+  overflow: auto;
+  padding: var(--ax-space-4);
+  border: 1px solid var(--ax-divider);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+}
+
+.app-bar__panel--nested {
+  position: static;
+  inline-size: 100%;
+  max-block-size: none;
+}
+
+.app-bar__overflow {
+  display: none;
+}
+
+.app-bar__studio {
+  color: var(--ax-accent);
+  font-weight: var(--ax-weight-medium);
+}
+
+.segmented {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-xs);
+}
+
+.segmented button {
+  min-block-size: var(--ax-touch-height);
+  padding-inline: var(--ax-space-2);
+  border: 0;
+  border-inline-start: 1px solid var(--ax-divider);
+  border-radius: var(--ax-radius-0);
+  background: transparent;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-regular);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+}
+
+.segmented button:first-child {
+  border-inline-start: 0;
+}
+
+.segmented button[aria-pressed="true"] {
+  background: var(--ax-accent-soft);
+  color: var(--ax-accent);
+  font-weight: var(--ax-weight-semibold);
+}
+
+.width-control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-1);
+}
+
+.width-control__caption {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-xs);
+}
+
+.skip-link {
+  position: absolute;
+  min-block-size: var(--ax-control-height);
+  align-items: center;
+  z-index: 100;
+  inset-block-start: var(--ax-space-2);
+  inset-inline-start: var(--ax-space-2);
+  padding: var(--ax-space-2) var(--ax-space-3);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-accent);
+  color: var(--ax-fg-on-accent);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+.app-footer {
+  max-inline-size: 88rem;
+  margin-inline: auto;
+  padding: var(--ax-space-5);
+  border-block-start: 1px solid var(--ax-divider);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+}
+
+.app-footer p {
+  margin: var(--ax-space-1) 0;
+}
+
+.app-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--ax-control-height);
+  min-inline-size: 44px;
+  justify-content: center;
+  color: var(--ax-fg-muted);
+}
+
+@media (max-width: 56.25rem) {
+  .app-bar__tools {
+    display: none;
+  }
+
+  .app-bar__overflow {
+    display: block;
+  }
+}
+
+@media (max-width: 40rem) {
+  /* A later `.app-bar a` rule states a flex display for every bar link; this one has to be at
+   * least as specific to keep the wordmark off a phone's first row. */
+  .app-bar a.app-bar__wordmark {
+    display: none;
+  }
+
+  .app-bar__back-word,
+  .app-bar__slash {
+    display: none;
+  }
+
+  .app-bar__current {
+    max-inline-size: 55vw;
+  }
+}
+
+/* The tabs are the workspace's pivot, and they sit above the content, not after it. */
+.tabs {
+  position: sticky;
+  z-index: 70;
+  inset-block-start: var(--app-bar-height);
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: var(--ax-space-1);
+  overflow-x: auto;
+  padding-block: var(--ax-space-2);
+  border-block-end: 1px solid var(--ax-divider);
+  background: var(--ax-surface);
+  scrollbar-width: thin;
+}
+
+.tabs > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* Below the tab breakpoint the eight inspector views fold into one menu, so the strip spends
+ * its height on the form's own tab and nothing else. */
+.tabs--narrow {
+  overflow-x: visible;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tabs__list {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: var(--ax-space-1);
+}
+
+.tabs__more {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.tabs__more > summary {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  padding-inline: var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+  cursor: pointer;
+  font-weight: var(--ax-weight-medium);
+  list-style: none;
+}
+
+.tabs__more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tabs__list--more {
+  position: absolute;
+  z-index: 90;
+  inset-block-start: calc(100% + var(--ax-space-1));
+  inset-inline-end: 0;
+  flex-direction: column;
+  align-items: stretch;
+  inline-size: max-content;
+  max-inline-size: min(18rem, calc(100vw - 2rem));
+  padding: var(--ax-space-2);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+}
+
+/* A phone spends its first screen on the form, not on the inspector's own chrome. The machine
+ * name is not a respondent's fact, and padding that reads as generous on a desktop is a field
+ * pushed below the fold on a 450 px-high viewport. */
+@media (max-width: 47.999rem) {
+  .workspace__header .eyebrow {
+    display: none;
+  }
+
+  .workspace__header {
+    gap: var(--ax-space-1);
+    padding-block: 0 var(--ax-space-2);
+  }
+
+  .workspace__header .lede {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  /* The deferred hand-off is a nuance the chip already carries; on a short screen it is a line
+   * of prose between the reader and the first question. */
+  .workspace__header [data-deferred-checks] {
+    display: none;
+  }
+
+  .stepper {
+    margin-block: 0;
+  }
+
+  .stepper__compact {
+    display: block;
+    margin: 0;
+  }
+
+  .stepper__list,
+  .stepper__track {
+    display: none;
+  }
+
+  .tabs {
+    padding-block: var(--ax-space-1) 0;
+  }
+
+  .tab-panel {
+    padding-block-start: 0;
+  }
+
+  .workspace__body {
+    margin-block-start: 0;
+  }
+}
+
+/* A focused step heading must clear the sticky app bar and tab strip above it. The offset is
+ * measured by the host and published as `--ax-sticky-top`; the fallback keeps the first paint
+ * (before a single measurement) sane. */
+html {
+  scroll-padding-block-start: var(--ax-sticky-top, 6rem);
+}
+
+[data-step] > h2,
+[data-step] > h3,
+#main-content,
+[data-error-summary],
+.tab-panel {
+  scroll-margin-block-start: calc(var(--ax-sticky-top, 6rem) + var(--ax-space-3));
+}
+
+.workspace__header {
+  gap: var(--ax-space-2);
+  padding-block: var(--ax-space-3) var(--ax-space-4);
+}
+
+.workspace__body {
+  margin-block-start: var(--ax-space-2);
+}
+
+.workspace__main {
+  min-inline-size: 0;
+}
+
+.tab-panel {
+  padding-block-start: var(--ax-space-4);
+}
+
+/* The chosen width is the shared renderer's prop; the host theme only sizes it. */
+.ax-form-width {
+  margin-inline: auto;
+}
+
+[data-render-tree][data-width="narrow"] {
+  max-inline-size: 390px;
+  margin-inline: auto;
+}
+
+[data-render-tree][data-width="measure"] {
+  max-inline-size: 46rem;
+  margin-inline: auto;
+}
+
+[data-render-tree][data-width="fill"] {
+  max-inline-size: 72rem;
+}
+
+[data-render-tree][data-width="narrow"] .ax-grid {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+/* On the widest mode a long textarea and prose keep the readable measure; a two-column
+ * section still uses the grid it declared. */
+[data-render-tree][data-width="fill"] [data-control] textarea,
+[data-render-tree][data-width="fill"] .ax-hint,
+[data-render-tree][data-width="fill"] .ax-readout,
+[data-render-tree][data-width="fill"] .ax-form > p {
+  max-inline-size: 46rem;
+}
+
+/* The form's own pivot: numbered pages, deliberately unlike the workspace tabs. */
+.stepper {
+  margin-block: var(--ax-space-2) var(--ax-space-4);
+}
+
+.stepper__compact {
+  display: none;
+  margin: 0 0 var(--ax-space-2);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.stepper__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-2);
+}
+
+.stepper__step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ax-space-2);
+  min-block-size: var(--ax-touch-height);
+  padding-inline: var(--ax-space-2);
+  border: 1px solid var(--ax-divider);
+  border-radius: var(--ax-radius-xs);
+  background: transparent;
+  color: var(--ax-fg);
+  font-size: var(--ax-text-sm);
+}
+
+.stepper__step[data-step-state="current"] {
+  border-color: var(--ax-accent);
+  background: transparent;
+  color: var(--ax-accent);
+  font-weight: var(--ax-weight-semibold);
+}
+
+.stepper__step[data-step-state="unvisited"] {
+  border-style: dashed;
+  color: var(--ax-fg-muted);
+}
+
+.stepper__number {
+  display: grid;
+  place-content: center;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface-2);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.stepper__step[data-step-state="current"] .stepper__number {
+  background: var(--ax-accent);
+  color: var(--ax-fg-on-accent);
+}
+
+.stepper__step[data-step-state="complete"] .stepper__number {
+  background: var(--ax-ok);
+  color: var(--ax-fg-on-accent);
+}
+
+.stepper__track {
+  block-size: 3px;
+  margin-block-start: var(--ax-space-2);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface-2);
+}
+
+.stepper__track > span {
+  display: block;
+  block-size: 100%;
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-accent);
+}
+
+@media (max-width: 34rem) {
+  .stepper__compact {
+    display: block;
+  }
+
+  /* The compact label already states the page; the numbered pills are 136 px of a 844 px
+   * screen spent saying it again. */
+  .stepper__list {
+    display: none;
+  }
+}
+
+/* The renderer's step counter is the live region, not a third printed statement of progress:
+ * the host's compact label and the pill list already say where the reader is. */
+[data-step-status] {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A control brought into view must clear the sticky action bar rather than land behind it:
+ * the bar overlays the end of the scrollport at every width where it sticks, and a control
+ * scrolled to the viewport edge would otherwise be covered while still "visible" to the browser. */
+html {
+  scroll-padding-block-end: calc(var(--ax-action-bar-height, 5rem) + var(--ax-space-3));
+}
+
+/* The one action bar: Back, the forward action, Save draft. */
+.action-bar {
+  position: sticky;
+  z-index: 45;
+  inset-block-end: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ax-space-2);
+  margin-block-start: var(--ax-space-4);
+  padding-block: var(--ax-space-2);
+  border-block-start: 1px solid var(--ax-divider);
+  background: var(--ax-surface);
+}
+
+.action-bar button {
+  min-block-size: var(--ax-touch-height);
+}
+
+.action-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-2);
+}
+
+/* A refused Next states its reason on the page, not only in a hidden description. */
+.action-bar__reason {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ax-danger);
+  font-size: var(--ax-text-sm);
+}
+
+.action-bar__forward {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+  color: var(--ax-fg-on-accent);
+}
+
+@media (max-width: 34rem) {
+  .action-bar {
+    position: fixed;
+    z-index: 75;
+    inset-inline: 0;
+    inset-block-end: 0;
+    justify-content: stretch;
+    padding-inline: var(--ax-space-3);
+    padding-block-end: calc(var(--ax-space-2) + env(safe-area-inset-bottom));
+    border-block-start: 1px solid var(--ax-border-strong);
+  }
+
+  .action-bar button {
+    min-block-size: var(--ax-touch-height);
+  }
+
+  .action-bar__actions {
+    inline-size: 100%;
+    justify-content: space-between;
+  }
+
+  .workspace {
+    padding-block-end: 6rem;
+  }
+}
+
+/* Narrow is a device column even on a wide monitor, so its action bar is fixed too. */
+[data-width="narrow"] .action-bar {
+  position: fixed;
+  z-index: 75;
+  inset-inline: 0;
+  inset-block-end: 0;
+  padding-inline: var(--ax-space-3);
+  border-block-start: 1px solid var(--ax-border-strong);
+}
+
+[data-width="narrow"] .workspace {
+  padding-block-end: 6rem;
+}
+
+[data-width="narrow"] .workspace__body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* A way back to the issues, sitting above whatever height the action bar actually has. The
+ * measured height is published by the host; a wrapped bar is taller than a one-row bar, and a
+ * constant tune would put this button on top of `Save draft` again. */
+.issues-fab {
+  position: fixed;
+  z-index: 65;
+  inset-inline-end: var(--ax-space-4);
+  inset-block-end: calc(var(--ax-action-bar-height, 0px) + var(--ax-space-3));
+  min-block-size: var(--ax-touch-height);
+  padding-inline: var(--ax-space-3);
+  border-color: var(--ax-danger);
+  border-radius: var(--ax-radius-xs);
+  background: var(--ax-danger);
+  color: var(--ax-fg-on-accent);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+}
+
+/* The context rail: only on the form tab, beside the form on a wide screen. */
+.workspace__rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-5);
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  border-block-start: 1px solid var(--ax-divider);
+  padding-block-start: var(--ax-space-4);
+}
+
+.rail-block h2 {
+  margin: 0 0 var(--ax-space-2);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+}
+
+.rail-outline {
+  margin: 0;
+  padding-inline-start: var(--ax-space-4);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.rail-record {
+  display: grid;
+  gap: var(--ax-space-1);
+  max-block-size: 24rem;
+  margin: 0;
+  overflow: auto;
+}
+
+.rail-record > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--ax-space-2);
+  padding-block: var(--ax-space-1);
+  border-block-start: 1px solid var(--ax-divider);
+  font-size: var(--ax-text-sm);
+}
+
+.rail-record dt {
+  color: var(--ax-fg-muted);
+}
+
+.rail-record dd {
+  margin: 0;
+  text-align: end;
+}
+
+/* App bar targets are the same 44 px as every other action. */
+.app-bar a,
+.app-bar summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--ax-touch-height);
+  min-inline-size: var(--ax-touch-height);
+}
+
+/* A phone keeps every authored grid one column, whatever the chosen width. An item that spans
+ * two columns would otherwise make the grid create a second implicit track, so the items are
+ * pinned to the full width as well as the tracks. */
+@media (max-width: 34rem) {
+  .ax-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .ax-grid > .axiom-grid-item {
+    grid-column: 1 / -1 !important;
+  }
+}
+
+/* A money entry is a currency prefix and the amount on one line. */
+.ax-money {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: stretch;
+  min-inline-size: 0;
+}
+
+.ax-money-prefix {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+  border-inline-end: 0;
+  background: var(--ax-surface-2);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-control);
+}
+
+.ax-money > .ax-control {
+  border-start-start-radius: var(--ax-radius-0);
+  border-end-start-radius: var(--ax-radius-0);
+}
+
+/* A sealed record is the receipt's history: the receipt is the page after it is sent. */
+[data-sealed] {
+  display: none;
+}
+
+/* The receipt's quiet machine verdict, below the plain words and the reference. */
+.receipt__verdict {
+  margin-block: var(--ax-space-2) 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+}
+
+/* ---------------------------------------------------------------------------------------
+ * The page grid and the rhythm — one grid for the bar, the title, the tabs, the form,
+ * the rail, the summary, the action bar and the footer.
+ * ------------------------------------------------------------------------------------- */
+
+:root {
+  --page-max: 1280px;
+  --page-gutter: 32px;
+  --page-gutter-phone: 24px;
+  --grid-gap: 32px;
+  --rhythm-section: 40px;
+  --rhythm-title-top: 32px;
+  --rhythm-title-bottom: 24px;
+  --rhythm-heading-field: 12px;
+  --rhythm-field: 20px;
+  --rhythm-label: 6px;
+  --rhythm-help: 4px;
+  --app-bar-height: 56px;
+}
+
+html,
+body {
+  background: var(--ax-bg);
+}
+
+body {
+  padding: 0;
+}
+
+/* The app bar's inner content, the page, and the footer share one measure. */
+.app-bar__inner,
+.app-footer,
+main,
+.workspace {
+  inline-size: min(var(--page-max), calc(100% - (2 * var(--page-gutter))));
+  margin-inline: auto;
+}
+
+main {
+  max-inline-size: none;
+  padding-inline: 0;
+}
+
+.app-bar {
+  padding: 0;
+  border: 0;
+  border-block-end: 1px solid var(--ax-divider);
+  border-radius: 0;
+  background: var(--ax-bg);
+}
+
+.app-bar__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ax-space-4);
+  min-block-size: 56px;
+}
+
+.app-bar__identity,
+.app-bar__tools {
+  min-inline-size: 0;
+}
+
+.app-bar__crumbs {
+  min-inline-size: 0;
+}
+
+.app-footer {
+  padding-inline: 0;
+}
+
+/* One 12-column page. The form takes 8, the rail 4, and the rail's own 32px start padding
+ * is the visible gutter. The rail element is capped at 380px and sits at the inline end of its
+ * track: the remaining track width stays a gutter, and a column of prose does not grow to the
+ * 4/12 a 1280px sheet would make it. */
+.workspace {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: 0;
+  row-gap: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.workspace__header {
+  grid-column: 1 / -1;
+  padding-block: var(--rhythm-title-top) var(--rhythm-title-bottom);
+  border: 0;
+  border-block-end: 1px solid var(--ax-divider);
+  border-radius: 0;
+  background: transparent;
+}
+
+.workspace__header > * {
+  margin-block: 0;
+}
+
+.workspace__header .eyebrow {
+  margin-block-end: var(--ax-space-2);
+  color: var(--ax-fg-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.workspace__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ax-space-3);
+  margin: 0;
+}
+
+.workspace__title-row h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: 0;
+}
+
+.workspace__header .lede {
+  max-inline-size: 66ch;
+  margin-block: var(--ax-space-2) 0;
+  color: var(--ax-fg-muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.workspace__header .draft-note {
+  margin-block: var(--ax-space-2) 0;
+  color: var(--ax-fg-subtle);
+  font-size: 12px;
+}
+
+.workspace__issues {
+  margin-block-start: var(--ax-space-3);
+}
+
+.workspace__issues .ax-summary {
+  margin: 0;
+  padding-inline-start: var(--ax-space-3);
+  border-inline-start: 1px solid var(--ax-danger);
+}
+
+/* The tab strip: 40px, one line, the active underline on the hairline. */
+.tabs {
+  position: sticky;
+  z-index: 70;
+  inset-block-start: var(--app-bar-height);
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 0;
+  min-block-size: 40px;
+  overflow-x: auto;
+  padding: 0;
+  border: 0;
+  border-block-end: 1px solid var(--ax-divider);
+  border-radius: 0;
+  background: var(--ax-bg);
+}
+
+.tabs > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.tabs [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 40px;
+  padding-inline: var(--ax-space-4);
+  border: 0;
+  border-block-end: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ax-fg-muted);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.tabs [role="tab"]:hover {
+  background: transparent;
+  color: var(--ax-fg);
+}
+
+.tabs [role="tab"][aria-selected="true"] {
+  border-block-end-color: var(--ax-accent);
+  background: transparent;
+  color: var(--ax-fg);
+  font-weight: 600;
+}
+
+.tabs--narrow .tabs__list {
+  display: flex;
+}
+
+.tabs--narrow .tabs__more {
+  display: flex;
+  align-items: stretch;
+}
+
+.tabs--narrow .tabs__more > summary {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 40px;
+  padding-inline: var(--ax-space-4);
+  border: 0;
+  border-block-end: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ax-fg-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.tabs--narrow .tabs__list--more {
+  position: absolute;
+  z-index: 90;
+  inset-block-start: 100%;
+  inset-inline: auto 0;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 14rem;
+  max-inline-size: calc(100vw - 2rem);
+  padding: var(--ax-space-2);
+  border: 1px solid var(--ax-divider);
+  background: var(--ax-surface);
+}
+
+/* The form and rail are items of the page grid; the body itself only groups them. */
+.workspace__body {
+  display: contents;
+}
+
+.workspace__main {
+  grid-column: 1 / 9;
+  min-inline-size: 0;
+}
+
+.workspace__rail {
+  grid-column: 9 / 13;
+  /* The track is 4/12; the column itself is never wider than a rail. `justify-self: end`
+   * keeps the cap on the inline-end side, leaving one gutter between form and rail. */
+  inline-size: min(100%, 380px);
+  justify-self: end;
+  padding: 0;
+  padding-inline-start: var(--grid-gap);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Fill is the whole content column: the form takes nine tracks and the rail three, so the form
+ * is wider than the 8-column measure while the pair still sums to the sheet's 12 columns. */
+@media (min-width: 75rem) {
+  .workspace[data-width="fill"] .workspace__main {
+    grid-column: 1 / 10;
+  }
+
+  .workspace[data-width="fill"] .workspace__rail {
+    grid-column: 10 / 13;
+    inline-size: 100%;
+  }
+}
+
+.workspace__rail .rail-block {
+  border: 0;
+  border-block-start: 1px solid var(--ax-divider);
+  border-radius: 0;
+  background: transparent;
+  padding-block-start: var(--ax-space-4);
+}
+
+.workspace__rail .rail-block:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.tab-panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* The form fills its 8-column track; the rail keeps its 4 columns beside it. */
+.workspace [data-render-tree] {
+  inline-size: 100%;
+  max-inline-size: none;
+  margin-inline: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.workspace [data-render-tree][data-width="narrow"] {
+  inline-size: min(390px, 100%);
+  max-inline-size: 390px;
+  margin-inline: 0;
+}
+
+.workspace [data-render-tree][data-width="measure"],
+.workspace [data-render-tree][data-width="fill"] {
+  inline-size: 100%;
+  max-inline-size: none;
+  margin-inline: 0;
+}
+
+/* Column keeps prose and long entries at the readable measure; Fill uses the whole track. */
+.workspace
+  [data-render-tree][data-width="measure"]
+  :is(
+    p,
+    .ax-hint,
+    .ax-readout,
+    [data-control] textarea,
+    [data-control] input:not([type="checkbox"]):not([type="radio"])
+  ) {
+  max-inline-size: 46rem;
+}
+
+.workspace [data-render-tree][data-width="narrow"] .ax-grid {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+/* Rhythm inside the form: 40 / hairline / 24 before a section, 12 to its first field. */
+.workspace .ax-section {
+  margin-block: 0;
+  margin-block-start: var(--rhythm-section);
+  padding: 0;
+  padding-block-start: var(--ax-space-5);
+  border: 0;
+  border-block-start: 1px solid var(--ax-divider);
+  border-radius: 0;
+  background: transparent;
+}
+
+.workspace .ax-section > :is(h2, h3, h4) {
+  margin-block: 0 var(--rhythm-heading-field);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+
+.workspace .ax-section > .ax-grid,
+.workspace .ax-grid {
+  row-gap: var(--rhythm-field);
+  column-gap: var(--ax-space-6);
+}
+
+.workspace .ax-step {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.workspace [data-control] {
+  margin-block: 0;
+}
+
+.workspace [data-control] > label,
+.workspace [data-control] > legend {
+  display: block;
+  margin-block-end: var(--rhythm-label);
+  color: var(--ax-fg);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.workspace [data-control] > :is(p, .ax-hint) {
+  margin-block: var(--rhythm-help) 0;
+  color: var(--ax-fg-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.workspace input:not([type="checkbox"]):not([type="radio"]),
+.workspace select,
+.workspace textarea {
+  min-block-size: 44px;
+  border: 1px solid var(--ax-border);
+  border-radius: 0;
+  font-size: 15px;
+}
+
+.workspace input[type="checkbox"],
+.workspace input[type="radio"],
+.workspace .status-chip,
+.workspace .segmented,
+.workspace .segmented button,
+.workspace .stepper__step,
+.workspace .issues-fab,
+.workspace .action-bar button,
+.workspace .receipt {
+  border-radius: 0;
+}
+
+/* The decorative shell is gone: sections and panels are hairlines, not boxes. */
+.workspace
+  :is(
+    .media-preview,
+    [data-records],
+    fieldset,
+    .ax-readout,
+    .tryit,
+    .receipt,
+    .notice,
+    .submit-area,
+    .action-bar,
+    .workspace__rail
+  ) {
+  border-radius: 0;
+}
+
+.workspace .media-preview,
+.workspace [data-records],
+.workspace .ax-readout,
+.workspace .tryit,
+.workspace .receipt {
+  margin-block: var(--rhythm-section) 0;
+  padding: var(--rhythm-section) 0 0;
+  border: 0;
+  border-block-start: 1px solid var(--ax-divider);
+  background: transparent;
+}
+
+.workspace .receipt {
+  padding-inline: 0;
+}
+
+.workspace .receipt__verify {
+  border-inline-start-width: 1px;
+}
+
+.workspace .action-bar {
+  margin-block-start: var(--rhythm-section);
+  padding-block: var(--ax-space-2);
+  border: 0;
+  border-block-start: 1px solid var(--ax-divider);
+  border-radius: 0;
+  background: var(--ax-bg);
+}
+
+.workspace .action-bar button {
+  min-block-size: 40px;
+}
+
+/* The chrome is square: no radius, no shadow. */
+.app-bar :is(button, summary, a, details, .segmented, .width-control, .app-bar__panel) {
+  border-radius: 0;
+}
+
+.app-bar__panel {
+  border-radius: 0;
+}
+
+.app-footer {
+  padding-block: var(--ax-space-5);
+  border-block-start: 1px solid var(--ax-divider);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.app-footer p {
+  margin-block: 0 var(--ax-space-1);
+}
+
+/* Below 1200: the rail drops under the form and both use the full sheet. */
+@media (max-width: 74.999rem) {
+  .workspace__main {
+    grid-column: 1 / -1;
+  }
+
+  .workspace__rail {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-block-start: var(--rhythm-section);
+    padding: 0;
+    padding-block-start: var(--rhythm-section);
+    border-block-start: 1px solid var(--ax-divider);
+  }
+}
+
+/* Below 768: one column, 24px page gutter. */
+@media (max-width: 47.999rem) {
+  .app-bar__inner,
+  .app-footer,
+  main,
+  .workspace {
+    inline-size: min(var(--page-max), calc(100% - (2 * var(--page-gutter-phone))));
+  }
+
+  .workspace__main,
+  .workspace__rail {
+    grid-column: 1 / -1;
+  }
+
+  .workspace__rail {
+    grid-row: auto;
+  }
+
+  .workspace__header {
+    padding-block-start: var(--ax-space-5);
+  }
+}
+
+/* ---------------------------------------------------------------------------------------
+ * The flat editorial system, stated once and last.
+ *
+ * The demo's layout above is the page structure; this block is the design system the surface
+ * must read as: square, hairline-separated, one stack, two weights, one accent. It restates the
+ * values rather than relying on an earlier block's order, so the visual contract cannot be
+ * overridden by a later layout rule.
+ * ------------------------------------------------------------------------------------- */
+
+:root {
+  --rhythm-section: 32px;
+  --rhythm-title-top: 24px;
+  --rhythm-title-bottom: 16px;
+  --rhythm-heading-field: 8px;
+  --rhythm-field: 16px;
+  --rhythm-label: 4px;
+  --rhythm-help: 4px;
+}
+
+/* The page is #f7f7f8 and the form area is #ffffff: one sheet, framed by hairlines. */
+.workspace {
+  background: var(--ax-surface);
+  border-inline: 1px solid var(--ax-divider);
+}
+
+.workspace__header h1,
+.workspace__title-row h1 {
+  font-size: var(--ax-text-page);
+  font-weight: var(--ax-weight-semibold);
+  line-height: var(--ax-leading-tight);
+  letter-spacing: 0;
+}
+
+.workspace__header .lede {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-body);
+  line-height: var(--ax-leading-body);
+}
+
+.workspace__header .eyebrow {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+}
+
+/* The tab strip is editor chrome: one row of 32px labels over a hairline. */
+.tabs {
+  min-block-size: var(--ax-chrome-height);
+  background: var(--ax-surface);
+}
+
+.tabs [role="tab"],
+.tabs [role="tab"][aria-selected="true"] {
+  min-block-size: var(--ax-chrome-height);
+  padding-inline: var(--ax-space-2);
+  border-radius: var(--ax-radius-0);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-regular);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+}
+
+.tabs [role="tab"][aria-selected="true"] {
+  border-block-end: 2px solid var(--ax-accent);
+  font-weight: var(--ax-weight-semibold);
+}
+
+.tabs__more > summary {
+  min-block-size: var(--ax-chrome-height);
+  border-radius: var(--ax-radius-xs);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
+}
+
+/* Section titles are 15/600; a control's label is 11px uppercase secondary ink. */
+.workspace .ax-section > :is(h2, h3, h4, h5, h6) {
+  font-size: var(--ax-text-section);
+  font-weight: var(--ax-weight-semibold);
+  line-height: var(--ax-leading-tight);
+  letter-spacing: 0;
+}
+
+.workspace [data-control] > label,
+.workspace [data-control] > legend {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-label);
+  font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  line-height: var(--ax-leading-tight);
+  text-transform: uppercase;
+}
+
+.workspace [data-control] > :is(p, .ax-hint) {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-hint);
+  line-height: var(--ax-leading-body);
+}
+
+/* A form control is 40px and answers in 16px; the row around it keeps the touch target. */
+.workspace input:not([type="checkbox"]):not([type="radio"]),
+.workspace select,
+.workspace textarea {
+  min-block-size: var(--ax-control-height);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  font-size: var(--ax-text-control);
+}
+
+.workspace :is(.ax-choice, .ax-check) {
+  min-block-size: var(--ax-touch-height);
+}
+
+/* The readiness chip and the width selector are square 2px at chrome height. */
+.workspace .status-chip,
+.segmented,
+.segmented button {
+  min-block-size: var(--ax-chrome-height);
+  border-radius: var(--ax-radius-xs);
+}
+
+.workspace .stepper__step {
+  min-block-size: var(--ax-chrome-height);
+  border-radius: var(--ax-radius-xs);
+}
+
+.workspace .issues-fab {
+  min-block-size: var(--ax-touch-height);
+  border-radius: var(--ax-radius-xs);
+}
+
+.workspace .action-bar {
+  background: var(--ax-surface);
+}
+
+.workspace .action-bar button {
+  min-block-size: var(--ax-chrome-height);
+  border-radius: var(--ax-radius-xs);
+}
+
+@media (max-width: 47.999rem) {
+  /* The same action on a phone is a finger target first. */
+  .workspace .action-bar button {
+    min-block-size: var(--ax-touch-height);
+  }
+}
+
+.workspace .receipt {
+  border-block: 1px solid var(--ax-divider);
+  border-radius: var(--ax-radius-0);
+}
+
+.workspace .receipt h2 {
+  font-size: var(--ax-text-page);
+  font-weight: var(--ax-weight-semibold);
+  line-height: var(--ax-leading-tight);
+  letter-spacing: 0;
+}
+
+/* The page region is a focus destination for a route change, not a control: a 2px ring around
+ * the whole sheet would read as a selection of the page rather than a place to act. */
+#main-content:focus,
+#main-content:focus-visible {
+  outline: none;
+}
+
+/* The action bar is in the form column's flow, never over it. A fixed or sticky bar cannot
+ * promise that every control stays clear of it, so it is static at the end of the form. */
+.workspace .action-bar,
+[data-width="narrow"] .action-bar {
+  position: static;
+  inset: auto;
+  z-index: auto;
+  padding-inline: 0;
+}
+
+.workspace {
+  padding-block-end: 0;
+}
+
+/* The Settings panel is chrome too: square, flat. */
+.app-bar__panel,
+.app-bar__panel * {
+  border-radius: 0;
+}
+
+/* The exact page rhythm wins over any later component rule. */
+.workspace .workspace__header {
+  padding-block: 32px 24px !important;
+  padding-inline: 0 !important;
+}
+
+.workspace .workspace__header .lede,
+.workspace .workspace__header .eyebrow,
+.workspace .workspace__header .draft-note {
+  margin-inline: 0 !important;
+}
+
+.workspace > .tabs,
+.workspace .tabs {
+  min-block-size: 40px !important;
+  block-size: 40px !important;
+  max-block-size: 40px !important;
+  padding-block: 0 !important;
+}
+
+.workspace .tabs [role="tab"],
+.workspace .tabs--narrow .tabs__more > summary {
+  min-block-size: 40px !important;
+  block-size: 40px !important;
+  padding-block: 0 !important;
+}
+
+.workspace .ax-section {
+  margin-block-start: 40px !important;
+  padding-block-start: 24px !important;
+  border-block-start: 1px solid var(--ax-divider) !important;
+}
+
+.workspace .ax-section:first-of-type {
+  margin-block-start: 40px !important;
+}
+
+.workspace .ax-section > :is(h2, h3, h4) {
+  margin-block: 0 12px !important;
+}
+
+.workspace .ax-section > .ax-grid,
+.workspace .ax-grid {
+  row-gap: 20px !important;
+  column-gap: 32px !important;
+}
+
+.workspace .ax-field,
+.workspace [data-control] {
+  margin-block: 0 !important;
+}
+
+.workspace [data-control] > label,
+.workspace [data-control] > legend {
+  margin-block-end: 6px !important;
+}
+
+.workspace [data-control] > :is(p, .ax-hint) {
+  margin-block: 4px 0 !important;
+}
+
+.workspace input:not([type="checkbox"]):not([type="radio"]),
+.workspace select,
+.workspace textarea {
+  min-block-size: 44px !important;
+  block-size: auto !important;
+}
+
+.workspace .action-bar {
+  position: static !important;
+  inset: auto !important;
+  z-index: auto !important;
+}
+
+/* One rhythm before every major rule, including the summary and the SOP block. */
+.workspace .ax-section,
+.workspace .ax-readout,
+.workspace .ax-sop {
+  margin-block-start: 40px !important;
+  padding-block-start: 24px !important;
+  padding-block-end: 0 !important;
+  border: 0 !important;
+  border-block-start: 1px solid var(--ax-divider) !important;
+  border-radius: 0;
+  background: transparent !important;
+}
+
+.workspace .ax-section > .ax-grid,
+.workspace .ax-readout > dl,
+.workspace .ax-sop > * {
+  margin-block: 0 !important;
+}
+
+.workspace .ax-form hr {
+  display: none !important;
+}
+
+.workspace [data-control] input,
+.workspace [data-control] select,
+.workspace [data-control] textarea {
+  margin-block-start: 0 !important;
+}
+
+@media (max-width: 74.999rem) {
+  .workspace__rail {
+    grid-row: auto !important;
+  }
+}
+
+.workspace .ax-section,
+.workspace .ax-readout,
+.workspace .ax-sop {
+  margin-block-end: 0 !important;
+  gap: 0 !important;
+}
+
+.workspace [data-control] {
+  gap: 0 !important;
+}
+
+/* The form root stacks its sections; the section rules, not a grid gap, set the rhythm. */
+.workspace [data-render-tree] {
+  display: block !important;
+}
+
+/* The action bar owns the bottom of a phone screen: the primary action has to be reachable
+ * without scrolling the whole form. (A later layout rule puts the bar in flow; this restores
+ * the surface the respondent journeys assert.) */
+@media (max-width: 47.999rem) {
+  .workspace .action-bar,
+  .workspace [data-width="narrow"] .action-bar {
+    position: fixed !important;
+    z-index: 75;
+    inset: auto 0 0 0 !important;
+    justify-content: stretch;
+    padding-inline: var(--ax-space-3);
+    padding-block-end: calc(var(--ax-space-2) + env(safe-area-inset-bottom));
+    border-block-start: 1px solid var(--ax-divider);
+    background: var(--ax-surface);
+  }
+
+  .workspace {
+    padding-block-end: 6rem;
+  }
+}
+
+/* A narrow column is a device column even on a wide monitor, so its bar stays fixed at the
+ * viewport bottom: the chosen width changes the form's measure, not whether Submit is in reach. */
+.workspace[data-width="narrow"] .action-bar {
+  position: fixed !important;
+  z-index: 75;
+  inset: auto 0 0 0 !important;
+  justify-content: stretch;
+  padding-inline: var(--ax-space-3);
+  padding-block-end: calc(var(--ax-space-2) + env(safe-area-inset-bottom));
+  border-block-start: 1px solid var(--ax-divider);
+  background: var(--ax-surface);
+}
+
+.workspace[data-width="narrow"] {
+  grid-template-columns: minmax(0, 1fr);
+  padding-block-end: 6rem;
+}
+
+/* One column means the rail is under the form, not beside it, whatever the viewport. */
+.workspace[data-width="narrow"] .workspace__main,
+.workspace[data-width="narrow"] .workspace__rail {
+  grid-column: 1 / -1;
+}
+
+.workspace[data-width="narrow"] .workspace__rail {
+  grid-row: auto;
+  inline-size: 100%;
+  justify-self: stretch;
+  margin-block-start: var(--rhythm-section);
+  padding: 0;
+  padding-block-start: var(--rhythm-section);
+  border-block-start: 1px solid var(--ax-divider);
+}
+
+/* The host's one target contract: every control a pointer or a thumb can hit is 44 by 44, at
+ * every width and whatever the chrome's visual scale says. A checkbox or a radio is the mark
+ * inside a 44px label row, so the mark itself keeps its size. */
+button,
+[role="button"],
+a[href],
+select,
+textarea,
+input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]) {
+  min-block-size: var(--ax-touch-height) !important;
+}
+
+button,
+[role="button"],
+a[href] {
+  min-inline-size: var(--ax-touch-height) !important;
+}
+
+/* The row around a mark is the target: the label, not the 18px box, must be 44 tall. */
+.control--toggle,
+.demo__check,
+.app-footer a {
+  min-block-size: var(--ax-touch-height) !important;
+}
+
+/* The tab strip is chrome, but each tab is still an action: the strip and its rows are 44px. */
+.workspace > .tabs,
+.workspace .tabs,
+.workspace .tabs [role="tab"],
+.workspace .tabs--narrow .tabs__more > summary {
+  min-block-size: var(--ax-touch-height) !important;
+  block-size: auto !important;
+  max-block-size: none !important;
+}
+
+/* Labels are sentence case; only the eyebrow is uppercase. */
+.workspace [data-control] > label,
+.workspace [data-control] > legend,
+.workspace .ax-label,
+.workspace .ax-choice > span {
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Capture dialog
+ *
+ * A native modal `<dialog>` owns the top layer, Escape and focus return. The panel inside is the
+ * package's capture group, so its own fieldset and 44px targets are the shipped ones; this rule
+ * only gives the modal a measure and lets a long panel scroll.
+ * ---------------------------------------------------------------------------------------- */
+
+.capture-dialog {
+  inline-size: min(38rem, calc(100vw - 2rem));
+  max-block-size: calc(100vh - 2rem);
+  padding: var(--ax-space-5);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-0);
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+  overflow: auto;
+}
+
+.capture-dialog::backdrop {
+  background: color-mix(in srgb, var(--ax-fg) 55%, transparent);
+}
+
+.capture-dialog__title {
+  margin: 0 0 var(--ax-space-4);
+  font-size: var(--ax-text-section);
+  font-weight: var(--ax-weight-semibold);
+}

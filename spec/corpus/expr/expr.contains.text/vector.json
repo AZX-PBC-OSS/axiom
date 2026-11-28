@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.contains.text",
+  "description": "contains over text is a literal substring test",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": "hello"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_contains_text",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "9940de9b67c66da327e177c1a18032845f7cc0c192b4e242b5ccf2937e1b5ac5",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "3fdcf2999fb26d14a8d6d7284e584785979bbcbcb8b0affa928edc883a087f59",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "3d955373b61d8bd008952076ce921bf68eb000ef34fca8106ba927a3968cdb59"
+  }
+}

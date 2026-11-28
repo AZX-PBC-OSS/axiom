@@ -1,0 +1,50 @@
+{
+  "vectorId": "expr.redacted-is-deferred",
+  "description": "a withheld value is DEFERRED rather than a decided answer",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_secret": "x"
+    },
+    "redacted": [
+      {
+        "fieldId": "f_secret"
+      }
+    ]
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_redacted_is_deferred",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "cfc11e584f63f987275a71b31095a7849dea63ee39c424bd120883d3640e0db1",
+    "status": "DEFERRED",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_secret",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "0a296bbd99d117e44272ad5c5955da313ecf8374550635f02f6177c75c2b7252",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "DEFERRED",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_secret"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "f56c76b1aeede6a31fc44cc2386eede994b2f093aa1ffbe099c5685bdb240714"
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "schemaId": "s_coordinate_capture",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_here",
+      "primitive": "coordinate",
+      "control": "map",
+      "labelKey": "field.here",
+      "required": true,
+      "requiredMessageKey": "validate.here_required"
+    },
+    {
+      "fieldId": "f_lat",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.lat"
+    },
+    {
+      "fieldId": "f_acc",
+      "primitive": "decimal",
+      "control": "decimal",
+      "labelKey": "field.acc"
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_lat",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_lat",
+      "evaluateOn": "client",
+      "expr": "f_here.latitude"
+    },
+    {
+      "ruleId": "r_acc",
+      "kind": "compute",
+      "scope": "field",
+      "fieldId": "f_acc",
+      "evaluateOn": "client",
+      "expr": "f_here.accuracy"
+    }
+  ],
+  "messages": {
+    "form.title": { "en": "Coordinate capture" },
+    "field.here": { "en": "Position" },
+    "field.lat": { "en": "Latitude" },
+    "field.acc": { "en": "Accuracy (m)" },
+    "validate.here_required": { "en": "A position is required." }
+  }
+}

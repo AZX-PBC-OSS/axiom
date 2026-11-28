@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.money_from_minor",
+  "description": "money_from_minor rounds minor units under the stated mode",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_minor": "255.5"
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_money_from_minor",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "aa4e73174608beed58b3399ca4a3717cdb92e3cda824692ebfdf2c7ae701da98",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_minor",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "69d281065e49113510b3fa6ba974c95b1309db150e3b115e3a4c9bb9f7f6ff3f",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_minor"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "8148f05994fef8c2b1118f34c2ef82429ae5fa553a63f532f2a7f6e0a93aa018"
+  }
+}

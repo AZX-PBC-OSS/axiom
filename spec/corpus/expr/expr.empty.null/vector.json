@@ -1,0 +1,45 @@
+{
+  "vectorId": "expr.empty.null",
+  "description": "empty answers true for the authored null and false for every other value",
+  "schema": "artifact.json",
+  "input": {
+    "values": {
+      "f_text": null
+    }
+  },
+  "env": {},
+  "expectedReport": {
+    "schemaId": "expr_empty_null",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "e8015425dd2ce4c0d884b2de268e8bedc86575b1fe32dd9401256bcb33c9360c",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [
+      {
+        "fieldId": "f_text",
+        "access": "read_only"
+      }
+    ],
+    "rules": [
+      {
+        "ruleId": "r_check",
+        "ruleHash": "325ddf81959d0385e73b12ce8ad6e32c1f5210e3bd35581cf69cdd03afd56549",
+        "kind": "validate",
+        "scope": "record",
+        "severity": "block",
+        "evaluateOn": "client",
+        "status": "PASS",
+        "messageKey": "m.check",
+        "fields": [
+          {
+            "fieldId": "f_text"
+          }
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "a2230e0bc746e791687aa77168850dd7c8825f5183a83720b7d2a8f77b313118"
+  }
+}

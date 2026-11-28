@@ -1,0 +1,19 @@
+{
+  "name": "@azx-pbc/example-shared",
+  "version": "0.0.1",
+  "private": true,
+  "description": "The example hosts' committed fixtures, the reference renderer re-export, and the configurator confirmation journey they share.",
+  "type": "module",
+  "dependencies": {
+    "@azx-pbc/axiom-react": "workspace:*",
+    "@azx-pbc/axiom-runtime": "workspace:*",
+    "@azx-pbc/axiom-web": "workspace:*",
+    "react": "catalog:"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./fixtures": "./src/fixtures/index.ts",
+    "./configurator": "./src/configurator.tsx",
+    "./configurator.css": "./src/configurator.css"
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "tables": [
+    {
+      "tableId": "t_service_catalogue",
+      "tableVersion": 1,
+      "binding": "data",
+      "kind": "set",
+      "values": [
+        "repair",
+        "install"
+      ],
+      "effectiveFrom": "2026-01-01",
+      "effectiveTo": "2027-01-01"
+    },
+    {
+      "tableId": "t_service_floor",
+      "tableVersion": 1,
+      "binding": "behavior",
+      "kind": "decision_table",
+      "columns": [
+        {
+          "columnId": "service",
+          "primitive": "string",
+          "role": "key"
+        },
+        {
+          "columnId": "floor_minor",
+          "primitive": "integer",
+          "role": "output"
+        }
+      ],
+      "rows": [
+        {
+          "rowId": "row_repair",
+          "key": [
+            "repair"
+          ],
+          "outcome": "PASS",
+          "output": {
+            "floor_minor": 8900
+          }
+        },
+        {
+          "rowId": "row_install",
+          "key": [
+            "install"
+          ],
+          "outcome": "PASS",
+          "output": {
+            "floor_minor": 24500
+          }
+        },
+        {
+          "rowId": "row_survey",
+          "key": [
+            "survey"
+          ],
+          "outcome": "PASS",
+          "output": {
+            "floor_minor": 4500
+          }
+        }
+      ],
+      "hitPolicy": "COLLECT",
+      "collectLimit": 10
+    }
+  ]
+}
