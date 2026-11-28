@@ -330,9 +330,10 @@ jobs:
           name: tarballs
           path: dist
       # `--clobber` makes a re-run finish a release whose attachment step failed, without a second
-      # tag: the SBOM is derived from the same commit, so replacing it is idempotent.
+      # tag: the SBOM is derived from the same commit, so replacing it is idempotent. `--repo` is
+      # explicit because this job has no git checkout.
       - name: upload dist/sbom.cdx.json to the release
-        run: gh release upload "${RELEASE_TAG}" dist/sbom.cdx.json --clobber
+        run: gh release upload "${RELEASE_TAG}" dist/sbom.cdx.json --repo "${GITHUB_REPOSITORY}" --clobber
 
   publish:
     # This is the only job that holds `id-token: write`, so it is the only job that can mint a
@@ -370,50 +371,14 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
-      # One of two authentication paths, decided by the preflight in the build job. With a token,
-      # it is written to the runner's active user-level npmrc (`${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}`),
-      # never into a checkout, and the placeholder is npm's rather than the shell's: npm substitutes
-      # it when it reads the file at publish time, so the literal `${NODE_AUTH_TOKEN}` is the
-      # correct text on disk and useless without the value in the environment of the step that
-      # publishes, which is why that step names the secret too. Without a token, `actions/setup-node`
-      # (with `registry-url`) wrote a temporary npmrc pointed to by `NPM_CONFIG_USERCONFIG`;
-      # removing both `"${NPM_CONFIG_USERCONFIG:-}"` and `"$HOME/.npmrc"` clears any placeholder
-      # file so the publish authenticates over OIDC with no secret and no stale `_authToken` line
-      # to expand.
-      - name: authenticate to the registry
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
-            # shellcheck disable=SC2016
-            printf '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n' > "${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
-            echo "release: authenticated with the bootstrap token"
-          else
-            rm -f "${NPM_CONFIG_USERCONFIG:-}" "$HOME/.npmrc"
-            echo "release: no token written; the publish authenticates over OIDC"
-          fi
       # Dependency order, one package at a time: compiler and React import the runtime, and the
       # builder imports both, so a tarball whose dependency is not on the registry yet would install
-      # a range that resolves to nothing. `npm publish` owns the OIDC exchange — it is the CLI that
-      # implements trusted publishing, and `--ignore-scripts` keeps any lifecycle hook from running
-      # beside the token (the stylesheet packages declare `prepack`, and the tarballs are already packed).
+      # a range that resolves to nothing. `npm publish` owns the OIDC Trusted Publishing exchange
+      # (no API token stored in the repository), `--ignore-scripts` keeps lifecycle hooks out of
+      # the OIDC job, and `--loglevel=verbose` surfaces any registry OIDC rejection directly.
       #
-      # The bootstrap token is scoped to this step alone. `~/.npmrc` carries the placeholder, not
-      # the value, so the publish is authenticated only here, where `NODE_AUTH_TOKEN` holds the
-      # secret for npm to expand; without it npm sends the literal text `${NODE_AUTH_TOKEN}` as the
-      # bearer and the registry refuses the upload. The download, `setup-node` and read-back steps
-      # need no credential, so none of them carries one.
-      #
-      # Each upload is read back against the file this run packed. A version resolving proves a
-      # document landed, not that the bytes did: a truncated attachment, a proxy that rewrote the
-      # archive or a registry that stored something other than what was sent would all leave the
-      # version resolvable. The integrity the registry records is computed from the bytes it holds,
-      # so comparing it with the local digest is the only check that answers "did the bytes I
-      # proved land?".
+      # Each upload is read back against the SHA-512 integrity of the tarball this run packed.
       - name: publish in dependency order
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
           version="${RELEASE_TAG#v}"
@@ -446,7 +411,7 @@ jobs:
             fi
             local_integrity="$(integrity_of "${tarball}")"
             echo "release: publish ${tarball} (${local_integrity})"
-            npm publish "${tarball}" --provenance --access public --ignore-scripts
+            npm publish "${tarball}" --provenance --access public --ignore-scripts --loglevel=verbose
             # Bounded wait: the registry that answered the publish may not have the packument
             # caught up yet, so a mismatch is retried before it is called a mismatch.
             recorded=""
