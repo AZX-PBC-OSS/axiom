@@ -178,6 +178,7 @@ const GRANTED_WRITE_SCOPES: Readonly<Record<string, readonly string[]>> = {
   'commitlint.yml': [],
   'deep-checks.yml': [],
   'dependency-audit.yml': ['issues: write'],
+  'docs.yml': ['pages: write', 'id-token: write'],
   'release-please.yml': ['contents: write', 'pull-requests: write'],
   'publish.yml': ['contents: write', 'id-token: write'],
 };

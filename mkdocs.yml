@@ -1,0 +1,93 @@
+site_name: Axiom
+site_description: Deterministic, target-neutral form, rules, and expression engine for Node, browsers, React 19, and React Native (Hermes).
+site_url: https://azx-pbc-oss.github.io/axiom/
+repo_url: https://github.com/AZX-PBC-OSS/axiom
+repo_name: AZX-PBC-OSS/axiom
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.tabs
+    - navigation.sections
+    - content.code.copy
+
+nav:
+  - Home: README.md
+  - Capabilities: capabilities.md
+  - Integration:
+      - Overview: integration/README.md
+      - First form in ten minutes: integration/first-form.md
+      - Host a form: integration/host-a-form.md
+      - React Native: integration/react-native.md
+      - Custom components: integration/custom-components.md
+      - Public forms: integration/public-forms.md
+      - Scheduling & availability: integration/scheduling-availability.md
+      - Host a workflow: integration/host-a-workflow.md
+      - Admin studio: integration/admin-studio.md
+      - Backend & guards: integration/backend-and-guards.md
+      - RBAC & access: integration/rbac-and-access.md
+      - Offline artifacts: integration/offline-artifacts.md
+      - Offline SQL: integration/offline-sql.md
+      - Hermes parity: integration/hermes-parity.md
+      - Output safety: integration/output-safety.md
+      - Adoption limits: integration/adoption-limits.md
+      - Versioning: integration/versioning.md
+  - Authoring:
+      - Overview: authoring/README.md
+      - Getting started: authoring/getting-started.md
+      - Fields & controls: authoring/fields-and-controls.md
+      - Layout: authoring/layout.md
+      - Rules & validation: authoring/rules-and-validation.md
+      - Computed fields: authoring/computed-fields.md
+      - Configurators: authoring/configurators.md
+      - Arrays & row keys: authoring/arrays-and-row-keys.md
+      - Absence & nullability: authoring/absence.md
+      - Dates & times: authoring/dates-and-times.md
+      - Localisation: authoring/localisation.md
+      - Media & attachments: authoring/media-and-attachments.md
+      - Signature capture: authoring/signature-capture.md
+      - Typed bindings: authoring/typed-bindings.md
+      - Publishing: authoring/publishing.md
+  - Expr v1:
+      - Overview: expr/README.md
+      - Guide: expr/guide.md
+      - Language reference: expr/language.md
+      - Builtin reference: expr/reference/README.md
+      - Cookbook: expr/cookbook.md
+      - From spreadsheets: expr/from-spreadsheets.md
+      - Diagnostics: expr/diagnostics.md
+      - Changelog: expr/CHANGELOG.md
+  - Architecture:
+      - Boundaries: architecture/boundaries.md
+      - Layers: architecture/layers.md
+      - Adoption ladder: architecture/adoption-ladder.md
+      - Extensibility: architecture/extensibility.md
+      - Assurance: architecture/assurance.md
+      - Quality plan: architecture/quality-plan.md
+      - Mutation testing: architecture/mutation-testing.md
+      - Comparisons: architecture/comparisons.md
+      - ADRs:
+          - 0001 Expr v1 (not CEL): adr/0001-axiom-expr-not-cel.md
+          - 0002 Plural selection: adr/0002-plural-selection.md
+          - 0003 Axiom builder package: adr/0003-axiom-builder-package.md
+  - Release: release.md
+
+markdown_extensions:
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - tables
+
+hooks:
+  - tools/mkdocs-hooks.py

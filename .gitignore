@@ -137,6 +137,9 @@ dist
 .expo/
 *.hbc
 
+# MkDocs build output
+site/
+
 # yarn v3
 .pnp.*
 .yarn/*
