@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.4](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.3...v0.0.4) (2026-11-28)
+
+
+### Fixed
+
+* **ci:** remove machine-dependent CPU timing gate from publish.yml ([1552726](https://github.com/AZX-PBC-OSS/axiom/commit/15527263587350f96fa2cd455bd5e085eaed5ada))
+
 ## [0.0.3](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.2...v0.0.3) (2026-11-28)
 
 
