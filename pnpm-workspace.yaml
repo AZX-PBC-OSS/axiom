@@ -117,7 +117,7 @@ catalog:
   # vitest's internals and a mismatched major/minor fails to load.
   "@vitest/coverage-v8": 5.1.2
   fake-indexeddb: 6.2.8
-  fast-check: 4.10.3
+  fast-check: 4.11.0
   jsdom: 31.0.1
   # Architecture, dead-code, package and mutation tooling. These are standard tools rather
   # than in-repo harnesses: each owns its configuration file and runs as its own gate.
