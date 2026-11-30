@@ -1,8 +1,8 @@
 # Signature capture
 
-A signature is a value the host's signer produces and writes; the form never types one. The
-document states two things: which values the signature covers, and the rule that re-computes the
-binding to check it.
+A signature is generated and written by your app's signing flow, never typed directly as plain text.
+Your schema declares two pieces: which fields the signature covers, and the validation rule that
+recomputes the binding hash to verify it.
 
 ## The field
 
@@ -15,33 +15,33 @@ binding to check it.
 }
 ```
 
-`covers` is mandatory on every `signature_capture` field and admitted on no other field. It is the
-ordered, duplicate-free, non-empty list of declared `fieldId`s in the document that the signature
-binds. Order is part of the binding: the same targets in a different order produce a different
-digest.
+`covers` is required on every `signature_capture` field and allowed only on signature fields. It is
+an ordered, non-empty, duplicate-free list of declared `fieldId`s that the signature binds. Order
+matters: listing the same fields in a different order produces a different digest.
 
-The compiler refuses a `covers` entry that names:
+Compilation fails if `covers` references:
 
-- a field the document does not declare;
-- the signature field itself, or a container that holds it — the binding would depend on its own
-  result;
-- a member of an array: a declaration names a field, never a row, so name the array container
-  instead.
+- an undeclared field;
+- the signature field itself, or a container that holds the signature field (which would create a
+  circular binding);
+- a member inside an array (specify the top-level array field instead, since `covers` binds fields,
+  not individual rows).
 
-A signature value is written by the host and carries `{ id, mediaRefId, signerRole, signedAt,
-schemaVersion, coveredTargets[], dataHash, status }`, where `dataHash` is the SHA-256 binding over
-those targets and that version. The reference host displays the value read-only and offers the
-host's sign action beside it whenever the field is enabled and writable; the action signs the record
-as currently shown, so a hidden branch is not signed.
+Your app writes the signature value with the shape
+`{ id, mediaRefId, signerRole, signedAt, schemaVersion, coveredTargets[], dataHash, status }`, where
+`dataHash` is the SHA-256 digest of the covered field values and `schemaVersion`. The reference
+renderer displays the signature read-only and shows your app's sign action whenever the field is
+enabled and writable. Signing covers the record as currently visible, so hidden branches are
+excluded.
 
-`SignatureCapture` from `@azx-pbc/axiom-web` is the pad the reference host mounts for that action.
-It draws with pointer events through `signature_pad` and offers two alternatives that produce the
-same PNG: type a name rendered into the canvas, or upload an image of a signature. The canvas is
-hidden from assistive technology and a live status states whether anything is drawn, because a
-pointer-only canvas is not a control a keyboard or screen-reader user can operate. Undo and clear
-are buttons, a stroke shorter than the minimum is refused with a sentence, and the panel hands the
-PNG to the host's `store` rather than storing it. The host computes the reference, and the signer
-binds `mediaRefId` to it.
+`@azx-pbc/axiom-web` provides `SignatureCapture` for this flow. It draws with pointer events via
+`signature_pad` and includes two keyboard-accessible alternatives that produce the same PNG: typing
+a name rendered to the canvas, or uploading an image. The canvas element itself is hidden from
+assistive technology while a live status region announces whether a signature is drawn, keeping the
+widget usable for keyboard and screen-reader users. Undo and clear buttons are built in, strokes
+shorter than the minimum length show an error message, and the panel passes the resulting PNG to
+your `store` callback. Your app stores the image, builds the media reference, and binds `mediaRefId`
+into the signature record.
 
 ## The rule that verifies it
 
@@ -99,63 +99,62 @@ binds `mediaRefId` to it.
 }
 ```
 
-The record carries a hash that does not match the binding of `f_reading`, so the rule fails.
-`digest(coveredTargets, schemaVersion)` computes the expected `dataHash`, and the comparison
-`digest([...], context.schema_version) == f_signature.dataHash` verifies it.
+In the example above, `f_signature.dataHash` does not match the digest of `f_reading`, so
+`r_signature` evaluates to `FAIL`. `digest(coveredTargets, schemaVersion)` computes the expected
+hash, and `digest([...], context.schema_version) == f_signature.dataHash` checks it against the
+stored signature.
 
-Two compile-time checks keep the field declaration and the verifier aligned:
+Two compile-time checks keep the field declaration and verification rule in sync:
 
-- the `digest` list must name exactly the `covers` list in the same order, or compilation fails
-  with `SIGNATURE_COVERAGE` naming both lists;
-- the `digest` call must bind `context.schema_version`, so the rule always verifies against the
-  artifact's own version rather than a version claimed by the incoming payload.
+- The list passed to `digest(...)` must match the field's `covers` array in exact order. Any
+  mismatch fails compilation with `SIGNATURE_COVERAGE`, reporting both lists.
+- `digest(...)` must use `context.schema_version` so verification always checks against the compiled
+  artifact's version instead of a version supplied in the payload.
 
-Verify archived signatures through `verifySignature` against a `SchemaCatalogue` of retained
-versions rather than re-running a newer schema's rule, so `dataHash` is checked against the exact
-field declarations from the version the person signed. See
-[RBAC and access](../integration/rbac-and-access.md) for what signature verification proves and what
-it does not.
+To verify archived signatures later, use `verifySignature` against a `SchemaCatalogue` containing
+your retained schema versions. Re-running a newer schema's rule can diverge from the original field
+declarations. See [RBAC and access](../integration/rbac-and-access.md) for the exact security
+boundaries of signature verification.
 
 ## A missing signature
 
-A digest rule judges a signature that exists. When there is no value, `f_signature.dataHash` is
-absent, the comparison is undetermined, and the rule reports `UNKNOWN` rather than `FAIL`. Declare
-presence separately with `required: true` (or `requiredWhen`) on the field so an unsigned record is
-blocked.
+A `digest` validation rule verifies a signature once one exists. When `f_signature` is absent,
+`f_signature.dataHash` is absent as well, so the comparison evaluates to `UNKNOWN`. Add
+`required: true` (or `requiredWhen`) on the signature field to block unsigned submissions.
 
 ## Wording binding and version retention
 
-Consent and proof-of-delivery wording must live inside the compiled Axiom document (in `messages`,
-rendered through a layout `callout`, section description, or field label alongside any covered
-acknowledgement field), never in host-side UI chrome or application templates outside the artifact.
+Consent and proof-of-delivery text must live inside the compiled Axiom document (in `messages`,
+rendered via a layout `callout`, section description, or field label alongside any covered
+acknowledgement field). Keep this wording out of host-side UI templates and external app chrome.
 
-Host-side copy changes with application deploys without touching the stored submission, which leaves
-no verifiable record of the text shown at signing time. Keeping the wording inside the document ties
-it to a published artifact version identified by `(schemaId, schemaVersion)` and its canonical
-artifact SHA-256 digest (`verifyArtifactHash`), while `behaviorHash` pins the field declarations,
-`covers` list, and verification rules.
+App copy changes with routine deployments without leaving any record on stored submissions, making
+it impossible to prove what the signer actually saw. Putting the wording inside the schema ties it
+to a specific published artifact identified by `(schemaId, schemaVersion)` and its canonical
+SHA-256 digest (`verifyArtifactHash`), while `behaviorHash` pins the field declarations, `covers`
+list, and verification rules.
 
-Two operational rules follow directly from how `dataHash` and `behaviorHash` work:
+Follow two operational rules to keep archived signatures auditable:
 
-- **Advance `schemaVersion` whenever consent or delivery wording changes.** Presentation members
-  such as `messages` and `layout` do not enter `behaviorHash`, and `dataHash` hashes
-  `schemaVersion`, `coveredTargets`, and the covered values rather than rendered prose directly.
-  Publishing revised consent or proof-of-delivery wording under the same `schemaVersion` would let
-  an archived signature verify against text the signer never saw.
-- **Retain every published artifact version.** Keep every compiled version that may still have
+- **Increment `schemaVersion` whenever consent or delivery wording changes.** Presentation members
+  such as `messages` and `layout` are excluded from `behaviorHash`, and `dataHash` hashes
+  `schemaVersion`, `coveredTargets`, and the covered field values (leaving out rendered prose).
+  Reusing the same `schemaVersion` after changing consent wording would allow an old signature to
+  verify against wording the signer never saw.
+- **Retain every published artifact version.** Store every compiled version that may still have
   archived submissions in your `SchemaCatalogue` alongside its canonical artifact SHA-256 digest.
-  During an audit, `verifySignature` resolves the signature's recorded `schemaVersion` from that
-  catalogue, checks `dataHash` against the stored values under that version's declarations, and the
-  retained artifact reproduces the exact wording shown to the signer. If a published version is
-  deleted or overwritten, archived signatures for that version become `unverifiable`.
+  During an audit, `verifySignature` looks up the signature's `schemaVersion` in the catalogue and
+  checks `dataHash` under that version's declarations, while the retained artifact preserves the
+  exact wording shown to the signer. Deleting or overwriting a published version makes archived
+  signatures for that version `unverifiable`.
 
 ## Related
 
-- [Getting started](./getting-started.md) — the declaration-and-evidence pattern behind `required`
-  and synthesized rules.
-- [Public forms](../integration/public-forms.md) — anonymous public consent forms, fail-closed
+- [Getting started](./getting-started.md): how `required` and other field declarations compile to
+  rules and require test evidence.
+- [Public forms](../integration/public-forms.md): anonymous public consent forms, fail-closed
   access overlays, and end-to-end capture and submission verification.
-- [Versioning](../integration/versioning.md) — what `schemaVersion`, `behaviorHash`, and artifact
-  retention guarantee across published editions.
-- [Canonical specification](../../spec/semantics/canonical-v1.md) §4 — normative signature binding
-  formula (`CANON-4.1.1`–`CANON-4.1.3`).
+- [Versioning](../integration/versioning.md): guarantees provided by `schemaVersion`,
+  `behaviorHash`, and artifact retention.
+- [Canonical specification](../../spec/semantics/canonical-v1.md) §4: normative signature binding
+  formula (`CANON-4.1.1` to `CANON-4.1.3`).

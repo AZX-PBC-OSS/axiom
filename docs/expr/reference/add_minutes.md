@@ -2,7 +2,7 @@
 
 # `add_minutes`
 
-Shifts a UTC instant or wall-clock time by whole minutes, exactly. A `time` wraps within the 24-hour day; an `instant` continues across day boundaries, and a result past the four-digit year range is an engine error, the same ceiling the date shifts enforce.
+Shifts a UTC instant or wall-clock time by `n` whole minutes. A `time` wraps within the 24-hour clock. An `instant` crosses day boundaries and fails with `ENGINE_ERROR` if the result leaves the four-digit year range.
 
 - **Signature:** `add_minutes(t: instant | time, n: integer) -> instant | time`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ Shifts a UTC instant or wall-clock time by whole minutes, exactly. A `time` wrap
 
 ## Examples
 
-### Example 1 — `EXPR-13.1.8`
+### Example 1 (`EXPR-13.1.8`)
 
 ```axiom
 expr: add_minutes(instant "2026-01-31T23:30:00.000Z", 45)
 expect: "2026-02-01T00:15:00.000Z"
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: add_minutes(UNKNOWN, 45)
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

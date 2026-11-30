@@ -2,7 +2,7 @@
 
 # `money_currency`
 
-The three-letter currency code of a money value.
+Returns the three-letter ISO currency code of a money value.
 
 - **Signature:** `money_currency(m: money) -> string`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ The three-letter currency code of a money value.
 
 ## Examples
 
-### Example 1 — `EXPR-7.2.11`
+### Example 1 (`EXPR-7.2.11`)
 
 ```axiom
 expr: money_currency(money { "minor": "1050", "currency": "AUD", "scale": 2 })
 expect: "AUD"
 ```
 
-### Example 2 — `EXPR-7.2.1`
+### Example 2 (`EXPR-7.2.1`)
 
 ```axiom
 expr: money_currency(UNKNOWN)
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

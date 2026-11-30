@@ -1,63 +1,62 @@
-# Axiom Expr — cookbook
+# Axiom Expr cookbook
 
-Common rule patterns and the anti-patterns that cause subtle bugs in offline and audited forms.
+Practical rule patterns and common pitfalls to avoid when writing offline-capable, auditable forms.
 
 ## Empty lists, missing lists, and the difference
 
-`[]` is an empty list. An absent list, a `null` list and a withheld list are not an empty list, and
-none of them is zero. An aggregate over an empty list has a defined identity; an aggregate over a
-missing list does not.
+An empty list `[]` is a known fact. An absent list, a `null` list, and a withheld list are not
+empty lists and do not default to zero. Aggregates over `[]` return their mathematical identity
+where one exists; aggregates over missing lists return `UNKNOWN`.
 
-| Expression             | Result     | Why                                         |
-| ---------------------- | ---------- | ------------------------------------------- |
-| `sum([])`              | `0`        | An empty numeric total is zero              |
-| `sum(<absent list>)`   | `UNKNOWN`  | Nothing was recorded _and_ nothing was read |
-| `sum(<redacted list>)` | `DEFERRED` | The list exists; the server holds it        |
-| `sum([])` over money   | `UNKNOWN`  | Money names no currency to sum into         |
-| `min([])`, `max([])`   | `UNKNOWN`  | There is no extremum of nothing             |
-| `all([])`              | `PASS`     | Vacuously true                              |
-| `any([])`              | `FAIL`     | Vacuously false                             |
+| Expression             | Result     | Reason                                          |
+| ---------------------- | ---------- | ----------------------------------------------- |
+| `sum([])`              | `0`        | Sum of zero numeric items is `0`                |
+| `sum(<absent list>)`   | `UNKNOWN`  | List was never provided                         |
+| `sum(<redacted list>)` | `DEFERRED` | List exists on the server, withheld from client |
+| `sum([])` over money   | `UNKNOWN`  | Empty list specifies no currency                |
+| `min([])`, `max([])`   | `UNKNOWN`  | Empty list has no minimum or maximum            |
+| `all([])`              | `PASS`     | Vacuously true                                  |
+| `any([])`              | `FAIL`     | Vacuously false                                 |
 
-An empty list is a fact; a missing list is an absence of facts:
+An empty numeric list sums to `0`:
 
 ```axiom
 expr: sum([])
 expect: "0"
 ```
 
-If you _mean_ "none recorded", say so explicitly with `xs ?? []`. Do not reach for `?? 0` on a
-measurement (see the anti-patterns below).
+When you genuinely want to treat an absent list as empty, write `xs ?? []` explicitly. Avoid `?? 0`
+on measurements (see the next section).
 
-A list that needs a minimum or maximum number of entries is a **field declaration**, not a rule:
-`minItems: 1` (or `maxItems: n`) on the array field. The count is a decided fact — an absent array
-counts as zero entries — so it blocks where `len(f_items ?? []) > 0` would be `UNKNOWN` on the
-untouched form and fail open. Keep `?? []` for the expressions that genuinely mean "treat absent as
-empty"; do not use it to state a shape.
+To require a minimum or maximum number of array items, use `minItems` and `maxItems` directly on
+the array field declaration. Those bounds treat an omitted array as zero items and block submission
+immediately, whereas a validation rule like `len(f_items ?? []) > 0` is extra boilerplate and can
+diverge on untouched forms. Keep `?? []` for expressions where "absent equals empty" is actually
+what you mean.
 
 ## Anti-pattern: `?? 0` on a reading
 
-`??` coalesces an explicit `null` or an absent value. It does not touch `UNKNOWN` or `DEFERRED`, and
-this is the whole point:
+The `??` operator coalesces explicit `null` and absent values only. It leaves `UNKNOWN` and
+`DEFERRED` untouched:
 
 ```axiom
 expr: UNKNOWN ?? 0
 expect: UNKNOWN
 ```
 
-`null` and an absent reading are the two states `??` replaces, and it replaces only those: `false`,
-`0` and `""` are answers an author wrote on purpose.
+Specifically, `??` replaces only `null` and absent fields. Values like `false`, `0`, and `""` are
+preserved as-is:
 
 ```axiom
 expr: null ?? "none"
 expect: "none"
 ```
 
-A missing safety measurement must never become `0`, because `0` passes a "less than limit" check that a
-missing reading has not earned. Use `?? 0` only for a quantity where "none" is the honest reading, such
-as an optional count the author may leave blank.
+Never wrap a safety measurement in `?? 0`. If the field is omitted, `?? 0` turns the missing
+measurement into `0`, which silently passes a `< 5` limit check! Only use `?? 0` for optional
+quantities where blank legitimately means zero.
 
-A whole document shows what the substitution costs. The record below never captured `f_reading`, and
-the rule that reads it with `?? 0` passes:
+In the example below, `f_reading` is omitted, yet `(f_reading ?? 0) < decimal "5"` passes:
 
 ```axiom-schema
 {
@@ -86,8 +85,7 @@ the rule that reads it with `?? 0` passes:
 }
 ```
 
-The same record without the substitution cannot pass a check it never ran, which is the reading the
-author intended:
+Removing `?? 0` fixes the bug: the check evaluates to `UNKNOWN` when `f_reading` is omitted:
 
 ```axiom-schema
 {
@@ -116,15 +114,14 @@ author intended:
 }
 ```
 
-The second document is the one to write. Its `validate` rule is `UNKNOWN`, so the record's status is
-`UNKNOWN` until the reading is captured; a gate folding that rule blocks with the `UNDETERMINED`
-diagnostic, so the author sees a missing input rather than a silent pass.
+With the corrected rule, `r_limit` and the overall report stay `UNKNOWN` until a reading is
+recorded. Any close-out gate that depends on `r_limit` will block with `UNDETERMINED`, alerting the
+user to the missing reading instead of silently passing.
 
 ## Validating email, phone and URL
 
-A `validate` rule for a contact field is one predicate. Each is total: malformed text fails the rule,
-it never raises an error, and each has a fixed bound so a hostile value cannot cost more than a linear
-scan.
+Use the built-in contact predicates inside `validate` rules. All three run in bounded linear time
+and return `false` on invalid input without throwing errors:
 
 ```text
 validate (email):   is_email(f_email)
@@ -132,8 +129,7 @@ validate (phone):   is_phone(f_phone)
 validate (website): is_url(f_website)
 ```
 
-The phone predicate is strict E.164, so the control formats what the user types and the stored value
-has one spelling:
+`is_phone` enforces strict E.164 format, so format user input in your UI control before storing:
 
 ```axiom
 expr: is_phone("+61491570006")
@@ -145,8 +141,8 @@ expr: is_phone("0491 570 006")
 expect: false
 ```
 
-A blank optional field is not a validation failure to fake: when the field is optional the rule should
-allow it explicitly, and when it is mandatory the `required` rule is the one that says so.
+For optional contact fields, allow omitted values explicitly so blank fields do not trigger format
+errors (and use `required` separately when the field is mandatory):
 
 ```text
 validate (email): not present(f_email) or is_email(f_email)
@@ -154,9 +150,9 @@ validate (email): not present(f_email) or is_email(f_email)
 
 ## Casting text to a number
 
-A value that arrives as text — a combobox code, a scanned label — becomes an integer only through
-`parse_integer`, which answers `null` when the text does not spell a canonical integer. Pair it with
-`??` so a failed parse has the default the author intends:
+When numeric data arrives as text (such as a combobox code or scanned barcode), parse it with
+`parse_integer` or `parse_decimal`. Both return `null` when the text is not in canonical numeric
+format, letting you pair them with `??` for a clean fallback:
 
 ```axiom
 expr: parse_integer("007")
@@ -168,15 +164,13 @@ expr: parse_integer("42")
 expect: 42
 ```
 
-`parse_decimal` works the same way and refuses a non-canonical spelling such as `1.50` rather than
-normalising it. Neither raises on bad input, so a typo is an ordinary `null` and not a report full of
-`ENGINE_ERROR`. A blank field is a different state: it is `UNKNOWN`, which `??` does not replace, so
-the default applies to text the user typed and never to a reading the device does not hold.
+`parse_decimal` likewise returns `null` for non-canonical strings such as `"1.50"` instead of
+silently normalising them. Because invalid text produces `null` instead of `ENGINE_ERROR`, typos
+are handled cleanly, while a completely absent field remains `UNKNOWN` (and is untouched by `??`).
 
 ## Conditional requiredness, visibility, enablement
 
-Three related shapes — a switch that decides whether a field must be filled, whether it is shown, and
-whether it can be used:
+Three standard rule patterns control whether a field is required, visible, or editable:
 
 ```text
 required:  money_minor(measured_amount) > 0
@@ -184,38 +178,40 @@ visible:   category == "REPORTABLE" or present(context.prior_record)
 enabled:   is_relevant(closed_at)
 ```
 
-A `visible` rule fails visible and an `enabled` rule fails disabled. That asymmetry is deliberate:
-uncertainty must not hide a field, and uncertainty must not leave a control usable.
+By design, `visible` fails open (visible) on `UNKNOWN`, while `enabled` fails closed (disabled) on
+`UNKNOWN`. Uncertainty never hides a field the user might need to fill out, and never leaves a
+restricted control editable.
 
 ## Computed values and overridable defaults
 
-A computed value is not a stored value. When its inputs are undetermined it produces no value and says
-so in the report; it never writes `0` in place of an answer.
+Computed fields are derived on every evaluation. When an input is missing, a `compute` rule returns
+`UNKNOWN` and omits the target field from the submission instead of writing `0`:
 
 ```text
 compute:          sum(line in f_lines: line.points)
 defaultCompute:   if(present(f_line_code), 1, 0)
 ```
 
-`defaultCompute` writes an overridable default. The user's override lives in the companion field the
-rule declares, survives hydrate and sync, and is never clobbered by a later recompute.
+`defaultCompute` calculates a starting value that users can override. The override is stored in a
+declared companion field, survives reloads and offline sync, and stays intact across subsequent
+recomputations.
 
 ## Aggregates over a list of rows
 
-Named binders keep nested comprehensions readable:
+Use named loop variables to keep nested list comprehensions easy to read:
 
 ```text
 all(line in f_lines: any(photo in line.photos: "BEFORE" in photo.tags))
 sum(line in f_lines: if(line.approved == true, line.amount_minor, 0))
 ```
 
-The second example is the pattern for "sum of the approved lines": `if` is lazy, so the unapproved
-branch contributes a literal zero rather than an accidental sum of everything.
+In the second expression, `if` evaluates lazily so unapproved rows contribute `0` without touching
+their amounts.
 
 ## Money
 
-Add and subtract money with `+` and `-`; convert only when you need a number, and convert back with
-an explicit rounding mode:
+Add and subtract matching money values directly with `+` and `-`. When you need bare numeric
+arithmetic, convert to minor units and convert back with an explicit rounding mode:
 
 ```text
 money_from_minor(money_minor(subtotal) + money_minor(tax), "AUD", 2, "half_up")
@@ -223,9 +219,9 @@ money_from_minor(money_minor(subtotal) + money_minor(tax), "AUD", 2, "half_up")
 
 ### Line totals and a grand total
 
-A quantity is a number and a unit price is money, so `f_qty * f_unit_price` is already money at the
-price's scale. The minor-unit form below states the same arithmetic with the scale explicit, which is
-what an author reaches for when the rounding has to happen once at the end:
+Multiplying a quantity by a money unit price (`f_qty * f_unit_price`) produces money at the price's
+scale. When you want to defer rounding until after summing all lines, accumulate in minor units and
+convert back once at the end:
 
 ```text
 money_from_minor(
@@ -233,22 +229,22 @@ money_from_minor(
   "AUD", 2, "half_up")
 ```
 
-The conversion step, which the build executes. The multiplication above produces the minor units this sum consumes:
+Here is the final conversion step executed directly:
 
 ```axiom
 expr: money_from_minor(sum([decimal "700", decimal "425"]), "AUD", 2, "half_up")
 expect: {"minor": "1125", "currency": "AUD", "scale": 2}
 ```
 
-Convert once, at the end: rounding each line first and summing the rounded lines can disagree with
-the rounded sum. Do not add the unit prices and multiply afterwards, because lines with different
-quantities then total the wrong amount.
+Rounding once at the end avoids drift between line-by-line rounded totals and the grand total. Also
+remember to multiply price by quantity per row before summing, since different rows have different
+quantities.
 
-Rounding is always explicit and always a stated mode. `half_up` is the common commercial default;
-`half_even` is the right choice when a long series of roundings must not accumulate a bias.
+Choose `half_up` for standard commercial rounding or `half_even` when summing long series to avoid
+upward rounding bias.
 
-`sum` sums a list without leaving the money domain. Every value must share one currency and one
-scale, and a mixed list is one loud engine error rather than a total in an unstated currency:
+`sum` also sums lists of money values directly when every item shares the same currency and scale.
+Mixing currencies produces `ENGINE_ERROR`:
 
 ```text
 expr: sum([money { "minor": "1050", "currency": "AUD", "scale": 2 }, money { "minor": "250", "currency": "AUD", "scale": 2 }])
@@ -260,23 +256,21 @@ expr: sum([money { "minor": "100", "currency": "AUD", "scale": 2 }, money { "min
 expect: error(ENGINE_ERROR)
 ```
 
-Read `money_currency` and `money_scale` before combining amounts from different sources; two money
-values only add when both match.
+Check `money_currency` and `money_scale` before combining amounts from separate sources.
 
 ## Percentages and basis points
 
-Numeric division is `/`, returning a decimal at 34 significant digits with half-even rounding. For
-money, `money / number` scales the amount in its own currency at the declared scale (rounded
-half-up), and `money / money` of the same currency and scale returns a plain decimal ratio. When
-computing intermediate basis-point math or controlling the exact rounding step, convert through
-`money_minor` and `round`:
+Numeric division `/` returns a decimal with 34 significant digits (half-even rounding). Dividing
+`money / number` keeps the currency and declared scale (rounded half-up), while `money / money` of
+matching currency and scale returns a plain decimal ratio. For basis-point calculations or explicit
+rounding steps, combine `money_minor` and `round`:
 
 ```text
 round(money_minor(subtotal) * tax_bps / 10000, 2)
 round(1 / 0, 2)
 ```
 
-A zero divisor is an error, never a zero result:
+Dividing by zero always raises `ENGINE_ERROR`:
 
 ```axiom
 expr: round(1 / 0, 2)
@@ -285,34 +279,33 @@ expect: error(ENGINE_ERROR)
 
 ## Dates
 
-Month arithmetic clamps to the end of the target month, and distance is truncated toward zero:
+`add_months` clamps to the end of the target month, and `days_between` returns whole days truncated
+toward zero:
 
 ```text
 add_months(f_record_date, 12) >= f_review_due
 days_between(f_record_date, f_due_date) <= 30
 ```
 
-Use the record date, never a clock. A rule that reads a clock cannot be replayed, and replay is what
-makes a seven-year-old decision auditable.
+Always compare against a date field or `context.record_date` instead of wall-clock time so archived
+submissions replay identically years later.
 
 ## Writing a rule inside JSON
 
-A document stores every expression as JSON text, so a double-quoted literal has to be escaped and
-reads as noise. Expr accepts a single-quoted string as an alternative spelling with exactly the same
-value, which is what to use in a document:
+Because schema JSON strings require escaping double quotes (`\"`), Expr accepts single-quoted
+string literals as an equivalent shorthand:
 
 ```text
 "expr": "'other' in f_pet_kinds"
 ```
 
-That is the same expression as `"\"other\" in f_pet_kinds"`, and it compiles to the same artifact.
-The compiler's own printing always uses double quotes, so the canonical form of either spelling is
-`"other" in f_pet_kinds`.
+This compiles to the exact same AST as `"\"other\" in f_pet_kinds"`. When the compiler prints
+canonical expressions back out, it always uses double quotes (`"other" in f_pet_kinds`).
 
 ## Tables
 
-A `set` table answers membership. A `lookup` table maps a key to a record. A decision table answers a
-question with an outcome and, under a collection policy, an ordered list of rows.
+Dataset tables come in three kinds: `set` (membership checks), `lookup` (key-to-record lookup), and
+`decision_table` (rule rows returning outcomes or collected outputs):
 
 ```text
 in_set(t_categories, f_category)
@@ -320,20 +313,21 @@ lookup(t_price, [f_region, f_grade], f_record_date)
 sum(r in decide_keys(t_scorecard, [f_kind], f_record_date): r.points)
 ```
 
-A `data`-bound table takes the record date; a `behavior`-bound table forbids it, because a safety
-threshold must not move because a price list was revised. If you find yourself tempted to pass a date
-to a safety table, the table is declared with the wrong binding.
+`data`-bound tables take an as-of date (`f_record_date` or `context.record_date`), while
+`behavior`-bound tables forbid dates so safety thresholds stay tied to the schema version instead of
+shifting with data table updates.
 
 ## Gates and screens
 
-A gate composes items, and reports every one of them:
+A `gate` combines multiple rule checks into an overall readiness verdict while reporting each item
+individually:
 
 ```text
 expr:     no_blocking("validate") and present(f_signature)
 items:    rule_ok("r_signature_required"), rule_ok("r_validate_amount")
 ```
 
-A screen answers a five-state decision, and `SCREEN_REFER` is how it says "needs a human":
+A `screen` returns a five-state decision, using `SCREEN_REFER` to route edge cases to human review:
 
 ```text
 expr:       money_minor(f_amount) >= 1000
@@ -342,35 +336,33 @@ referWhen:  present(context.match) and context.match.flagged == true
 
 ## Server-tier rules
 
-Put history, cross-record checks and anything the device cannot hold behind `evaluateOn: 'server'`:
+Put historical lookups, cross-record checks, and confidential rules behind `evaluateOn: "server"`:
 
 ```text
 evaluateOn: server
 expr:       count_where(p in context.prior_record.visits: p.closed == true) > 1
 ```
 
-On the device this is `DEFERRED` and does not block the author. On the server it is enforced with the
-same expression. A deferral is not an exemption, and the submission is not final until the server has
-evaluated it.
+On the client, this evaluates to `DEFERRED` without blocking the user. On the server, the exact
+same expression executes and enforces the check before the submission is accepted.
 
 ## Hiding a field, and what the submission carries
 
-A `visible` rule decides whether the author sees a field. `onHide` decides what happens to the value
-the field captured while it was visible:
+A `visible` rule controls whether a field is shown, while `onHide` controls what happens to any
+value already entered when the field becomes hidden:
 
-| `onHide`             | The live draft  | The submission projection |
-| -------------------- | --------------- | ------------------------- |
-| `preserve` (default) | keeps the value | carries it                |
-| `exclude`            | keeps the value | drops it                  |
+| `onHide`             | Live form draft | Submission projection |
+| -------------------- | --------------- | --------------------- |
+| `preserve` (default) | Keeps the value | Includes the value    |
+| `exclude`            | Keeps the value | Omits the value       |
 
-`exclude` is a projection rule, not a deletion. Nothing is destroyed during the session, so an author
-who reverses the branch sees what they typed; the exported record simply does not carry a value that
-was not applicable. A field may state the policy itself, and the document states it for every field
-that does not.
+`exclude` affects only the exported submission projection. The user's input stays in the live draft
+so toggling visibility back on restores what they typed without data loss. You can set `onHide` per
+field or as a document-wide default.
 
-The record below has no pet, so the cat's name is not applicable, and the projection carries only what
-was asked. The `visible` rule still reports `FAIL` — the field is hidden — and that branch blocks
-nothing, so the report itself is `PASS` (`RULES-1.1.5`):
+In this example, `f_has_pet` is `false`, so `f_pet_name` is hidden and omitted from the submission.
+The `visible` rule reports `FAIL` (meaning hidden), which does not block the record, so overall
+`status` is `PASS` (`RULES-1.1.5`):
 
 ```axiom-schema
 {
@@ -399,14 +391,14 @@ nothing, so the report itself is `PASS` (`RULES-1.1.5`):
 }
 ```
 
-A field a signature covers cannot be excluded: the submission refuses rather than exporting a signature
-for a value it does not carry, which is the `SIGNATURE_COVER_EXCLUDED` refusal.
+Fields covered by a signature cannot be excluded on hide; attempting to export a submission that
+drops a signed field fails with `SIGNATURE_COVER_EXCLUDED`.
 
 ## Several gates and a screen
 
-A gate is a rule whose verdict composes items. Because a `gateId` is a `ruleId`, a document declares
-as many gates as its process needs, designates one as `primaryGateId`, and composes a gate out of
-another with `rule_ok`. The two gates below are a value gate and the close-out gate that folds it:
+A schema can declare multiple gates, designate one as `primaryGateId`, and compose higher-level
+gates out of lower-level gates using `rule_ok()`. Below, `r_gate_close` depends on `r_gate_value`,
+while `r_screen_review` routes large amounts to manual review:
 
 ```axiom-schema
 {
@@ -494,15 +486,15 @@ another with `rule_ok`. The two gates below are a value gate and the close-out g
 }
 ```
 
-Both gates pass and the record still needs a person, which is exactly why the screen is not a gate: a
-referral is not a refusal, and `SCREEN_REFER` folds to `FAIL` in the rule status without ever being a
-hard block. A gate can also be switched off with `activeWhen`; the report then states `active: false`
-with no item verdicts, and the gate does not block.
+Both gates pass while `r_screen_review` returns `SCREEN_REFER` (which sets the screen rule's status
+to `FAIL` so your app knows to route the submission for review). You can also disable a gate
+conditionally with `activeWhen`; an inactive gate reports `active: false` with no item verdicts and
+does not block submission.
 
 ## Scales, slots, ranking and the layout grammar
 
-A Likert scale, a booking slot and a drag-to-rank list are declarations, not code. Each is a field
-with a primitive, a control and the option domain that control draws from:
+Likert scales, host-sourced timeslots, dynamic ranking lists, wizards, and summary cards are all
+declared directly in the schema:
 
 ```axiom-schema
 {
@@ -645,17 +637,17 @@ with a primitive, a control and the option domain that control draws from:
 }
 ```
 
-The layout is presentation: it places fields and never changes `behaviorHash` or `reportHash`.
-`visibleWhen` is permitted on a `section`, a `callout`, a `sop_block`, a `summary_card`, and an
-instruction-only `step` (one that carries no `gateId` and places no interactive field), and is
-refused on every other node so a layout condition cannot hide a gate or a data-bearing step.
+Layout is purely presentational and does not change `behaviorHash` or `reportHash`. `visibleWhen`
+is permitted on `section`, `callout`, `sop_block`, `summary_card`, and instruction-only `step`
+nodes (steps with no `gateId` and no interactive fields). It is rejected on data-bearing steps so a
+layout expression cannot accidentally hide a gate or required input.
 
 ## Tables, as-of resolution and row member references
 
-A table is declared in the document by name and version, shipped as a dataset, and resolved by the
-host's store. `in_set` answers membership, `lookup` returns a keyed row, and `decide_keys` returns
-matching rows from a decision table; passing a date pins data-bound resolution to that record date.
-`$it` names the current row inside a binder, so a member is read rather than a whole record.
+Declare datasets in `datasets` by `tableId` and `tableVersion`. Use `in_set` for set membership,
+`lookup` for single-row lookups, and `decide_keys` for decision tables. Passing a date pins
+data-bound lookups to the table version effective on that date. Inside a comprehension, `$it` (or
+your loop variable) references the current row:
 
 ```axiom-schema
 {
@@ -739,19 +731,18 @@ matching rows from a decision table; passing a date pins data-bound resolution t
 }
 ```
 
-An `in_set` that names no date of its own resolves against the host's `recordDate`, which is what makes
-the result replayable: the resolution is pinned to a date, and a table revision after it cannot change
-what a decision taken that day meant. A `behavior`-bound table takes no date at all, because a safety
-threshold must not move when a price list is revised.
+When an `in_set` call on a `data`-bound table omits an explicit date argument, it uses the
+evaluation environment's `recordDate` so past decisions stay replayable. `behavior`-bound tables
+take no date because they are pinned to the schema version itself.
 
 ## What not to write
 
-| Anti-pattern                                              | Why it is wrong                                   | Write instead                                                   |
-| --------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------- |
-| `reading ?? 0`                                            | Turns a missing measurement into a passing value  | `reading` and let the outcome be `UNKNOWN`                      |
-| `sum(line in f_lines: line.amount)` over mixed currencies | A total of mixed currencies is not a number       | sum one currency at a time, or project `money_minor` per row    |
-| `if(x == null, 0, x)`                                     | `null` is not "missing", and `0` hides a reading  | `present(x)` / `absent(x)`, then decide                         |
-| `today()`, `now()`                                        | No clock exists; results would not replay         | the host-supplied record date                                   |
-| `f_amount * f_tax` between two money values               | A money × money product names a squared currency  | divide two money values for a ratio, or scale money by a number |
-| `all(f_items)` on an optional list                        | An absent list is not an empty list               | `all(f_items ?? [])` if empty is intended                       |
-| `enabled` defaulting open                                 | A safety shutoff that fails open is not a shutoff | let it fail disabled                                            |
+| Anti-pattern                                              | Problem                                           | Write instead                                                  |
+| --------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------- |
+| `reading ?? 0`                                            | Turns a missing measurement into a passing value  | `reading` (let missing values stay `UNKNOWN`)                  |
+| `sum(line in f_lines: line.amount)` over mixed currencies | Mixed currencies cannot be summed                 | Sum one currency at a time, or project `money_minor` per row   |
+| `if(x == null, 0, x)`                                     | Treats `null` as missing and hides blanks as `0`  | `present(x)` / `absent(x)`, then branch                        |
+| `today()`, `now()`                                        | Non-deterministic; breaks audit replay            | Read `context.record_date` or a date field                     |
+| `f_amount * f_tax` between two money values               | Squared currency has no valid unit                | Divide two money values for a ratio, or multiply by a decimal  |
+| `all(f_items)` on an optional list                        | An absent list returns `UNKNOWN`, not `PASS`      | `all(f_items ?? [])` when an absent list should count as empty |
+| `enabled` defaulting open                                 | A safety interlock should stay locked when unsure | Let `enabled` fail closed (disabled) on `UNKNOWN`              |

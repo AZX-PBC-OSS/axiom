@@ -2,7 +2,7 @@
 
 # `is_email`
 
-Answers whether text is an ASCII email address of at most 254 characters, with a dot-atom local part and a dotted domain of at least two labels.
+Returns `true` if `s` is an ASCII email address of at most 254 characters with a dot-atom local part and a domain containing at least two labels.
 
 - **Signature:** `is_email(s: string) -> boolean`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Answers whether text is an ASCII email address of at most 254 characters, with a
 
 ## Examples
 
-### Example 1 — `EXPR-7.2.4`
+### Example 1 (`EXPR-7.2.4`)
 
 ```axiom
 expr: is_email("clerk@example.com")
 expect: true
 ```
 
-### Example 2 — `EXPR-7.2.4`
+### Example 2 (`EXPR-7.2.4`)
 
 ```axiom
 expr: is_email("clerk@example")
 expect: false
 ```
 
-### Example 3 — `EXPR-7.2.1`
+### Example 3 (`EXPR-7.2.1`)
 
 ```axiom
 expr: is_email(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

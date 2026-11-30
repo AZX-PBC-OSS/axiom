@@ -2,23 +2,23 @@
 
 # `rule_ok_in`
 
-Every rule a declared layout step places passes, folded as a gate would fold them. The step id is a literal; a step the artifact does not declare is an engine error naming it.
+Returns `true` if every rule placed on the specified layout step passes. `stepId` must be a string literal referencing a declared step; an undeclared step raises an engine error.
 
 - **Signature:** `rule_ok_in(stepId: string) -> boolean`
-- **When an operand is undetermined:** A step with an undecided rule answers `UNKNOWN`.
+- **When an operand is undetermined:** Returns `UNKNOWN` when any rule on the step is undetermined.
 - **Errors raised:** `ENGINE_ERROR`, `RULE_REFERENCE`, `UNKNOWN_IDENTIFIER`
 - **Normative clauses:** `EXPR-15.1.8`
 
 ## Examples
 
-### Example 1 — `EXPR-15.1.8`
+### Example 1 (`EXPR-15.1.8`)
 
 ```axiom
 expr: rule_ok_in("s_details")
 expect: UNKNOWN
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: rule_ok_in(UNKNOWN)
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

@@ -2,30 +2,30 @@
 
 # `distinct`
 
-A copy with the first occurrence of each value kept, in input order, comparing under the equality rule: `[decimal "1", 1]` is one value, and text is never coerced to a number. The element type must be primitive.
+Returns a copy of a primitive list keeping only the first occurrence of each distinct value in input order. Uses Expr v1 value equality (`decimal "1"` and `1` are equal; strings and numbers are distinct).
 
 - **Signature:** `distinct(xs: list<T>) -> list<T>`
-- **When an operand is undetermined:** A missing list, or any element the device cannot read, answers `UNKNOWN` rather than a shorter list.
+- **When an operand is undetermined:** Returns `UNKNOWN` if the list or any element is undetermined.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.16`
 
 ## Examples
 
-### Example 1 — `EXPR-10.2.16`
+### Example 1 (`EXPR-10.2.16`)
 
 ```axiom
 expr: distinct([decimal "1", 1, decimal "2"])
 expect: ["1", "2"]
 ```
 
-### Example 2 — `EXPR-10.2.16`
+### Example 2 (`EXPR-10.2.16`)
 
 ```axiom
 expr: distinct(["a", "b", "a"])
 expect: ["a", "b"]
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: distinct(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

@@ -1,119 +1,113 @@
-# Axiom Expr — author guide
+# Axiom Expr author guide
 
-This guide is for people who write rules, not for people who implement the language. It assumes you
-have a schema open: a list of fields with identifiers and the record those fields describe.
+This guide teaches you how to write Axiom rules from scratch. It assumes you have a schema open
+with declared field IDs and want to add validation, calculations, visibility, or gates.
 
 ## 1. What a rule is
 
-A rule is a named condition attached to a field, an array item, or the whole record. It has a kind
-(what the condition decides), a scope (what it is about), and a tier (where it runs). The condition
-itself is one expression.
+A rule is a named condition attached to a field, an array item, an array, or the entire record.
+Every rule specifies a `kind` (what it decides), a `scope` (what it targets), an `evaluateOn` tier
+(where it runs), and an `expr` (the expression itself).
 
-Three things are always true of a rule:
+Three guarantees apply to every rule:
 
-- It reads declared values only. A misspelled path is a compile error, not a silent `false`.
-- It has no clock, no locale and no randomness. If a rule needs "today", it reads the record date the
-  host supplies; if it needs a table, it names a declared dataset.
-- It produces one of the four outcomes. Nothing in a rule can turn a missing reading into a number.
+- **Declared paths only:** Reading a misspelled or undeclared field fails at compile time instead
+  of silently evaluating to `false`.
+- **Deterministic inputs:** Expressions have no system clock, device locale, or randomness. To use
+  "today", read the `recordDate` passed by your app; to use reference data, query a declared
+  dataset.
+- **Explicit missing-value propagation:** Every rule produces one of four outcomes, and missing
+  fields never silently turn into `0` or `false`.
 
 ## 2. The four outcomes, with field examples
 
-**`PASS`** — the requirement is met. A reading of `12.5` against a limit of `20` passes.
+- **`PASS`:** The condition holds. For example, a reading of `12.5` against a limit of `20` passes.
+- **`FAIL`:** The condition is violated. A reading of `25` against the same limit fails and
+  surfaces the rule's `messageKey`.
+- **`UNKNOWN`:** The check could not complete locally because a required field is missing or
+  unreadable. Because nothing was measured yet, the user does not see an "out of range" error. A
+  close-out gate blocks on `UNKNOWN` with diagnostic `UNDETERMINED`, while a `required` rule
+  prompts the user to fill in the missing field.
+- **`DEFERRED`:** The check cannot run on this device, either because `evaluateOn` is `"server"` or
+  because an input was withheld by access control. Gates do not block on `DEFERRED` on the client;
+  the server evaluates the rule when the form is submitted.
 
-**`FAIL`** — the requirement is not met. A reading of `25` against the same limit fails, and the
-author sees a violation with the message the rule declares.
-
-**`UNKNOWN`** — the check could not run here. The reading was never captured. This is not `FAIL`: the
-author is not told "out of range", because nothing is known about the range yet. A _gate_ treats
-`UNKNOWN` as blocking, with the code `UNDETERMINED`, and a `required` rule is what surfaces the
-missing input.
-
-**`DEFERRED`** — the check belongs elsewhere. Either the rule is `evaluateOn: 'server'`, or the value
-it needs was withheld from this device. On the client a gate does not block on `DEFERRED`; the server
-enforces it when the submission arrives.
-
-The single most important consequence: a missing local reading can never hide behind a deferred server
-check. If a computation could be either, it is `UNKNOWN`.
+When an expression depends on both a missing local field and a deferred check, `UNKNOWN` wins. A
+missing local field never hides behind a deferred server check.
 
 ## 3. Where rules live
 
-A **field** rule is about one field. Conditional requiredness, range checks and conditional visibility
-belong here.
-
-A **record** rule is about the submission as a whole. Cross-field consistency and the close-out gate
-belong here.
-
-An **item** rule is about one row of an array, and the row it means is identified by its `rowKey`, never
-by its position.
-
-An **array** rule is about the array itself: uniqueness, at-least-one, and per-collection limits.
+- **`field`:** Targets a single field (range checks, conditional requiredness, conditional
+  visibility).
+- **`record`:** Targets the whole submission (cross-field consistency, close-out gates, screening).
+- **`item`:** Targets each row of an array, addressed by `rowKey` instead of array index.
+- **`array`:** Targets the array collection as a whole (uniqueness, collection-level checks).
 
 ## 4. Client tier and server tier
 
-`evaluateOn` decides where a rule is enforced, and it is not a performance setting.
+`evaluateOn` controls where a rule is enforced (it is a trust and data-availability boundary, not a
+performance flag).
 
-A **client** rule is shipped to the device and evaluated there. It is what makes an offline form
-usable: the author sees the problem while they are still at the point of work, where fixing it costs
-nothing.
-
-A **server** rule is not evaluated on the device. It reports `DEFERRED`, and the gate it feeds does
-not block on the client; on the server it is enforced with the same expression and outcome tables.
-Anything that depends on history the device cannot hold belongs here. When building a bundle for
-devices, compile with `--target client` (or `compile(source, { target: 'client' })`): the compiler
-replaces every server-tier rule with a `DEFERRED` stub and strips its expression from the client
-artifact so server-only predicates never ship to untrusted devices.
+- **`client`:** Ships to the browser or mobile device and evaluates locally, giving users immediate
+  feedback offline while they are still filling out the form.
+- **`server`:** Skipped on the device (returning `DEFERRED` without blocking client-side gates) and
+  enforced on the server using the exact same expression and semantics. Use `"server"` for checks
+  that depend on historical records or confidential logic. When building bundles for devices,
+  compile with `--target client` (or `compile(source, { target: 'client' })`) so server-tier rules
+  are replaced with `DEFERRED` stubs and their expressions are stripped from the client artifact.
 
 ## 5. Dates are civil dates
 
-The record date is a date where the work happened, supplied by the host. Adding months clamps to the
-end of the target month, which is what people expect from "one month later":
+A `date` represents a calendar date without a time zone. Adding months clamps to the last valid day
+of the target month:
 
 ```axiom
 expr: add_months(date "2026-01-31", 1)
 expect: "2026-02-28"
 ```
 
-The distance between two dates is a signed whole number of days:
+`days_between` returns the signed whole number of days between two dates:
 
 ```axiom
 expr: days_between(date "2026-01-01", date "2026-03-01")
 expect: 59
 ```
 
-An instant is a different type. Converting between a date and an instant is the host's job, so a rule
-can never accidentally shift a record date across midnight by treating it as a UTC instant.
+An `instant` (UTC timestamp) is a separate type. Converting between dates and instants belongs in
+your app, preventing rules from accidentally shifting a calendar date across midnight due to time
+zone offsets.
 
 ## 6. Money
 
-Money is a record of minor units, a currency and a scale — never a JSON number. `+` and `-` add and
-subtract money of one currency and scale; `*` and `/` by a unit-less number scale it and keep the
-money domain, rounded half-up at the declared scale; `money * money` and `number / money` are
-refused because they name no unit. Convert to minor units when you need a bare number, and convert
-back with an explicit rounding mode:
+A `money` value stores exact minor units, a currency code, and a scale as a structured object. Use
+`+` and `-` to add or subtract amounts with the same currency and scale. Multiply or divide by a
+unitless number with `*` or `/` to scale the amount in the same currency (rounded half-up at its
+declared scale). Expressions like `money * money` and `number / money` fail compilation because
+they have no meaningful unit. To work with bare numbers, extract minor units and convert back with
+an explicit rounding mode:
 
-| Step              | Expression                                 |
-| ----------------- | ------------------------------------------ |
-| minor units       | `money_minor(amount)`                      |
-| back to money     | `money_from_minor(x, "AUD", 2, "half_up")` |
-| add or subtract   | `a + b`, `a - b`                           |
-| scale by a number | `a * 3`, `a / 3`                           |
+| Operation           | Expression                                 |
+| ------------------- | ------------------------------------------ |
+| Extract minor units | `money_minor(amount)`                      |
+| Build money         | `money_from_minor(x, "AUD", 2, "half_up")` |
+| Add or subtract     | `a + b`, `a - b`                           |
+| Scale by a number   | `a * 3`, `a / 3`                           |
 
-A money type carries its spelling — `money<AUD, 2>` — so adding two currencies or two scales is a
-compile error that names both:
+Every money type includes its currency and scale (`money<AUD, 2>`), so mixing currencies or scales
+causes a compile error naming both:
 
 ```text
 `+` compares one money spelling, got AUD/2 and NZD/2
 ```
 
-A total of nothing is zero, so `sum([])` is the decimal `0`:
+Summing a numeric list returns a decimal (`sum([])` is `"0"`):
 
 ```axiom
 expr: sum([decimal "1.5", decimal "2.25"])
 expect: "3.75"
 ```
 
-`sum` adds a list of money values without leaving the money domain. Every value must share one
-currency and one scale, because a total of mixed currencies is not a number:
+`sum` also works directly on a list of money values sharing one currency and scale:
 
 ```text
 expr: sum([money { "minor": "1050", "currency": "AUD", "scale": 2 }, money { "minor": "250", "currency": "AUD", "scale": 2 }])
@@ -122,14 +116,13 @@ expect: {"minor": "1300", "currency": "AUD", "scale": 2}
 
 ## 7. The empty value
 
-An optional field the author left blank is `null`, and `null` is the empty value of every domain. A
-construct that needs a value from it is undecided rather than refuted, so it answers `UNKNOWN`:
-neither `PASS` nor `FAIL`, and never an engine error. That is what keeps a negated safety check from
-passing on a blank reading.
+An optional field explicitly cleared by the user holds `null`. Any arithmetic or ordering operation
+on `null` evaluates to `UNKNOWN` (leaving both `PASS` and `FAIL` unasserted and avoiding runtime
+errors), which keeps a negated safety check from passing on a blank field.
 
-`empty(x)` asks whether a value has no content. It is true for an absent field or an explicit `null`,
-for empty text `""`, and for an empty list `[]`; it is false for `0` and `false`, which are answers
-an author wrote on purpose. `empty(x)` and `len(x) == 0` agree on text and lists:
+Use `empty(x)` to check whether a value has no content. It returns `true` for absent fields, `null`,
+empty strings `""`, and empty arrays `[]`, and `false` for `0` and `false`. On strings and lists,
+`empty(x)` matches `len(x) == 0`:
 
 ```axiom
 expr: empty(null)
@@ -141,45 +134,43 @@ expr: empty("")
 expect: true
 ```
 
-`""` is still _present_, though: `present(x)` answers whether a member exists, so it is not the blank
-test. Ask `empty(x)` when the question is whether there is any content.
+Note that `""` is still **present**: `present(x)` checks whether a key exists in the record. Use
+`empty(x)` when you want to test whether the user entered actual content.
 
-Any expression may be asked, which is what makes the question useful after a parse: a miss produces
-`null`, and that is the empty value.
+Because `empty()` accepts any expression, you can also test parser outputs (which return `null` on
+invalid text):
 
 ```axiom
 expr: empty(parse_integer("nope"))
 expect: true
 ```
 
-A path answers absence from presence metadata and content from the value it holds, so a field this
-device may not read — masked, hidden or withheld — is never confirmed empty: `empty` answers
-`UNKNOWN` for it and `DEFERRED` for a redacted one, so `not empty(p)` cannot pass on a value that was
-never read.
+For fields protected by access control (masked, hidden, or redacted), `empty()` never claims the
+field is empty: it returns `UNKNOWN` for masked/hidden fields and `DEFERRED` for redacted fields,
+so `not empty(p)` cannot pass on unreadable data.
 
-`not` binds tighter than every comparison, so `not f_count == 3` parses as `(not f_count) == 3`
-and is a `TYPE_MISMATCH` because `not` needs a boolean. Write the parentheses:
+Remember that `not` binds tighter than comparisons, so `not f_count == 3` parses as
+`(not f_count) == 3` and fails with `TYPE_MISMATCH`. Always parenthesise negated comparisons:
 
 ```text
 not f_count == 3        refused: parses as (not f_count) == 3
 not (f_count == 3)      accepted: the negated comparison
 ```
 
-The same precedence puts `not` above `and`, `or` and `??`: `not a and b` is `(not a) and b`.
+`not` also binds tighter than `and`, `or`, and `??`, so `not a and b` means `(not a) and b`.
 
-Equality is the one operator that answers a `null` directly: `null` compares equal only to `null`, so
-`f_reading == null` is true when the record holds an explicit null. An absent member is not null:
-that comparison is `UNKNOWN`, so use `present()` or `absent()` for presence. Ordering has no such
-answer either: `f_reading > 5` is `UNKNOWN` when the field is blank.
+Equality (`==` and `!=`) handles explicit `null` directly: `f_reading == null` is `true` when the
+field holds `null`. When a field is omitted, `f_reading == null` evaluates to `UNKNOWN`; use
+`present()` or `absent()` to test presence. Ordering comparisons like `f_reading > 5` always return
+`UNKNOWN` on both absent and `null` values.
 
-## 8. Operators: one canonical form, familiar spellings
+## 8. Operators: canonical syntax and shorthand aliases
 
-The language has one canonical spelling per operation, and the compiler prints it whenever it writes
-an expression back. It also accepts a small set of familiar spellings from Excel, BASIC, Python,
-JavaScript and Go; each is parse-time sugar for a node the language already has, so it adds
-familiarity without adding a second meaning. The document always holds the canonical form.
+Expr defines one canonical syntax for each operator, which the compiler uses whenever it prints
+expressions back. The parser also accepts familiar aliases from Excel, Python, and JavaScript and
+normalises them at compile time:
 
-| You may write         | The document holds      |
+| Accepted shorthand    | Canonical stored form   |
 | --------------------- | ----------------------- |
 | `f_a <> 2`            | `f_a != 2`              |
 | `f_a = 2`             | `f_a == 2`              |
@@ -196,15 +187,14 @@ familiarity without adding a second meaning. The document always holds the canon
 | `f_s.startsWith("a")` | `starts_with(f_s, "a")` |
 | `f_s.length`          | `len(f_s)`              |
 
-A **comparison chain** states one relation per adjacent pair: `a < b <= c > d` is
-`(a < b) and (b <= c) and (c > d)`. The middle operand is written once and appears twice in the
-tree; every expression is pure and total, so the repetition is unobservable, and `UNKNOWN` and
-`DEFERRED` propagate exactly as they do through the explicit `and`. `in` does not chain: `x in
-ys in zs` is a syntax error, because a chained membership test states nothing.
+**Comparison chains** expand into adjacent `and` clauses: `a < b <= c > d` becomes
+`(a < b) and (b <= c) and (c > d)`. Because expressions are pure, evaluating the middle operand
+twice is safe and preserves `UNKNOWN` and `DEFERRED` propagation. The `in` operator does not chain
+(`x in ys in zs` is a syntax error).
 
-`%` and `//` bind with `*` and are **Python's floor pair**, not C's truncating pair: `//` rounds
-toward negative infinity and `%` carries the divisor's sign. Division itself is true division, so
-`7 / 2` is `3.5`.
+`%` and `//` share precedence with `*` and follow Python's floor-division semantics: `//` rounds
+toward negative infinity and `%` keeps the sign of the divisor. Regular `/` performs true division,
+so `7 / 2` evaluates to decimal `3.5`.
 
 ```text
 -7 // 2     -4
@@ -212,12 +202,10 @@ toward negative infinity and `%` carries the divisor's sign. Division itself is 
 7 % -2      -1
 ```
 
-The identity that binds them is `a == (a // b) * b + a % b`, for every integer pair. A zero
-divisor is refused, never answered as `0`.
+For all integers, `a == (a // b) * b + a % b`. Dividing by zero always fails (it never returns `0`).
 
-`/` is a canonical operator, not an alias. It divides two numbers at the language's 34
-significant digits with half-even rounding, and two money values of one spelling as a decimal
-ratio:
+`/` divides two numbers at 34 significant digits with half-even rounding, and divides two matching
+money values into a plain decimal ratio:
 
 ```text
 7 / 2                 decimal "3.5"
@@ -225,35 +213,33 @@ ratio:
 f_spend / f_budget    the decimal ratio when both are money of one currency and scale
 ```
 
-`money / number` keeps the money domain at the amount's declared scale, and `money / money` of one
-spelling is the plain decimal ratio; `number / money` is refused because it names no unit. A
-stated scale is a composition: `round(a / b, places)`, with `money_minor` and `money_from_minor`
-when the money amount is the value being rounded. A zero divisor is `INVALID_CONSTANT_EXPRESSION` when it is a literal and `ENGINE_ERROR` when it
-arrives in the record. An expression itself holds no comments (`#` and `/* … */` are refused)
-because expressions are stored and reprinted from the AST. To explain why a rule exists, use
-`rule.note` (author-facing, excluded from `behaviorHash`); use `descriptionKey` for respondent-facing
-help text, or `#` comments in YAML authoring files for file-level notes. See
-[Rules and validation: where a note goes](../authoring/rules-and-validation.md#where-a-note-goes).
+`money / number` keeps the money type at its declared scale, `money / money` (same currency and
+scale) returns a decimal ratio, and `number / money` fails compilation. To round to a fixed number
+of decimal places, wrap the division in `round(a / b, places)` (or use `money_minor` and
+`money_from_minor` for custom money rounding). Dividing by a literal `0` fails at compile time with
+`INVALID_CONSTANT_EXPRESSION`; dividing by a runtime `0` produces `ENGINE_ERROR`.
 
-Rounding is a function name, never a string argument: `round(x, places)` is nearest with ties away
-from zero, `round_up`, `round_down` and `round_even` name the other policies, and `floor`/`ceil`
-go to a whole number. `pow(x, y)` is the power, and `round(pow(decimal "1.05", 3), 2)` is how an
-author states a scale.
+Expressions cannot contain inline comments (`#` or `/* ... */`) because the compiler prints
+expressions back from the AST. Document rules using `rule.note` (author-facing, excluded from
+`behaviorHash`), `descriptionKey` (user-facing help text), or `#` comments in YAML authoring files.
+See [Rules and validation: where a note goes](../authoring/rules-and-validation.md#where-a-note-goes).
 
-The set stops there on purpose: an accepted spelling maps one-to-one onto a node the language
-already has. `**` and `^` print as `pow(a, b)`, and a ternary `? :` prints as
-`if(condition, then, else)`. A method outside the closed table and `\` are refused with the
-spelling to write instead.
+Pick rounding policies by function name: `round(x, places)` (ties away from zero), `round_up`,
+`round_down`, `round_even`, `floor`, and `ceil`. Combine `pow(x, y)` with `round` when you need a
+fixed scale, such as `round(pow(decimal "1.05", 3), 2)`.
+
+Shorthand syntax maps one-to-one onto canonical AST nodes: `**` and `^` print as `pow(a, b)`, and
+`c ? a : b` prints as `if(c, a, b)`. Unknown methods and `\` fail compilation with suggestions.
 
 ## 9. Text, validation and casts
 
-Three bounded predicates answer the questions a form asks about text, and each is total: malformed
-text is `false`, never an error.
+Three built-in predicates validate common contact strings. Each is linear-time and total, returning
+`false` on malformed input without throwing errors:
 
 | Predicate     | Accepts                                                                        |
 | ------------- | ------------------------------------------------------------------------------ |
-| `is_email(s)` | ASCII, at most 254 characters, one `@`, a dot-atom local part, a dotted domain |
-| `is_phone(s)` | strict E.164: `+`, then 1 to 15 digits, the first non-zero                     |
+| `is_email(s)` | ASCII, at most 254 characters, one `@`, dot-atom local part, dotted domain     |
+| `is_phone(s)` | Strict E.164: `+` followed by 1 to 15 digits, starting with a non-zero digit   |
 | `is_url(s)`   | ASCII `http://` or `https://`, at most 2048 characters, host and optional port |
 
 ```axiom
@@ -266,20 +252,20 @@ expr: is_phone("0491 570 006")
 expect: false
 ```
 
-`trim(s)` strips leading and trailing ASCII whitespace and leaves every other character alone, so text
-with a no-break space in it is not silently rewritten. Use it before comparing text an author typed.
+`trim(s)` removes leading and trailing ASCII whitespace while leaving non-ASCII spaces (such as
+no-break spaces) intact. Call `trim()` before comparing free-text user input.
 
-Casts are explicit, and they never guess. `to_decimal` widens a number for decimal arithmetic and
-`to_string` renders a scalar as canonical text:
+Type conversions are always explicit. `to_decimal` widens an integer for decimal math, and
+`to_string` formats a scalar into canonical text:
 
 ```axiom
 expr: to_decimal(4)
 expect: "4"
 ```
 
-Text becomes a number only through `parse_integer` or `parse_decimal`, which answer `null` when the
-text does not spell a canonical value. That `null` is the empty value, so `??` supplies the author's
-default and a blank field stays `UNKNOWN` rather than becoming the default:
+To convert text into a number, call `parse_integer` or `parse_decimal`. Both return `null` when the
+string is not in canonical numeric format. Pairing a parse call with `??` gives you a fallback for
+malformed text while leaving a missing field as `UNKNOWN`:
 
 ```axiom
 expr: parse_integer("42")
@@ -293,37 +279,35 @@ expect: null
 
 ## 10. Reading a report
 
-`evaluate()` answers one report, and its members are the whole of what a consumer reads. Every one of
-them is a member `spec/metaschema/report.v1.json` declares:
+`evaluate()` returns a report matching `spec/metaschema/report.v1.json`:
 
-| Member                       | What it is                                                                                                           |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `status`                     | The record's overall outcome: `FAIL` when a blocking rule or a gate failed                                           |
-| `rules`                      | Every rule result in code-point order of `ruleId`, each with its `status`, `severity`, `evaluateOn` and `messageKey` |
-| `gates`                      | Every gate, keyed by the gate rule's `ruleId`; absent when the document declares none                                |
-| `screens`                    | Every screen, keyed by the screen rule's `ruleId`, each with its five-state `outcome` and the `reasons` it states    |
-| `primaryGateId`              | The gate a caller acts on when it names none: a root scalar equal to a key of `gates`                                |
-| `primaryScreenId`            | The same for screens                                                                                                 |
-| `diagnostics`                | Every problem code the evaluation recorded                                                                           |
-| `lookups`                    | The seven-year provenance of every table resolution                                                                  |
-| `access`, `accessVersion`    | The access projection this evaluation rendered, and the overlay version it came from                                 |
-| `behaviorHash`, `reportHash` | The artifact's identity and this report's identity                                                                   |
+| Field                        | Description                                                                                                                |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `status`                     | Overall record outcome (`FAIL` when any blocking rule or gate fails)                                                       |
+| `rules`                      | List of rule results sorted by `ruleId` (code-point order), each with `status`, `severity`, `evaluateOn`, and `messageKey` |
+| `gates`                      | Map of gates keyed by gate `ruleId` (omitted if the schema declares no gates)                                              |
+| `screens`                    | Map of screens keyed by screen `ruleId`, each with its five-state `outcome` and matching `reasons`                         |
+| `primaryGateId`              | Default gate ID when callers do not pick a specific gate (matches a key in `gates`)                                        |
+| `primaryScreenId`            | Default screen ID (matches a key in `screens`)                                                                             |
+| `diagnostics`                | List of diagnostic codes recorded during evaluation                                                                        |
+| `lookups`                    | Audit provenance records for every dataset lookup                                                                          |
+| `access`, `accessVersion`    | Resolved access projection and the overlay version used                                                                    |
+| `behaviorHash`, `reportHash` | Hashes identifying the compiled schema behaviour and this specific report                                                  |
 
-There is no singular `gate` or `screen` member and no `reportVersion`: a gate's identity is its key,
-so no second field can disagree with it. A gate's status is not stored either, because it is the
-status of the rule that owns it: read the `status` of the `rules` entry whose `ruleId` is
-`primaryGateId`, or `report.gates[id]` to know the gate is in force at all.
+Reports have no singular `gate`, `screen`, or `reportVersion` properties. A gate's status lives on
+its corresponding entry in `rules` (look up `primaryGateId` in `report.rules` for the status, and
+`report.gates[id]` for the gate's active state and item details).
 
-`rules` is a list, not a record, and it holds one result per row for an `item`-scoped rule: several
-entries can share a `ruleId`, each carrying the `rowKey` of the row it decided. The rule's own verdict
-is the fold of its rows, `FAIL` over `UNKNOWN` over `DEFERRED` over `PASS`, which is what `rule_ok`
-reads. The report's `status` instead classifies each row result: a `visible`, `required` or `enabled`
-`FAIL` states a branch and blocks nothing, while an `UNKNOWN` or `DEFERRED` still counts
+Because `item`-scoped rules produce one entry per row, `report.rules` is an array where multiple
+entries can share a `ruleId`, distinguished by `rowKey`. `rule_ok()` aggregates those row results
+with precedence `FAIL` > `UNKNOWN` > `DEFERRED` > `PASS`. Meanwhile, `report.status` classifies
+each result individually: a `FAIL` on `visible`, `required`, or `enabled` simply marks the false
+branch without blocking, whereas `UNKNOWN` or `DEFERRED` still affects overall status
 (`RULES-1.1.5`, `RULES-2.1.15`).
 
-The block below declares one gate and one screen and states what the report must say about them. The
-record fails the rule the gate folds, so the gate fails with it, and the screen refers the record to a
-person instead of failing it outright.
+The example below defines a validation rule, a close-out gate that checks it, and a review screen.
+The long note causes `r_note_length` and `r_gate_close` to fail, while the large amount triggers
+`SCREEN_REFER`:
 
 ```axiom-schema
 {
@@ -396,39 +380,38 @@ person instead of failing it outright.
 }
 ```
 
-Read the report bottom-up. The diagnostic usually names the cause and the rule outcomes are the
-consequences. A gate that reported `UNKNOWN` carries `UNDETERMINED` when it folded a rule whose input
-was never captured, and `STALE_DATA` when a table it read could not resolve; a gate that reported
-`DEFERRED` carries `DEFERRED_SERVER_CHECK`; and an `ACCESS_DENIED` explains a value the device was not
-allowed to read. `explain()` adds the derivation the report itself does not carry: the fields each
-rule read and the rules a gate folded.
+When debugging a report, check `diagnostics` first to find the root cause, then inspect `rules` for
+the downstream effects. A gate with status `UNKNOWN` records `UNDETERMINED` when an input field is
+missing, or `STALE_DATA` when a dataset lookup cannot resolve; a `DEFERRED` gate records
+`DEFERRED_SERVER_CHECK`; and `ACCESS_DENIED` explains a blocked field read. Call `explain()` when
+you need the full trace of which fields each rule read and which rules fed each gate.
 
 ## 11. Locales and catalogues
 
-Rule messages are declared by `messageKey` in `messages`, with one entry per declared locale. If a
-message uses placeholders or ICU plural branches, bind every parameter in the rule's `params` map.
+Rule messages are defined under `messages` by `messageKey`, with one translation per declared
+locale. Whenever a message includes placeholders or ICU plural branches, bind every parameter in
+the rule's `params` map.
 
-At runtime, locale selection matches an exact declared key first, then walks BCP-47 prefixes (plus
-CLDR likely script for Chinese tags such as `zh-CN` → `zh-Hans`), and finally falls back to
-`defaultLocale` (unless `strict: true` is requested). A resolved call names what it answered with
+At runtime, locale resolution checks for an exact declared key first, then walks BCP-47 prefixes
+(plus CLDR likely script for Chinese tags such as `zh-CN` to `zh-Hans`), and finally falls back to
+`defaultLocale` unless `strict: true` is passed. A resolved call names what it answered with
 (`exact`, `prefix`, `likely`, `default`, or `single`), and a strict or invalid lookup refuses with
-`no_catalogue`, `invalid_tag`, or `unsupported_tag`. Plural categories come from the runtime's
-vendored CLDR 49 registry (`@azx-pbc/axiom-runtime/messages`) rather than the device's
-`Intl.PluralRules`, so messages render identically on Node, browsers, and Hermes.
+`no_catalogue`, `invalid_tag`, or `unsupported_tag`. Plural rules come from the runtime's bundled
+CLDR 49 registry (`@azx-pbc/axiom-runtime/messages`), avoiding `Intl.PluralRules` so messages
+format identically across Node, browsers, and Hermes.
 
-For the complete guide to declaring locales, plural rules, RTL direction, and translation workflows,
+For full details on declaring locales, plural rules, RTL direction, and translation export/import,
 see [Localisation](../authoring/localisation.md).
 
 ## 12. Computed values
 
-A `compute` rule is the sole authority for its target. The value the author typed into that field is
-not an input to the decision: the report states the computed value, and the submission carries it, so
-a record re-evaluated today cannot disagree with the value it was signed with.
+A `compute` rule is the single source of truth for its target field. Any existing value passed in
+for that field is ignored: the engine computes the value from scratch and writes it into the
+submission, guaranteeing that re-evaluating an archived record reproduces the exact signed result.
 
-When a computed value's inputs are undetermined, it produces no value and says so. It never writes
-`0`, and it never keeps whatever was in the field before: `UNKNOWN` propagates through the report and
-the submission omits the target, which is what makes “this total is not known yet” distinguishable
-from “this total is zero”.
+If any input to a `compute` rule is missing or undetermined, the rule evaluates to `UNKNOWN` and
+the target field is omitted from the submission. It never substitutes `0` and never preserves stale
+input values, keeping "not yet calculable" distinct from "calculated as zero".
 
 ```axiom-schema
 {
@@ -458,12 +441,11 @@ from “this total is zero”.
 }
 ```
 
-The record above arrived with `f_total` saying `999`. The submission carries `15`, the value the
-rule computed, because a stored total is not evidence about the lines it once summed.
+Even though the input passed `f_total: "999"`, the submission outputs `"15"`, the true sum of the
+two lines.
 
-A record with one line missing shows the other half of the rule. The computed value is `UNKNOWN`, the
-report says so, and the submission omits the target rather than carrying either the stored `999` or a
-`0` that would read as a total:
+When `f_line_b` is omitted, `r_total` evaluates to `UNKNOWN` and `f_total` is omitted from the
+submission:
 
 ```axiom-schema
 {
@@ -493,32 +475,28 @@ report says so, and the submission omits the target rather than carrying either 
 }
 ```
 
-The [computed fields page](../authoring/computed-fields.md) walks through a line total, a server
-reference and an overridable default as authoring tasks.
+See [Computed fields](../authoring/computed-fields.md) for practical examples of row totals,
+server-computed references, and overridable `defaultCompute` fields.
 
 ## 13. Writing test cases
 
-Every rule can carry test cases. Publishing needs one case on each branch the rule's expression can
-take. For a `validate`, `required`, `visible` or `enabled` rule, a literal-boolean expression fixes
-its outcome and only that branch needs a case; every other rule needs one firing and one non-firing
-case. For a validation that means one case expected to `FAIL` and one expected not to. A `required`,
-`visible` or `enabled` rule whose expression is the literal `true` can only pass, so one case
-stating it fired is the whole requirement — no record can state the branch it cannot take. A test
-case declares its input values, optionally the context it needs, optionally which fields are
-withheld from the device, and the expected result.
+Every rule can embed `testCases` directly in the schema. Before a schema can publish, every rule
+needs a test case covering each outcome branch its expression can reach. Most rules need one firing
+case and one non-firing case (for a `validate` rule, one `FAIL` and one `PASS`). Constant boolean
+rules such as `required: true` can only ever pass, so a single passing case satisfies the publish
+gate. Each case specifies input `values`, optional `context` and `redacted` fields, and the
+expected outcome.
 
-Write the cases for the boundary, not for the happy path: the smallest failing value, the largest
-passing value, and what happens when the reading is missing. A rule whose missing-value behaviour is
-untested is a rule whose offline behaviour is unknown.
+Focus your test cases on boundaries: the smallest failing value, the largest passing value, and
+missing-input cases. Testing missing inputs verifies how your rules behave on partially filled
+offline forms.
 
 ## 14. Authoring rules that survive
 
-- Prefer `present()` / `absent()` over comparing against `null`; they read presence, not value.
-- A blank reading is `UNKNOWN`, not `false`: arithmetic and ordering on it stay undecided, so a
-  negated safety check cannot pass because a field was left empty.
-- Never write `x ?? 0` for a reading. It is correct for an optional quantity the author may leave
-  empty, and wrong for a safety measurement, which must stay `UNKNOWN` when missing.
-- Prefer one visible rule over a hidden field. `visible` fails visible on `UNKNOWN`, deliberately.
-- Do not build safety shutoffs that default to enabled. `enabled` is fail-disabled in v1 by design.
-- Keep a rule about one thing. A rule that combines two requirements gives the author one message for
-  two problems.
+- **Use `present()` and `absent()` for existence checks** instead of comparing against `null`.
+- **Let missing measurements stay `UNKNOWN`** so negated safety checks never pass on blank fields.
+- **Reserve `?? 0` for optional counts**, never for required measurements or safety readings.
+- **Remember fail-safe defaults:** `visible` fails visible on `UNKNOWN` (so missing data never
+  hides a field), and `enabled` fails disabled on `UNKNOWN` (so uncertainty locks controls safely).
+- **Keep each rule focused on one check.** Combining two unrelated requirements into one rule
+  forces both failures to share a single error message.

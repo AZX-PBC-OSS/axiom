@@ -2,30 +2,30 @@
 
 # `parse_instant`
 
-Reads text as an instant — `YYYY-MM-DDTHH:mm:ss.sssZ`, one spelling and no zone — or answers `null` when the text is not one. The calendar and the clock are checked, so an impossible date part is a miss rather than a normalised instant.
+Parses a UTC timestamp in `YYYY-MM-DDTHH:mm:ss.sssZ` format into an instant, returning `null` for invalid formats or impossible dates and times.
 
 - **Signature:** `parse_instant(s: string) -> instant | null`
-- **When an operand is undetermined:** An undetermined operand propagates; the empty value stays empty.
+- **When an operand is undetermined:** Propagates an undetermined operand unchanged; returns `null` for an empty value.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-13.1.14`
 
 ## Examples
 
-### Example 1 — `EXPR-13.1.14`
+### Example 1 (`EXPR-13.1.14`)
 
 ```axiom
 expr: parse_instant("2026-01-31T00:00:00.000Z")
 expect: "2026-01-31T00:00:00.000Z"
 ```
 
-### Example 2 — `EXPR-13.1.14`
+### Example 2 (`EXPR-13.1.14`)
 
 ```axiom
 expr: parse_instant("2026-02-30T00:00:00.000Z")
 expect: null
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: parse_instant(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

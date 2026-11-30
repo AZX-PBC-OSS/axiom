@@ -1,29 +1,10 @@
 # Embedding an Admin Studio
 
-Axiom ships the authoring store and, beside it, the authoring UI. `@azx-pbc/axiom-builder` is
-headless: it holds the document an author is editing, applies their edits as commands, refuses what
-the compiler refuses, and previews the draft. What a host paints around it — fixtures, a preview
-pane, settings, a publish button — is the host's, and this guide is the shape the reference
-application [`examples/studio`](../../examples/studio) uses.
+Axiom provides both a headless authoring store and prebuilt rule-editing components so you can embed form authoring inside your own Admin Studio. `@azx-pbc/axiom-builder` manages the draft document, applies edits as atomic commands, enforces compiler validation rules, and runs live previews. Your application renders the surrounding workspace (fixture pickers, preview panes, settings, and publish controls). For a complete working reference, see [`examples/studio`](../../examples/studio).
 
-The parts every host would otherwise rebuild are published:
-[`@azx-pbc/axiom-form-builder`](../../packages/form-builder/README.md) ships the rule builder, the
-rule list, the condition and validation editors and the reference picker as React components, plus
-the `InspectorChange` vocabulary a host's own selected-row pane speaks. The tray, the canvas and the
-rail are **not** in the package: they are the host's components over the builder's store, and
-[`examples/studio/src/editor`](../../examples/studio/src/editor) is the reference shell. Read this
-guide for the store and the command contract those components call into; read that package's README
-when you want the surfaces rather than the store.
+To save you from building complex rule editors from scratch, [`@azx-pbc/axiom-form-builder`](../../packages/form-builder/README.md) ships ready-to-use React components for the rule builder, rule list, condition and validation editors, and field reference picker, along with the `InspectorChange` event types for your own property inspector. Layout chrome such as the field palette tray, canvas, and side rail stay in your application so they match your product design (see [`examples/studio/src/editor`](../../examples/studio/src/editor) for an example shell). This guide covers the headless store and command contract; see the `@azx-pbc/axiom-form-builder` README for the UI component API.
 
-Read it in this order: the store and its React bridge, the edits, the two preview doors, the rule
-editor, translations, scenario suites, and the publish gate.
-
-The store authors the whole lifecycle, not only creation. A rule can be edited after it is added
-(`editRule`) and removed (`removeRule`); a field can be retired so it leaves the form and keeps its
-declaration and recorded values (`deprecateField`), removed while it is still unreferenced
-(`removeField`), or given a new value domain (`setFieldPrimitive`); and the edition a behaviour
-change publishes under advances with `setSchemaVersion`. Every compiled entry takes the pinned
-tables it needs, and every dispatch can carry the actor and clock reading the host attributes it to.
+The authoring store supports the complete schema lifecycle: editing existing rules (`editRule`), deleting unpublished rules (`removeRule`), retiring published fields while preserving historical data (`deprecateField`), removing unreferenced draft fields (`removeField`), changing an unpublished field's primitive type (`setFieldPrimitive`), and advancing `schemaVersion` when releasing behavior changes (`setSchemaVersion`). Build helpers accept pinned lookup tables, and every dispatched command can record an actor and timestamp for audit history.
 
 ## Install
 
@@ -33,18 +14,11 @@ pnpm add @azx-pbc/axiom-react react@^19                # if the host mounts a li
 pnpm add @azx-pbc/axiom-form-builder react@^19         # optional: shipped rule builder and inspector UI
 ```
 
-`@azx-pbc/axiom-builder` is the headless authoring store and carries the compiler and runtime as its
-dependencies. `@azx-pbc/axiom-react` provides the form runtime bindings for a live preview pane; an
-authoring server that only stores drafts does not need it. If you use the shipped rule-editor UI
-from `@azx-pbc/axiom-form-builder`, also import its optional stylesheet
-`@azx-pbc/axiom-form-builder/styles.css`.
+`@azx-pbc/axiom-builder` is the headless authoring store (depending on the compiler and runtime). Add `@azx-pbc/axiom-react` if your studio mounts a live interactive form preview; backend-only draft services do not need it. If you use the UI components from `@azx-pbc/axiom-form-builder`, import its optional stylesheet `@azx-pbc/axiom-form-builder/styles.css`.
 
-## 1. The store, and its whole React bridge
+## 1. Connect the authoring store to React
 
-`createAuthoringStore` takes the document the host holds and answers a session. Its `getState` and
-`subscribe` pair is the `useSyncExternalStore` contract, and the state object is returned by
-identity, so the bridge below is all a React host needs: no copy of the document in component
-state, no synchronisation effect, no second source of truth.
+`createAuthoringStore` creates a stateful editing session from an authoring document. Its `getState` and `subscribe` methods implement React's `useSyncExternalStore` interface and return referentially stable snapshots, so a five-line hook bridges the store directly to React without copying draft state into component state:
 
 ```typescript
 import { createAuthoringStore } from '@azx-pbc/axiom-builder';
@@ -58,23 +32,13 @@ export function useDraft(document: AuthoringDocument) {
 }
 ```
 
-A draft from outside the process — a stored document, another service's value — comes through
-`readDocument` first. It takes the untrusted value and answers a tagged read, so every later entry
-receives a document of the declared type without a cast.
+When loading a draft from a database or HTTP response, validate it with `readDocument` first. It parses `unknown` input and returns a typed result so you never have to cast untrusted JSON.
 
-A commercial host usually opens the store with the revision it has published, so a published
-field's declaration is immutable in the editor and `deprecateField` is the only change it admits.
-A published rule is different: its id is permanent and it cannot be removed, but `editRule` may
-change what it decides, because that behaviour change is what a new edition exists to carry and the
-publish diff refuses it at the old edition. The published revision is a compiled artifact; the draft
-is the document an author edits.
+In production studios, pass your currently published compiled artifact as the baseline when opening a draft. With a published baseline set, published field declarations stay locked against destructive edits (only `deprecateField` is permitted to retire them). Published rules keep their `ruleId` and cannot be deleted, while `editRule` lets authors update rule logic for the next schema version (and the publish diff ensures `schemaVersion` is bumped before release).
 
-## 2. Editing is a command, and a refusal changes nothing
+## 2. Edit documents through atomic commands
 
-Every edit is one `dispatch` of a command from the closed union. A dispatch either commits exactly
-one undo step or refuses and leaves the document and the history untouched by identity. That is the
-property a UI depends on: a refused edit cannot leave half a change behind, and an author can always
-undo what the store accepted.
+Every change goes through `store.dispatch` using a command from the store's command union. Each dispatch either commits cleanly as one undoable step or fails with a structured error, leaving both the document and undo history unchanged.
 
 ```typescript
 import type { AuthoringStore } from '@azx-pbc/axiom-builder';
@@ -95,21 +59,11 @@ export function addNote(store: AuthoringStore): void {
 }
 ```
 
-A command that would move a value's domain is a declaration decision rather than a metadata edit,
-and `setFieldPrimitive` is the one command that makes it: it states the whole new domain and keeps
-the field's id, label, help text, annotations and layout placement. It is refused on a published
-field — a device reads the old domain — and on a container, whose members are its declaration.
-`addField` writes the label into the document's default locale, which is why adding a field in a
-four-locale document creates translation work rather than an untranslated label nobody notices.
+To change a field's value type before publishing, dispatch `setFieldPrimitive`: it replaces the primitive and control while preserving the field's `fieldId`, label, help text, annotations, and layout position. It fails on published fields (since live records already store the previous type) and on container fields (`record` and `array`). When you dispatch `addField`, the label is written to the document's `defaultLocale`; in multi-locale forms, the other locales automatically appear in the missing translations work list.
 
-The union covers the document the compiler admits, member for member: a gate's `items`, `hard` and
-`activeWhen`; a screen's `reasons` and `referWhen`; a `defaultCompute` writer's `overrideFieldId`; a
-dataset pin; a context root; a `signature_ref`'s `covers`; and a rule's embedded `testCases`.
-`editRule` writes those members after `addRule`, keeping the rule's id, kind and scope, and
-`removeRule` removes the rule with its own texts. A field may also be declared without a placement
-and placed later, which is the draft state an author who is still designing the layout needs.
+The command union covers the full schema surface: gate `items`, `hard`, and `activeWhen`; screen `reasons` and `referWhen`; `defaultCompute` `overrideFieldId`; pinned datasets; context roots; `signature_ref` `covers`; and rule `testCases`. `editRule` updates an existing rule while keeping its `ruleId`, `kind`, and `scope`, and `removeRule` deletes an unpublished rule along with its exclusive message keys. You can also add a field with `placement: 'none'` and place it into the layout tree later with `placeField`.
 
-The lifecycle commands are the ones an administrator reaches for after the first draft:
+Here are the main lifecycle commands used after initial creation:
 
 ```typescript
 import type { AuthoringStore } from '@azx-pbc/axiom-builder';
@@ -149,18 +103,9 @@ export function correctTheIntake(store: AuthoringStore): void {
 }
 ```
 
-`removeField` refuses a field the published baseline names, and `removeRule` refuses a published
-rule; both refusals are `PUBLISHED_FIELD` with the replacement stated. A field's catalogue text goes
-with the field: the label, help and option sentences it minted are pruned unless another
-declaration, rule or layout node still names one, so the same `fieldId` can be declared again
-immediately and no unreachable text ships in the compiled artifact.
+Attempting to remove a published field or published rule fails with `PUBLISHED_FIELD` and suggests the safe alternative (`deprecateField`). Removing an unpublished field also prunes its exclusive label, help, and option message keys (provided no other field, rule, or layout node references them), allowing the `fieldId` to be reused cleanly without leaving orphaned strings behind.
 
-A chooser (`select`, `radio`, `combobox`) and an option-bound scale (`rating`, `likert`) draw
-their choices or their point count from a declared domain, so the domain is stated in the same
-`addField` that states the control. `FIELD_PALETTE` reports this as `needs.options`; a command that
-omits it is refused with `MISSING_OPTION_DOMAIN` and a repair naming `options`/`optionSource`,
-rather than committing a field the compiler's candidate gate would reject. `addOption` then adds
-to a field that already has a domain.
+Choice controls (`select`, `radio`, `combobox`) and option-based scales (`rating`, `likert`) require an option domain (`options` or `optionSource`) when created (`FIELD_PALETTE` flags this with `needs.options`). Omitting it fails immediately with `MISSING_OPTION_DOMAIN`. Once created, use `addOption` to append additional choices:
 
 ```typescript
 import type { AuthoringStore } from '@azx-pbc/axiom-builder';
@@ -182,10 +127,7 @@ export function addAGradeField(store: AuthoringStore): void {
 }
 ```
 
-`covers` is mandatory on every `signature_capture` field, not an enhancement an author may skip.
-`addField` states the coverage as the field is declared, once the values it binds already exist, and
-`setSignatureCovers` edits that list until the field is published; a capture that declares none does
-not compile.
+Every `signature_capture` field requires a non-empty `covers` list. Include `covers` in `addField` (after creating the fields it covers) and update it with `setSignatureCovers` before publishing; a signature field with no covered fields will not compile.
 
 ```typescript
 import type { AuthoringStore } from '@azx-pbc/axiom-builder';
@@ -240,17 +182,12 @@ export function authorTheRest(store: AuthoringStore): void {
 }
 ```
 
-## 3. Two preview doors, and why both exist
+## 3. Preview drafts and run strict builds
 
-`compilePreview` compiles a single-locale fallback of the draft **in closure scope**. It hands back
-the evaluated form state, the translation gaps, and an evaluation function — and nothing that can
-be published. No member returns an artifact, and the handle states neither a report hash nor a
-behaviour hash. That is what lets an author see and try a draft that is still missing translations.
+Studio workflows use two separate compilation paths:
 
-`compile` is the strict build: every declared locale complete, every reference resolved, every
-layout rule satisfied. Its artifact is what the React bindings render and what the publish gate
-verifies. A host shows the preview while the draft is incomplete and mounts the strict form once it
-builds.
+- **`compilePreview`** compiles a single-locale fallback of an in-progress draft inside a closure. It returns evaluated form state, missing translation gaps, and a preview evaluation function, without exposing a publishable artifact, report hash, or behavior hash. This lets authors test forms while translations are still incomplete.
+- **`compile`** runs the strict production build, requiring every declared locale, reference, and layout constraint to be valid. Its compiled artifact powers production React forms and the publish gate.
 
 ```typescript
 import { compilePreview, serializeDocument } from '@azx-pbc/axiom-builder';
@@ -267,13 +204,9 @@ export function previewThenBuild(document: AuthoringDocument) {
 }
 ```
 
-`serializeDocument` is the draft's canonical text, and `compile` takes text rather than an object
-on purpose: the boundary that parses the document is the boundary that refuses a malformed one.
+`serializeDocument` converts the draft into canonical JSON text for `compile`, ensuring every build passes through the same strict text parser.
 
-A draft whose rules read a table is built through `buildDocument`, which supplies the compiler with
-the compiled declarations of the document's own pinned tables. The host hands it the authored tables
-it holds, or the dataset stores editing them; only the pinned ones are compiled. A pinned table the
-host did not supply is refused by name, so a lookup rule cannot be published unchecked.
+When a draft pins lookup datasets, build it with `buildDocument` and pass your authored tables. Only tables pinned by the document are compiled, and any missing pinned table fails with `DATASET_DECLARATION_MISSING`:
 
 ```typescript
 import { buildDocument, type DatasetInput } from '@azx-pbc/axiom-builder';
@@ -290,10 +223,7 @@ export function buildWithTables(document: AuthoringDocument, tables: readonly Da
 }
 ```
 
-`reviewDocument` compiles the draft once and reads the revision diff and the publish verdict off
-that one artifact. A host that then asks `compilePreview` for a live form pays two compiles per
-edit, not three: the preview is a compile of its own because it compiles a single-locale fallback
-the strict build cannot use.
+To show both the revision diff and publish readiness on every edit without compiling twice, call `reviewDocument`: it builds the strict artifact once and computes both `diff` and `readiness` from it. If you also run `compilePreview` for a single-locale live preview, your studio pays two compiles per edit instead of three.
 
 ```typescript
 import { reviewDocument } from '@azx-pbc/axiom-builder';
@@ -319,25 +249,13 @@ export function review(
 }
 ```
 
-A preview is not the flat declaration list. The layout is part of what a device receives, so a
-preview renders the artifact's own presentation: `renderLayout` walks the evaluated layout into
-sections, groups, wizard steps and field leaves, and each leaf carries the `colSpan` its placement
-declares while each container carries its `columns`. The reference adapter that paints that tree —
-a grid per container, a span per leaf, and the studio's documented subset of controls — is
-`examples/studio/src/preview/layout-tree.tsx`; a preview built from the declaration list would show
-an author a form that cannot reveal a wrong layout.
+Always render your studio preview from the evaluated layout tree via `renderLayout` (which preserves sections, groups, wizard steps, container `columns`, and field `colSpan`), instead of looping over a flat list of fields. See `examples/studio/src/preview/layout-tree.tsx` for a reference layout preview renderer.
 
-## 4. Rules: the visual form, and the advanced fallback
+## 4. Visual rule editing and advanced expression fallback
 
-`projectRule` reads a rule as the editor holds it. A rule inside the closed visual vocabulary comes
-back as its visual form; every other rule — arithmetic, an aggregate, a writer — comes back as the
-source the document stores, unchanged. The projection never negates and never rewrites: an author's
-"error when" sentence cannot silently become a `not(...)`.
+`projectRule` inspects a rule and returns either a structured visual model (when the expression fits the supported visual vocabulary) or the raw source string (for arithmetic, aggregates, computed writers, or other complex expressions). It never silently negates or rewrites an expression behind the author's back.
 
-A visual edit is written back as a visual expression, which the store prints to canonical source
-before it commits. A source edit is written as the text it is. Because a rule outside the
-vocabulary opens in the advanced arm, an author's formula is never round-tripped through a
-representation that could not hold it.
+When the user saves a visual rule, the store formats it to canonical Expr source before committing. Rules opened in the advanced editor save their source text directly, so complex formulas are never lost in a lossy visual round-trip:
 
 ```typescript
 import { documentIndex, projectRule } from '@azx-pbc/axiom-builder';
@@ -371,13 +289,9 @@ export function rewriteRule(store: AuthoringStore, ruleId: string): void {
 }
 ```
 
-## 5. Translations are a work list, not a fallback
+## 5. Manage translations as an explicit work list
 
-A document that declares `locales` is complete in each of them, and a build refuses an entry that
-is missing one. `exportMissingTranslations` is the work list — one row per missing
-`(messageKey, locale)` with the source text a translator starts from — and `importTranslations`
-commits a batch as one document change. The gap list and the compiler's refusal are derived from the
-same walk, so the work a translator is given and the work that blocks a publish cannot disagree.
+Every locale listed in `locales` must have a complete set of messages before a strict build succeeds. Call `exportMissingTranslations` to extract a work list of every missing `(messageKey, locale)` pair along with its source text, then apply completed translations atomically with `importTranslations`. Because `exportMissingTranslations` uses the same walk as the compiler, the translator queue matches the exact gaps blocking publication.
 
 ```typescript
 import { exportMissingTranslations, importTranslations } from '@azx-pbc/axiom-builder';
@@ -399,15 +313,11 @@ export function translate(
 }
 ```
 
-The host supplies the translated text and receives the tagged outcome, so a refused batch cannot
-masquerade as a translated draft. A store host commits the same batch as an `importTranslations`
-command so the translation is one undo step beside the edits that created it.
+Inspect the tagged result returned by `importTranslations` so a rejected batch is surfaced to the user. Inside an interactive studio, dispatch the `importTranslations` store command so the entire batch records as a single undo step.
 
 ## 6. Scenario suites: captured, written, and imported from a spreadsheet
 
-A capture evaluates a record and writes down the assertions the caller asked for, with the report
-hash of the evaluation it actually ran. A suite is a whole-form case document, and there is one
-runner for it: the same suites execute in the studio, in `axiom-cli test`, and in the publish gate.
+Authors can capture test scenarios directly from preview evaluations, write JSON scenario suites, or import and export CSV spreadsheets. `captureScenario` evaluates a record and saves the requested assertions alongside the actual `reportHash`. One shared runner powers the studio, `axiom-cli test`, and the publish gate:
 
 ```typescript
 import {
@@ -446,35 +356,22 @@ export function prove(compiled: CompiledSchema, matrix: string) {
 }
 ```
 
-A CSV matrix is a restricted document by design: it holds top-level scalar values and assertions,
-and it refuses the cells that would need a JSON suite — a money amount, a timeslot, an attachment,
-a redaction. The refusal names the column and the repair rather than coercing a cell. The header
-families are `caseId`, `tier`, `recordDate`, `value.<fieldId>`, `context.<rootPath>`,
-`expect.rule.<ruleId>`, `expect.gate.<gateId>.<itemId>`, `expect.computed.<fieldId>` and
-`expect.hidden.<fieldId>`.
+CSV scenario matrices intentionally support top-level scalar values and assertions only. Structured values (money amounts, timeslots, media attachments, and redactions) belong in JSON suites; placing them in CSV returns an error naming the column and suggested fix instead of coercing data. Supported CSV header prefixes are `caseId`, `tier`, `recordDate`, `value.<fieldId>`, `context.<rootPath>`, `expect.rule.<ruleId>`, `expect.gate.<gateId>.<itemId>`, `expect.computed.<fieldId>`, and `expect.hidden.<fieldId>`.
 
-In CI, the same matrix is a `--suite`:
+In CI, pass the same CSV and JSON files via `--suite`:
 
 ```sh
 pnpm exec axiom-cli test form.json --suite matrix.csv --suite cases.json --coverage=require
 ```
 
-## 7. The publish gate
+## 7. Run the publish gate and revision diff
 
-Publishing is two questions the compiler answers in order. `compile` is the strict build, and a
-draft that fails it has no revision to publish. `verifyPublishReadiness` is the evidence question,
-asked of that artifact with the suites the author captured or imported: every rule needs executed
-evidence for each reachable branch. A total predicate has only one reachable branch, and an
-unambiguous field consequence can supply that evidence; a deferred or ambiguous observation earns
-none. A green studio and a green `axiom-cli test` cannot disagree, because both read the same fold.
+Publishing requires passing two sequential checks:
 
-A command authors evidence as well as declarations: `addRule` accepts `testCases` and
-`addRuleTestCase` appends one, so a draft may carry the cases the gate executes. What a compile's
-embedded vectors still leave is not a bare path either — `declaredEvidenceRepairs` turns each gap
-into the exact case or assertion that closes it. A gate is the sharp edge: an `expect.gates` status
-or outcome assertion is `not_causal`, and an `expect.gateItems` assertion proves one item rather than
-the gate's own firing table, so `notCausalRepairs` names the `expect.rules` assertion that credits
-the gate instead.
+1. **`compile`** verifies the schema is valid and complete.
+2. **`verifyPublishReadiness`** runs all embedded `testCases` and attached scenario suites, confirming that every rule has executed evidence for each reachable branch. A total predicate has only one reachable branch, and an unambiguous field consequence can supply that evidence; deferred or ambiguous outcomes do not count. Because the studio and `axiom-cli test` call the exact same verifier, their verdicts always match.
+
+Authors can add test cases directly through `addRule` or `addRuleTestCase`. To display actionable guidance in your UI, pass `built.declaredEvidence` to `declaredEvidenceRepairs` and pass the verification result to `notCausalRepairs`. For gates, note that `expect.gates` status assertions are marked `not_causal`, and `expect.gateItems` only proves an individual item; `notCausalRepairs` guides authors to add `expect.rules` assertions that credit the gate itself:
 
 ```typescript
 import { compile, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
@@ -503,12 +400,7 @@ export function evidenceTodo(
 }
 ```
 
-Against the revision a host already serves, `diffAgainstPublished` states what the draft would
-change: `none` for a presentation-only edit, `additive` for a behaviour change at a later edition,
-and `requires-migration` with the named requirements a recorded revision still needs. Dropping a
-published declaration is `removal_forbidden`, not a migration; a retired field stays deprecated.
-The diff takes the same `tables` input as a build, and `reviewDocument` derives it from the build's
-artifact rather than compiling the draft a second time.
+Compare a draft against the currently published artifact with `diffAgainstPublished`: it classifies changes as `none` (presentation-only), `additive` (behavior changes under a bumped `schemaVersion`), or `requires-migration` (with explicit migration details). Deleting a published declaration returns `removal_forbidden` because published fields must be retired with `deprecateField`. Pass the same `tables` array you give to `buildDocument`, or use `reviewDocument` to share a single compilation.
 
 ```typescript
 import { diffAgainstPublished } from '@azx-pbc/axiom-builder';
@@ -522,9 +414,7 @@ export function reviewRevision(published: CompiledSchema, draft: AuthoringDocume
 }
 ```
 
-A behaviour change at the published edition is refused, and that refusal is the gate working:
-`setSchemaVersion` only moves forward, and the draft has to state a later edition before the same
-change can publish.
+If a draft changes behavior without bumping `schemaVersion`, `diffAgainstPublished` blocks publication with `version_not_advanced`. Dispatch `setSchemaVersion` with a higher integer version to clear it:
 
 ```typescript
 import type { AuthoringStore } from '@azx-pbc/axiom-builder';
@@ -536,12 +426,9 @@ export function publishTheChange(store: AuthoringStore): void {
 }
 ```
 
-### Who changed what
+### Audit history
 
-Every dispatch can carry the identity and the clock reading the host supplies; the store reads
-neither and invents neither. The retained trail is the commands that produced the state at the
-cursor, oldest first, with a summary of what each changed. A coalesced run of keystrokes is one
-entry, because it is one undo step.
+Every `store.dispatch` call accepts optional `{ actor, at }` metadata supplied by your app (the store never reads system clocks or user sessions itself). Call `store.history()` to read the ordered list of committed commands up to the current undo position, each with a human-readable summary. Coalesced typing runs collapse into a single undo entry:
 
 ```typescript
 import type { AuthoringStore } from '@azx-pbc/axiom-builder';
@@ -559,66 +446,38 @@ export function record(store: AuthoringStore): void {
 }
 ```
 
-The trail is an audit record, not access control: it states who a change was attributed to, and a
-host that needs authorisation enforces it before it dispatches. `PublishedBaseline` also accepts the
-published `rules`, so the store refuses removing a rule a device already carries; a baseline that
-states no rules is read as "no rule was published", which keeps an older host working.
+This history is an audit log; enforce authoring permissions in your application before dispatching commands. `PublishedBaseline` also accepts published `rules` so the store blocks deletion of live rules (omitting `rules` remains backwards-compatible with older integrations).
 
-## What an administrator can do, and what they cannot
+## What an administrator can and cannot do in v1
 
-With the shipped commands an administrator can:
+Supported authoring operations:
 
-- add, edit and remove a field; declare it without a placement and place it later; move and remove
-  layout nodes; set a group's columns;
-- retype an unpublished field with `setFieldPrimitive`, keeping its id and placement;
-- retire a field with `deprecateField` — it leaves the form, keeps its declaration and recorded
-  values — or remove an unpublished, unreferenced one with `removeField`;
-- add a rule, edit its expression, severity, targets, gate items and hardness, screen reasons,
-  message and evidence with `editRule`, and remove it with `removeRule`;
-- edit messages per `(messageKey, locale)` with `setMessageText` or an `importTranslations` batch;
-- pin a table and build, preview or diff against the tables the host supplies;
-- advance the edition with `setSchemaVersion`, and read the revision diff against the published
-  artifact before publishing;
-- copy a document under a new identity with `duplicateDocument`, which keeps every declaration and
-  starts the copy at its first edition.
+- Add, edit, and remove fields; create unplaced fields and place them later; move and remove layout nodes; configure multi-column groups.
+- Change an unpublished field's primitive type with `setFieldPrimitive` while keeping its ID and layout placement.
+- Retire a published field with `deprecateField` (hiding it from the form while keeping its schema declaration and stored data), or delete an unpublished, unreferenced field with `removeField`.
+- Add rules, edit rule expressions, severity, targets, gate items and hardness, screen reasons, messages, and test cases with `editRule`, and delete unpublished rules with `removeRule`.
+- Update localized copy per `(messageKey, locale)` with `setMessageText` or batch-apply translations with `importTranslations`.
+- Pin lookup tables and compile, preview, or diff drafts against supplied datasets.
+- Bump `schemaVersion` with `setSchemaVersion` and inspect the revision diff before releasing.
+- Clone an existing document under a new `schemaId` with `duplicateDocument`, resetting the copy to version 1.
 
-Current v1 limits:
+Current v1 limitations:
 
-- rename a field's `fieldId`, or change a rule's `ruleId`, `kind` or `scope`; those are identities,
-  and the replacement is a new declaration with a new id;
-- remove or retype a field the published baseline declares, or remove a published rule; the repair
-  is retirement and a new declaration, and the publish diff refuses the removal independently;
-- add a field to a published record, or change a published array's row key;
-- publish from the store: publishing is the host's action over `buildDocument`'s artifact, and this
-  package states the verdict, not the release;
-- gain a gate that can block by setting `hard` alone: `hard` refuses overrides, not outcomes. A gate
-  whose `severity` is `warn` or `info` reports without folding into `report.status`; the compiler's
-  semantics admit that document, so the publish gate does not refuse it. Its ordinary firing case is
-  unreachable, though: the only `FAIL` such a gate can report is an `ENGINE_ERROR`, so the evidence
-  walk's firing requirement is met only by a case whose item expression raises. An author who means
-  a submission to be refused wants a `block`-severity gate or a `validate` rule.
+- **Renaming IDs or changing rule kinds:** You cannot rename a `fieldId` or change an existing rule's `ruleId`, `kind`, or `scope`. Create a new declaration with a new ID instead.
+- **Destructive edits on published schemas:** You cannot delete or retype a published field, remove a published rule, add a member to a published `record`, or change a published array's row key. Retire old fields with `deprecateField` and add new fields alongside them.
+- **Publishing workflow:** The builder validates readiness and diffs revisions, while your application handles storing and releasing the artifact returned by `buildDocument`.
+- **Gate `hard` vs. `severity`:** Setting `hard: true` prevents overrides, while blocking submission requires `severity: 'block'`. A gate with `severity: 'warn'` or `'info'` does not block `report.status`, and its only failing branch is an `ENGINE_ERROR`, making normal failing test coverage unreachable. Use `severity: 'block'` for gates or validation rules meant to stop submission.
 
 ## The reference application
 
-[`examples/studio`](../../examples/studio) is one Vite + React 19 application over these entries.
-Its `src/studio/` directory is one module per surface — the store bridge, the field and layout
-edits, the rule editor, the preview, the translations, the scenarios, the diff and the publish gate
-— and its `src/fixtures/` holds four capability-named documents (a booking window, a multi-column
-budget request, an assessment captured offline, a survey). Its test suite drives each fixture through
-the whole loop, including a runtime evaluation that reproduces the report hash the capture
-recorded.
+[`examples/studio`](../../examples/studio) is a complete Vite + React 19 Admin Studio built on these APIs. Its `src/studio/` directory separates each capability into its own module (store bridge, field and layout editing, rule editor, preview, translations, scenario suites, revision diff, and publish gate), and `src/fixtures/` includes four realistic schemas (a booking window, a multi-column budget request, an offline assessment, and a survey) verified end to end against runtime report hashes.
 
-It is a reference, not a dependency: copy the shape, own your UI. Keep `@azx-pbc/axiom-compiler`
-and `@azx-pbc/axiom-builder` inside your Admin Studio or authoring service only — client-facing
-respondent apps should ship compiled artifacts and never bundle the compiler or builder.
+Treat the example as a starting template you own and customize. Keep `@azx-pbc/axiom-compiler` and `@azx-pbc/axiom-builder` strictly inside your Admin Studio or authoring backend; end-user form apps should receive precompiled JSON artifacts and never bundle the compiler or builder.
 
-## Where to go next
+## Next steps
 
-- [Authoring: getting started](../authoring/getting-started.md) — the authoring ladder from an empty
-  document.
-- [Publishing](../authoring/publishing.md) — executed publish evidence and scenario suites.
-- [Authoring store reference](../../packages/builder/README.md) — full command and state API for
-  `@azx-pbc/axiom-builder`.
-- [Form builder UI reference](../../packages/form-builder/README.md) — shipped rule builder and
-  inspector components for `@azx-pbc/axiom-form-builder`.
-- [Host a form](./host-a-form.md) — hosting a compiled artifact in Web and React Native.
+- [Authoring: getting started](../authoring/getting-started.md): Walk through building a schema from scratch.
+- [Publishing](../authoring/publishing.md): Deep dive into publish evidence and scenario suites.
+- [Authoring store reference](../../packages/builder/README.md): Complete command and state API for `@azx-pbc/axiom-builder`.
+- [Form builder UI reference](../../packages/form-builder/README.md): Prebuilt rule builder and inspector components in `@azx-pbc/axiom-form-builder`.
+- [Host a form](./host-a-form.md): Render compiled artifacts in Web and React Native apps.

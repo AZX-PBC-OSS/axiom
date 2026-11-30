@@ -2,7 +2,7 @@
 
 # `lower`
 
-Maps ASCII A-Z to a-z and leaves every other code point unchanged.
+Converts ASCII uppercase letters (`A`-`Z`) to lowercase and leaves all other code points unchanged.
 
 - **Signature:** `lower(s: string) -> string`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Maps ASCII A-Z to a-z and leaves every other code point unchanged.
 
 ## Examples
 
-### Example 1 — `EXPR-14.1.2`
+### Example 1 (`EXPR-14.1.2`)
 
 ```axiom
 expr: lower("ABC")
 expect: "abc"
 ```
 
-### Example 2 — `EXPR-14.1.2`
+### Example 2 (`EXPR-14.1.2`)
 
 ```axiom
 expr: lower("É")
 expect: "É"
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: lower(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

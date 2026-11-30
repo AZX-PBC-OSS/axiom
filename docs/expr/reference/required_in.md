@@ -2,23 +2,23 @@
 
 # `required_in`
 
-Every `required` rule a declared layout step places is satisfied: a fired requirement whose member holds a value. A gate can ask this once for a whole step.
+Returns `true` when every active `required` rule on the specified layout step has a value present. Lets a gate check all required fields in a step with a single call.
 
 - **Signature:** `required_in(stepId: string) -> boolean`
-- **When an operand is undetermined:** A step with an undecided requirement answers `UNKNOWN`.
+- **When an operand is undetermined:** Returns `UNKNOWN` when any requirement on the step is undetermined.
 - **Errors raised:** `ENGINE_ERROR`, `RULE_REFERENCE`, `UNKNOWN_IDENTIFIER`
 - **Normative clauses:** `EXPR-15.1.8`
 
 ## Examples
 
-### Example 1 — `EXPR-15.1.8`
+### Example 1 (`EXPR-15.1.8`)
 
 ```axiom
 expr: required_in("s_details")
 expect: UNKNOWN
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: required_in(UNKNOWN)
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

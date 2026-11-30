@@ -2,30 +2,30 @@
 
 # `last`
 
-The last element of a list, or `null` for an empty list. The operand must be a list of primitives, for the same reason `first` states.
+Returns the last element of a primitive list, or `null` if the list is empty.
 
 - **Signature:** `last(xs: list<T>) -> T | null; last(x in xs: expr) -> T | null`
-- **When an operand is undetermined:** A missing list, or a last element that cannot be read, is undetermined.
+- **When an operand is undetermined:** Returns the undetermined sentinel if the list or its last element is undetermined.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.10`
 
 ## Examples
 
-### Example 1 — `EXPR-10.2.10`
+### Example 1 (`EXPR-10.2.10`)
 
 ```axiom
 expr: last([decimal "1", decimal "2"])
 expect: "2"
 ```
 
-### Example 2 — `EXPR-10.2.10`
+### Example 2 (`EXPR-10.2.10`)
 
 ```axiom
 expr: last([])
 expect: null
 ```
 
-### Example 3 — `EXPR-10.1.5`
+### Example 3 (`EXPR-10.1.5`)
 
 ```axiom
 expr: last(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

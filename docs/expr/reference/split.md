@@ -2,7 +2,7 @@
 
 # `split`
 
-Splits text at every literal occurrence of `separator`, left to right. An empty separator is refused, and an empty subject is one empty segment rather than no segments.
+Splits `s` at every literal occurrence of `separator`, left to right. Rejects an empty separator with `ENGINE_ERROR`. Splitting `""` returns `[""]`.
 
 - **Signature:** `split(s: string, separator: string) -> list<string>`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Splits text at every literal occurrence of `separator`, left to right. An empty 
 
 ## Examples
 
-### Example 1 — `EXPR-14.1.8`
+### Example 1 (`EXPR-14.1.8`)
 
 ```axiom
 expr: split("a,b,c", ",")
 expect: ["a", "b", "c"]
 ```
 
-### Example 2 — `EXPR-14.1.8`
+### Example 2 (`EXPR-14.1.8`)
 
 ```axiom
 expr: split("", ",")
 expect: [""]
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: split(UNKNOWN, ",")
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

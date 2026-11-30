@@ -2,30 +2,30 @@
 
 # `reverse`
 
-A copy of the list in reverse order. It copies rather than edits, because an expression has no identity and a list a path read must not change under a later rule.
+Returns a new list with the elements of `xs` in reverse order without mutating the input.
 
 - **Signature:** `reverse(xs: list<T>) -> list<T>`
-- **When an operand is undetermined:** A missing list answers `UNKNOWN`.
+- **When an operand is undetermined:** Returns `UNKNOWN` if the list is undetermined.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.17`
 
 ## Examples
 
-### Example 1 — `EXPR-10.2.17`
+### Example 1 (`EXPR-10.2.17`)
 
 ```axiom
 expr: reverse([1, 2, 3])
 expect: [3, 2, 1]
 ```
 
-### Example 2 — `EXPR-10.2.17`
+### Example 2 (`EXPR-10.2.17`)
 
 ```axiom
 expr: reverse(["a"])
 expect: ["a"]
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: reverse(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

@@ -1,22 +1,17 @@
 # `filter`
 
-Keeps the elements a predicate accepts. `filter(x in xs: pred)` returns a copy of the matching
-elements in source order, with the operand's own `list<T>` type: filtering a record array is still a
-list of records, so it composes with `len` and with a later `map`, and it does not silently become a
-list of some projected value. To project the kept elements, write
-`map(x in xs: expr if pred)` — the two-role comprehension form, which is one pass rather than two.
+Returns a new list containing only the elements of `xs` for which `pred` evaluates to `true`, preserving source order and element type `list<T>`. To filter and transform elements in a single pass, use `map(x in xs: expr if pred)`.
 
 - **Signature:** `filter(x in xs: pred) -> list<T>`
-- **When an operand is undetermined:** A missing source list, or a predicate that cannot be decided, answers `UNKNOWN`; the list is never silently shorter.
-- **Errors raised:** `ENGINE_ERROR` for a comprehension with no predicate, and `COST_BUDGET_EXCEEDED` when the kept list exceeds the pass's element budget (10,000 elements by default).
+- **When an operand is undetermined:** Returns `UNKNOWN` if the source list or any predicate evaluation is undetermined.
+- **Errors raised:** `ENGINE_ERROR` for a comprehension missing a predicate; `COST_BUDGET_EXCEEDED` when the output exceeds the 10,000-element comprehension cap.
 - **Normative clauses:** `EXPR-10.1.2`, `EXPR-10.1.4`, `EXPR-10.2.12`, `EXPR-17.1.1`
 
 ## Examples
 
-### Keep the matching rows
+### Keep matching rows
 
-The result is a list of rows, so `len` reads its length and a record consumer would read its
-members:
+Returns a filtered list of rows that you can pass to `len` or another comprehension:
 
 ```axiom-schema
 {
@@ -51,10 +46,9 @@ members:
 }
 ```
 
-### A filtered list feeds a projection
+### Chaining `filter` with `map`
 
-Because `filter` keeps records, projecting the survivors is a `map` over the filtered list — the
-shape to reach for when a later consumer needs text rather than rows:
+Because `filter` preserves the record element type, you can pass its result directly to `map`:
 
 ```axiom-schema
 {
@@ -91,8 +85,8 @@ shape to reach for when a later consumer needs text rather than rows:
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`map`](./map.md), including the one-pass `map(x in xs: expr if pred)` form
-- [`count_where`](./count_where.md), which counts matches without building a list
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`map`](./map.md) (including one-pass `map(x in xs: expr if pred)`)
+- [`count_where`](./count_where.md) (counts matching elements without building a list)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

@@ -1,45 +1,46 @@
 # Configurators: conditional options and authored alternatives
 
-A configurator is a form whose offers and prices depend on other answers: memory that needs a
-bigger processor, a carrier that cannot reach one state, or a tax rate read from a ZIP code. Two
-document members cover it without a solver: an option states when it may be chosen (`availableWhen`),
-and a failing rule or unavailable option states alternatives (`suggests`) that would clear the
-blocker. The engine evaluates both, reports both, and applies neither automatically.
+A configurator is a form where available options and calculated prices depend on other selections,
+such as RAM that requires a larger CPU, a shipping method unavailable in certain states, or a tax
+rate looked up by ZIP code. Axiom handles this declaratively without a constraint solver using two
+schema properties: `availableWhen` specifies when an option can be selected, and `suggests` offers
+concrete changes to clear a blocker when a rule fails or an option becomes unavailable. The engine
+evaluates and reports both while leaving every edit up to your app and the user.
 
 > **Looking for the React hosting code?** Skip ahead to [Hosting the confirmation](#hosting-the-confirmation)
 > for `onWriteProposed`, staged write previews, and applying or declining alternatives.
 
-The worked examples on this page follow the [laptop configurator example](../../spec/corpus/business-process/laptop/).
+The examples on this page follow the [laptop configurator example](../../spec/corpus/business-process/laptop/).
 
 ## The engine never rewrites a choice
 
-Four rules govern how a configurator behaves:
+Four design rules govern configurator behaviour:
 
-- A chosen value is retained when its option becomes unavailable. Readiness reports that the code may
-  not be used and states why; the record, draft, submission projection, and any recorded approval
-  keep the value that was chosen.
-- The engine applies no alternative automatically. It reports each alternative's operations as wire
-  values, and the host applies the exact operations the user accepts as one batch.
-- An accepted alternative is not chained into a second alternative. Applying it runs one evaluation
-  of the new record and reports the result as-is.
-- Declining a change set writes nothing.
+- **Selected values stay put.** When a previously selected option becomes unavailable, the engine
+  keeps the value in the record, draft, submission projection, and approval state, and reports a
+  readiness blocker explaining why the selection cannot be used.
+- **Alternatives are never auto-applied.** The engine evaluates each suggestion into concrete JSON
+  operations, and your app applies an alternative as a single batch only after the user accepts it.
+- **No chained rewrites.** Applying an accepted alternative runs one evaluation of the updated
+  record and returns the result as-is without triggering further automatic suggestions.
+- **Declining writes nothing.** Discarding a proposed change leaves the form state completely
+  untouched.
 
-In short: a user chooses, the engine reports what the choice costs and what it refuses, and the host
-asks before changing anything.
+The user makes a choice, the engine reports the price impact and any blockers, and your app asks
+before changing any value.
 
 ## An option that is only sometimes available
 
-A declared option may state four members. `availableWhen` is the condition itself; the other three
-say what a reader is told when it refuses a code, and what they may do instead.
+A declared option accepts four properties for conditional availability and recovery:
 
-| Member                  | What it declares                                                        |
-| ----------------------- | ----------------------------------------------------------------------- |
-| `availableWhen`         | The Expr v1 boolean under which this code may be chosen                 |
-| `unavailableMessageKey` | The sentence a reader sees beside a code that may not be chosen         |
-| `unavailableParams`     | Expressions binding that sentence's arguments                           |
-| `suggests`              | The alternatives offered while the code the record holds is unavailable |
+| Property                | Purpose                                                                    |
+| ----------------------- | -------------------------------------------------------------------------- |
+| `availableWhen`         | Expr v1 boolean expression specifying when this code can be selected       |
+| `unavailableMessageKey` | Message key shown beside the code when it cannot be selected               |
+| `unavailableParams`     | Expressions binding parameters for `unavailableMessageKey`                 |
+| `suggests`              | Alternatives offered when the record currently holds this unavailable code |
 
-The laptop's memory field declares three codes, and the largest one asks for the 40 core processor:
+In the laptop schema, the 128 GB RAM option requires the 40-core processor:
 
 ```json
 {
@@ -56,52 +57,48 @@ The laptop's memory field declares three codes, and the largest one asks for the
 }
 ```
 
-The condition is a boolean read in the scope of the field that declares it, through the same reader a
-rule on that field uses. It names fields the way a rule does, and the compiler refuses an undeclared
-field, a non-boolean expression, and an unresolved message key. It is also refused on a field whose
-domain comes from `optionSource`.
+`availableWhen` is evaluated as a boolean expression in the scope of the field declaring it. The
+compiler rejects undeclared fields, non-boolean expressions, unresolved message keys, and any
+`availableWhen` placed on a field whose options come from `optionSource`.
 
-Availability has three states, and the difference between the second and the third is the point:
+Option availability has three distinct states:
 
-| State        | When                                          | What a reader sees                                  |
-| ------------ | --------------------------------------------- | --------------------------------------------------- |
-| available    | The condition decides `true`                  | The code may be chosen                              |
-| unavailable  | The condition decides `false`                 | The code, the declared reason, and any alternatives |
-| undetermined | The condition decides `UNKNOWN` or `DEFERRED` | The code with its cause; never offered as available |
+| State        | Condition result        | UI and readiness behaviour                          |
+| ------------ | ----------------------- | --------------------------------------------------- |
+| available    | `true`                  | The option can be selected                          |
+| unavailable  | `false`                 | Shown with its declared reason and any alternatives |
+| undetermined | `UNKNOWN` or `DEFERRED` | Shown with its cause; not offered as available      |
 
-An undetermined option is never silently blocked and never quietly allowed. The answer is held on
-the form snapshot rather than in the sealed report, because it describes what a control may offer
-now, while the report records the decisions the record was judged by. A field's answer travels on
-`FieldProps.unavailableOptions`, one entry per refused or undecided code, each with its `state`, its
-`messageKey` and `params` where declared, and its `cause` when undetermined. `@azx-pbc/axiom-web`
-paints supported choice fields as a choice list whose refused entries stay focusable and state their
-reason; a host with its own control reads the same list.
+Undetermined options are kept separate from both available and unavailable states. Option
+availability lives on the form snapshot (leaving the sealed evaluation report focused on rule
+decisions). Each field exposes `FieldProps.unavailableOptions`, containing one entry per
+unavailable or undetermined code with its `state`, optional `messageKey` and `params`, and `cause`
+when undetermined. `@azx-pbc/axiom-web` renders choice controls so unavailable options remain
+focusable with their explanation, and custom controls can read the same array.
 
-When the record holds a code that decided unavailable, readiness states a blocker of kind
-`unavailableOption` naming the field, the row when there is one, the code and the reason. The
-blocker is a decided local failure, so the verdict is `BLOCKED` and never `UNDETERMINED` on that
-count. A held code whose answer is undetermined is an open question instead: it appears in
-`undeterminedChecks` with its field, row, code and cause. A code the domain no longer offers at all
-stays `invalidOption`, which is how a host tells "this record may not hold your code" from "we no
-longer offer that code".
+If the record holds a code that evaluates to `unavailable`, readiness emits an `unavailableOption`
+blocker identifying the field, row (if inside an array), code, and reason, setting the readiness
+verdict to `BLOCKED`. If the held code is `undetermined`, readiness lists it in `undeterminedChecks`
+with its field, row, code, and cause. A code removed from the schema's option list entirely still
+reports `invalidOption`, keeping "temporarily unavailable under current choices" distinct from
+"discontinued option".
 
 ## An alternative offered beside a failure
 
-A `validate` rule may state `suggests`: an ordered list of alternatives a host may offer when the
-rule decides `FAIL`. Each has a `labelKey` and at least one operation, and each operation names a
-binding the document declares:
+Any `validate` rule can declare `suggests`, an ordered list of repair alternatives offered when the
+rule evaluates to `FAIL`. Each suggestion has a `labelKey` and one or more operations targeting
+declared fields:
 
-| Operation   | What it writes                                                                |
-| ----------- | ----------------------------------------------------------------------------- |
-| `value`     | The binding, set to the evaluated result of an expression                     |
-| `null`      | The binding, set to JSON null                                                 |
-| `remove`    | The binding, with its value removed so the value is absent                    |
-| `append`    | One row of the named array, from a row template whose members are expressions |
-| `removeRow` | One row of the named array, by a literal key or by the symbolic `current`     |
+| Operation   | Effect                                                                       |
+| ----------- | ---------------------------------------------------------------------------- |
+| `value`     | Sets the target binding to the evaluated result of an expression             |
+| `null`      | Sets the target binding to JSON `null`                                       |
+| `remove`    | Removes the target binding so it becomes absent                              |
+| `append`    | Appends a row to an array using a row template whose members are expressions |
+| `removeRow` | Removes a row from an array by literal row key or symbolic `current`         |
 
-The laptop's shipping field has three codes, two of which cannot serve Hawaii or Alaska. The
-declaration states that, and a block rule states the same condition for the record that already
-holds one of them:
+In the laptop schema, two shipping methods cannot serve Hawaii or Alaska. Alongside `availableWhen`
+on those options, a blocking validation rule covers records that already hold one of those methods:
 
 ```json
 {
@@ -122,38 +119,41 @@ holds one of them:
 }
 ```
 
-`not (f_state in ["HI", "AK"])` is deliberate. Membership reads a decided value, so a cleared state
-answers `UNKNOWN` rather than "not Hawaii and not Alaska": a destination nobody chose must not make
-both carriers available. The rule reads `absent` and `null` first, so an empty control is left to the
-field's `required` rule instead of being reported as a carrier that does not serve it.
+Using `not (f_state in ["HI", "AK"])` is intentional: when `f_state` is blank, membership returns
+`UNKNOWN`, preventing carrier methods from appearing available before a state is chosen. Checking
+`absent(f_shipping)` and `f_shipping == null` first lets the field's `required` rule handle an
+empty selection cleanly.
 
-Alternatives are evaluated only when the rule decides `FAIL`, against the record as it is, and only
-for the code the record holds on an option. Evaluation produces concrete wire values, so a report
-carries data a host applies rather than source text. The rule blocker readiness states for the same
-failure carries the same alternatives, so the report and the readiness view cannot offer two
-different ways to clear one failure. An option suggestion is not a rule result: it travels on the
-`unavailableOption` blocker, and that is the whole of its contract.
+Suggestions evaluate only when their rule evaluates to `FAIL` (or for an option suggestion, only
+when that unavailable code is currently selected). Evaluation produces concrete values ready for
+your app to apply. Both the evaluation report and the readiness blocker carry the exact same
+evaluated alternatives for a failing rule; option suggestions travel on the `unavailableOption`
+blocker.
 
-The compiler refuses these, each naming the member, the cause and the repair: a target the document
-does not declare; a value expression whose type does not match the target's declaration; a target a
-`compute` or `defaultCompute` writer owns; a target that is a `signature_ref`; two operations of one
-alternative writing one binding; an `append` whose row template omits the array's declared natural
-key; a `removeRow` on an assigned array whose key is not `current`; a `current` reference outside an
-item-scoped rule; an empty list; and `suggests` on any kind other than `validate`.
+The compiler rejects invalid `suggests` definitions with the exact path, cause, and fix, including:
+
+- undeclared target fields;
+- value expressions whose type does not match the target field;
+- targets owned by a `compute` or `defaultCompute` rule;
+- targets with primitive `signature_ref`;
+- multiple operations in one suggestion writing the same binding;
+- `append` templates missing a record array's natural key;
+- `removeRow` on an assigned array with any key other than `current`;
+- `current` references outside an item-scoped rule;
+- empty `suggests` arrays, or `suggests` placed on any rule kind other than `validate`.
 
 ## The laptop, one decision at a time
 
-The document declares seven input fields, five computed ones and one host-loaded domain. The parts
-are `f_chassis`, `f_cpu`, `f_ram` and `f_storage`; `f_state` and `f_zip` describe delivery and
-`f_shipping` chooses how. `f_subtotal`, `f_shipping_cost`, `f_tax_rate`, `f_tax` and `f_total` are
-`compute` writers, so every price the page shows is a derived fact the report states rather than
-arithmetic a control performed.
+The laptop schema declares seven editable input fields (`f_chassis`, `f_cpu`, `f_ram`, `f_storage`,
+`f_state`, `f_zip`, `f_shipping`), five computed fields (`f_subtotal`, `f_shipping_cost`,
+`f_tax_rate`, `f_tax`, `f_total`), and one host-loaded option source. Every displayed price is
+computed by the engine from schema rules.
 
 ### A priced option is a derived field
 
-An option carries a label and, when it needs one, an availability condition. It carries no price. A
-configurator prices a choice by writing a rule against the code, which keeps the document's money
-one declaration and lets the delta show what the choice moved:
+Options declare labels and availability conditions without embedded prices. Pricing lives in
+`compute` rules over the chosen option codes, keeping money declarations unified and letting staged
+write deltas show exact price changes:
 
 ```json
 {
@@ -166,14 +166,14 @@ one declaration and lets the delta show what the choice moved:
 }
 ```
 
-The value is computed from the held code even when that code is unavailable. Holding expedited in
-Hawaii retains `expedited` and still prices it at 25.00, so a reader who is told what is wrong with
-their choice can also see what it would have cost.
+Shipping cost still computes even if the selected method becomes unavailable. If a user holds
+`expedited` and switches the state to Hawaii, the form keeps `expedited` priced at `$25.00` while
+explaining that it cannot ship to Hawaii.
 
 ### The tax rate comes from the ZIP code
 
-`f_tax_rate` is a declared `decimal` field with a compute rule, so the report states the rate the
-table actually resolved instead of burying it inside the tax:
+Declaring `f_tax_rate` as its own `decimal` computed field keeps the resolved rate visible in the
+report alongside the final tax amount:
 
 ```json
 {
@@ -186,23 +186,20 @@ table actually resolved instead of burying it inside the tax:
 }
 ```
 
-The table is a client-tier `data` dataset, pinned in the document by id and version and supplied at
-compile time. Its key is the first three digits of the ZIP, and its output is one decimal. The tax is
-charged on the subtotal alone, and the total is the sum of the three parts:
+`t_zip_tax_rates` is a client-tier `data` dataset pinned by ID and version at compile time. It maps
+a three-digit ZIP prefix to a decimal tax rate. Tax applies to the subtotal, and the grand total
+sums all three amounts:
 
 ```json
 { "expr": "money_from_minor(round(money_minor(f_subtotal) * f_tax_rate, 2), \"USD\", 2, \"half_up\")" }
 { "expr": "f_subtotal + f_shipping_cost + f_tax" }
 ```
 
-The rates here are illustrative and keyed by a prefix, which the document's own heading says. The
-record date is part of the lookup, so a table version with an effective window answers for the date
-the record is evaluated at, and a rate never resolves from a table version whose window had not
-started.
+Passing `context.record_date` ensures the lookup resolves against the dataset version effective on
+that date.
 
-The block below is a smaller document: it keeps the rate, the tax and the total, drops the parts and
-the shipping cost, and carries the table inline. It compiles and evaluates a California record, so
-the numbers are the runtime's rather than this page's:
+This trimmed, runnable schema keeps the rate lookup, tax, and total with an inline dataset so you
+can see the exact runtime outputs for a California ZIP code:
 
 ```axiom-schema
 {
@@ -296,26 +293,23 @@ the numbers are the runtime's rather than this page's:
 
 ### A zero rate and a missing row
 
-These are different answers, and a total must never confuse them. A row whose rate is `"0"` resolved,
-so the tax is zero and nothing blocks. A ZIP with no row resolves no rate at all, so the tax and the
-total are absent from the submission, and the rule that asks about the table decides `FAIL`.
+A `0` tax rate and a missing table row behave very differently:
 
-The other two answers are sealed beside the document, and the corpus gates execute them. The Oregon
-vector resolves the `972` row to rate `"0"`, tax `0` and total `144800`, and it passes: the row
-resolved, and zero is a rate. The unknown-ZIP vector holds `10001` and fails `r_zip_in_table`, with
-the rate, the tax and the total undecided rather than zero, so a record whose table has no row is
-never read as a zero-tax record.
+- **Zero rate (`972` in Oregon):** The lookup matches a row with rate `"0"`. Tax computes to `0`,
+  total equals `144800`, and `r_zip_in_table` passes.
+- **Missing row (`10001`):** No row matches, so `f_tax_rate`, `f_tax`, and `f_total` stay
+  undetermined and are omitted from the submission. `r_zip_in_table` fails, preventing an unknown
+  ZIP from silently being treated as tax-free.
 
-The rule reads `present(f_tax_rate)` rather than the tax, so its question depends on the ZIP alone.
-Testing the tax would make a half-completed record blame its ZIP code for a missing processor, and
-the guards in front of it do two more jobs: `empty(f_zip)` leaves a cleared control to `required`,
-and `absent(f_zip)` is `false` for a redacted or masked path, so a withheld ZIP stays undecided
-instead of passing a check the device was never given the answer for.
+Checking `present(f_tax_rate)` keeps `r_zip_in_table` focused strictly on the ZIP lookup (testing
+`f_tax` would falsely blame the ZIP code if the subtotal were incomplete). Leading with
+`absent(f_zip) or f_zip == null or empty(f_zip)` lets `required` handle blank inputs while keeping
+a redacted or masked ZIP undetermined (because `absent(f_zip)` is `false` for withheld values).
 
 ### The availability matrix
 
-The shipping options are the same condition on two codes and none on the third, and the answers a
-reader meets are these:
+The shipping field puts the same `availableWhen` condition on `standard` and `expedited`, leaving
+`pickup` always available. Here is how every combination settles:
 
 | Record                                  | `standard`                    | `expedited`                   | `pickup`  | Readiness                                                                                                              |
 | --------------------------------------- | ----------------------------- | ----------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -326,70 +320,61 @@ reader meets are these:
 | Hawaii or Alaska, a carrier method held | unavailable                   | unavailable                   | available | `BLOCKED` on `unavailableOption`, and on the rule while the carrier stays held                                         |
 | Hawaii or Alaska, `pickup` held         | unavailable with the reason   | unavailable with the reason   | available | The rule passes and the unavailability blocks nothing                                                                  |
 
-The mid-checkout case starts on the mainland row and lands on the Hawaii row that holds a carrier. A
-mainland order takes a carrier, the state changes to Hawaii, and the choice the reader already made
-is still there: the record keeps `standard`, the field's answer says it may not be used and why,
-readiness states the blocker with the pickup alternative, and a host that stages writes reports that
-new blocker in the delta. Choosing pickup then clears both the unavailability and the shipping rule
-in one committed change, and the shipping cost recomputes in the same evaluation.
+Consider a user who starts with a mainland state and `standard` shipping, then changes the state to
+Hawaii. The form keeps `standard` selected, marks it unavailable with the reason, emits a blocker
+with the `pickup` suggestion, and surfaces that new blocker in the staged write delta. Accepting
+`pickup` clears both the `unavailableOption` blocker and `r_shipping_serves_state` in a single
+commit while recomputing shipping cost in the same pass.
 
 ## What access does to an alternative
 
-The access answer filters alternatives at report assembly, because an alternative carries data about
-values a reader may not see:
+Access control filters alternatives during report assembly so suggestions cannot leak protected
+values:
 
-- An alternative whose operation targets a `hidden`, `masked` or `redacted` binding is omitted whole.
-  A disabled stub would still be an answer about a value across the access boundary.
-- An alternative whose value expression reads a withheld value is omitted for the same reason, so no
-  value the device may not read travels in an operation.
-- An alternative whose target is visibly `read_only` stays, with `disabledReason: "read_only"`. A
-  reader learns that the alternative exists, and the write guard remains authoritative at apply.
-- No withheld value appears in a label, a param or an operation.
+- Any suggestion targeting a `hidden`, `masked`, or `redacted` binding is dropped completely.
+- Any suggestion whose expression reads a withheld value is also dropped.
+- A suggestion targeting a `read_only` field stays visible with `disabledReason: "read_only"`, and
+  the write guard still blocks applying it.
+- Withheld values never appear in suggestion labels, parameters, or operations.
 
-Availability is evaluated on the same access-safe reader the rules use, so a withheld field makes the
-condition undetermined rather than false, and a reader is never told a code is unavailable because
-the device was not allowed to look.
+Option `availableWhen` expressions run through the same access-safe reader, so an option depending
+on a withheld field resolves to `undetermined` instead of revealing whether the condition was false.
 
 ## Server-tier rules
 
-A `validate` rule with `evaluateOn: "server"` reports `DEFERRED` on a device. That is a handoff, not
-a failure: it evaluates no alternative, it does not block a client submission, and readiness states
-it as a deferred check. Availability is a client fact read from the snapshot, so a control always has
-an answer about what it may offer, while the rules the server owns stay the server's. A server-tier
-rule's alternatives do not travel in the client stub, because the device cannot decide the failure
-that would offer them.
+A `validate` rule with `evaluateOn: "server"` returns `DEFERRED` on clients. It evaluates no
+alternatives, does not block client-side readiness, and appears as a deferred check. Option
+`availableWhen` always evaluates on the client snapshot so controls immediately know which choices
+to display. Server-tier rule suggestions are stripped from client artifacts because the device
+cannot evaluate the failure condition that triggers them.
 
 ## Host-loaded options
 
-A field whose domain comes from `optionSource` takes its codes from outside its own declaration: a
-host loader, or another field. The compiler refuses `availableWhen` and `suggests` on either, because
-availability applies to codes the document declares and a dynamically sourced code has none to
-evaluate. A domain taken from another field inherits no availability answer of its own; the codes it
-offers are the values in that field's delivered recorded array.
+Fields using `optionSource` load options dynamically from your app's loader or from another field's
+array. Because their codes are not known at compile time, the compiler rejects `availableWhen` and
+`suggests` on `optionSource` fields. Field-sourced options simply expose the values currently
+recorded in the source array.
 
-A host loader's page answers availability itself: an item may state `available: false` with
-`unavailableMessageKey` and optional `unavailableParams`, and the engine takes that answer as given.
-It evaluates no declaration for a code it does not know, and the merged answer reaches
-`unavailableOptions` and the `unavailableOption` blocker just like a declared one. A page's
-availability is never re-decided client-side, and a page item that states no reason produces a
-blocker with no `messageKey` so the host supplies the wording.
+For host-loaded options, your loader can mark individual items with `available: false`, an optional
+`unavailableMessageKey`, and optional `unavailableParams`. The engine merges those flags directly
+into `unavailableOptions` and emits `unavailableOption` blockers if an unavailable code is held. If
+a loader omits `unavailableMessageKey`, the blocker has no `messageKey` and your app renders a
+fallback message.
 
-Three limits belong to this cut and are deliberate:
+Three intentional v1 limits apply to `optionSource`:
 
-- No `optionSource` field declares `availableWhen` or `suggests`; the refusal names the member, the
-  cause and the repair.
-- A host page's items carry no `suggests`. An alternative is a change set the document authored, and
-  a host-supplied one would be a second place change sets are written.
-- A `money`, `media_ref` or `timeslot` item has no code spelling, so its `available: false` appears
-  in no `unavailableOptions` entry and produces no blocker.
+- `availableWhen` and `suggests` cannot be declared on `optionSource` fields.
+- Loader items cannot include `suggests`; repair change sets are authored in schemas.
+- `money`, `media_ref`, and `timeslot` option items do not have scalar code keys, so setting
+  `available: false` on them does not emit `unavailableOptions` entries or `unavailableOption`
+  blockers.
 
 ## Hosting the confirmation
 
-A form becomes a configurator when the host asks before it writes. `FormProvider` takes
-`onWriteProposed`; with it present every user write is previewed, a write whose change set adds a
-blocker carrying alternatives is staged instead of committed, and the callback receives the change
-set. A write that adds no such blocker commits immediately, exactly as it does when the prop is
-absent, so an ordinary keystroke in the same form is untouched.
+Pass `onWriteProposed` to `FormProvider` to intercept edits that introduce new blockers with
+alternatives. Whenever a user write would add a blocker that includes `suggests`, the store stages
+the write and calls `onWriteProposed` with the proposed change set instead of committing immediately.
+Normal edits that do not introduce suggested blockers commit immediately with zero overhead.
 
 ```typescript
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -572,10 +557,8 @@ function Confirmation(props: {
 }
 ```
 
-A host that would rather offer an alternative than accept an unavailable code derives that change set
-itself. `propose` is the same preview the interceptor performs, and `toEngineOperations` is the runtime's
-one projection of a reported alternative onto the engine's operations, so the host never re-implements
-the mapping:
+To let the user preview and accept a suggested repair alongside their triggering edit, combine the
+operations using `propose` and `toEngineOperations`:
 
 ```typescript
 import { useState } from 'react';
@@ -660,60 +643,55 @@ function operationTarget(operation: EngineOperation): string {
 }
 ```
 
-Pass the staged write that offered the alternative as `from`. The merge keeps the reader's chosen
-code while replacing any binding the alternative decides. The callback shows the derived proposal
-without committing it. When the reader accepts that proposal, construct a `WriteProposal` carrying
-the derived proposal's `outcome`, `operations`, `candidate`, and `addedBlockers`, keeping `delta` as
-a getter over `proposal.delta`, and taking `sequence` and `binding` from `from`; then call
-`applyProposal` with it. Keeping `delta` lazy is part of the contract: the delta seals both reports
-on first read, so spreading the proposal charges a host that confirmed from `addedBlockers` alone
-for work it never displayed. Carrying the staged sequence and binding lets that one apply retire the
-original pending write and commit the combined candidate in a single publish. Declining the derived
-proposal needs no engine call, leaving the original staged write pending.
+Pass the original staged write as `from`. Merging keeps the user's triggering selection while
+replacing any binding updated by the alternative. When the user accepts the derived proposal, build
+a `WriteProposal` containing the derived `outcome`, `operations`, `candidate`, and `addedBlockers`,
+forwarding `delta` as a lazy getter over `proposal.delta`, and copying `sequence` and `binding`
+from `from`, then call `applyProposal`. Keeping `delta` as a getter avoids sealing both reports if
+your UI only reads `addedBlockers`. Copying `sequence` and `binding` retires the original pending
+write and commits the combined candidate in a single publish. Declining the derived preview leaves
+the original staged write pending without calling the engine.
 
-The delta is derived directly from the committed and candidate states rather than a second
-evaluation:
+The `delta` object is computed directly from the committed and candidate states without running an
+extra evaluation:
 
-| Member                | What it states                                                                                                                                                                                                                                                                                                                                                                                                             |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `baseReportHash`      | The sealed report the committed state decided                                                                                                                                                                                                                                                                                                                                                                              |
-| `candidateReportHash` | The sealed report the change set would decide                                                                                                                                                                                                                                                                                                                                                                              |
-| `addedBlockers`       | Blockers the candidate states that committed state does not                                                                                                                                                                                                                                                                                                                                                                |
-| `clearedBlockers`     | Blockers committed state states that the candidate does not                                                                                                                                                                                                                                                                                                                                                                |
-| `changedComputations` | Every moved computed value; `withheld` replaces both sides when either is withheld                                                                                                                                                                                                                                                                                                                                         |
-| `pendingChecks`       | A candidate `DEFERRED` or `UNKNOWN` status committed state did not already state                                                                                                                                                                                                                                                                                                                                           |
-| `overwrittenValues`   | Every value, `null` or `remove` target whose committed value the change set replaces                                                                                                                                                                                                                                                                                                                                       |
-| `structuralChanges`   | Every row the change set appends (`append`) or removes (`removeRow`), with the key the array addresses it by. `insert` is excluded from `structuralChanges` in v1 (and `move` only reorders rows); a host that must inspect inserted or moved rows reads the proposal's `operations` array directly (`kind: 'insert'` carries `fieldId`, `index`, and `value`; `kind: 'move'` carries `fieldId`, `rowKey`, and `toIndex`). |
-| `staleDomains`        | Every host option source whose `dependsOn` names a written field                                                                                                                                                                                                                                                                                                                                                           |
+| Property              | Meaning                                                                                                                                                                                                                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `baseReportHash`      | Sealed report hash of the current committed state                                                                                                                                                                                                                                  |
+| `candidateReportHash` | Sealed report hash of the proposed candidate state                                                                                                                                                                                                                                 |
+| `addedBlockers`       | Blockers present in the candidate state that were absent in committed state                                                                                                                                                                                                        |
+| `clearedBlockers`     | Blockers present in committed state that are absent in the candidate state                                                                                                                                                                                                         |
+| `changedComputations` | Computed values that changed; `withheld` masks both sides if either side is withheld                                                                                                                                                                                               |
+| `pendingChecks`       | New `DEFERRED` or `UNKNOWN` statuses introduced by the candidate state                                                                                                                                                                                                             |
+| `overwrittenValues`   | Every `value`, `null`, or `remove` target whose committed value changes                                                                                                                                                                                                            |
+| `structuralChanges`   | Rows appended (`append`) or removed (`removeRow`) with their row keys. In v1, `insert` is excluded from `structuralChanges` and `move` only reorders rows; read `operations` directly to inspect `insert` (`fieldId`, `index`, `value`) or `move` (`fieldId`, `rowKey`, `toIndex`) |
+| `staleDomains`        | Host option sources whose `dependsOn` list includes a modified field                                                                                                                                                                                                               |
 
-The comparison rests on blocker identity, and the held code is part of it: replacing unavailable
-code A with unavailable code B on one binding is one cleared blocker and one added blocker, even
-when the reason is identical or absent. A failure that survives the change set is neither added nor
-cleared, and a new blocker the change set does not clear is reported in `addedBlockers` rather than
-hidden.
+Blocker comparison includes the selected code: switching from unavailable code A to unavailable
+code B on the same field reports one cleared blocker and one added blocker, even if both share the
+same reason. Persistent failures appear in neither list, and any new blocker introduced by the
+change appears in `addedBlockers`.
 
-One proposal is pending at a time. A newer qualifying write replaces the staged one and the older is
-then refused with `PROPOSAL_SUPERSEDED`, which is the store's own code; `STALE_BASIS` keeps meaning
-what the engine says it means. `useFormState().pendingProposal` is a value-free projection of the
-wait, so a bar can say "awaiting confirmation" without holding the change set, and
-`discardProposal` clears it.
+Only one proposal can be pending at a time. A newer qualifying write replaces the pending proposal,
+and attempting to apply the superseded proposal fails with `PROPOSAL_SUPERSEDED` (distinct from the
+engine's `STALE_BASIS`). `useFormState().pendingProposal` provides a value-free summary so status
+bars can indicate a pending confirmation without holding the full change set, and `discardProposal`
+clears it.
 
 ## Declining
 
-Declining is the whole point of asking, so it is worth stating exactly: `discardProposal` commits
-nothing to the engine, records no dirty or touched mark, and leaves the draft, the autosave and the
-offline queue as they were. The store publishes, so a control that showed the declined write in its
-own state paints the committed value again. Nothing about the record changes, including the value the
-reader was told they may not use.
+Calling `discardProposal` writes nothing to the engine, leaves dirty and touched flags unchanged,
+and does not touch drafts, autosave, or the offline queue. The store notifies subscribers so any
+input displaying the unconfirmed value resets to the committed value.
 
 ## Where to go next
 
-- [Fields and controls](./fields-and-controls.md) — which controls each primitive admits.
-- [Rules and validation](./rules-and-validation.md) — every rule kind, scope, and severity.
-- [Host a form](../integration/host-a-form.md) — bindings, blocker vocabulary, and rendering.
-- [Laptop configurator example](../../spec/corpus/business-process/laptop/) — complete document,
-  artifact, tax table, and report vectors.
-- [Rules specification](../../spec/semantics/rules-v1.md) §6–7 — normative clauses for alternatives
-  and option availability.
-- [Engine specification](../../spec/semantics/engine-v1.md) §8 — candidate proposals, deltas, and
+- [Fields and controls](./fields-and-controls.md): supported controls for every primitive type.
+- [Rules and validation](./rules-and-validation.md): all rule kinds, scopes, and severities.
+- [Host a form](../integration/host-a-form.md): bindings, blockers, and rendering setup.
+- [Laptop configurator example](../../spec/corpus/business-process/laptop/): full schema, compiled
+  artifact, tax dataset, and report vectors.
+- [Rules specification](../../spec/semantics/rules-v1.md) §6 to §7: normative clauses for
+  alternatives and option availability.
+- [Engine specification](../../spec/semantics/engine-v1.md) §8: candidate proposals, deltas, and
   commits.

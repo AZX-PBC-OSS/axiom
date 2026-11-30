@@ -2,51 +2,51 @@
 
 # `empty`
 
-Answers whether its operand has no content: true for a genuinely absent path, an explicit `null`, empty text `""` and an empty list `[]`; false for `0`, `false` and every other value that is there. A zero and a false are values an author recorded, so `empty` does not erase them. `empty` and `len(x) == 0` agree on text and lists, while `present` answers the different question of whether a value exists. A path answers absence from presence metadata, which is the only place absence is observable; content is read from the value the path holds.
+Returns `true` if `x` has no content: an omitted path, `null`, `""`, or `[]`. Returns `false` for `0`, `false`, and any other populated value. Matches `len(x) == 0` for strings and lists, whereas `present` only checks whether a value exists.
 
 - **Signature:** `empty(x: T) -> boolean`
-- **When an operand is undetermined:** A path this device cannot read is not confirmed empty: an unreadable or undetermined path returns `UNKNOWN` and a redacted one returns `DEFERRED`. A value operand propagates its sentinel unchanged.
+- **When an operand is undetermined:** Returns `UNKNOWN` for an unreadable or undetermined path, and `DEFERRED` for a redacted path. Propagates value sentinels unchanged.
 - **Errors raised:** none
 - **Normative clauses:** `EXPR-7.2.1`, `EXPR-7.2.3`
 
 ## Examples
 
-### Example 1 — `EXPR-7.2.3`
+### Example 1 (`EXPR-7.2.3`)
 
 ```axiom
 expr: empty(null)
 expect: true
 ```
 
-### Example 2 — `EXPR-7.2.3`
+### Example 2 (`EXPR-7.2.3`)
 
 ```axiom
 expr: empty("")
 expect: true
 ```
 
-### Example 3 — `EXPR-7.2.3`
+### Example 3 (`EXPR-7.2.3`)
 
 ```axiom
 expr: empty([])
 expect: true
 ```
 
-### Example 4 — `EXPR-7.2.3`
+### Example 4 (`EXPR-7.2.3`)
 
 ```axiom
 expr: empty(0)
 expect: false
 ```
 
-### Example 5 — `EXPR-7.2.3`
+### Example 5 (`EXPR-7.2.3`)
 
 ```axiom
 expr: empty(parse_integer("nope"))
 expect: true
 ```
 
-### Example 6 — `EXPR-7.2.1`
+### Example 6 (`EXPR-7.2.1`)
 
 ```axiom
 expr: empty(UNKNOWN)
@@ -55,6 +55,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

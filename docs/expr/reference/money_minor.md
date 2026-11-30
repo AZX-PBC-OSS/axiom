@@ -2,7 +2,7 @@
 
 # `money_minor`
 
-The minor-unit amount of a money value, as an exact decimal. A money value an expression computed has no member access, so this is the spelling of `m.minor` for anything but a path; `money_currency` and `money_scale` read the other two members.
+Extracts the minor-unit amount of a money value as an exact decimal. Use this for computed money values where direct member access (`m.minor`) is unavailable; use `money_currency` and `money_scale` for the other fields.
 
 - **Signature:** `money_minor(m: money) -> decimal`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ The minor-unit amount of a money value, as an exact decimal. A money value an ex
 
 ## Examples
 
-### Example 1 — `EXPR-12.1.1`
+### Example 1 (`EXPR-12.1.1`)
 
 ```axiom
 expr: money_minor(money { "minor": "1050", "currency": "AUD", "scale": 2 })
 expect: "1050"
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: money_minor(UNKNOWN)
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

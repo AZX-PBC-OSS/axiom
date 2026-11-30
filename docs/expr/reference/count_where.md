@@ -1,12 +1,10 @@
 # `count_where`
 
-How many elements satisfy a predicate. It is the aggregate to use for "how many rows are over the
-limit", and it counts only decided `true` elements — a predicate that could not be decided makes the
-count undecided rather than smaller.
+Counts how many elements in a list satisfy a predicate. If the predicate is undetermined for any element, the count propagates that sentinel to avoid undercounting.
 
 - **Signature:** `count_where(x in xs: pred) -> integer`
-- **When an operand is undetermined:** An `UNKNOWN` or `DEFERRED` element makes the result that sentinel; it never undercounts.
-- **Errors raised:** none at runtime; a count over an empty list is `0`.
+- **When an operand is undetermined:** Returns `UNKNOWN` or `DEFERRED` if the list or any predicate evaluation is undetermined.
+- **Errors raised:** none at runtime; an empty list returns `0`.
 - **Normative clauses:** `EXPR-6.1.9`, `EXPR-10.1.3`
 
 ## Examples
@@ -41,10 +39,9 @@ count undecided rather than smaller.
 }
 ```
 
-### Count where an undecided element keeps the count undecided
+### Undetermined elements keep the count undetermined
 
-`count_where(r in f_rows: r.f_amount > decimal "0") == 0` is not `true` when the amounts are unreadable. The count
-is `UNKNOWN`, so a comparison against `0` stays `UNKNOWN` rather than passing on a missing reading:
+When a row's amount is missing, `count_where` returns `UNKNOWN`, so comparing it to `0` also evaluates to `UNKNOWN`:
 
 ```axiom-schema
 {
@@ -76,7 +73,7 @@ is `UNKNOWN`, so a comparison against `0` stays `UNKNOWN` rather than passing on
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`count_distinct`](./count_distinct.md), which counts equality classes rather than matches
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`count_distinct`](./count_distinct.md) (counts distinct values)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

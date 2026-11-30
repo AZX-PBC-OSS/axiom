@@ -1,27 +1,30 @@
 # Expr for spreadsheet authors
 
-You already know the shape of the rules you write most. This page takes the five most common ones,
-shows the spreadsheet formula you reach for first, shows the Expr v1 equivalent, and lists the
-compiler diagnostics raised by common spreadsheet habits.
+If you write Excel or Google Sheets formulas, you already know the logic behind most Axiom rules.
+This guide walks through five common spreadsheet formulas, shows their Expr v1 equivalents, and
+lists the exact compiler diagnostics raised by common spreadsheet habits.
 
-Two habits explain most of the friction:
+Keep two differences in mind from the start:
 
-- **There is no formula marker and no leading `=`.** An expression is the expression.
-- **Names are case-sensitive.** `IF`, `SUM` and `TRUE` are not `if`, `sum` and `true`.
+- **Drop the leading `=`.** Write the expression directly without a formula prefix.
+- **Identifiers are case-sensitive.** Write `if`, `sum`, and `true` in lowercase instead of `IF`,
+  `SUM`, and `TRUE`.
 
-A spreadsheet cell computes a display value. An expression is one of four outcomes — `PASS`, `FAIL`,
-`UNKNOWN` or `DEFERRED` — and a spread of cells is a list you have to name before you can read it.
+A spreadsheet cell calculates a single display value. An Axiom rule produces one of four outcomes
+(`PASS`, `FAIL`, `UNKNOWN`, or `DEFERRED`), and you reference fields and arrays by their declared
+IDs instead of cell coordinates.
 
 ## 1. A field required only when another field says so
 
-The spreadsheet reflex is a validation formula that returns `FALSE` when the value is missing:
+In a spreadsheet, you usually write an `IF` formula that returns `FALSE` when a conditionally
+required cell is blank:
 
 ```text
 =IF(f_repair="yes", f_cost>0, TRUE)
 ```
 
-In Expr a `required` rule does not test presence at all. **Its expression is the condition under
-which the field is required**, and the engine decides presence itself. The whole rule is:
+In Axiom, a `required` rule does not test whether the field is filled in. **Its expression states
+when the field is required**, and the engine checks presence automatically:
 
 ```text
 kind:     required
@@ -29,11 +32,11 @@ field:    f_cost
 expr:     f_repair == "yes"
 ```
 
-When the condition passes, the field is required; an absent or `null` value is missing, and every
-other value — including `""`, `0` and `false` — satisfies it. A gate asks whether the requirement was
-met with `required_in`, naming the layout step that places the field.
+When `f_repair == "yes"` is `true`, `f_cost` becomes required. Missing or `null` values fail the
+requirement, while any concrete value (including `""`, `0`, and `false`) satisfies it. A close-out
+gate checks all required fields in a wizard step using `required_in("s_cost")`.
 
-The condition fired and the cost is missing, so the gate blocks:
+When `f_repair` is `"yes"` and `f_cost` is omitted, the gate blocks:
 
 ```axiom-schema
 {
@@ -102,7 +105,7 @@ The condition fired and the cost is missing, so the gate blocks:
 }
 ```
 
-The same record with a repair of "no" is not required to hold a cost, so the gate passes:
+When `f_repair` is `"no"`, `f_cost` is not required and the gate passes:
 
 ```axiom-schema
 {
@@ -173,37 +176,36 @@ The same record with a repair of "no" is not required to hold a cost, so the gat
 
 ### When you get it wrong
 
-| You wrote                                 | The compiler says                                                                                                                                                                           |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `=IF(f_repair="yes", f_cost>0, TRUE)`     | `EXPR_PARSE_ERROR` — a leading `=` is a spreadsheet formula marker, not Expr v1; delete it, because Expr takes the expression itself                                                        |
-| `IF(f_repair == "yes", f_cost > 0, TRUE)` | `UNKNOWN_IDENTIFIER` — `IF` is not a built-in of Expr v1; did you mean if?                                                                                                                  |
-| `f_cost > 0`                              | `TYPE_MISMATCH` — `>` compares one domain, got money<AUD, 2> and integer; compare money with money of one currency and scale, such as `money "0.00" "AUD"`, or compare `money_minor(x) > 0` |
+| You wrote                                 | Compiler error                                                                                                                                                                                 |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `=IF(f_repair="yes", f_cost>0, TRUE)`     | `EXPR_PARSE_ERROR`: a leading `=` is a spreadsheet formula marker, not Expr v1; delete it, because Expr takes the expression itself                                                            |
+| `IF(f_repair == "yes", f_cost > 0, TRUE)` | `UNKNOWN_IDENTIFIER`: `IF` is not a built-in of Expr v1; did you mean `if`?                                                                                                                    |
+| `f_cost > 0`                              | `TYPE_MISMATCH`: `>` compares one domain, got `money<AUD, 2>` and `integer`; compare money with money of one currency and scale, such as `money "0.00" "AUD"`, or compare `money_minor(x) > 0` |
 
-The last one is the important one: **money is its own domain**. "An amount was entered" is
-`f_cost > money "0.00" "AUD"` or `money_minor(f_cost) > 0`, never `f_cost > 0`.
+**Money is its own type.** To verify a positive amount, write `f_cost > money "0.00" "AUD"` or
+`money_minor(f_cost) > 0`.
 
-To require non-empty content on a string or list (rejecting `""` and `[]` while still allowing `0`
-and `false`), write `not empty(f_note)` in a **`validate`** rule — not a `required` rule, since a
-`required` rule states _when_ a field is required rather than testing its content. For a field that
-is always required and must be non-blank, pair `required: true` with `minLength: 1` (or `minItems: 1`
-on an array).
+To forbid empty strings (`""`) or empty arrays (`[]`) while allowing `0` and `false`, add
+`not empty(f_note)` in a **`validate`** rule (a `required` rule decides _when_ a field is required,
+not its content). If a field is always required and must be non-blank, pair `required: true` with
+`minLength: 1` (or `minItems: 1` on arrays).
 
 ## 2. A percentage uplift with rounding
 
-The spreadsheet reflex multiplies and rounds in one cell:
+In a spreadsheet, you multiply and round in one cell:
 
 ```text
 =ROUND(f_annual*1.15, 2)
 =f_fee*1.15
 ```
 
-Numeric division is `/`, and a rule that means a stated scale composes it with `round`. On a decimal field:
+On a decimal field, combine `*` (or `/`) with `round`:
 
 ```text
 round(f_annual * 1.15, 2)
 ```
 
-A computed uplift of 100.01 rounds to 115.01:
+An annual figure of `100.01` multiplied by `1.15` rounds cleanly to `115.01`:
 
 ```axiom-schema
 {
@@ -235,10 +237,10 @@ A computed uplift of 100.01 rounds to 115.01:
 }
 ```
 
-On a **money** field, scaling by a unitless number is defined directly — `f_fee * 1.15` produces
-money in the same currency at its declared scale, rounded half-up. When you need an explicit
-rounding mode (such as `half_even`) or want to defer rounding across multiple steps, convert to
-minor units, do the arithmetic, and convert back with `money_from_minor`:
+On a **money** field, `f_fee * 1.15` works directly and returns money in the same currency at its
+declared scale (rounded half-up). When you want a different rounding mode (such as `half_even`) or
+want to combine several steps before rounding once, convert through `money_minor` and
+`money_from_minor`:
 
 ```text
 money_from_minor(money_minor(f_fee) * decimal "1.15", "AUD", 2, "half_up")
@@ -279,34 +281,35 @@ money_from_minor(money_minor(f_fee) * decimal "1.15", "AUD", 2, "half_up")
 
 ### When you get it wrong
 
-| You wrote                              | The compiler says                                                                                                                                   |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `=f_annual*1.15`                       | `EXPR_PARSE_ERROR` — a leading `=` is a spreadsheet formula marker, not Expr v1; delete it, because Expr takes the expression itself                |
-| `round(f_annual * 1.15, 2, "half_up")` | `TYPE_MISMATCH` — `round` takes 2 arguments, found 3; the rounding is the function name: `round_up(x, 2)`, `round_down(x, 2)` or `round_even(x, 2)` |
-| `f_fee * f_other_fee`                  | `TYPE_MISMATCH` — `*` cannot name the unit of money × money; multiply money by a unit-less number, or divide two amounts for a ratio                |
-| `f_annual * 15%`                       | `EXPR_PARSE_ERROR` — `%` is the remainder operator, not a percentage; write `f_pct * 0.01`                                                          |
+| You wrote                              | Compiler error                                                                                                                                              |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `=f_annual*1.15`                       | `EXPR_PARSE_ERROR`: a leading `=` is a spreadsheet formula marker, not Expr v1; delete it, because Expr takes the expression itself                         |
+| `round(f_annual * 1.15, 2, "half_up")` | `TYPE_MISMATCH`: `round` takes 2 arguments, found 3; choose the rounding mode by function name: `round_up(x, 2)`, `round_down(x, 2)`, or `round_even(x, 2)` |
+| `f_fee * f_other_fee`                  | `TYPE_MISMATCH`: `*` cannot compute a unit for money × money; multiply money by a unitless number, or divide two amounts for a ratio                        |
+| `f_annual * 15%`                       | `EXPR_PARSE_ERROR`: `%` is the remainder operator, not a percentage; write `f_pct * 0.01`                                                                   |
 
-There is no percentage domain. Fifteen percent is `0.15` as a decimal literal, and a stored
-percentage of `15` is `f_pct * 0.01` or `round(f_pct / 100, 2)`; `f_pct / 100` is the decimal ratio when no scale is meant.
+Expr has no percentage literal syntax. Write 15% as `0.15`, and convert a stored percentage field
+with `f_pct * 0.01` or `round(f_pct / 100, 2)` (or `f_pct / 100` for an unrounded decimal ratio).
 
 ## 3. An eligibility lookup
 
-The spreadsheet reflex is `VLOOKUP` against a table:
+In a spreadsheet, you reach for `VLOOKUP`:
 
 ```text
 =VLOOKUP(f_code, t_rate, 2, FALSE)
 ```
 
-A table is declared in the document by name and version, and the expression names it. Membership is
-`in_set`; a keyed row is `lookup`, whose key is a **list** and whose column is read by column id:
+In Axiom, declare the dataset table by ID and version in your schema, then query it with `in_set`
+(for membership) or `lookup` (for key-to-column lookup). Pass the lookup keys as a **list** and
+read output columns by their declared column ID:
 
 ```text
 in_set(t_codes, f_code)
 lookup(t_rate, [f_code], date "2026-03-01").c_rate
 ```
 
-A behaviour-bound set is the same set every day, so it needs no date. A data-bound table needs one,
-and the document's dataset supplies the dates the resolution is pinned to:
+`behavior`-bound sets stay fixed for the schema version and take no date. `data`-bound tables take
+an as-of date matching the dataset's effective date window:
 
 ```axiom-schema
 {
@@ -347,32 +350,31 @@ and the document's dataset supplies the dates the resolution is pinned to:
 
 ### When you get it wrong
 
-| You wrote                                          | The compiler says                                                        |
-| -------------------------------------------------- | ------------------------------------------------------------------------ |
-| `lookup(t_rate, f_code)`                           | `TYPE_MISMATCH` — `lookup` requires a list of key values, got string     |
-| `lookup(t_rate, [f_code], date "2026-03-01").rate` | `UNKNOWN_IDENTIFIER` — record has no member `rate`; did you mean c_rate? |
-| `lookup(t_rate, [f_code]).c_rate`                  | `TYPE_MISMATCH` — `t_rate` is data-bound; supply the as-of record date   |
+| You wrote                                          | Compiler error                                                            |
+| -------------------------------------------------- | ------------------------------------------------------------------------- |
+| `lookup(t_rate, f_code)`                           | `TYPE_MISMATCH`: `lookup` requires a list of key values, got `string`     |
+| `lookup(t_rate, [f_code], date "2026-03-01").rate` | `UNKNOWN_IDENTIFIER`: record has no member `rate`; did you mean `c_rate`? |
+| `lookup(t_rate, [f_code]).c_rate`                  | `TYPE_MISMATCH`: `t_rate` is data-bound; supply the as-of record date     |
 
-The member is the **column id** from the dataset (`c_rate`), not a label a person reads. The
-suggestion names the column you meant. And a value that is absent does not fail the membership test:
-it answers `UNKNOWN`, because the record never held a value to test.
+Always reference the dataset's **column ID** (`c_rate`), and note that an absent `f_code` evaluates
+to `UNKNOWN` instead of failing the membership check.
 
 ## 4. A total over a list
 
-The spreadsheet reflex is a range in `SUM`:
+In a spreadsheet, you sum a range of cells:
 
 ```text
 =SUM(G2:G10)
 ```
 
-A list is a value with a name, and a record array's "column" is a member of each row. Name the rows
-with a binder and project the member:
+In Axiom, rows live in a named array field, and each column is a member field on each row. Bind a
+row variable and project the field you want to sum:
 
 ```text
 sum(r in f_lines: r.f_amount)
 ```
 
-A validate rule can then hold the total to a stated figure:
+Here is a record-scoped `validate` rule checking that the line items total `15`:
 
 ```axiom-schema
 {
@@ -419,30 +421,31 @@ A validate rule can then hold the total to a stated figure:
 
 ### When you get it wrong
 
-| You wrote          | The compiler says                                                                                                                                                                                                            |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sum(f_lines)`     | `TYPE_MISMATCH` — `sum` requires a list of numeric or money values, got list<record>                                                                                                                                         |
-| `count(f_lines)`   | `UNKNOWN_IDENTIFIER` — `count` is not a built-in of Expr v1; did you mean round?                                                                                                                                             |
-| `f_lines.f_amount` | `TYPE_MISMATCH` — `f_lines.f_amount` reads a member of the array `f_lines`; a row has no identity until a binder names it, so write `sum(r in f_lines: r.f_amount)` or address the row as `$it.f_amount` inside an item rule |
+| You wrote          | Compiler error                                                                                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sum(f_lines)`     | `TYPE_MISMATCH`: `sum` requires a list of numeric or money values, got `list<record>`                                                                                                       |
+| `count(f_lines)`   | `UNKNOWN_IDENTIFIER`: `count` is not a built-in of Expr v1; use `len(f_lines)` for list length                                                                                              |
+| `f_lines.f_amount` | `TYPE_MISMATCH`: `f_lines.f_amount` reads a member of the array `f_lines`; bind a row with `sum(r in f_lines: r.f_amount)` or address the current row as `$it.f_amount` inside an item rule |
 
-The count of a list is `len(f_lines)`. An empty list sums to `0`; an absent list does not, and a list
-with one missing element answers `UNKNOWN` rather than a partial total.
+Use `len(f_lines)` to count items in a list. An empty list sums to `0`, while an absent list or a
+list containing a missing element returns `UNKNOWN`.
 
 ## 5. A cross-field check
 
-The spreadsheet reflex wraps the comparison in `IF` and returns text:
+In a spreadsheet, you often wrap a comparison in `IF` to display `"OK"` or `"Error"`:
 
 ```text
 =IF(f_end>=f_start, "OK", "Error")
 ```
 
-A `validate` expression is the condition that must hold; there is no "OK" branch to write:
+In Axiom, a `validate` rule takes the boolean condition directly (the error text lives in
+`messages` under `messageKey`):
 
 ```text
 f_end >= f_start
 ```
 
-The rule fails when the end date is before the start date:
+If the end date is earlier than the start date, the rule fails:
 
 ```axiom-schema
 {
@@ -475,19 +478,18 @@ The rule fails when the end date is before the start date:
 
 ### When you get it wrong
 
-| You wrote                            | The compiler says                                                                                                                    |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `=IF(f_end>=f_start, "OK", "Error")` | `EXPR_PARSE_ERROR` — a leading `=` is a spreadsheet formula marker, not Expr v1; delete it, because Expr takes the expression itself |
-| `f_first & " Ltd"`                   | `EXPR_PARSE_ERROR` — `` `&` is not an Expr v1 operator; write `concat(f_first, " Ltd")` ``                                           |
-| `IF(f_end >= f_start, true, false)`  | `UNKNOWN_IDENTIFIER` — `IF` is not a built-in of Expr v1; did you mean if?                                                           |
+| You wrote                            | Compiler error                                                                                                                      |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `=IF(f_end>=f_start, "OK", "Error")` | `EXPR_PARSE_ERROR`: a leading `=` is a spreadsheet formula marker, not Expr v1; delete it, because Expr takes the expression itself |
+| `f_first & " Ltd"`                   | `EXPR_PARSE_ERROR`: `` `&` is not an Expr v1 operator; write `concat(f_first, " Ltd")` ``                                           |
+| `IF(f_end >= f_start, true, false)`  | `UNKNOWN_IDENTIFIER`: `IF` is not a built-in of Expr v1; did you mean `if`?                                                         |
 
-Writing the comparison backwards (`f_start > f_end`) compiles and fails for every well-ordered
-record: the compiler can see the types, not the intent. Read a failing rule as the condition it
-states, not as the message it shows.
+Always write the condition that must hold when the record is **valid**. Writing `f_start > f_end`
+compiles cleanly because the types match, then fails every valid record.
 
 ## Where to go next
 
-- [The language overview](./README.md) for the four outcomes and where rules live
-- [The cookbook](./cookbook.md) for patterns and anti-patterns
-- [The reference](./reference/README.md) for one built-in at a time, with executable examples
-- [The diagnostics catalogue](./diagnostics.md) for what a code means and how to fix it
+- [Expr documentation overview](./README.md): the four outcomes and rule scopes.
+- [Cookbook](./cookbook.md): practical patterns and common pitfalls.
+- [Built-in reference](./reference/README.md): every built-in function with runnable examples.
+- [Diagnostics catalogue](./diagnostics.md): compile and runtime diagnostic codes and fixes.

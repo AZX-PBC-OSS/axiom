@@ -1,22 +1,17 @@
 # `decide_keys`
 
-Evaluate a decision table and return its hit-policy result: one row for `UNIQUE` and `FIRST`, a
-bounded list for `COLLECT`, in deterministic source-row order. The key vector is named directly —
-one value per key column, in declaration order — because the language has no record literal with
-which to build an input record. It is a keyed lookup, so it reads the rows the key names and never
-evaluates a predicate against every row.
+Queries a decision table by composite key and returns the matching row or rows in source-row order: one `record` for `UNIQUE` or `FIRST`, or a bounded `list<record>` for `COLLECT`. Pass one scalar value per key column in declaration order.
 
 - **Signature:** `decide_keys(table, keys: list, asOf?: date) -> record | list<record>`
-- **When an operand is undetermined:** A missing key element makes the result `UNKNOWN`; a missing table version answers `UNKNOWN` with `STALE_DATA`.
-- **Errors raised:** `STALE_DATA`, `TABLE_NOT_DECLARED`, `TYPE_MISMATCH` for a key of the wrong primitive or arity.
+- **When an operand is undetermined:** Any missing key element returns `UNKNOWN`. A missing table version returns `UNKNOWN` and emits `STALE_DATA`.
+- **Errors raised:** `STALE_DATA`, `TABLE_NOT_DECLARED`, `TYPE_MISMATCH` for wrong key types or arity.
 - **Normative clauses:** `EXPR-15.1.3`, `EXPR-15.1.4`
 
 ## Examples
 
-### Fold the rows a collection policy returns
+### Aggregate rows from a `COLLECT` table
 
-A `COLLECT` table can return more than one row, so read it through a comprehension. The binder `r`
-names the current row and its output column is read by column id:
+A `COLLECT` decision table returns a list of matching rows. Use a comprehension to aggregate an output column by column ID:
 
 ```axiom-schema
 {
@@ -67,9 +62,9 @@ names the current row and its output column is read by column id:
 }
 ```
 
-### A unique policy returns one row
+### Read a column from a `UNIQUE` table
 
-With `UNIQUE`, the result is a record, so a column is read with postfix `.`:
+A `UNIQUE` policy returns a single record, so you can access output columns directly with postfix `.`:
 
 ```axiom-schema
 {
@@ -118,8 +113,8 @@ With `UNIQUE`, the result is a record, so a column is read with postfix `.`:
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`lookup`](./lookup.md), the keyed-table sibling
-- [`in_set`](./in_set.md), for a table that only answers membership
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`lookup`](./lookup.md) (keyed lookup table)
+- [`in_set`](./in_set.md) (set membership table)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

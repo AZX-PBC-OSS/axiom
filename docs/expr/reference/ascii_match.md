@@ -2,7 +2,7 @@
 
 # `ascii_match`
 
-Matches an anchored regular expression over the bounded ASCII subset; unsupported syntax is refused.
+Matches the entire string `s` against an anchored regular expression from the bounded ASCII subset. Rejects unsupported regex constructs.
 
 - **Signature:** `ascii_match(s: string, pattern: string) -> boolean`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ Matches an anchored regular expression over the bounded ASCII subset; unsupporte
 
 ## Examples
 
-### Example 1 — `EXPR-14.1.4`, `EXPR-14.1.5`
+### Example 1 (`EXPR-14.1.4`, `EXPR-14.1.5`)
 
 ```axiom
 expr: ascii_match("A-12", "[A-Z]-[0-9]+")
 expect: true
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: ascii_match(UNKNOWN, "[A-Z]")
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

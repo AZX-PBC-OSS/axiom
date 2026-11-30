@@ -1,33 +1,17 @@
-# Custom components — bring your own design system
+# Custom components: bring your own design system
 
-Axiom's React package is headless. It renders nothing, ships no component and imports no stylesheet.
-A host mounts one `FormProvider`, binds a field with `useField`, and paints the states the binding
-reports with its own components. The same layer runs on React 19 Web and React Native.
+`@azx-pbc/axiom-react` is completely headless. It renders no HTML or native views and includes no CSS. You mount a `FormProvider`, bind each field with `useField`, and connect its state to your own component library. The same hooks work on both React 19 Web and React Native.
 
-This guide is the adapter recipe. The [Mantine example](../../examples/mantine) is a runnable
-Vite + React 19 application that renders a compiled artifact with Mantine 9 without importing any
-Axiom renderer or Axiom CSS. Read the example alongside this page.
+This guide walks through building a design-system adapter step by step. You can explore a complete, runnable Vite + React 19 implementation in the [Mantine example](../../examples/mantine), which renders a compiled Axiom artifact with Mantine 9 and imports zero Axiom UI or CSS.
 
-The reference adapter in `@azx-pbc/axiom-web` is a DOM implementation of this recipe, not a second
-contract. Its `RenderedForm` takes a `width` prop — `'measure'` (the default, 46 rem centred),
-`'fill'` (the container up to 72 rem), `'narrow'` (a 390 px phone column) or a number of rem — and
-writes it as `data-width` on the `.ax-form` root. The host's own components can ignore the prop;
-the class and the token scale are the adapter's, and nothing in `@azx-pbc/axiom-react` reads them.
+If you prefer to start from Axiom's reference web renderer (`@azx-pbc/axiom-web`) and swap in only a few custom widgets, `RenderedForm` and `LayoutTree` support that too:
 
-`RenderedForm`/`LayoutTree` also take `components?: Partial<Record<Control | 'signature' | 'media',
-ControlComponent>>`. A slot is called with `{ controlId, descriptionId, errorId, field, value,
-setValue, trySetValue, error, required, disabled, readOnly, mayWrite, locale, options,
-constraints }`; `constraints` carries the compiled `minimum`, `maximum`, `step`, `units`, `accept`,
-`maxBytes`, `scale` and `currency`. The adapter still paints the label, hint and failure, so the
-slot must apply `controlId` and the error/description ids itself. A missing slot falls back to the
-reference control — the same mechanism a Mantine `DateInput` or a company widget uses, with no
-design-system dependency in the library.
+- `RenderedForm` accepts a `width` prop: `'measure'` (default, centered 46 rem column), `'fill'` (full container up to 72 rem), `'narrow'` (390 px mobile column), or a custom number in rem. It sets `data-width` on `.ax-form` for `@azx-pbc/axiom-web`'s stylesheet; your own headless adapters do not need to read it.
+- `RenderedForm` and `LayoutTree` accept `components?: Partial<Record<Control | 'signature' | 'media', ControlComponent>>`. Each custom slot receives `{ controlId, descriptionId, errorId, field, value, setValue, trySetValue, error, required, disabled, readOnly, mayWrite, locale, options, constraints }` (where `constraints` contains `minimum`, `maximum`, `step`, `units`, `accept`, `maxBytes`, `scale`, and `currency`). The wrapper still renders the label, description, and error message, so your slot only needs to attach `controlId`, `descriptionId`, and `errorId`. Any control you omit falls back to the built-in component, letting you plug in a Mantine `DateInput` or internal widget cleanly.
 
-## 1. Mount one session
+## 1. Mount a form session
 
-`FormProvider` owns the engine for one open form. It takes the compiled artifact, the record the
-session opens with, and one access source. Access is fail-closed: a field neither shape mentions
-resolves to `read_only`, so a form you mean to be editable names its editable fields.
+`FormProvider` manages the form engine for one open session. Pass the compiled artifact, the initial field values, and an access policy (`access` or `overlay`). Access fails closed: any field omitted from your access policy defaults to `read_only`, so explicitly grant `read_write` to editable fields.
 
 ```tsx no-extract
 import { MantineProvider } from '@mantine/core';
@@ -52,8 +36,7 @@ export function App() {
 }
 ```
 
-COMPILED is not a cast. The committed JSON arrives as `unknown` and crosses the runtime's own
-boundary:
+Validate imported or fetched artifact JSON with `readArtifact` instead of casting it with TypeScript:
 
 ```ts no-extract
 import { readArtifact } from '@azx-pbc/axiom-runtime';
@@ -66,52 +49,42 @@ if (!admission.ok) {
 export const COMPILED = admission.artifact;
 ```
 
-`valueDisplay` is the host's text for a value no control edits — a boolean, a list, a money amount.
-Without it the library renders a boolean and a list as empty text, because their canonical wire
-spellings are not display text. Give it a stable identity. `idPrefix` makes the form's element ids
-readable; `useIdPrefix()` reads the same value back for the host's own structural ids.
+Provide a stable `valueDisplay` formatter to convert non-text values (booleans, lists, money) into localized display text when rendered read-only; without it, booleans and lists render as empty strings. Set `idPrefix` for readable, deterministic element IDs, and call `useIdPrefix()` if your layout needs the same prefix for custom elements.
 
-Import your design system's CSS, never Axiom's:
+Import only your design system's stylesheets:
 
 ```ts no-extract
 import '@mantine/core/styles.css';
 import '@mantine/dates/styles.css';
 ```
 
-## 2. One field, one control
+## 2. Map fields to controls
 
-`useField(fieldId, rowKey?)` is the whole per-field API. It returns the declaration, the display
-text, the wire value, the ids, the a11y facts, the revealed failures and the setters. It subscribes
-to that binding alone, so typing in one control does not repaint another.
+`useField(fieldId, rowKey?)` gives you everything a control needs: the field descriptor, display string (`text`), wire value (`value`), DOM IDs, accessibility attributes, revealed validation errors, and setters. Each `useField` call subscribes only to its own binding, so typing in one field does not re-render siblings.
 
-The artifact's `control` hint chooses the affordance. It is a semantic hint, never a component
-name, so the host owns the mapping:
+A field's `control` property is a semantic UI hint that your adapter maps to your component library:
 
-| Declared hint                               | Mantine component              | Write                                         |
-| ------------------------------------------- | ------------------------------ | --------------------------------------------- |
-| `text`, `email`, `phone`, `url`, `password` | TextInput                      | `setValue(event.currentTarget.value)`         |
-| `textarea`                                  | Textarea                       | the same string write                         |
-| `integer`                                   | NumberInput                    | the number, or `setNull()` for an empty entry |
-| `decimal`, `money`, `percentage`            | TextInput + `useBufferedInput` | the buffer's canonical wire spelling          |
-| `select`, `combobox`                        | Select                         | the option's code, converted to the primitive |
-| `multiselect`                               | MultiSelect                    | the selected codes as a string array          |
-| `checkbox`                                  | Checkbox                       | `event.currentTarget.checked`                 |
-| `switch`                                    | Switch                         | the same boolean                              |
-| `radio`                                     | Radio.Group + Radio            | the selected code                             |
-| `date`                                      | DateInput                      | the canonical `YYYY-MM-DD` string, or null    |
-| `datetime`                                  | a host date-time control       | the canonical UTC instant                     |
-| `media_capture`                             | FileInput                      | the `media_ref` the host builds               |
-| `signature_capture`                         | Button                         | a `system` batch operation                    |
+| Schema `control`                            | Mantine component              | How to write values                                            |
+| ------------------------------------------- | ------------------------------ | -------------------------------------------------------------- |
+| `text`, `email`, `phone`, `url`, `password` | TextInput                      | `setValue(event.currentTarget.value)`                          |
+| `textarea`                                  | Textarea                       | `setValue(event.currentTarget.value)`                          |
+| `integer`                                   | NumberInput                    | Pass the integer, or call `setNull()` when cleared             |
+| `decimal`, `money`, `percentage`            | TextInput + `useBufferedInput` | Commit the buffer's canonical decimal string                   |
+| `select`, `combobox`                        | Select                         | Pass the selected option code coerced to the field's primitive |
+| `multiselect`                               | MultiSelect                    | Pass the selected option codes as a string array               |
+| `checkbox`                                  | Checkbox                       | `event.currentTarget.checked`                                  |
+| `switch`                                    | Switch                         | `event.currentTarget.checked`                                  |
+| `radio`                                     | Radio.Group + Radio            | Pass the selected option code                                  |
+| `date`                                      | DateInput                      | Pass a `YYYY-MM-DD` string or `null`                           |
+| `datetime`                                  | Custom date-time control       | Pass a canonical UTC instant string                            |
+| `media_capture`                             | FileInput                      | Write the `media_ref` object created by your upload handler    |
+| `signature_capture`                         | Button                         | Commit via `form.batch` with `origin: 'system'`                |
 
-The example paints a hint it does not implement (`rank`, `tags`, `rating`, `timeslot` and the
-money family) as its static value rather than offering a write the wire would refuse. That is a
-capability limit of the example, not of the binding.
+For any control type your adapter has not implemented yet (for instance, `rank`, `tags`, `rating`, or `timeslot` in the Mantine example), render `field.text` as static text so users are never shown an input that writes an invalid format.
 
-### The exact props to spread
+### Wire accessibility props cleanly
 
-Mantine's Input wrapper is the shape many kits share: an `id`, a label, a description, an error and
-a control. The binding already owns the ids and the state, so the adapter forwards them rather than
-letting the kit mint its own:
+Most component libraries (like Mantine's Input wrapper) manage their own label, description, and error slots. Forward Axiom's generated IDs to your component so label associations and `aria-describedby` always match:
 
 ```tsx no-extract
 const controlId = field.a11y.controlId;
@@ -136,46 +109,26 @@ const label = requiredLabel(node.label, field.a11y.required);
 />;
 ```
 
-Three details make the difference between a form that looks right and one a screen reader can use:
+Four details keep screen readers and keyboard navigation working reliably:
 
-- **`id` is `a11y.controlId`, never `bindingKey`.** The binding key is the session's cache key and a
-  natural row key may contain spaces; the control id is the encoded, session-scoped HTML id. The
-  label's `htmlFor` and every `aria-describedby` name it.
-- **Override the wrapper's description and error ids.** Mantine reads the wrapper's ids into the
-  control's `aria-describedby`. Without the `descriptionProps`/`errorProps` overrides it generates
-  its own and `field.a11y.descriptionId`/`errorId` point at nothing — the dangling IDREF the binding
-  exists to prevent.
-- **`field.showError`, not `field.invalid`.** `invalid` is the engine's fact; `showError` is the
-  session's reveal policy. Paint `error` only when `showError` is true, and set
-  `aria-invalid={field.a11y.invalid}` so the control and its sentence agree.
-- **`required` is the HTML attribute.** It is useful to a browser's own affordances, but a native
-  `<form>` will refuse the submit before Axiom sees it. The example puts `noValidate` on its form
-  and owns the verdict; do the same if you set `required` on controls.
+- **Use `field.a11y.controlId` for `id`, never `bindingKey`.** `bindingKey` is an internal cache key that can include spaces from natural row keys. `a11y.controlId` is always a valid, session-scoped HTML ID.
+- **Pass Axiom's description and error IDs to your kit's slots.** Mantine automatically generates internal IDs for descriptions and errors unless you pass `descriptionProps` and `errorProps`. Forwarding `a11y.descriptionId` and `a11y.errorId` prevents dangling `aria-describedby` references.
+- **Gate error display on `field.showError`.** `field.invalid` reflects raw engine evaluation, while `field.showError` applies the session's `showErrors` policy (`'touched'` by default). Display the error message only when `field.showError` is `true`, and pass `aria-invalid={field.a11y.invalid}` so the control state matches.
+- **Add `noValidate` to `<form>` if you set HTML `required`.** Native browser constraint validation blocks form submission before Axiom can evaluate rules and render your error summary. Adding `noValidate` lets Axiom own validation while keeping the HTML attribute for assistive technology.
 
-For a checkbox or a switch the kit often has no asterisk prop; render the marker yourself inside
-the label and keep `aria-required` on the input. For a radio group, Mantine's group wrapper has no
-`aria-*` passthrough, so the example passes `withAsterisk` and relies on the group's own label; a
-kit that forwards props to its fieldset can do better.
+Some controls (such as checkboxes and switches) lack an asterisk prop in certain UI kits; include the required indicator directly in the label and keep `aria-required` on the input. For radio groups, pass `withAsterisk` or forward `aria-required` to the group's fieldset when your kit supports it.
 
-### Errors, help and required state
+### Errors, help text, and masked values
 
-The artifact states a `messageKey` for a `validate`, `deferred`, `gate` or `screen` failure. A
-`required`, `cardinality`, `invalid-value`, `access` or `row-key` failure states the fact and no
-sentence: the host writes those in its own locale. The example's `errorSentence`/`blockerSentence`
-helpers in `src/host-copy.ts` are the whole catalogue.
+Axiom provides a `messageKey` for `validate`, `deferred`, `gate`, and `screen` failures. Structural errors (`required`, `cardinality`, `invalid-value`, `access`, and `row-key`) return typed metadata without built-in English copy, so your app formats them in the user's locale. See `errorSentence` and `blockerSentence` in the Mantine example's `src/host-copy.ts` for a complete implementation.
 
-`field.visibleErrors` is the list to render, already filtered by the session's reveal policy
-(`showErrors: 'touched'` by default). `field.errors` is the engine's full fact list and may hold a
-failure the user has not been asked about yet. `field.showError` is true when one of the revealed
-errors blocks or is a refused entry.
+Always render `field.visibleErrors` (which respects `showErrors`), while keeping in mind that `field.errors` contains all evaluated errors regardless of reveal policy. `field.showError` is `true` when at least one revealed error is blocking or results from a rejected write.
 
-A masked value is not an input: render `field.maskedText` as static text, with a phrase that says
-the value is withheld. The placeholder and the announcement are two different facts.
+When a field is masked (`field.maskedText !== undefined`), render `field.maskedText` as static text alongside a screen-reader-accessible explanation that the value is withheld. Never render an editable input for a masked field.
 
-### A static value
+### Read-only and static fields
 
-A control without a write is still labelled and still described. Render the value as an `output`
-and keep the relations:
+Non-editable fields still need labels, descriptions, and error associations. Render them using an `<output>` element (or your design system's wrapper around `<output>`):
 
 ```tsx no-extract
 <Input.Wrapper
@@ -198,15 +151,11 @@ and keep the relations:
 </Input.Wrapper>;
 ```
 
-`mayWrite` is the one affordance answer. It is false for a `read_only` access, a value a writer
-owns, a `signature_ref`, and a binding a failed `enabled` rule stops. A text input is the one
-exception: when the false answer is exactly `read_only` it may stay focusable and copyable with
-`readOnly`. Every other false answer paints static text (or a disabled control).
+Use `field.mayWrite` to decide whether a user can edit a field. It is `false` for `read_only` access, computed fields, `signature_ref` fields, and fields disabled by an `enabled` rule. Text inputs are the one case where a `read_only` field may remain a focusable `<input readOnly>` so users can select and copy text; in all other non-writable cases, render static text or a disabled control.
 
-## 3. Rows
+## 3. Repeating rows
 
-`useFieldArray(fieldId)` reports the committed row identities and the structural operations the
-access answer permits. A member control binds its own field with the row's key:
+Use `useFieldArray(fieldId)` to read the current rows and check which structural mutations (`append`, `insert`, `remove`, `move`) are allowed. Bind each cell inside a row to its own child `fieldId` along with `row.rowKey`:
 
 ```tsx no-extract
 const rows = useFieldArray(node.fieldId);
@@ -215,14 +164,11 @@ const row = rows.rows[0];
 <MantineControl fieldId="f_row_quantity" rowKey={row.rowKey} />;
 ```
 
-Do not bind the array's `fieldId` for a member; that hands the control the whole row record.
+Always bind the child member's `fieldId`, since binding the parent array's `fieldId` returns the entire array value.
 
-`rows.rows` carries `rowKey` and `bindingKey`. The `key` of the rendered row is `bindingKey` —
-never the array index. `bindingKey` is stable while the row exists, so a removal moves the DOM
-node rather than repainting one row's value into another.
+Use `row.bindingKey` as the React `key` prop for each rendered row, never the array index. `bindingKey` stays stable across insertions and deletions so React preserves focus and component state accurately.
 
-Adding a row is a host write with the host's payload. A natural-keyed array must carry its row key
-and any starter values the host wants:
+When appending a row to a natural-keyed array, include a unique value for the natural key field along with any default child fields:
 
 ```ts no-extract
 const payload = {
@@ -237,17 +183,11 @@ try {
 }
 ```
 
-`rows.mutations.append`/`remove`/`move` state what the committed access and `enabled` answer permit.
-An empty array is a present value; a `required` rule is satisfied by `[]`. A minimum row count is
-the declaration's `minItems`, and the field reports `countViolation` and a `cardinality` blocker —
-the host writes the sentence.
+Use `rows.mutations.append`, `rows.mutations.remove`, and `rows.mutations.move` to enable or disable your row action buttons. Note that an empty array (`[]`) counts as a present value for `required`; to require at least one row, set `minItems` in the schema and display a localized message when `field.countViolation` or a `cardinality` blocker is present.
 
-## 4. Layout, steps and submit
+## 4. Layout, wizards, and submission
 
-The artifact also carries the presentation channel. `useLayout()` reports the folded tree,
-`useFields()` the declarations, and `renderLayout({ layout, fields, translate })` turns both into
-the nodes a host paints. `useFormatMessage()` is the host's translate function for the artifact's
-own catalogue:
+Combine `useLayout()`, `useFields()`, and `useFormatMessage()` with `renderLayout` to get a ready-to-render tree of sections, groups, wizard steps, and field placements:
 
 ```ts no-extract
 const layout = useLayout();
@@ -256,36 +196,25 @@ const format = useFormatMessage();
 const nodes = renderLayout({ layout, fields, translate: format });
 ```
 
-Paint the nodes with your own containers. The example maps a `section` to a Mantine paper and a
-simple grid, a `summary_card` to a card and a table, and an `error_summary` to an alert. It never
-re-derives visibility: `renderLayout` already folded the visibility and access answers.
+Map each node kind to your own layout primitives. For example, the Mantine example renders `section` as a Paper with a SimpleGrid, `summary_card` as a Card with a Table, and `error_summary` as an Alert. `renderLayout` already filters out hidden nodes based on visibility rules and access overlays, so you do not need to recompute visibility.
 
-A wizard's cursor is host state. `useWizard()` reports the visible step ids and the current step;
-`useStep(stepId)` reports that step's own blockers and whether the page may be left. The example
-paints the current step and uses the step's readiness for a badge, not as a second submit gate.
+For multi-step forms, `useWizard()` tracks the current step and visible step IDs, while `useStep(stepId)` returns that step's blockers and readiness (useful for step status badges).
 
-The one submit answer is `useFormState().verdict`:
+Always gate final submission on `useFormState().verdict`:
 
-- **SUBMIT** — nothing this device can see blocks or leaves undecided. Call the host API.
-- **BLOCKED** — the reasons are in `summary.blockers` (and the controls' revealed errors).
-- **UNDETERMINED** — nothing decided is wrong, but a block check could not be decided;
-  `summary.undeterminedChecks` names the open question.
+- **SUBMIT**: No local blockers or open checks remain. You can send the payload to your API.
+- **BLOCKED**: One or more blocking rules or required fields failed; inspect `summary.blockers` and field errors.
+- **UNDETERMINED**: No rule explicitly failed, but at least one blocking check could not be evaluated; inspect `summary.undeterminedChecks`.
 
-`handleSubmit(onValid, onInvalid)` calls `onValid` only for **SUBMIT**, and `onInvalid` for the other
-two. Gate on the verdict, not on the deprecated `ready` flag. The example renders the blocker list
-only after a submission has been attempted, so an empty required field is a question rather than an
-accusation before the user has tried.
+`handleSubmit(onValid, onInvalid)` invokes `onValid` only for `SUBMIT` and `onInvalid` for `BLOCKED` and `UNDETERMINED`. Always check `verdict` instead of the deprecated `ready` boolean. A good UX pattern is showing the form-level blocker summary only after the user attempts to submit.
 
-## 5. Signature and media actions
+## 5. Signatures and media uploads
 
-Two host-domain controls cannot be written as user writes.
+Signatures and media attachments involve host-managed workflows (signing ceremonies, file uploads, and blob storage), so they follow dedicated write patterns.
 
-### Signature
+### Signature capture
 
-`mayWrite` is false for a `signature_ref` whatever the access answer says: the signature is the
-host's ceremony, not a user edit. The binding reports the current signature, and the declaration's
-`covers` list names the fields it binds. The host computes the digest and writes the value as a
-`system` operation:
+`field.mayWrite` is always `false` for `signature_ref` fields because user-origin writes are blocked by the runtime. Read the declared `covers` field list from the field descriptor, compute the digest with `signatureBinding`, and commit the `signature_ref` object through `form.batch` with `origin: 'system'`:
 
 ```ts no-extract
 import { signatureBinding } from '@azx-pbc/axiom-runtime';
@@ -309,15 +238,11 @@ const signature = {
 form.batch([{ kind: 'value', ref: { fieldId }, value: signature, origin: 'system' }]);
 ```
 
-A real signer service signs the record as the page shows it; the example computes the same binding
-locally so the button is honest without an upload service. `signatureBinding` is the runtime's one
-implementation of the digest, so a seven-year-old signature verifies against the same bytes.
+In production, your signing service signs the exact values displayed to the user. Because both your signer and Axiom's verifier use `signatureBinding`, signatures remain verifiable years later against the same byte digest.
 
-### Media
+### Media capture
 
-The library never opens, uploads or stores a file. The file picker is the host's: read the bytes,
-compute the closed `media_ref`, and write the reference. The runtime exports
-`sha256HexOfBytes` so a host can derive the digest without a second hash implementation.
+Axiom never reads files or uploads blobs. Your component opens a file picker or camera, hashes the file bytes with `sha256HexOfBytes`, uploads or queues the file in your own storage, and writes the resulting `media_ref` object to the field:
 
 ```ts no-extract
 import { sha256HexOfBytes } from '@azx-pbc/axiom-runtime';
@@ -337,77 +262,42 @@ const reference = {
 field.setValue(reference);
 ```
 
-Upload, storage, retention, virus scanning and the URL a later reader resolves are the host's.
-A `media_ref[]` field appends the reference to the existing list instead of replacing it; the
-declared `minItems`/`maxItems` then produce the `cardinality` facts the form reports.
+Your application owns upload transport, retention, malware scanning, and preview URL resolution. For multi-file `media_ref[]` fields, append each new reference to the existing array so Axiom's `minItems` and `maxItems` cardinality checks apply automatically.
 
-## 6. What the host owns
+## 6. What your application owns
 
-Axiom performs no I/O. The host owns:
+Because Axiom performs no I/O, your application owns:
 
-- fetching and caching the artifact and the record, and the access answer for the principal;
-- authentication, authorisation and every write decision on the server;
-- persistence, drafts, optimistic concurrency and conflict resolution;
-- the signer, the file picker, upload, storage and the URL a media reference later resolves;
-- submission transport, server validation and the error surface it returns;
-- the locale catalogue, `valueDisplay`, focus management, document direction and every word in
-  the UI;
-- the decision to submit. A local SUBMIT is a proposal; the server re-derives it.
+- Fetching and caching compiled artifacts, records, and user access policies.
+- Authentication, authorization, and server-side write enforcement.
+- Persistence, draft autosave, optimistic concurrency, and conflict resolution.
+- Signing services, file pickers, blob uploads, storage, and preview URLs.
+- Submission HTTP requests, server-side re-evaluation, and API error display.
+- Localized UI copy, `valueDisplay`, focus management, and document text direction (`dir` and `lang`).
+- Final submission acceptance (a client `SUBMIT` verdict is a proposal that your server verifies).
 
-The provider's session is UI state. Do not persist its engine; persist the record and the round-trip
-results your API already owns.
+Treat `FormProvider`'s internal engine as ephemeral UI state: persist your record JSON and API responses instead of trying to serialize the session engine.
 
-## 7. Three things that go wrong
+## 7. Common pitfalls to avoid
 
-**1. An uncontrolled input.** Binding `defaultValue` instead of `value` looks fine on the first
-render and then stops agreeing with the record. A `reset()`, an access change, a computed value or a
-second render of the same draft leaves the input showing text the binding no longer holds. Bind
-`value` to `field.text` and write every change through `setValue`. The controlled input is also what
-makes a refused write visible immediately, instead of the control showing a value the record
-rejected.
+**1. Using uncontrolled inputs (`defaultValue`).** Uncontrolled inputs fall out of sync as soon as `reset()`, an access change, or a computed rule updates the field. Always bind `value` to `field.text` and write edits through `setValue`. Controlled inputs also ensure that a rejected write immediately snaps back to the committed value.
 
-**2. Reading `value` when a writer owns it.** `field.value` is the wire union: a money amount is an
-object, a list is an array, and an absent value is `undefined` or `null`. Use `field.text` for the
-display text a control shows. When a writer owns the value — a computed total, a signature, a
-masked or hidden value — `mayWrite` is false; do not offer an input. Use `useFieldValue` when the
-adapter needs the tagged domain (money, timeslot, record, reference) rather than a display string.
-Writing String(field.value) into a text box is how `[object Object]` reaches production.
+**2. Calling `String(field.value)` directly.** `field.value` holds the raw wire union, where money is an object, multi-selects are arrays, and empty fields are `null` or `undefined`. Use `field.text` for string display, or `useFieldValue` when your custom control needs the typed domain value (money, timeslot, record, or media reference). When `field.mayWrite` is `false` (computed totals, signatures, masked fields), render static text instead of an editable control.
 
-**3. Losing row keys.** Two rows of one array share every member `fieldId`; the row key is the only
-distinction. Key the DOM by `row.bindingKey`, not by the index, and pass `row.rowKey` to every
-member control. An index key paints row two's value into row one after a removal, and a natural-key
-append that omits the key is refused by the engine — correctly, because a row without an identity is
-not a row.
+**3. Keying repeating rows by array index.** All rows in an array share the same child `fieldId` values, distinguished only by `rowKey`. Always use `row.bindingKey` as the React `key` and pass `row.rowKey` to every child control. Using the array index causes React to reuse DOM state for the wrong row after deletions, and omitting the natural key when calling `rows.append()` causes the engine to reject the row.
 
 ## 8. Testing your adapter
 
-Test a design-system adapter through the rendered markup rather than internal store state: query
-controls by ARIA role and accessible name, type and select values through your kit's controls, and
-assert the error text, visibility changes, row counts, and submit verdict.
+Test custom adapters through rendered UI behavior instead of reaching into internal store state: query inputs by ARIA role and accessible label, simulate user typing and selection through your design system components, and assert on error messages, visibility toggles, row counts, and submit verdicts.
 
-If you run component tests under jsdom, note that jsdom omits layout APIs that many component kits
-expect (media queries, resize observers, and font loading). Provide minimal stubs for those browser
-APIs in test setup while keeping `FormProvider` and the compiled artifact real. Run a production
-build (`vite build` or your bundler's production mode) alongside unit tests to verify the adapter
-typechecks and bundles cleanly.
+If you run tests in jsdom, stub browser layout APIs that your component library requires (such as media queries, resize observers, or font loading) while keeping `FormProvider` and your compiled artifact real. Pair your unit tests with a production bundler build (such as `vite build`) to verify clean TypeScript compilation and bundling.
 
-## 9. Adapter gotchas
+## 9. Five integration seams to plan for
 
-Budget for these five integration seams when wrapping a third-party UI kit:
+When wrapping a third-party UI library, account for these five details early:
 
-- **Combined `aria-describedby`:** `useField` provides `a11y.descriptionId` and `a11y.errorId`, not
-  a pre-concatenated attribute string. Forward both ids to your kit's description and error slots
-  (such as Mantine's `descriptionProps`/`errorProps`) so the control's `aria-describedby` resolves
-  without dangling references.
-- **Mapping kit values back to wire values:** Third-party controls often return kit-specific shapes
-  (display date strings, `number | string` from number inputs, or code arrays from multi-selects).
-  Read typed values through `useFieldValue`, and convert on write according to the field's declared
-  `primitive`.
-- **Partial numeric and decimal entry:** Direct numeric inputs write on every keystroke, which
-  drops or rejects intermediate text like `12.`. Use `useBufferedInput` for `decimal`, `money`, and
-  `percentage` fields so partial text stays on screen until a complete wire value can be committed.
-- **Signatures require `origin: 'system'`:** `mayWrite` is always `false` for `signature_ref` and
-  `setValue` refuses user writes. Compute the digest with `signatureBinding` from
-  `@azx-pbc/axiom-runtime` and commit through `form.batch` with `origin: 'system'`.
-- **Media stays a host reference:** File picking, hashing (`sha256HexOfBytes`), uploading, storage,
-  and preview URLs stay in host code; write only the closed `media_ref` object to the field.
+- **Wire both `descriptionId` and `errorId`:** `useField` exposes `a11y.descriptionId` and `a11y.errorId` separately. Pass them to your kit's description and error props (such as Mantine's `descriptionProps` and `errorProps`) so `aria-describedby` always points to real DOM elements.
+- **Convert kit values to wire values:** Third-party widgets often emit kit-specific types (formatted date strings, `number | string` from number inputs, or arrays of strings). Read structured state with `useFieldValue` and convert back to the field's declared `primitive` before calling `setValue`.
+- **Buffer partial numeric input:** Writing on every keystroke breaks intermediate values like `12.` or `-`. Wrap `decimal`, `money`, and `percentage` text inputs with `useBufferedInput` so partial text remains visible until a valid number can be committed.
+- **Commit signatures with `origin: 'system'`:** `signature_ref` fields always report `mayWrite: false` and reject `user` writes. Compute the digest with `signatureBinding` from `@azx-pbc/axiom-runtime` and commit via `form.batch` with `origin: 'system'`.
+- **Keep media files outside the form value:** Handle file picking, `sha256HexOfBytes` hashing, uploading, and preview URLs in your own code, storing only the `media_ref` object in Axiom.

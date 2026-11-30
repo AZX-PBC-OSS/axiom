@@ -2,7 +2,7 @@
 
 # `duration_seconds`
 
-The whole number of seconds a duration names, converting minutes, hours and seconds explicitly. A conversion that would lose a part is an error rather than a truncation, because v1 performs no implicit unit conversion.
+Converts a duration in seconds, minutes, or hours into whole seconds. Fails with `ENGINE_ERROR` if the conversion would lose precision.
 
 - **Signature:** `duration_seconds(d: duration) -> integer`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ The whole number of seconds a duration names, converting minutes, hours and seco
 
 ## Examples
 
-### Example 1 — `EXPR-13.1.11`, `EXPR-8.1.7`
+### Example 1 (`EXPR-13.1.11`, `EXPR-8.1.7`)
 
 ```axiom
 expr: duration_seconds(UNKNOWN)
 expect: UNKNOWN
 ```
 
-### Example 2 — `EXPR-13.1.11`, `EXPR-8.1.7`
+### Example 2 (`EXPR-13.1.11`, `EXPR-8.1.7`)
 
 ```axiom
 expr: duration_seconds(DEFERRED)
@@ -27,6 +27,6 @@ expect: DEFERRED
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

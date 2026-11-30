@@ -1,199 +1,177 @@
 # Versioning and compatibility
 
-Axiom has five independent version numbers (plus two integrity stamps — the canonical artifact
-digest and the compiler's `producerVersion` stamp) that together identify what a stored artifact
-means. This page states what each one covers, what a patch, minor, and major release may change,
-and what a host must keep to answer a dispute years later.
+Axiom tracks five independent version numbers plus two integrity stamps (`expectedSha256` and
+`producerVersion`) to identify what an artifact means and how it was produced. This guide explains
+what each version controls, what changes at each release level, and what to archive for multi-year
+audits.
 
-The short rule: **package semver versions the code, `exprVersion` versions the language,
-`schemaVersion` versions the author's document, an overlay's `schemaVersion` versions that layer,
-and `tableVersion` versions the data.** They move for different reasons and a host must pin each
-one.
+**Rule of thumb:** Package semver versions the libraries, `exprVersion` versions the expression
+language, `schemaVersion` versions your form document, each overlay's `schemaVersion` versions that
+overlay layer, and `tableVersion` versions lookup datasets. Pin all of them independently.
 
-## What each version covers
+## 1. Version and integrity reference
 
-| Version         | Where it lives                                                          | Owner              | What it means                                                                                                                                                                                                                                                                                                                                                                                 |
-| --------------- | ----------------------------------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Package semver  | `packages/*/package.json`, the tag                                      | release-please     | The code in all eight packages. One version, published as a set.                                                                                                                                                                                                                                                                                                                              |
-| `exprVersion`   | The compiled artifact and every `CompiledExpression`                    | this repository    | The expression language's semantics. `1` today; `2` is a semantic change (`EXPR-1.1.4`).                                                                                                                                                                                                                                                                                                      |
-| `schemaVersion` | The authored document and the compiled artifact                         | the author         | The author's edition: values, validation and computed behaviour (`EVOL-1.1.1`).                                                                                                                                                                                                                                                                                                               |
-| Overlay edition | An overlay document's `schemaVersion`, and the artifact's `composition` | the overlay author | The layer's own edition. The artifact and every report list each applied overlay in order, so a dispute can name the configuration (`EVOL-4.1.4`).                                                                                                                                                                                                                                            |
-| `tableVersion`  | A dataset document and the artifact's `datasets[]` pin                  | the dataset author | The table's edition. The pin also carries the table's canonical SHA-256 (`DATA-1.1.2`, `DATA-4.1.6`).                                                                                                                                                                                                                                                                                         |
-| Artifact digest | Host-supplied, checked by `verifyArtifactHash` / `admitOfflineArtifact` | the publisher      | The exact canonical bytes a device admits. `behaviorHash` and `reportHash` are the same idea inside a report (`CANON-3.x`).                                                                                                                                                                                                                                                                   |
-| Producer stamp  | The compiled artifact's `producerVersion`                               | the compiler       | The Axiom release whose compiler wrote the bytes. `compile()` stamps the release it was built as and `axiom-cli compile` stamps through it; a caller that must keep bytes version-independent passes `producerVersion: null` (`--producer-version none` on the command line). A runtime older than the stamp refuses the artifact by name rather than reading only the members it recognises. |
+| Identifier      | Location                                                                      | Owner            | Purpose                                                                                                                                                                                                                                   |
+| --------------- | ----------------------------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Package semver  | `packages/*/package.json`, git tag                                            | `release-please` | Library code across all eight `@azx-pbc/axiom*` packages, published in lockstep at one version.                                                                                                                                           |
+| `exprVersion`   | Compiled artifact and every `CompiledExpression`                              | Axiom            | Expression language semantics (`1` today; `2` is reserved for breaking semantic changes under `EXPR-1.1.4`).                                                                                                                              |
+| `schemaVersion` | Authored document and compiled artifact                                       | Schema author    | Author's revision of fields, validations, and computed logic (`EVOL-1.1.1`).                                                                                                                                                              |
+| Overlay edition | Overlay document's `schemaVersion` and artifact's `composition`               | Overlay author   | Revision of a layered configuration overlay. Artifacts and reports list applied overlays in order (`EVOL-4.1.4`).                                                                                                                         |
+| `tableVersion`  | Dataset document and artifact's `datasets[]` pin                              | Dataset author   | Revision of a lookup table. Pins also include the table's canonical SHA-256 digest (`DATA-1.1.2`, `DATA-4.1.6`).                                                                                                                          |
+| Artifact digest | Host-stored SHA-256 verified by `verifyArtifactHash` / `admitOfflineArtifact` | Publisher        | Exact canonical bytes admitted by a device. `behaviorHash` and `reportHash` apply the same principle to reports (`CANON-3.x`).                                                                                                            |
+| Producer stamp  | Compiled artifact's `producerVersion`                                         | Compiler         | Axiom release version that compiled the artifact. Set automatically by `compile()` and `axiom-cli compile` (opt out via `producerVersion: null` or `--producer-version none`). Older runtimes reject artifacts stamped by newer releases. |
 
-The compiled artifact also carries `behaviorHash` over its behaviour-relevant members and each
-report carries `reportHash`. Those are identities, not inputs an author writes.
+Compiled artifacts also include `behaviorHash` (covering behavior-affecting members), and reports
+include `reportHash`. Both are generated digests, not author-supplied inputs.
 
-The artifact is closed. The compiler's metaschema refuses an unknown root member, and
-`readArtifact` / the evaluation receipt refuse one too: a member a later release added to change
-a decision must not be silently ignored by an older runtime. The producer stamp is what makes
-that refusal specific — a runtime older than the artifact's producer says so, with both versions,
-before a rule runs.
+### Closed artifacts and `producerVersion`
 
-The stamp is the compiler's, not the author's: `compile()` writes `AXIOM_VERSION`, the release it
-was built as, and `axiom-cli compile` writes the same member through the same door. A caller that
-needs bytes which measure behaviour rather than release identity opts out explicitly —
-`compile(document, { producerVersion: null })`, or `--producer-version none` on the command line.
-The fixture builder uses that opt-out so the committed corpus artifacts stay reproducible across
-releases that change no behaviour; those bytes are what every corpus gate compares a fresh
-compile against. The member is optional because an artifact that predates the stamp, or one
-deliberately built version-independent, carries none — a runtime treats an absent stamp as "older
-than me" and admits it.
+Artifacts use a closed schema: both the compiler metaschema and runtime receipt validation
+(`readArtifact`) reject unknown root properties so an older runtime cannot silently ignore new
+features added in a later release.
 
-## What may change at each level
+`compile()` and `axiom-cli compile` stamp `producerVersion` with `AXIOM_VERSION` by default so an
+older runtime fails immediately with a clear version mismatch error before executing any rules. If
+you need release-independent bytes for behavior-only diffing (such as committed test fixtures), opt
+out explicitly with `compile(document, { producerVersion: null })` or `--producer-version none`.
+Because `producerVersion` is optional, runtimes admit artifacts without a stamp.
+
+## 2. Change rules by version level
 
 ### Package semver
 
-Before `1.0.0`, `release-please` is configured with `bump-patch-for-minor-pre-major: true`: a
-feature publishes a **patch**, and a breaking change publishes a **minor**. After `1.0.0` the usual
-meaning applies. A release is always all eight packages at one version — the release PR's
-`extra-files` and `tools/release-preflight.ts` enforce the lockstep. Upgrade every package together;
-a mixed set is refused at release, and an artifact carries the compiler's `producerVersion` so an
-older runtime refuses a newer artifact by name rather than reading the members it recognises.
+While pre-`1.0.0`, `release-please` runs with `bump-patch-for-minor-pre-major: true`:
 
-- **Patch (pre-1.0):** fixes, and features that add names or diagnostics without changing an
-  existing answer.
-- **Minor (pre-1.0):** a breaking change to an exported API or to the language. A release that
-  carries `exprVersion: 2` is a breaking change, so it must not be a patch.
-- **Major (pre-1.0):** not produced by release-please; the first `1.0.0` is a deliberate decision.
+- **Patch (pre-1.0):** Bug fixes and additive features (new APIs, built-ins, or diagnostics that do
+  not alter existing evaluation results).
+- **Minor (pre-1.0):** Breaking changes to exported APIs or language semantics (for example,
+  introducing `exprVersion: 2`).
+- **Major (pre-1.0):** Reserved for an explicit `1.0.0` release decision.
+
+After `1.0.0`, standard semver applies. All eight packages always release at a single lockstep
+version enforced by `release-please`'s `extra-files` configuration and `tools/release-preflight.ts`.
+Always upgrade all Axiom packages together.
 
 ### `exprVersion`
 
-`exprVersion` changes only when a previously valid expression, on previously valid input, would
-produce a different result (`EXPR-1.1.4`). Within v1 only additive changes are allowed: a new
-built-in, a new diagnostic code, a new warning. A built-in may be **deprecated** — the compiler
-warns, the runtime still answers, the docs mark it — but not removed from v1.
+`exprVersion` increments only when a previously valid expression on previously valid input would
+evaluate to a different result (`EXPR-1.1.4`). Within v1, only additive changes are permitted (new
+built-ins, diagnostics, or warnings). Built-ins can be deprecated (compiler warns, runtime still
+evaluates, docs mark them deprecated) and are never removed from v1.
 
 ### `schemaVersion`
 
-The author advances it on every published change to values, validation or computed behaviour
-(`EVOL-1.1.1`). A layout or message-text-only edit may publish without a bump. The authoring
-store's publish diff refuses a behaviour change that does not advance the edition; a direct
-`compile()` of a hand-edited document does not, so a host that bypasses the builder owns that check.
+Increment `schemaVersion` whenever published field definitions, validation rules, or computed
+behavior change (`EVOL-1.1.1`). Pure layout or message-copy edits may publish without bumping
+`schemaVersion`. The builder's publish diff enforces this rule automatically; if you call
+`compile()` directly on hand-edited documents, enforce version increments in your own CI pipeline.
 
 ### `tableVersion`
 
-The table author advances it whenever a key, output or outcome changes (`DATA-1.1.2`). The artifact
-pins `tableId`, `tableVersion` and the table document's SHA-256; a host that holds different bytes
-under the same version is refused at admission (`DATA-4.1.2`, `DATA-4.1.6`), and a missing pinned
-version evaluates to `UNKNOWN` with `STALE_DATA` (`EXPR-15.1.5`).
+Increment `tableVersion` whenever table keys, outputs, or outcomes change (`DATA-1.1.2`). Artifacts
+pin `(tableId, tableVersion, sha256)`. Holding modified bytes under an existing version fails
+admission (`DATA-4.1.2`, `DATA-4.1.6`), and evaluating without a pinned version returns `UNKNOWN`
+with `STALE_DATA` (`EXPR-15.1.5`).
 
 ### Overlay editions
 
-A layered configuration is one base document plus an ordered set of overlays (`EVOL-4.1.1`). Each
-overlay is a host-named layer carrying its own `schemaVersion`; the base keeps its own edition as
-the artifact's `schemaVersion`. A compiled artifact that applied overlays carries
+Layered configurations combine one base document with an ordered list of overlays (`EVOL-4.1.1`).
+Each overlay has its own `schemaVersion`, while the base document supplies the artifact's
+top-level `schemaVersion`. Compiled artifacts with overlays record:
 
-`composition: { baseVersion, overlays: [{ overlayId, schemaVersion }] }`
+```text
+composition: { baseVersion, overlays: [{ overlayId, schemaVersion }] }
+```
 
-with the overlays in application order. The runtime copies that member into every evaluation report
-as `composition`, where `reportHash` covers it. Replaying the same artifact, record and environment
-therefore reproduces both the answer and the configuration that produced it. An artifact compiled
-with no overlays has no `composition` member and keeps the bytes and hashes it had before layered
-compilation existed.
+The runtime copies `composition` into every evaluation report, where `reportHash` covers it so
+replays verify both the outcome and the exact overlay stack. Artifacts compiled without overlays
+omit `composition` to preserve existing hashes.
 
-`compileOverlay` composes rather than replaces: a later overlay adds fields, rules, messages,
-options, layout, context roots and tables to the earlier layers. A field an earlier layer publishes
-cannot be removed or renamed by an overlay (`EVOL-4.1.2`, `EVOL-3.1.2`); a refusal names the field,
-the overlay and any signature field that covers it. A field domain cannot be narrowed in a way that
-would refuse a value recorded earlier, and a safety bound cannot be widened.
+`compileOverlay()` is strictly additive: overlays can add fields, rules, messages, options, layout
+nodes, context roots, and datasets, and cannot remove or rename fields published by earlier layers
+(`EVOL-4.1.2`, `EVOL-3.1.2`), narrow field domains incompatibly, or widen safety bounds.
 
-### Spec clauses
+### Specification clause IDs
 
-`EXPR-…`, `ACCESS-…`, `EVOL-…`, `DATA-…` and `CANON-…` identifiers are permanent. A clause may be
-added; an identifier is never reused for different semantics. `spec/__tests__` proves every clause
-id is unique within its document and every cross-reference resolves.
+Clause identifiers (`EXPR-…`, `ACCESS-…`, `EVOL-…`, `DATA-…`, `CANON-…`) are permanent and never
+reused for different semantics. `spec/__tests__` verifies uniqueness and cross-reference integrity.
 
-## The v1 answer lock
+## 3. The v1 answer lock
 
-`spec/corpus/**/vector.json` carries an `"expectedReport"` member produced by the tooling. If a
-future change altered v1 semantics, regenerating the vectors would move the conformance evidence
-with the behaviour. `spec/release/expr-v1-answers.json` prevents that: it is a frozen copy of every
-answer that shipped in v1, keyed by `"vectorId"`, checked in separately from the corpus.
+Each test vector in `spec/corpus/**/vector.json` stores an `expectedReport`. To prevent accidental
+semantic drift from being masked by regenerating vectors, `spec/release/expr-v1-answers.json` stores
+a separate, frozen snapshot of every shipped v1 answer keyed by `vectorId`:
 
-- `pnpm expr-lock:check` (a release gate) fails when a sealed answer changes or a sealed vector
-  disappears. It does **not** fail when a vector is added — additive evidence is permitted.
-- `pnpm expr-lock:seal` adds new vectors and **refuses to rewrite an existing answer**. That
-  one-way rule is the lock: a semantic change must be `exprVersion: 2`, not a reseal. There is no
-  override flag; deleting the lock file to get a green gate is a reviewed decision, not a repair.
-- The release preflight runs the same check before the first upload, and `pnpm expr-lock:check`
-  runs in the escrow proof.
+- `pnpm expr-lock:check` (run during release preflight and escrow checks) fails if any sealed answer
+  changes or disappears, while allowing newly added vectors.
+- `pnpm expr-lock:seal` appends new vectors and **never overwrites existing answers**. There is
+  no override flag; changing an existing v1 answer requires introducing `exprVersion: 2`.
 
-The shape is a frozen copy rather than a digest because the preflight must run on an unbuilt
-checkout; comparing the reports needs no canonicaliser and shows the reviewer the answer that
-moved.
+Storing full report snapshots instead of hashes lets preflight run on an unbuilt checkout and shows
+exact diffs when an answer moves.
 
 ### Pre-release rebaselines
 
-Before the first published release, pre-release adjustments to corpus answers were logged in the
-seal's `rebaselines` array with their before/after hashes and reasons. From the first release
-onward, the v1 lock is strictly add-only (`pnpm expr-lock:seal` refuses to rewrite any existing
-answer), and any semantic change to an existing answer requires `exprVersion: 2`.
+Adjustments made before the first published release were recorded in the lock file's `rebaselines`
+array with before/after hashes and rationales. From the first release onward, the v1 lock is
+strictly append-only.
 
-## What a host pins and keeps
+## 4. What your application should pin and archive
 
-Pin exact package versions (not ranges) in the application that evaluates stored artifacts, and
-keep a copy of each artifact it admitted. For an audit trail, keep:
+Pin exact Axiom package versions (avoid semver ranges) in services that evaluate stored artifacts.
+For multi-year auditability, archive four items per decision:
 
-1. **The artifact bytes** exactly as compiled, plus the **canonical digest** the host admitted
-   (`admitOfflineArtifact`'s `expectedSha256`).
-2. **The table bytes** at each pinned `(tableId, tableVersion)`, plus the `sha256` the artifact
-   pins. A version without its bytes cannot be re-evaluated.
-3. **The report** the decision produced: it carries `schemaVersion`, `exprVersion`, `behaviorHash`
-   and `reportHash`, which together name the artifact, the language and the answer. A layered
-   configuration also appears in `composition`, so the report names the base and every overlay
-   edition even after the artifact is archived.
-4. **The package versions** that produced and evaluated it. `exprVersion: 1` says the language; it
-   does not say which patch of the runtime ran.
+1. **Compiled artifact bytes and canonical SHA-256** (`expectedSha256` passed to
+   `admitOfflineArtifact`).
+2. **Dataset bytes** for every pinned `(tableId, tableVersion)` along with its pinned `sha256`.
+3. **Evaluation report**, which contains `schemaVersion`, `exprVersion`, `behaviorHash`,
+   `reportHash`, and (for layered builds) `composition`.
+4. **Axiom package version** used to compile and evaluate the decision (since `exprVersion: 1`
+   identifies the language semantics, not the runtime patch release).
 
-An upgrade is safe when the host can still evaluate the old artifact under the old `exprVersion`
-and the old tables. Upgrading a package must not rewrite stored artifact bytes; compile a new
-`schemaVersion` instead and keep the old one retained (`EVOL-1.1.3`).
+When upgrading Axiom packages, do not overwrite archived artifacts. Compile new revisions under an
+incremented `schemaVersion` and retain earlier artifacts (`EVOL-1.1.3`).
 
-## Retention
+## 5. Multi-version retention
 
-`EXPR-1.1.4` requires a v1 evaluator while a v1 artifact remains in retention.
-`spec/release/expr-retention.json` records the version, the evaluator path, the receipt that
-guards it, and the test that proves it. `test/retention/expr-version-retention.test.ts` proves a
-sealed v1 artifact still evaluates and that this build refuses a v2 artifact with the supported
-version named. `spec/release/retained/v1/` holds the frozen artifact this repository must keep
-evaluating: a declaration, a compute, a decision-table lookup, a row array and a gate, with the
-canonical report bytes it produced. `test/retention/retained-artifact.test.ts` compares those
-bytes; moving them is a compatibility break, not a reason to regenerate the file. When
-`exprVersion: 2` lands, the runtime dispatches on `exprVersion`, the v1 evaluator stays in place,
-and the ledger gains the v2 entry; no entry is deleted until no host retains an artifact that
-states it.
+`EXPR-1.1.4` requires keeping a v1 evaluator as long as any v1 artifact remains in retention.
+`spec/release/expr-retention.json` tracks supported expression versions, evaluator paths, receipts,
+and verification suites:
 
-## What is mechanically checked
+- `test/retention/expr-version-retention.test.ts` verifies that sealed v1 artifacts still evaluate
+  and that unsupported v2 artifacts fail cleanly with the supported version listed.
+- `spec/release/retained/v1/` holds a frozen v1 artifact (with declarations, computed fields,
+  decision-table lookups, array rows, and gates) alongside its expected canonical report bytes,
+  checked by `test/retention/retained-artifact.test.ts`.
 
-The policy above is only as strong as the gates behind it. Each guarantee names the file that
-holds the fact and the command that fails when it drifts:
+When `exprVersion: 2` ships, the runtime will dispatch on `exprVersion` while keeping the v1
+evaluator intact.
 
-| Guarantee                                                                             | Evidence                                                                                | Gate                                          |
-| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------- |
-| One package version, and `AXIOM_VERSION` equals it                                    | `.release-please-manifest.json`, the eight manifests, `packages/runtime/src/version.ts` | `test/retention/version-lockstep.test.ts`     |
-| The release has a changelog entry                                                     | `CHANGELOG.md`                                                                          | `test/retention/version-lockstep.test.ts`     |
-| The published grammar is the parser's grammar                                         | `spec/grammar/expr-v1.ebnf`                                                             | `test/dsl/grammar-lock.test.ts`               |
-| Every name v1 answers is registered, and no other name is                             | `spec/release/expr-retention.json`                                                      | `test/retention/builtin-surface.test.ts`      |
-| Every built-in has sealed evidence, and its documented examples execute               | `spec/corpus/manifest.json`, `spec/release/expr-v1-answers.json`                        | `test/retention/builtin-coverage.test.ts`     |
-| `evaluate` chooses by `exprVersion`, and a v1 artifact is never routed to a later arm | `packages/runtime/src/eval/evaluate.ts`                                                 | `test/retention/version-dispatch.test.ts`     |
-| A stored report, its seal and its dataset pin are still readable                      | `spec/release/retained/v1/`                                                             | `test/retention/stored-data-survival.test.ts` |
-| A sealed answer may not move                                                          | `spec/release/expr-v1-answers.json`                                                     | `pnpm expr-lock:check`                        |
+## 6. Automated compatibility gates
 
-The frozen grammar is published at `spec/grammar/expr-v1.ebnf`. Its structural productions are
-the parser's own rules, and each built-in has one production whose width is compared with the
-type checker's arity table; a built-in added without a production fails the suite. The register
-in `expr-retention.json` records the whole v1 name surface — `current`, `deprecated` with a
-replacement, and `removed` with a replacement — and the suite compares the union with
-`EXPR_OPERATORS`, so a name cannot appear or disappear without the register moving.
+| Guarantee                                                                       | Source of truth                                                                                    | Automated gate                                |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Single lockstep package version matching `AXIOM_VERSION`                        | `.release-please-manifest.json`, all eight `package.json` files, `packages/runtime/src/version.ts` | `test/retention/version-lockstep.test.ts`     |
+| Release has a `CHANGELOG.md` entry                                              | `CHANGELOG.md`                                                                                     | `test/retention/version-lockstep.test.ts`     |
+| Published grammar matches parser implementation                                 | `spec/grammar/expr-v1.ebnf`                                                                        | `test/dsl/grammar-lock.test.ts`               |
+| Every v1 built-in is registered and matches `EXPR_OPERATORS`                    | `spec/release/expr-retention.json`                                                                 | `test/retention/builtin-surface.test.ts`      |
+| Every built-in has sealed corpus coverage and executable doc examples           | `spec/corpus/manifest.json`, `spec/release/expr-v1-answers.json`                                   | `test/retention/builtin-coverage.test.ts`     |
+| `evaluate()` dispatches by `exprVersion` without routing v1 to newer arms       | `packages/runtime/src/eval/evaluate.ts`                                                            | `test/retention/version-dispatch.test.ts`     |
+| Retained v1 reports, seals, and dataset pins remain readable and byte-identical | `spec/release/retained/v1/`                                                                        | `test/retention/stored-data-survival.test.ts` |
+| Sealed v1 corpus answers never change                                           | `spec/release/expr-v1-answers.json`                                                                | `pnpm expr-lock:check`                        |
+
+The frozen grammar in `spec/grammar/expr-v1.ebnf` mirrors the parser's structural productions and
+checks every built-in's arity against the type checker. `spec/release/expr-retention.json` records
+all `current`, `deprecated`, and `removed` v1 built-in names and verifies them against
+`EXPR_OPERATORS`.
 
 ## See also
 
-- [Expression language semantics](../../spec/semantics/expr-v1.md) — the language and `EXPR-1.1.4`.
-- [Evolution semantics](../../spec/semantics/evolution-v1.md) — `schemaVersion`, upcasters, and
+- [Expression language semantics](../../spec/semantics/expr-v1.md): expression language contract and
+  `EXPR-1.1.4`.
+- [Evolution semantics](../../spec/semantics/evolution-v1.md): `schemaVersion`, upcasters, and
   deprecation.
-- [Dataset semantics](../../spec/semantics/datasets-v1.md) — `tableVersion` and digest pins.
-- [Release process](../release.md) — the release PR, tag, and preflight.
-- [Offline artifacts and seven-year records](./offline-artifacts.md) — artifact admission and the
-  seven-year record.
+- [Dataset semantics](../../spec/semantics/datasets-v1.md): `tableVersion` and digest pins.
+- [Release process](../release.md): release PRs, tags, and preflight checks.
+- [Offline artifacts and seven-year records](./offline-artifacts.md): offline admission and
+  long-term archiving.

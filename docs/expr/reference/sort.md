@@ -2,37 +2,37 @@
 
 # `sort`
 
-A copy of the list in the canonical order of its element domain: decimals numerically, text by code point, dates and instants by canonical text. The sort is stable, so elements the order calls equal keep their input order, and the result states the operand's own element type.
+Returns a stably sorted copy of `xs` in canonical ascending order (numeric for numbers, code-point order for strings, chronological for dates and instants).
 
 - **Signature:** `sort(xs: list<T>) -> list<T>`
-- **When an operand is undetermined:** A missing list, or any element the device cannot read, answers `UNKNOWN` rather than a list with a hole.
+- **When an operand is undetermined:** Returns `UNKNOWN` if the list or any element is undetermined.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.14`
 
 ## Examples
 
-### Example 1 — `EXPR-10.2.14`
+### Example 1 (`EXPR-10.2.14`)
 
 ```axiom
 expr: sort([decimal "10", decimal "9"])
 expect: ["9", "10"]
 ```
 
-### Example 2 — `EXPR-10.2.14`
+### Example 2 (`EXPR-10.2.14`)
 
 ```axiom
 expr: sort(["b", "a", "c"])
 expect: ["a", "b", "c"]
 ```
 
-### Example 3 — `EXPR-10.2.14`
+### Example 3 (`EXPR-10.2.14`)
 
 ```axiom
 expr: sort([3, 1, 2])
 expect: [1, 2, 3]
 ```
 
-### Example 4 — `EXPR-8.1.7`
+### Example 4 (`EXPR-8.1.7`)
 
 ```axiom
 expr: sort(UNKNOWN)
@@ -41,6 +41,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

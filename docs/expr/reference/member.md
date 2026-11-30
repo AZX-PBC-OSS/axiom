@@ -1,21 +1,15 @@
 # `member`
 
-Reads one member of a record an expression produced. This direct call form is deprecated; write
-a postfix member read (`lookup(t, [k]).col`) or a member path (`f_record.f_name`) instead.
+Reads a single field from a record returned by an expression. This function call syntax is deprecated; use postfix dot access (`lookup(t, [k]).col`) or a field path (`f_record.f_name`) instead.
 
-> **Deprecated since 0.0.1** (`EXPR-7.1.6`, `DEPRECATED_BUILTIN`): the direct `member(record, "name")`
-> call is the lowered AST form, not the authoring surface. Calls to `member` still compile with a
-> `DEPRECATED_BUILTIN` warning and continue to evaluate in Expr v1, but new expressions should use
-> postfix `.col` or a path (`f_record.f_name`).
+> **Deprecated since 0.0.1** (`EXPR-7.1.6`, `DEPRECATED_BUILTIN`): `member(record, "name")` is an internal lowered AST form. Existing expressions still compile with a `DEPRECATED_BUILTIN` warning and run in Expr v1, but new expressions should use postfix `.col` or path syntax (`f_record.f_name`).
 
 - **Signature:** `member(record, "name") -> T`
 - **When an operand is undetermined:** Propagates an undetermined record unchanged.
-- **Errors raised:** `DEPRECATED_BUILTIN` (compile warning); `UNKNOWN_IDENTIFIER` at compile time for a member the record does not declare; `TYPE_MISMATCH` when the operand is not a record.
+- **Errors raised:** `DEPRECATED_BUILTIN` (compile warning); `UNKNOWN_IDENTIFIER` at compile time for an undeclared field name; `TYPE_MISMATCH` if the operand is not a record.
 - **Normative clauses:** `EXPR-7.1.5`, `EXPR-7.1.6`
 
-`T` is the member's declared domain. `member` reads records only: a money value's intrinsic members
-are read with `money_minor`, `money_currency` and `money_scale` when the value was computed, or by
-path (`f_fee.currency`) when it is a declared field.
+`T` is the declared type of the referenced field. `member` works only on records; for computed `money` values, use `money_minor`, `money_currency`, and `money_scale` (or path access like `f_fee.currency` on declared fields).
 
 ## Examples
 
@@ -117,7 +111,7 @@ A `UNIQUE` decision table returns one row, and a column is read by column id:
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`lookup`](./lookup.md), which produces the record this reads
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`lookup`](./lookup.md) (returns records from keyed tables)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

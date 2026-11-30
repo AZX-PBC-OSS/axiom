@@ -2,7 +2,7 @@
 
 # `to_string`
 
-Renders a scalar as its canonical text. Money is its amount at its declared scale with no currency symbol or grouping — read `money_currency` when the text needs the code — and a record or a list is refused.
+Formats a scalar value as canonical text. Formats money at its declared scale without a currency symbol or grouping (use `money_currency` for the code). Rejects records and lists.
 
 - **Signature:** `to_string(x: string | integer | decimal | boolean | date | instant | money) -> string`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,28 +11,28 @@ Renders a scalar as its canonical text. Money is its amount at its declared scal
 
 ## Examples
 
-### Example 1 — `EXPR-7.2.8`
+### Example 1 (`EXPR-7.2.8`)
 
 ```axiom
 expr: to_string(42)
 expect: "42"
 ```
 
-### Example 2 — `EXPR-7.2.8`
+### Example 2 (`EXPR-7.2.8`)
 
 ```axiom
 expr: to_string(true)
 expect: "true"
 ```
 
-### Example 3 — `EXPR-7.2.8`
+### Example 3 (`EXPR-7.2.8`)
 
 ```axiom
 expr: to_string(money { "minor": "1050", "currency": "AUD", "scale": 2 })
 expect: "10.50"
 ```
 
-### Example 4 — `EXPR-7.2.1`
+### Example 4 (`EXPR-7.2.1`)
 
 ```axiom
 expr: to_string(UNKNOWN)
@@ -41,6 +41,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

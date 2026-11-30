@@ -2,30 +2,30 @@
 
 # `slice`
 
-The `count` elements from `start`, clamped to the list: a start at or past the end is `[]`, and a window that runs past the end stops there. A negative start or count is refused, exactly as `substring` refuses one.
+Returns up to `count` elements from `xs` starting at index `start`. Out-of-bounds indices clamp to the list length. Negative `start` or `count` raises `ENGINE_ERROR`.
 
 - **Signature:** `slice(xs: list<T>, start: integer, count: integer) -> list<T>`
-- **When an operand is undetermined:** A missing list answers `UNKNOWN`; the window is never guessed.
+- **When an operand is undetermined:** Returns `UNKNOWN` if the list or an index operand is undetermined.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.15`
 
 ## Examples
 
-### Example 1 — `EXPR-10.2.15`
+### Example 1 (`EXPR-10.2.15`)
 
 ```axiom
 expr: slice([1, 2, 3, 4], 1, 2)
 expect: [2, 3]
 ```
 
-### Example 2 — `EXPR-10.2.15`
+### Example 2 (`EXPR-10.2.15`)
 
 ```axiom
 expr: slice([1, 2, 3], 5, 2)
 expect: []
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: slice(UNKNOWN, 0, 1)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

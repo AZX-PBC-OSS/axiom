@@ -2,7 +2,7 @@
 
 # `len`
 
-The number of Unicode code points in a string, or of elements in a list.
+Returns the number of Unicode code points in a string or elements in a list.
 
 - **Signature:** `len(x: string | list<T>) -> integer`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ The number of Unicode code points in a string, or of elements in a list.
 
 ## Examples
 
-### Example 1 — `EXPR-14.1.1`
+### Example 1 (`EXPR-14.1.1`)
 
 ```axiom
 expr: len("café")
 expect: 4
 ```
 
-### Example 2 — `EXPR-14.1.1`
+### Example 2 (`EXPR-14.1.1`)
 
 ```axiom
 expr: len(["a", "b"])
 expect: 2
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: len(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

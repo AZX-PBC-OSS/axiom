@@ -2,7 +2,7 @@
 
 # `substring`
 
-The `length` code points from `start`, clamped to the text: a start at or past the end is the empty string, and a window that runs past the end stops there. A negative start or length is refused.
+Returns up to `length` Unicode code points from `s` starting at index `start`. Out-of-bounds indices clamp to the end of the string. Negative `start` or `length` raises `ENGINE_ERROR`.
 
 - **Signature:** `substring(s: string, start: integer, length: integer) -> string`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ The `length` code points from `start`, clamped to the text: a start at or past t
 
 ## Examples
 
-### Example 1 — `EXPR-14.1.9`
+### Example 1 (`EXPR-14.1.9`)
 
 ```axiom
 expr: substring("abcdef", 2, 3)
 expect: "cde"
 ```
 
-### Example 2 — `EXPR-14.1.9`
+### Example 2 (`EXPR-14.1.9`)
 
 ```axiom
 expr: substring("abc", 2, 5)
 expect: "c"
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: substring(UNKNOWN, 1, 2)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

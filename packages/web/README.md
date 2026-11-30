@@ -1,9 +1,6 @@
 # @azx-pbc/axiom-web
 
-Axiom's reference web renderer for React 19. `<RenderedForm>` paints a compiled artifact's layout
-tree and every control in `CONTROLS`, with nine-locale copy, CSS design tokens, runtime theming,
-capture panels, and override seams for controls and containers. It depends on `@azx-pbc/axiom-react`
-and `@azx-pbc/axiom-runtime`, and peers on React 19.
+Axiom's drop-in React 19 web renderer. `<RenderedForm>` renders a compiled schema's layout tree and every built-in control in `CONTROLS`, complete with nine-locale copy, CSS design tokens, runtime theming, media/signature capture panels, and override hooks for custom controls and containers. It builds on `@azx-pbc/axiom-react` and `@azx-pbc/axiom-runtime` and requires React 19.
 
 ## Install
 
@@ -11,13 +8,11 @@ and `@azx-pbc/axiom-runtime`, and peers on React 19.
 pnpm add @azx-pbc/axiom-web @azx-pbc/axiom-react @azx-pbc/axiom-runtime react@^19 react-dom@^19
 ```
 
-The package is ESM-only, targets Node `>=24` for tooling, and peers on `react@^19.0.0` and
-`react-dom@^19.0.0`.
+The package is ESM-only, targets Node `>=24` for tooling, and lists `react@^19.0.0` and `react-dom@^19.0.0` as peer dependencies.
 
 ## Quickstart
 
-Import the token and component stylesheets once at your application entry point, wrap your form in
-`FormProvider`, and pass a formatter from `useFormatMessage`:
+Import the token and component stylesheets once at your app's entry point, wrap the form in `FormProvider`, and pass a formatter from `useFormatMessage`:
 
 ```tsx
 import '@azx-pbc/axiom-web/tokens.css';
@@ -64,80 +59,48 @@ export function Page(props: {
 }
 ```
 
-`RenderedForm` paints the form body without its own submit button or `<form>` transport. Wire your
-submit bar to `useForm().handleSubmit(save)`, which validates readiness and resolves when your save
-callback completes.
+`RenderedForm` renders only the form body (no built-in submit button or `<form>` transport). Connect your submit button to `useForm().handleSubmit(save)`, which checks readiness and resolves when your save callback completes.
 
 ## Key exports
 
-- **Form rendering:** `RenderedForm`, `LayoutTree` (renders the projected layout tree directly for
-  custom page chrome), and `ErrorSummary` (accessible jump-link summary of blocking errors).
-- **Theming:** `applyTheme(options)` sets color scheme (`light`, `dark`, `system`) and density
-  attributes on the document root (safe no-op during SSR); `applyBrandAccent(accent)` derives an
-  accessible brand accent palette and enforces at least 4.5:1 contrast.
-- **Capture panels:** `MediaCapture` and `SignatureCapture` provide interactive browser media and
-  signature capture surfaces that emit typed metadata without uploading or storing raw bytes.
-- **Scheduling helpers:** `ScheduleField`, `SchedulePicker`, `slotOf`, and `rangeLabel` render
-  `timeslot` fields and format civil slot ranges deterministically.
-- **Formatting subpath (`@azx-pbc/axiom-web/format`):** `resolveLocale`, `formatDecimal`,
-  `formatMoney`, `formatCivilDate`, and digit policies using bundled locale tables with zero `Intl`
-  calls.
-- **Stylesheets:** `@azx-pbc/axiom-web/tokens.css` (CSS custom properties) and
-  `@azx-pbc/axiom-web/styles.css` (component styles using `.ax-*` hooks).
+- **Form rendering**: `RenderedForm`, `LayoutTree` (renders the layout tree directly inside custom page chrome), and `ErrorSummary` (accessible jump-link list of blocking errors).
+- **Theming**: `applyTheme(options)` sets color scheme (`light`, `dark`, `system`) and density attributes on the document root (safe no-op during SSR). `applyBrandAccent(accent)` generates an accessible accent palette that enforces at least 4.5:1 contrast.
+- **Capture panels**: `MediaCapture` and `SignatureCapture` provide interactive browser capture UI that emits typed metadata while keeping file uploads and binary storage in your app.
+- **Scheduling helpers**: `ScheduleField`, `SchedulePicker`, `slotOf`, and `rangeLabel` render `timeslot` fields and format civil slot ranges deterministically.
+- **Formatting subpath (`@azx-pbc/axiom-web/format`)**: `resolveLocale`, `formatDecimal`, `formatMoney`, `formatCivilDate`, and digit policies backed by bundled locale tables with zero `Intl` calls.
+- **Stylesheets**: `@azx-pbc/axiom-web/tokens.css` (CSS custom properties) and `@azx-pbc/axiom-web/styles.css` (component rules using `.ax-*` classes).
 
-## Extension seams
+## Customizing controls and containers
 
-- `ControlComponents` replaces individual controls by key from the closed `Control` union plus
-  capture hints (`signature`, `media`) while preserving labels, hints, error text, and wrappers.
-- `LayoutComponents` wraps or replaces container kinds (`section`, `group`, `wizard`, `step`,
-  `records`, `record`, `summary_card`, `heading`, `callout`, `divider`, `sop_block`,
-  `error_summary`).
-- `FormCopy` (also exported as `HostCopy`) supplies localized UI copy for engine-level errors and
-  `display` formatters for booleans, lists, and currency placement.
-- `HostActions` supplies device and backend capabilities the renderer does not own: signature
-  signing, media picking/upload, and geolocation.
+- `ControlComponents`: Replace individual controls by key from the `Control` union plus capture hints (`signature`, `media`) while keeping built-in labels, hints, error messages, and wrappers.
+- `LayoutComponents`: Wrap or replace layout containers (`section`, `group`, `wizard`, `step`, `records`, `record`, `summary_card`, `heading`, `callout`, `divider`, `sop_block`, `error_summary`).
+- `FormCopy` (also exported as `HostCopy`): Supply localized UI strings for engine-level errors and `display` formatters for booleans, lists, and currency placement.
+- `HostActions`: Provide device and backend callbacks for signature signing, media picking/upload, and geolocation.
 
-## Copy and locale
+## Copy and locales
 
-`FormCopyContext` defaults to packaged English (`formCopy(undefined)`). Built-in catalogues ship for
-nine locales (`en`, `es`, `pt`, `fr`, `ar`, `de`, `it`, `ru`, and `zh`), with Arabic providing full
-RTL copy and direction. Pass `formCopy(locale)` for those nine languages or supply your own
-`FormCopy` object for additional locales.
+`FormCopyContext` defaults to bundled English (`formCopy(undefined)`). Built-in catalogues ship for nine locales (`en`, `es`, `pt`, `fr`, `ar`, `de`, `it`, `ru`, and `zh`), including full RTL copy and direction for Arabic. Call `formCopy(locale)` for those nine locales, or pass your own `FormCopy` object for additional languages.
 
-Display formatting on both `.` and `@azx-pbc/axiom-web/format` uses bundled locale tables and never
-reads the host's `Intl` APIs, including inside date pickers, so formatted strings stay identical
-across Node, browsers, and Hermes.
+Display formatting on both `.` and `@azx-pbc/axiom-web/format` reads bundled locale tables with zero `Intl` calls, including inside date pickers. That keeps formatted strings identical across Node, browsers, and Hermes.
 
 ## Server rendering
 
-The renderer reads no DOM APIs during import or render, so `renderToString` works without a DOM.
-`applyTheme` checks for `document` and returns without side effects on the server. Element ids come
-from React's `useId()` via `FormProvider`, keeping server HTML and client hydration aligned. Hydrate
-with the same compiled artifact, initial record, access overlay/entries, and locale used on the
-server; async option loaders start after mount.
+`@azx-pbc/axiom-web` avoids DOM APIs during import and render, so `renderToString` works cleanly on the server. `applyTheme` checks for `document` before running. Element ids come from React's `useId()` via `FormProvider`, keeping server HTML and client hydration aligned. Hydrate with the same compiled artifact, initial record, access overlay or entries, and locale used on the server. Async option loaders start after mount.
 
-## Unavailable options and paging
+## Unavailable options and pagination
 
-When an option is refused by an `availableWhen` condition or marked `available: false` by a host
-loader, `select`, `radio`, `combobox`, and `multiselect` render an accessible `role="listbox"`
-(`.ax-choice-list` / `.ax-option`). Unavailable options carry `aria-disabled="true"`, stay in the
-keyboard tab order so users can read the refusal reason via `aria-describedby`, and trigger
-`FormProvider`'s `onWriteProposed` confirmation flow if configured.
+When an option is disabled by `availableWhen` or marked `available: false` by an async loader, `select`, `radio`, `combobox`, and `multiselect` render an accessible `role="listbox"` (`.ax-choice-list` and `.ax-option`). Unavailable options receive `aria-disabled="true"`, stay focusable so keyboard and screen-reader users can inspect the reason via `aria-describedby`, and trigger `FormProvider`'s `onWriteProposed` confirmation flow when configured.
 
-For paginated host option sources, when the latest page includes a `nextCursor`, the control renders
-a load-more button (`FormCopy.loadMoreOptions()`, `data-options-more`) that fetches and merges the
-next page.
+For paginated option sources, controls render a load-more button (`FormCopy.loadMoreOptions()`, `data-options-more`) whenever the latest page includes a `nextCursor`, fetching and merging the next page on click.
 
-## What the host implements
+## What your app owns
 
-`@azx-pbc/axiom-web` renders controls and formats values; your application owns artifact and record
-storage, draft persistence, submission transport and retries, authentication and authorization, blob
-storage and file uploads, and signature verification services.
+`@azx-pbc/axiom-web` renders controls and formats values. Your application owns artifact and record storage, draft persistence, submission transport and retries, authentication and authorization, blob storage and file uploads, and signature verification services.
 
 ## Links
 
 - [Documentation home](https://azx-pbc-oss.github.io/axiom/)
 - [Host a form guide](https://github.com/AZX-PBC-OSS/axiom/blob/main/docs/integration/host-a-form.md)
 - [Custom components guide](https://github.com/AZX-PBC-OSS/axiom/blob/main/docs/integration/custom-components.md)
-- [`@azx-pbc/axiom-react`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/react/README.md) — headless React 19 hooks
+- [`@azx-pbc/axiom-react`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/react/README.md): headless React 19 hooks
 - [Web example app](https://github.com/AZX-PBC-OSS/axiom/tree/main/examples/web)

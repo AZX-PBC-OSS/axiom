@@ -1,26 +1,34 @@
 # Multi-tenant RBAC and the server-authoritative `AccessOverlay`
 
-Your application owns roles, tenancy and the decision about who may see and change what. Axiom
-owns one resolution: you resolve your RBAC into an `AccessOverlay` — a 5-state, 4-level vocabulary
-— and the engine, the report and every control agree with the answer you already made. The
-overlay is presentation and consistency, never authorisation.
+Your backend owns user roles, multi-tenancy, and authorization decisions. You translate those
+decisions into an `AccessOverlay` (a 5-state, 4-level access model), and Axiom ensures the runtime
+engine, evaluation report, and UI controls all reflect that policy consistently. Treat the overlay
+as a presentation and consistency layer; your API remains the authorization boundary.
 
-Read with [Access semantics](../../spec/semantics/access-v1.md) (the normative semantics, including
-the security boundary this page cites) and [the authoring contract](../llms.txt).
+Read alongside [Access semantics](../../spec/semantics/access-v1.md) (including the security
+boundary referenced below) and [the authoring contract](../llms.txt).
 
-## 1. The vocabulary
+## 1. The access vocabulary
 
-Five access states per field: `read_write`, `read_only`, `write_only`, `masked`, `hidden`. An
-overlay rule states one of them at one of four specificity levels — `exact` (a `fieldId`, or one
-row as `fieldId@number:N` / `fieldId@string:S`), `template` (`fieldId@*`), `container` (a record
-`fieldId`), `section` (a `sectionId`) — and a `defaultAccess` covers what no rule grants. A row
-token names the row's wire type, because the integer `7` and the text `'7'` are two rows:
-`f_qty@number:7` is the first and `f_qty@string:7` the second. A token without its type prefix
-names no row and is refused (`ENGINE_ERROR` at `$.overlay.rules`), so `f_qty@7` resolves to
-neither. An `exact` match with a row token and a `template` match name **rows**, so the field they
-name must be an array; the same match on a scalar field is refused (`ENGINE_ERROR` at the rule's
-`match`). A scalar field takes a bare `fieldId` in an `exact` rule. Absent `defaultAccess` resolves
-fail-closed to `read_only` (`[ACCESS-2.1.2]`); an overlay a rule matches no declaration in grants
+Each field resolves to one of five access states: `read_write`, `read_only`, `write_only`, `masked`,
+or `hidden`. An overlay declares rules at four specificity levels, plus a `defaultAccess` fallback
+for unmatched fields:
+
+| Specificity level | Match format                                         | Scope                                             |
+| ----------------- | ---------------------------------------------------- | ------------------------------------------------- |
+| `exact`           | `fieldId`, `fieldId@number:N`, or `fieldId@string:S` | A single scalar field or a single typed array row |
+| `template`        | `fieldId@*`                                          | All rows of an array field                        |
+| `container`       | `fieldId`                                            | A record container field                          |
+| `section`         | `sectionId`                                          | All fields inside a layout section                |
+
+Row tokens must include their wire type prefix because the integer `7` and the string `'7'` identify
+distinct rows (`f_qty@number:7` vs. `f_qty@string:7`). Omitting the type prefix (for example,
+`f_qty@7`) fails with `ENGINE_ERROR` at `$.overlay.rules`.
+
+Row-targeted rules (`exact` with a row token or `template`) apply strictly to array fields. Using a
+row match on a scalar field fails with `ENGINE_ERROR` at the rule's `match` path; target scalar
+fields with a bare `fieldId` in an `exact` rule. If `defaultAccess` is omitted, unmatched fields
+default fail-closed to `read_only` (`[ACCESS-2.1.2]`). Rules matching no declared field grant
 nothing.
 
 ```typescript
@@ -49,33 +57,42 @@ export function overlayForPrincipal(accessVersion: number): AccessOverlay {
 }
 ```
 
-`allowMaskedRead` changes what an expression may read, not what the device receives. A field it
-names still reports `withheld` with its `masked` or `hidden` reason, and the engine drops a message
-parameter, lookup key or presentation readout that would quote the lifted read. It never lifts a
-stored `write_only` value. The exception a host must plan for is a writer: a `compute` or
-`defaultCompute` whose expression reads a lifted field produces the writer's own value, and that
-value is delivered on its target wherever the target's own access permits delivery. Listing a
-secret here therefore lets any writer derive and deliver it; if the derived value must not reach
-the device, withhold the writer's target too.
+### How `allowMaskedRead` behaves
+
+`allowMaskedRead` lets rules and expressions read a masked or hidden field during evaluation without
+exposing the field's raw value to the client:
+
+- The field itself still reports `withheld` with its `masked` or `hidden` reason.
+- Message parameters, lookup keys, and presentation readouts that would quote the lifted value are
+  dropped automatically.
+- Stored `write_only` values are never lifted.
+- **Exception for computed writers:** If a `compute` or `defaultCompute` rule reads a lifted field,
+  its derived output belongs to the target field and is delivered whenever the target field's own
+  access allows reading. If the derived output must remain confidential, restrict access to the
+  target field too.
 
 ### Deriving monotonic `accessVersion` across multi-instance backends
 
-`accessVersion` is an integer that identifies the policy revision applied to a record and keys
-option caches and mid-session revocations. Across horizontally scaled backend instances, derive
-`accessVersion` from a shared, deterministic monotonic source — such as a database revision column
-or sequence scoped to `(tenantId, recordId, principalId)` (or the max revision of the principal's
-role assignments and the record's policy state). Avoid in-process counters or unsynchronised
-wall-clock timestamps, which can go backward across instances or collide under concurrent updates
-and cause `env.accessVersion` mismatches on submission.
+`accessVersion` is an integer identifying the policy revision applied to a record. It keys option
+caches and detects mid-session policy changes. On horizontally scaled backends, derive
+`accessVersion` from a shared, deterministic monotonic source, such as a database revision column or
+sequence scoped to `(tenantId, recordId, principalId)` (or the maximum revision across the
+principal's role assignments and the record's policy state). Avoid in-process counters or
+unsynchronized wall-clock timestamps, which can move backward across instances or collide under
+concurrent updates and trigger `env.accessVersion` mismatches on submission.
 
-## 2. Resolving the overlay, and meeting rules at one level
+## 2. Resolving overlays and precedence rules
 
-`resolveOverlay` folds the rules into the projection every read consults — the same answer the
-report's access projection and the UI binding use, computed once. `accessFor` answers one
-reference. `meetAccess` is the 5×5 meet table `[ACCESS-2.1.5]`, and it applies only to rules of the
-same specificity: the rules at one level meet, while the most specific matching level wins outright.
-An `exact` rule is therefore never met with the `section` rule above it or with `defaultAccess`; it
-replaces them.
+`resolveOverlay()` compiles an `AccessOverlay` into a resolved projection shared by evaluation
+reports and UI bindings. `accessFor()` looks up the resolved state for a single field reference.
+
+Precedence works in two steps:
+
+1. **Across specificity levels, the most specific match wins outright.** An `exact` rule overrides
+   `template`, `container`, `section`, and `defaultAccess` completely.
+2. **Within the same specificity level, conflicting rules combine via `meetAccess()`** (the 5x5 meet
+   table in `[ACCESS-2.1.5]`), choosing the stricter read permission and requiring both rules to
+   allow writes.
 
 ```typescript
 import { accessFor, meetAccess, permitsUserWrite, resolveOverlay } from '@azx-pbc/axiom-runtime';
@@ -97,23 +114,29 @@ export function narrower(a: FieldAccess, b: FieldAccess): FieldAccess {
 }
 ```
 
-The projection is what a control renders from: `read_only` bindings stay enabled-looking but
-read-only, `masked` bindings show the host's `maskedDisplay` text (never a derivation of the
-value, which would disclose its length or shape), and `hidden` bindings do not render. A field
-whose access forbids the write reports `readOnlyDiagnostics` — display-only diagnostics so the
-control and the refusal agree without the client becoming an enforcement point.
+UI controls render directly from this projection:
 
-## 3. Writes, mid-session revocation and the boundary
+- `read_only` fields display as non-editable values.
+- `masked` fields display your app's `maskedDisplay` placeholder text (avoid deriving text from the
+  real value, which could leak its length or format).
+- `hidden` fields do not render at all.
+- Fields blocked from editing expose `readOnlyDiagnostics` for display purposes so UI messaging
+  matches backend validation without relying on the client for security.
 
-`permitsUserWrite` and `checkWrite` are the one write predicate a UI binding, an ingestion path
-and the engine share; a `user`-origin write to a `read_only`, `masked` or `hidden` field is
-refused with a structured code, as is a write to a field an `enabled` rule disables. A
-`write_only` field accepts the write: the state exists so a user can supply a value they must not
-read back, so a control for it is editable and never renders a stored value — unless the host names
-it in `sessionWrites` to resume a draft, which is the host's decision to let this session read that
-value. A user cannot forge a
-`signature_ref` for the same reason: the write predicate refuses a `user` write to a signature
-field, and only a `system`-origin capture — your service, with your trust material — produces one.
+## 3. Write guards, mid-session revocation, and the security boundary
+
+`permitsUserWrite()` and `checkWrite()` provide a single write predicate shared by UI bindings,
+backend ingestion, and the runtime engine. A `user`-origin write to a `read_only`, `masked`, or
+`hidden` field is refused with a structured error code, as is any write to a field disabled by an
+`enabled` rule.
+
+A `write_only` field accepts user writes so users can submit sensitive values they should not read
+back. Its control is editable and does not render any previously stored value unless your backend
+explicitly lists the field in `sessionWrites` to resume a draft.
+
+Similarly, users cannot forge a `signature_ref`: `checkWrite()` rejects `user`-origin writes to
+signature fields. Only a `system`-origin write produced by your backend with your trust material is
+permitted.
 
 ```typescript
 import { checkWrite } from '@azx-pbc/axiom-runtime';
@@ -141,41 +164,42 @@ export function admitEdit(
 }
 ```
 
-The section the adopting team must not skip is the spec's, and this page defers to it rather than
-restating it in its own words — `spec/semantics/access-v1.md` §7, cited by clause:
+### Normative security boundary (`spec/semantics/access-v1.md` §7)
 
-- **Reads** — `[ACCESS-7.1.2]`: a host redacts or omits every field the principal may not read
-  _before the payload leaves the server_. The engine's handling of `hidden`, `masked`,
-  `write_only` and `redacted` never delivers a value it was given to a place the resolved access
-  withholds, and it cannot detect a host that sent too much.
-- **Writes** — `[ACCESS-7.1.3]`: your API validates and authorises the submission itself and
-  rejects rather than filters. The four client write refusals exist so the control and the
-  refusal agree; a client that ignores them can still submit.
-- **Reports** — `[ACCESS-7.1.4]`: a client `reportHash`, `accessVersion`, gate verdict or
-  submission projection is a proposal. The server re-derives each from its own overlay,
-  environment, record date and tier, and treats a mismatch as a reason to re-evaluate.
-- **Signatures** — `[ACCESS-7.1.5]`: `verifySignature` recomputes the binding digest over the
-  covered values, their target list and the recorded schema version, then compares it with the
-  stored `dataHash`. That proves integrity of the covered values, not who signed them and not that
-  the signature may be relied on. Signing, key custody, blob storage and signer/revocation policy
-  are the host's; verify them with your own trust material.
-- **Identity and roles stay in the host** — the schema carries no principal, role or token, and
-  no engine output is confidential (`[ACCESS-7.1.6]`, `[ACCESS-7.1.1]`).
+Review section 7 of `spec/semantics/access-v1.md` before going to production. Each clause defines a
+hard boundary between Axiom and your application:
 
-## Refusals and repairs
+- **Reads (`[ACCESS-7.1.2]`):** Redact or omit every field the principal cannot read **before the
+  payload leaves your server**. The runtime withholds `hidden`, `masked`, `write_only`, and
+  `redacted` values during evaluation, but it cannot undo data your API already transmitted to the
+  client.
+- **Writes (`[ACCESS-7.1.3]`):** Authorize and validate every submission in your API, rejecting
+  unauthorized writes instead of silently filtering them out. Client-side write checks keep UI state
+  consistent with the API; a modified client can bypass them.
+- **Reports (`[ACCESS-7.1.4]`):** Treat client-submitted `reportHash`, `accessVersion`, gate
+  verdicts, and submission projections as unverified proposals. Re-derive them on the server using
+  your authoritative overlay, environment, record date, and server tier.
+- **Signatures (`[ACCESS-7.1.5]`):** `verifySignature()` recomputes the binding digest over the
+  covered values, target list, and recorded `schemaVersion` and compares it to `dataHash`. This
+  verifies data integrity only. Signing, key custody, blob storage, signer identity, and revocation
+  checks belong to your backend.
+- **Identity stays in your backend (`[ACCESS-7.1.1]`, `[ACCESS-7.1.6]`):** Schemas contain no
+  principals, roles, or tokens, and no engine output should be treated as confidential.
 
-| Signal                                        | Where it names the cause                                          | Repair                                                                                                            |
-| --------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `AxiomError` (`ENGINE_ERROR`) at `$.overlay…` | the overlay's boundary parse                                      | fix the overlay: 5 states, 4 rule kinds, a numeric `accessVersion`                                                |
-| `SessionRefusedError`                         | an identity the artifact cannot support, never an overlay problem | make every natural, value and assigned key unique; an assigned array needs the host's `idFactory`                 |
-| a form that should be editable is not         | the resolved projection                                           | an `access` projection you did not mention resolves to `read_only`; supply `overlay` or name every editable field |
-| `WriteRefusedError` / a refusal code          | the `WriteRefusal` the call returns                               | read the code: origin, access, enabled, item and changed each name their own refusal                              |
-| masked control shows the raw value            | the host delivered it                                             | redact server-side (`[ACCESS-7.1.2]`); the engine cannot un-send a value                                          |
-| `accessVersion` mismatch on submit            | the report vs. the environment                                    | re-resolve the overlay server-side; the version is derived, not asserted                                          |
+## Errors and fixes
 
-## What the host owns
+| Signal                                        | Where to find the cause                           | How to fix                                                                                                             |
+| --------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `AxiomError` (`ENGINE_ERROR`) at `$.overlay…` | Overlay boundary validation                       | Check the overlay shape: valid 5 access states, 4 rule kinds, typed row tokens, and a numeric `accessVersion`.         |
+| `SessionRefusedError`                         | Row identity conflict (unrelated to overlays)     | Ensure every natural, value, and assigned row key is unique; supply an `idFactory` for assigned arrays.                |
+| Editable form renders as read-only            | Resolved access projection                        | Unmentioned fields default to `read_only`. Pass an `overlay` or list every editable field in your `access` projection. |
+| `WriteRefusedError` / `WriteRefusal`          | Returned `WriteRefusal` object                    | Inspect `code` to see which check failed (`origin`, `access`, `enabled`, `item`, or `changed`).                        |
+| Masked control displays the raw value         | Your API sent the raw value to the client         | Redact fields server-side before responding (`[ACCESS-7.1.2]`).                                                        |
+| `accessVersion` mismatch on submit            | Difference between report and `env.accessVersion` | Re-resolve the overlay server-side and re-evaluate; derive `accessVersion` from your backend policy store.             |
 
-Roles, tenancy, the mapping onto the overlay, the redaction your API performs, and every
-authorisation decision. Mid-session revocation — an overlay change that lands between renders —
-is answered by `createAccessWindow` and the session's atomic `setAccess`, but the decision and
-its delivery are yours.
+## What your backend owns
+
+Your backend owns roles, tenancy, mapping RBAC policies onto `AccessOverlay`, server-side response
+redaction, and all authorization enforcement. For mid-session revocation (when permissions change
+while a form is open), Axiom provides `createAccessWindow` and the session's atomic `setAccess`,
+while your application decides when to revoke access and delivers the updated overlay.

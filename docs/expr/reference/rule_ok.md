@@ -1,36 +1,25 @@
 # `rule_ok`
 
-Returns the outcome of another rule in the same evaluation, lifted to a boolean: `PASS` is `true`,
-`FAIL` is `false`, and `UNKNOWN` or `DEFERRED` stays undetermined. A gate item uses it to fold one
-named rule instead of repeating the rule's expression.
+Reads the result of another rule in the same evaluation as a boolean: `PASS` becomes `true`, `FAIL` becomes `false`, and `UNKNOWN` or `DEFERRED` propagates as undetermined. Use `rule_ok` inside gate items to reference an existing rule without duplicating its expression.
 
 - **Signature:** `rule_ok(ruleId: string) -> boolean`
-- **When an operand is undetermined:** The named rule's `UNKNOWN` or `DEFERRED` propagates, so an
-  undecided rule never reads as `false`.
-- **Errors raised:** `UNKNOWN_IDENTIFIER` at compile time when the id names no declared rule;
-  `RULE_REFERENCE` at compile time when the call appears outside a gate rule; `ENGINE_ERROR` at
-  runtime for a cycle, or when the compiler did not reduce the argument to a quoted rule id.
+- **When an operand is undetermined:** Propagates `UNKNOWN` or `DEFERRED` from the referenced rule.
+- **Errors raised:** `UNKNOWN_IDENTIFIER` at compile time if `ruleId` is not declared; `RULE_REFERENCE` at compile time if called outside a `gate` rule; `ENGINE_ERROR` at runtime for cycles or non-literal arguments.
 - **Normative clauses:** `EXPR-15.1.7`, `EXPR-6.1.10`
 
-The argument is a quoted rule id, because a rule id is artifact data rather than a value. A rule
-that a `visible` rule hides answers `PASS`, so the fold asks about the form the respondent can see.
-The rule's own result stays in the report.
-
-A rule that can only be answered by reading a rule already in progress raises `ENGINE_ERROR`, so a
-query never reads itself.
+`ruleId` must be a string literal. Rules targeting fields hidden by a `visible` rule evaluate as `PASS` in `rule_ok` while keeping their own status in the evaluation report. Self-referential or cyclic rule queries raise `ENGINE_ERROR`.
 
 ## Arguments
 
-| Argument | Type | Meaning |
+| Argument | Type | Description |
 | --- | --- | --- |
-| `ruleId` | a string literal | the `ruleId` of a rule this document declares |
+| `ruleId` | String literal | The `ruleId` of a rule declared in the schema |
 
 ## Examples
 
-### A gate item folds a rule that passes
+### Gate item referencing a passing rule
 
-The gate item's expression is exactly `rule_ok("r_total")`, so the item reports the rule id it
-folds. The total is within the limit, so the item and the gate pass:
+The gate item calls `rule_ok("r_total")`. Because `f_total` is within the limit, both `r_total` and the gate pass:
 
 ```axiom-schema
 {
@@ -84,10 +73,9 @@ folds. The total is within the limit, so the item and the gate pass:
 }
 ```
 
-### The folded rule fails, so the item fails
+### Referenced rule fails
 
-The same document with a total over the limit. `rule_ok` answers `false`, the item fails and the
-gate fails:
+When `f_total` exceeds `1000`, `rule_ok("r_total")` returns `false`, failing both the gate item and the gate:
 
 ```axiom-schema
 {
@@ -141,10 +129,9 @@ gate fails:
 }
 ```
 
-### The folded rule is undecided
+### Referenced rule is undetermined
 
-A record with no total leaves the validation `UNKNOWN`. `rule_ok` propagates that answer, so the
-gate item and the gate are `UNKNOWN` rather than `FAIL`:
+When `f_total` is omitted, `r_total` evaluates to `UNKNOWN`. `rule_ok` propagates `UNKNOWN` to the gate item and gate:
 
 ```axiom-schema
 {
@@ -200,10 +187,9 @@ gate item and the gate are `UNKNOWN` rather than `FAIL`:
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`rule_ok_in`](./rule_ok_in.md), the fold over one wizard step
-- [`no_blocking`](./no_blocking.md), the blocking question over one rule kind
-- [Rules and validation](../../authoring/rules-and-validation.md), including where a gate may use
-  these folds
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`rule_ok_in`](./rule_ok_in.md) (checks all rules in one wizard step)
+- [`no_blocking`](./no_blocking.md) (checks all `block`-severity rules of one kind)
+- [Rules and validation](../../authoring/rules-and-validation.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

@@ -2,7 +2,7 @@
 
 # `pow`
 
-Raises a number to a numeric power. A non-negative integer exponent is exact — an integer base stays an integer and a decimal base stays exact decimal text; a negative or fractional exponent returns canonical decimal text rounded to 34 significant digits, half-even. Infix `**` and `^` restrict exponents to non-negative integers.
+Raises `x` to the power `y`. Non-negative integer exponents are computed exactly (integer bases stay integers and decimal bases stay decimals). Negative or fractional exponents return canonical decimal text rounded to 34 significant digits using half-even rounding. Infix `**` and `^` only accept non-negative integer exponents.
 
 - **Signature:** `pow(x: integer | decimal, y: number) -> integer | decimal`
 - **Also written:** `a ** b`, `a ^ b`
@@ -12,28 +12,28 @@ Raises a number to a numeric power. A non-negative integer exponent is exact —
 
 ## Examples
 
-### Example 1 — `EXPR-11.1.8`
+### Example 1 (`EXPR-11.1.8`)
 
 ```axiom
 expr: pow(2, 10)
 expect: 1024
 ```
 
-### Example 2 — `EXPR-11.1.8`
+### Example 2 (`EXPR-11.1.8`)
 
 ```axiom
 expr: pow(decimal "1.05", 3)
 expect: "1.157625"
 ```
 
-### Example 3 — `EXPR-11.1.8`
+### Example 3 (`EXPR-11.1.8`)
 
 ```axiom
 expr: pow(2, 0)
 expect: 1
 ```
 
-### Example 4 — `EXPR-8.1.7`
+### Example 4 (`EXPR-8.1.7`)
 
 ```axiom
 expr: pow(UNKNOWN, 2)
@@ -42,6 +42,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

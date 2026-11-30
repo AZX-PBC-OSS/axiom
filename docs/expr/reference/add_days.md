@@ -2,7 +2,7 @@
 
 # `add_days`
 
-Shifts a civil date by whole days, correctly across month and leap-year boundaries.
+Shifts a civil date by `n` whole days across month and leap-year boundaries.
 
 - **Signature:** `add_days(d: date, n: integer) -> date`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ Shifts a civil date by whole days, correctly across month and leap-year boundari
 
 ## Examples
 
-### Example 1 — `EXPR-13.1.2`, `EXPR-2.1.4`
+### Example 1 (`EXPR-13.1.2`, `EXPR-2.1.4`)
 
 ```axiom
 expr: add_days(date "2026-01-31", 1)
 expect: "2026-02-01"
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: add_days(UNKNOWN, 1)
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

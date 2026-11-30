@@ -1,49 +1,24 @@
 # Host a workflow: one artifact at a time
 
-A host drives a journey, and Axiom supplies the form for one stage at a time without keeping a
-record of it. A staged program is four patterns: the review, warn-and-continue, the checklist and
-the gate. Each fact has one owner, and each form requirement is one row with its authored pattern
-and the proof that the pattern works.
+Your application orchestrates the multi-stage journey, and Axiom provides the form engine for one stage at a time without persisting workflow state. Most multi-stage programs combine four core patterns: read-only reviews, warn-and-continue acknowledgments, dynamic checklists, and primary gates. This guide explains who owns each responsibility, demonstrates each pattern with working code, and maps common workflow requirements to their schema patterns and tests.
 
-The library/application split belongs to
-[Architecture: boundaries](../architecture/boundaries.md), and the toolchain floor and the unmet v1
-requirements belong to [Adoption limits](./adoption-limits.md).
+For the full library-versus-application boundary, see [Architecture: boundaries](../architecture/boundaries.md). For supported toolchains and v1 language scope, see [Adoption limits](./adoption-limits.md).
 
 ## The division, stated once
 
-A **touchpoint** is one artifact rendered under one overlay for one principal. The same artifact
-serves a respondent and a reviewer, and the overlay is the only difference. That shape is what keeps
-the boundary small: the host decides who is looking and what that principal may read, and Axiom
-answers what the record is.
+A **touchpoint** is a single compiled artifact rendered under one access overlay for one user. Respondents and reviewers can share the exact same artifact, differing only in the access overlay your backend provides. Your application decides who is viewing the form and what they can access; Axiom evaluates the rules and computes the resulting form state.
 
-**The host owns** identity, roles and per-record authorisation; server-side redaction; construction
-of each principal's overlay; the approval act and the actor's authorisation; approval storage and
-audit; the stages and transitions; queues and send-back; scheduling and assignment; linked records;
-document rendering and storage; transport and notifications.
+**Your application owns:** user identity, roles, and per-record authorization; server-side redaction; constructing each user's access overlay; capturing and authorizing approvals; approval storage and audit trails; workflow stages and transitions; queues and send-back routing; scheduling and assignment; linked records; document rendering and storage; network transport and notifications.
 
-**Axiom owns** the fields, rules, gates and override semantics declared in the artifact; the
-resolution of an overlay into per-reference access; access-safe evaluation and the write guards;
-the weighing of the overrides the host supplies; the sealed report and the readiness verdict.
+**Axiom owns:** the fields, rules, gates, and override semantics defined in the artifact; resolving an access overlay into per-field permissions; access-safe rule evaluation and write checks; evaluating host-supplied gate overrides; and producing the sealed evaluation report and readiness verdict.
 
-Both lists are the ones [boundaries.md](../architecture/boundaries.md) states as the lifecycle of
-one interaction, and the same responsibilities appear one at a time in
-[adoption-limits.md](./adoption-limits.md) § 3. The server re-derives every verdict it acts on: a
-client-produced report hash, gate verdict or submission projection is a proposal, so an approval the
-host stores is the approval, and the engine only weighs it against the hashes of the record it was
-granted for.
+Both lists align with the interaction lifecycle in [boundaries.md](../architecture/boundaries.md) and the detailed breakdown in [adoption-limits.md](./adoption-limits.md) section 3. Always re-evaluate verdicts on your server before acting on them: client-produced report hashes, gate verdicts, and submission payloads are proposals, and the engine weighs host-stored overrides against the hashes of the record they were approved for.
 
 ## 1. A review reads the earlier stage's own artifact
 
-A review of an earlier submission renders that submission's own artifact, read-only, under an access
-overlay. A reviewer who may read the record gets `read_only`. A reviewer who may not gets `hidden`,
-which delivers nothing at all: no value, no label, no required mark and no "settled elsewhere"
-sentence, because naming a field the principal was not delivered is an existence oracle
-(`ACCESS-1.3.3`).
+To review a previous submission, render that submission's original compiled artifact in read-only mode using an access overlay. Reviewers permitted to inspect the record receive `read_only` access. Reviewers without permission receive `hidden` access, which omits everything (value, label, required indicator, and withheld message) so the UI never leaks whether a field exists (`ACCESS-1.3.3`).
 
-The previous record stays a record and never becomes a context root. A record-typed context root is
-outside v1, which is why [adoption-limits.md](./adoption-limits.md) states the two spellings a host
-has instead: flatten a related record into declared scalar roots, or state the derived fact as its
-own root. A review screen needs neither, because it reads the record it already holds.
+Keep the previous submission as its own record instead of copying it into `context`. Record-typed context roots are not part of v1 (see [adoption-limits.md](./adoption-limits.md) for flattening related records into scalar roots or passing derived facts). A review screen reads the existing record directly against its own artifact.
 
 ```typescript
 import { evaluate } from '@azx-pbc/axiom-runtime';
@@ -82,44 +57,22 @@ export function reviewEarlierStage(
 }
 ```
 
-The record's artifact travels with the sealed record, which is what
-[versioning.md](./versioning.md) asks a host to keep: a review is judged by the artifact the
-submission was answered under, not by the document that replaced it. The call states
-`tier: "server"` because a review runs where the record lives, against the server artifact; a
-client artifact is refused at that tier rather than answering a device's deferred stubs.
+Retain the compiled artifact alongside each stored submission, as described in [versioning.md](./versioning.md), so reviews always evaluate against the exact schema version the respondent filled out. Pass `tier: "server"` when evaluating reviews on your backend against the server artifact (the runtime rejects evaluating a client-targeted artifact at the server tier).
 
-`examples/web/e2e/access.spec.ts` proves the shape in a browser: one artifact and one served record,
-with the host deriving each principal's overlay and capabilities. The referrer and supervisor see
-different access answers, including the section a capability withholds and the value a mask
-withholds.
-`packages/runtime/src/__tests__/access-readiness.test.ts` proves the engine's half: which withheld
-state is a handoff the server settles, which one leaves no question for the respondent, and which
-readable gap still blocks.
+Browser proof lives in `examples/web/e2e/access.spec.ts`, where one artifact and record render with different overlays for a referrer and a supervisor (hiding restricted sections and masking protected fields). Engine behavior is verified in `packages/runtime/src/__tests__/access-readiness.test.ts`.
 
 ## 2. Warn and continue, with the acknowledgment as data
 
-A `warn` or `info` rule never blocks (`RULES-1.1.5`). It reports its outcome, the report states it,
-and no readiness fold counts it as blocking. That is the whole of warn-and-continue on the engine's
-side.
+Rules with `severity: "warn"` or `severity: "info"` never block submission (`RULES-1.1.5`). They appear in the evaluation report, and submission readiness does not treat them as blockers.
 
-Where the program requires a positive acknowledgment before the stage may be submitted, the form
-declares the acknowledgment as a field and a requirement conditioned on the warning's own firing
-condition, which for a validity predicate is its negation. Two spellings answer different programs:
+When your workflow requires users to explicitly acknowledge a warning before continuing, model the acknowledgment as a regular field that becomes required whenever the warning triggers (that is, on the negation of the warning's validity expression):
 
-- a field whose presence is the acknowledgment (a note, a reason, a scanned reference) declares
-  `requiredWhen` with the negation;
-- a checkbox needs its value, not its presence, so a blocking `validate` rule guards the same case as
-  `<the rule's expression> or (present(f_acknowledged) and f_acknowledged == true)`. The `present`
-  guard matters: an untouched checkbox is absent, and a bare `f_acknowledged == true` answers
-  `UNKNOWN` there, which states the record `UNDETERMINED` rather than `BLOCKED`.
+- **Text or file acknowledgment (note, reason, attachment):** Set `requiredWhen` on the acknowledgment field to the negated warning condition.
+- **Checkbox acknowledgment:** Because a checkbox needs a `true` value (not merely presence), add a blocking `validate` rule written as `<warning expression> or (present(f_acknowledged) and f_acknowledged == true)`. The `present(...)` check ensures an untouched checkbox fails as `BLOCKED` instead of evaluating to `UNKNOWN` (`UNDETERMINED`).
 
-Presence includes the empty string. Where a text acknowledgment must carry content, add a blocking
-`validate` that passes when the warning does not fire or the trimmed acknowledgment is non-empty.
-Without it, clearing the note to `""` or entering only spaces would submit as though the reader had
-acknowledged the warning.
+Because an empty string (`""`) counts as present, add a blocking `validate` rule checking `len(trim(...)) > 0` whenever a text acknowledgment must contain real text.
 
-The acknowledgment travels in the submission because it is a field, and the engine records no
-acknowledgment fact of its own: there is no member in the report that says a human read a warning.
+Because the acknowledgment is a schema field, its value travels in the submission payload. The engine itself does not record a separate "warning read" flag in the evaluation report.
 
 ```typescript
 import { compile } from '@azx-pbc/axiom-compiler';
@@ -185,42 +138,23 @@ export function outcomeOf(values: Readonly<Record<string, unknown>>): string {
 }
 ```
 
-A gate waiver is a different act and a different record. An accepted override carries the gate, the
-actor and a `reasonCode`, and no note, because the reason code is the policy the host authorises
-against; the free-text explanation a reviewer types belongs to the host's own approval record
-([adoption-limits.md](./adoption-limits.md), "A gate that declares which roles may waive it, or a
-note on a waiver").
+Gate waivers are distinct from warning acknowledgments. A gate override includes the gate ID, actor, and `reasonCode` (with no free-text note field, because your application stores reviewer comments in its own approval record; see [adoption-limits.md](./adoption-limits.md)).
 
-`spec/corpus/business-process/intake-request/` is an executed document in this shape: `r_consent_true`
-blocks submission until the consent checkbox holds `true`, and the gate folds it. `spec/corpus/business-process/feedback-form/`
-carries the conditional form: `r_low_rating_comment` states the requirement as a guard over the
-rating and the comment. `packages/runtime/src/__tests__/firing-branches.test.ts` and
-`test/model/validation-matrix.test.ts` prove that a `warn` result never folds into the verdict while
-a `block` result does.
+Related fixtures and tests: `spec/corpus/business-process/intake-request/` (blocking consent checkbox folded into a gate), `spec/corpus/business-process/feedback-form/` (`r_low_rating_comment` conditional text requirement), `packages/runtime/src/__tests__/firing-branches.test.ts`, and `test/model/validation-matrix.test.ts`.
 
 ## 3. A checklist whose rows come from earlier answers
 
-`rowsFrom` states an expected count and never creates a row (`MODEL-2.1.22`). The array's length is
-the actual count, a difference is a decided blocking fact in readiness, and the engine leaves the
-reconciliation to the host. Three doors add a row, and each one names the identity the new row
-receives.
+The `rowsFrom` property declares an expected row count without automatically creating rows (`MODEL-2.1.22`). When the array's actual length differs from the expected count, readiness reports a blocking mismatch, and your app reconciles the rows. Three mechanisms can populate checklist rows, each with clear row-identity behavior:
 
-| Door                                                       | When it fits                                  | Row identity                                                                                                                      |
-| ---------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| an array-scope `compute` writing the complete record array | the checklist is wholly derived and read-only | the natural or value key each computed row carries                                                                                |
-| an `append` or `insert` engine operation the host issues   | the rows are editable                         | an `assigned` row takes one `IdFactory` call, reused between a proposal and its commit; natural and value keys come from row data |
-| a `suggests.append` alternative the reader accepts         | the rows are proposed from the record         | the array mints the key exactly as it does for a host `append`                                                                    |
+| Mechanism                                                  | When to use it                               | Row identity                                                                                                                      |
+| ---------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| an array-scope `compute` writing the complete record array | the checklist is fully derived and read-only | the natural or value key included in each computed row                                                                            |
+| an `append` or `insert` engine operation the host issues   | the rows are editable                        | an `assigned` row takes one `IdFactory` call, reused between a proposal and its commit; natural and value keys come from row data |
+| a `suggests.append` alternative the user accepts           | rows are suggested based on earlier answers  | the array assigns the row key the same way as a host `append`                                                                     |
 
-A container value write issued straight to the engine sets the whole list in one write. On an array
-whose rows are identified by their data it can change the row count. On an `assigned` array it may
-replace row values but not add or drop a row: a value write cannot mint the host's ids, so the write
-is refused with `IDENTITY_UNSUPPORTED`.
+Issuing a container-level value write directly to the engine replaces the entire list in one operation. On arrays identified by row data (`natural` or `value` keys), this can change the row count. On an `assigned` array, a direct container write can update existing row values when the count stays the same, but adding or removing rows fails with `IDENTITY_UNSUPPORTED` because a raw value write cannot mint host row IDs.
 
-React's `replace` is the adapter's structural door, not a promise to issue that refused write. When
-an assigned array's count changes, `FormStore` translates the replacement into `removeRow` and
-`append` operations, so each added row still takes one host `IdFactory` call. At an unchanged count
-it uses the container write and keeps the stored manifest. A natural key and a value key both come
-from the row data, and an assigned key belongs to the host, whichever structural door adds the row.
+In React, `replace` handles this transparently: when an `assigned` array's length changes, `FormStore` converts the replacement into `removeRow` and `append` operations so each new row calls your `IdFactory`. When the count is unchanged, it performs a container write and keeps the existing row manifest intact.
 
 ```typescript
 import { createEngine, toEngineOperations } from '@azx-pbc/axiom-runtime';
@@ -282,30 +216,15 @@ export function seedRow(
 }
 ```
 
-Both helpers take the stored row manifest as `identity`, so resuming an assigned array keeps its
-existing ids and mints only for the row being added. A proposal derives the state the commit installs,
-so the factory is asked once for a row a host previews and then commits: the row the host painted is
-the row the record holds.
+Pass your persisted row manifest as `identity` when resuming an `assigned` array so existing rows keep their IDs and `IdFactory` is called only for newly added rows. When previewing via `propose` and then calling `commit`, the minted ID is reused once so the committed row matches the preview.
 
-`spec/corpus/business-process/pet-enrolment/` is the executed fixture: `f_pets` declares
-`rowsFrom: "f_pet_count"` and the host reconciles the list.
-`packages/runtime/src/__tests__/rows-from.test.ts` proves the count fact in both directions, and
-`packages/runtime/src/__tests__/engine.test.ts` proves the structural operations, the minted keys and
-the order they commit in. `packages/react/src/__tests__/staged-write.test.tsx` proves an assigned
-container replacement commits through that door in both its direct and staged flows.
-`examples/web/e2e/site-visit.spec.ts` proves the reader's side: a row the reader adds is named
-for the reader, and an undecided total reads as a dash rather than as a failure.
+Proof and tests: `spec/corpus/business-process/pet-enrolment/` (`f_pets` with `rowsFrom: "f_pet_count"`), `packages/runtime/src/__tests__/rows-from.test.ts`, `packages/runtime/src/__tests__/engine.test.ts`, `packages/react/src/__tests__/staged-write.test.tsx`, and `examples/web/e2e/site-visit.spec.ts`.
 
 ## 4. One primary gate verdict per artifact
 
-`evaluateGate()` returns its top-level verdict for `report.primaryGateId`, which the document root
-designates and the compiler refuses to leave unset (`RULES-2.1.13`). An artifact that declares no
-gate answers `hasGate: false` with the reason `no_gate` rather than inventing a verdict.
+`evaluateGate()` returns a top-level verdict for `report.primaryGateId`, which the schema designates at the root (the compiler requires it whenever gates exist; see `RULES-2.1.13`). If an artifact declares no gates, `evaluateGate()` returns `hasGate: false` with `reason: 'no_gate'`.
 
-Overrides the host supplies for other declared gates are still weighed. Each accepted one satisfies
-its own gate, is recorded on that gate's entry in the report, and leaves the primary gate's verdict
-alone. A stage that needs its own primary verdict and its own lifecycle therefore uses its own
-artifact: that is a design choice about stages, and one artifact with two gates is a different one.
+Approved overrides for secondary gates are still evaluated and recorded on their respective entries in `report.gates`, leaving the primary gate's verdict independent. If two workflow stages each need their own primary gate verdict and lifecycle, model them as separate artifacts.
 
 ```typescript
 import { evaluateGate } from '@azx-pbc/axiom-runtime';
@@ -351,121 +270,70 @@ export function closeOut(
 }
 ```
 
-The readiness fold a page reads is separate from this verdict and does not replace it:
-`describeFormState()` answers `SUBMIT`, `BLOCKED` or `UNDETERMINED` for the whole record, while the
-gate door answers the one gate.
-[Backend evaluation, form rules, and agent loops](./backend-and-guards.md#1-an-untrusted-submission-evaluatesubmission-and-evaluategate)
-and [Host a form](./host-a-form.md#1-mount-one-session) state how readiness and gate verdicts
-compose, including the case where nothing decided is wrong and a server check is still open.
+Form readiness and gate evaluation serve distinct roles: `describeFormState()` computes `SUBMIT`, `BLOCKED`, or `UNDETERMINED` across the whole record, while `evaluateGate()` evaluates the primary gate. See [Backend evaluation, form rules, and agent loops](./backend-and-guards.md#1-an-untrusted-submission-evaluatesubmission-and-evaluategate) and [Host a form](./host-a-form.md#1-mount-one-session) for how readiness and gate verdicts combine.
 
-`packages/runtime/src/__tests__/gate.test.ts` proves both halves: the call decides the primary gate,
-and an override naming a gate that is not the primary is decided against that gate while the primary
-keeps its own verdict. `test/model/computed-and-rule-matrix.test.ts` proves the same shape beside a
-second gate that stays blocking.
+Tests: `packages/runtime/src/__tests__/gate.test.ts` and `test/model/computed-and-rule-matrix.test.ts`.
 
-## The computed override, as the engine implements it
+## Auditable overrides for computed defaults
 
-`overrideFieldId` names a companion value. While the companion is absent or `null` the computed
-default applies. Any companion value the evaluation can read, that is decided and not `null`,
-activates the override: the target keeps the value the record already holds, and a later recompute
-does not replace it. The engine requires no particular shape, looks for no member inside the
-companion, and interprets no name. A companion the device may not read leaves the default unapplied,
-because the engine cannot tell whether an override is active.
+On a `defaultCompute` rule, `overrideFieldId` points to a companion field. While that companion is absent or `null`, the computed default applies. As soon as the companion holds any readable, non-null value, the override activates: the target field keeps its stored value and later recomputations leave it untouched. The engine does not inspect or require specific properties inside the companion. If the current user cannot read the companion field, the default stays unapplied because the engine cannot determine whether an override is active.
 
-An auditable override is therefore a document declaration rather than an engine behaviour. Declare a
-`record` companion carrying `original_computed`, `reason_code`, `note` and `overridden_by`, and the
-host captures those members, authorises the act that wrote them, and stores them with the record.
-Neither the original value nor the actor is engine-derived, and the companion persists exactly when
-it is part of the hydrated, synced or replayed record.
-[`spec/semantics/rules-v1.md`](../../spec/semantics/rules-v1.md) `RULES-2.1.8` states the same
-contract, and [computed-fields.md](../authoring/computed-fields.md) shows the declarations.
+To build an auditable override trail, declare the companion as a `record` containing `original_computed`, `reason_code`, `note`, and `overridden_by`. Your application populates those fields, verifies authorization for the override, and saves them alongside the record. See [`spec/semantics/rules-v1.md`](../../spec/semantics/rules-v1.md) (`RULES-2.1.8`) and [computed-fields.md](../authoring/computed-fields.md) for schema examples.
 
-The sealed vector `spec/corpus/expr/expr.defaultCompute.override/` is the running proof that the
-companion's shape carries no meaning: its companion is the plain string `manual`, and the target keeps
-`kept`. `test/model/computed-and-rule-matrix.test.ts` proves the other two arms: a `null` companion and
-an absent one both let the default apply.
+Proof and tests: `spec/corpus/expr/expr.defaultCompute.override/` (which uses a plain string `manual` as the companion) and `test/model/computed-and-rule-matrix.test.ts`.
 
-## A hidden field renders nothing
+## Hidden fields render nothing
 
-A field the access answer hides is not rendered at all. There is no label, no required mark and no
-sentence explaining that it was settled elsewhere, because a sentence naming a field the principal was
-not delivered is an existence oracle (`ACCESS-1.3.3`).
+Fields marked `hidden` by an access overlay are omitted completely from the UI: no label, no required indicator, and no placeholder message. Showing any hint that a hidden field exists creates an existence oracle (`ACCESS-1.3.3`).
 
-The other withheld states do speak, and they say different things. A `read_only` value is shown.
-A `masked` value paints the host's stand-in. A `write_only` value the server stores paints the host's
-sentence, and a `write_only` value this session wrote is readable again. A value the server redacted
-is a handoff the receipt names. [host-a-form.md](./host-a-form.md) § "A record the backend only partly
-holds" carries the page-level wiring, and `examples/web/e2e/access.spec.ts` proves each sentence in a
-browser, including the absence of a required mark on a control nobody may answer.
+Other restricted states behave distinctly: `read_only` displays the value; `masked` shows your placeholder text with a withheld notice; a stored `write_only` field shows a withheld notice (while a `write_only` value typed in the current session stays visible until submitted); and a server-redacted field displays your deferral note. See [host-a-form.md](./host-a-form.md) ("A record the backend only partly holds") for UI wiring, and `examples/web/e2e/access.spec.ts` for end-to-end verification.
 
 ## Searchable catalogs and pinned reference data
 
-A managed catalog is a host source with a query. The document declares
-`optionSource: { "kind": "host", "sourceId": "…" }`, and the loader the host registers receives the
-reader's query beside the source, the field, the row key, the declared dependencies, the cursor, the
-page size and the abort signal. The query is trimmed, capped at 200 code points, published at the
-edit, and never enters a value, a rule read, a report or a submission. The `combobox` control is the
-one that searches; a host-sourced `select` keeps its paged list, so the author states the affordance
-once in the control. The React host passes `defer` to `FormProvider`, using `browserDefer` from
-`@azx-pbc/axiom-web` in a browser; without that port a search is refused before it calls the loader.
+For large, searchable catalogs (such as products, facilities, or taxonomy codes), declare `optionSource: { "kind": "host", "sourceId": "..." }` on a `combobox` field. Your registered loader receives the user's search `query` along with the source ID, field ID, row key, declared `dependsOn` values, pagination cursor, page size, and abort signal. The query is trimmed and capped at 200 code points, and it never enters field values, rules, reports, or submissions. A host-sourced `select` keeps standard paginated dropdown behavior, while `combobox` enables live search. On React, pass a `defer` timer (such as `browserDefer` from `@azx-pbc/axiom-web`) to `FormProvider`; searching without a `defer` port fails before calling the loader.
 
-The loader owns the labels as host copy. An unknown `labelKey` renders as the text it carries, so a
-managed catalog need not add hundreds of message entries to the artifact.
+Your loader owns the option labels as host copy. Because an unknown `labelKey` falls back to displaying its own string directly, managed catalogs do not need to bundle hundreds of static entries inside the schema's `messages` map.
 
-Fuzzy matching stays host-side. Expr is a closed language with no fuzzy operator, and a digest-pinned
-dataset is an exact keyed table, so a host that wants a rank or a tolerance applies it inside its
-loader and returns the matches it is willing to offer.
+Fuzzy matching and ranking also live inside your option loader. Expr intentionally omits fuzzy string operators, and digest-pinned datasets use exact keys, so implement custom ranking or typo tolerance in your search service and return the matched options.
 
-Reference data keeps its own shape: a digest-pinned table read through `in_set`, `lookup` and
-`decide_keys`, and resolved through `LookupPort`. Before an offline evaluation, the host admits the
-artifact and the pinned tables it holds ([offline-artifacts.md](./offline-artifacts.md)). A table is
-a fact the report records provenance for; a catalog is a host service with a query.
+Use digest-pinned reference datasets (queried with `in_set`, `lookup`, and `decide_keys` via `LookupPort`) whenever rule outcomes must be deterministically auditable and verifiable offline (see [offline-artifacts.md](./offline-artifacts.md)). Use a host catalog when options come from a live searchable service.
 
-`packages/react/src/__tests__/option-search.test.tsx` and
-`packages/web/src/__tests__/search-combobox.test.tsx` prove the search, the committed value that
-survives a later query, and the no-match sentence. `examples/web/e2e/catalog.spec.ts`
-(`?probe=catalog` in the Web example) drives it in a browser over a generated 500-entry catalog.
-`test/runtime/dataset-expressions.test.ts` proves the table reads and
-`packages/runtime/src/__tests__/lookup.test.ts` the port.
+Tests and examples: `packages/react/src/__tests__/option-search.test.tsx`, `packages/web/src/__tests__/search-combobox.test.tsx`, `examples/web/e2e/catalog.spec.ts` (`?probe=catalog` in the Web example over a 500-entry catalog), `test/runtime/dataset-expressions.test.ts`, and `packages/runtime/src/__tests__/lookup.test.ts`.
 
 ## The requirement inventory
 
-One row per form requirement the adopting program states. The pattern is what the author writes; the
-proof is the test or the executable snippet that shows the pattern working. Where Axiom does not meet
-the requirement, the pattern names the host's alternative and
-[adoption-limits.md](./adoption-limits.md) states the limit.
+Each row maps a common multi-stage workflow requirement to its Axiom schema pattern and automated test proof. Where a capability belongs to your application outside v1, the row points to the recommended host pattern and [adoption-limits.md](./adoption-limits.md).
 
-| Requirement                                                                    | Authored pattern                                                                                                                   | Proof                                                                                                                                                                                    |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Typed entry: text, long text, phone, email, URL                                | `control` vocabulary; `phone` writes the entered string, with `is_phone` for optional strict E.164 validation                      | `packages/web/src/__tests__/control-writes.test.tsx`, `docs/authoring/fields-and-controls.md`, `test/runtime/value-builtins.test.ts`                                                     |
-| Address and coordinate, with host geocoding                                    | `address` and `coordinate` primitives, plus the geocoded fact as a host-resolved context root                                      | `spec/semantics/model-v1.md`, `test/integration-guide-claims.test.ts`, `spec/corpus/business-process/address-capture/`, `spec/corpus/business-process/coordinate-capture/`               |
-| Numeric bounds, units, scale and money                                         | field members `minimum`, `maximum`, `units`, `scale`, `maxScale` and `currency`                                                    | `test/model/primitive-control-matrix.test.ts`, `spec/metaschema/schema.v1.json`                                                                                                          |
-| A format that varies by program                                                | a `matches` or `len` rule over the entered value, with the pattern or length declared as a field                                   | `docs/expr/reference/matches.md`, `packages/compiler/src/__tests__/`                                                                                                                     |
-| Yes/no, select, radio, checkbox group, multiselect, rank, tags, rating, likert | `control` vocabulary on a scalar or an array field                                                                                 | `packages/react/src/__tests__/control-render-table.test.tsx`, `spec/metaschema/schema.v1.json`                                                                                           |
-| A searchable managed catalog                                                   | host `optionSource` carrying the reader's query, on a `combobox`                                                                   | `packages/react/src/__tests__/option-search.test.tsx`, `examples/web/e2e/catalog.spec.ts`                                                                                                |
-| Repeating line items, per-row rules, cardinality, row keys                     | an `array` field, item-scope rules, `minItems` and `maxItems`, and a `natural`, `value` or `assigned` row key                      | `docs/authoring/arrays-and-row-keys.md`, `packages/runtime/src/__tests__/item-rules.test.ts`, `test/runtime/scalar-arrays.test.ts`                                                       |
-| Multi-file upload with a per-file note and document type                       | a record array whose members are a `media_ref`, a `select` and a `textarea`                                                        | `docs/authoring/media-and-attachments.md`, `packages/web/src/__tests__/media-capture-component.test.tsx`, `test/docs/workflow-touchpoints.test.ts`                                       |
-| Typed document completeness                                                    | `minItems`, `required` and the declared media constraints                                                                          | `packages/runtime/src/__tests__/mandatory-media-readiness.test.ts`, `spec/corpus/business-process/site-evidence/`                                                                        |
-| Signature and acknowledgment                                                   | `signature_ref` with `covers`, a `dataHash` binding rule, and `verifySignature` over a retained catalogue                          | `docs/authoring/signature-capture.md`, `test/runtime/signature.test.ts`                                                                                                                  |
-| A scheduled slot                                                               | a `timeslot` field plus a host loader keyed by the requested window                                                                | `examples/web/e2e/scheduling.spec.ts`, `test/runtime/timeslot.test.ts`                                                                                                                   |
-| Computed value and an auditable override                                       | `compute` or `defaultCompute`, plus a companion record the host writes and authorises                                              | `spec/corpus/expr/expr.defaultCompute.override/`, `test/model/computed-and-rule-matrix.test.ts`, `test/docs/workflow-touchpoints.test.ts`                                                |
-| Cross-field consistency                                                        | `validate` rules over two bindings                                                                                                 | `spec/semantics/rules-v1.md`, `spec/corpus/business-process/scheduling/`                                                                                                                 |
-| Bounds computed from other answers                                             | a `validate` rule comparing a binding with another answer's value                                                                  | `docs/expr/guide.md`, `spec/corpus/business-process/booking-form/`                                                                                                                       |
-| Blocking error versus warn-and-proceed with acknowledgment                     | `severity`, plus a declared acknowledgment field and a requirement on the warning's negation                                       | `spec/semantics/rules-v1.md`, `spec/corpus/business-process/intake-request/`, `packages/runtime/src/__tests__/firing-branches.test.ts`, `test/docs/workflow-touchpoints.test.ts`         |
-| Validation against reference data                                              | a `datasetRef` read through `in_set`, `lookup` or `decide_keys`, with a `LookupPort` supplying the table                           | `docs/integration/adoption-limits.md`, `test/runtime/dataset-expressions.test.ts`, `spec/corpus/business-process/rate-table/`                                                            |
-| Conditional show, hide, require and disable, sections included                 | `visible`, `required` and `enabled` rules, the `visibleWhen` and `requiredWhen` declarations, and a layout section's `visibleWhen` | `packages/runtime/src/__tests__/conditional-section.test.ts`, `packages/runtime/src/__tests__/form-state.test.ts`, `test/runtime/visibility-cascade.test.ts`, `docs/authoring/layout.md` |
-| Defaults and narrowed option lists                                             | `optionSource.dependsOn`, a `compute` writer, and the three availability states                                                    | `packages/runtime/src/__tests__/option-availability.test.ts`, `docs/authoring/configurators.md`                                                                                          |
-| A conditionally required explanation                                           | `requiredWhen` on the explanation field                                                                                            | `spec/semantics/rules-v1.md`, `test/model/validation-matrix.test.ts`                                                                                                                     |
-| Review outcome with a required explanation                                     | a declared outcome field plus `requiredWhen` on the explanation; a waived gate carries a `reasonCode` and an actor                 | `spec/corpus/business-process/case-review/`, `docs/integration/adoption-limits.md`                                                                                                       |
-| A checklist from earlier answers                                               | `rowsFrom` as an expected count, an array-scope `compute`, a host `append`, or a `suggests.append` alternative                     | `spec/semantics/model-v1.md`, `packages/runtime/src/__tests__/rows-from.test.ts`, `packages/runtime/src/__tests__/engine.test.ts`, `test/docs/workflow-touchpoints.test.ts`              |
-| Per-principal visibility of one artifact                                       | the five-state access overlay, with `exact`, `template`, `container` and `section` rules                                           | `packages/runtime/src/__tests__/access-readiness.test.ts`, `packages/runtime/src/__tests__/access-overlay.test.ts`, `examples/web/e2e/access.spec.ts`                                    |
-| Read-back of the report and readiness                                          | the sealed report, the derived `FormState.verdict`, its `blockers`, and the deferred checks it states                              | `packages/runtime/src/__tests__/submission-verdict.test.ts`, `docs/integration/adoption-limits.md`                                                                                       |
-| Stages, queues, scheduling, roles and linked records                           | host-owned, with the adjacent primitives on this page and the loader the host registers                                            | `docs/architecture/boundaries.md`, `docs/integration/adoption-limits.md`                                                                                                                 |
+| Requirement                                                                    | Authored pattern                                                                                                                 | Proof                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Typed entry: text, long text, phone, email, URL                                | Built-in `control` vocabulary; `phone` stores the entered string, with `is_phone` available for optional strict E.164 validation | `packages/web/src/__tests__/control-writes.test.tsx`, `docs/authoring/fields-and-controls.md`, `test/runtime/value-builtins.test.ts`                                                     |
+| Address and coordinate, with host geocoding                                    | `address` and `coordinate` primitives, plus geocoded attributes passed via host-resolved context roots                           | `spec/semantics/model-v1.md`, `test/integration-guide-claims.test.ts`, `spec/corpus/business-process/address-capture/`, `spec/corpus/business-process/coordinate-capture/`               |
+| Numeric bounds, units, scale and money                                         | Field properties `minimum`, `maximum`, `units`, `scale`, `maxScale`, and `currency`                                              | `test/model/primitive-control-matrix.test.ts`, `spec/metaschema/schema.v1.json`                                                                                                          |
+| A format that varies by program                                                | A `matches` or `len` validation rule using a pattern or length configured on the document                                        | `docs/expr/reference/matches.md`, `packages/compiler/src/__tests__/`                                                                                                                     |
+| Yes/no, select, radio, checkbox group, multiselect, rank, tags, rating, likert | Built-in `control` vocabulary on scalar or array fields                                                                          | `packages/react/src/__tests__/control-render-table.test.tsx`, `spec/metaschema/schema.v1.json`                                                                                           |
+| A searchable managed catalog                                                   | Host `optionSource` with live query forwarding on a `combobox` field                                                             | `packages/react/src/__tests__/option-search.test.tsx`, `examples/web/e2e/catalog.spec.ts`                                                                                                |
+| Repeating line items, per-row rules, cardinality, row keys                     | An `array` field with item-scope rules, `minItems`/`maxItems`, and a `natural`, `value`, or `assigned` row key                   | `docs/authoring/arrays-and-row-keys.md`, `packages/runtime/src/__tests__/item-rules.test.ts`, `test/runtime/scalar-arrays.test.ts`                                                       |
+| Multi-file upload with a per-file note and document type                       | A record array combining a `media_ref`, a `select`, and a `textarea` per row                                                     | `docs/authoring/media-and-attachments.md`, `packages/web/src/__tests__/media-capture-component.test.tsx`, `test/docs/workflow-touchpoints.test.ts`                                       |
+| Typed document completeness                                                    | `minItems`, `required`, and declared media type and size constraints                                                             | `packages/runtime/src/__tests__/mandatory-media-readiness.test.ts`, `spec/corpus/business-process/site-evidence/`                                                                        |
+| Signature and acknowledgment                                                   | `signature_ref` with `covers`, a `dataHash` validation rule, and `verifySignature` against a retained schema catalogue           | `docs/authoring/signature-capture.md`, `test/runtime/signature.test.ts`                                                                                                                  |
+| A scheduled slot                                                               | A `timeslot` field backed by a host loader keyed by filter inputs                                                                | `examples/web/e2e/scheduling.spec.ts`, `test/runtime/timeslot.test.ts`                                                                                                                   |
+| Computed value and an auditable override                                       | `compute` or `defaultCompute` paired with a host-managed companion override record                                               | `spec/corpus/expr/expr.defaultCompute.override/`, `test/model/computed-and-rule-matrix.test.ts`, `test/docs/workflow-touchpoints.test.ts`                                                |
+| Cross-field consistency                                                        | `validate` rules referencing multiple field bindings                                                                             | `spec/semantics/rules-v1.md`, `spec/corpus/business-process/scheduling/`                                                                                                                 |
+| Bounds computed from other answers                                             | A `validate` rule comparing a field against another field's value                                                                | `docs/expr/guide.md`, `spec/corpus/business-process/booking-form/`                                                                                                                       |
+| Blocking error versus warn-and-proceed with acknowledgment                     | Rule `severity`, plus a dedicated acknowledgment field required when the warning fires                                           | `spec/semantics/rules-v1.md`, `spec/corpus/business-process/intake-request/`, `packages/runtime/src/__tests__/firing-branches.test.ts`, `test/docs/workflow-touchpoints.test.ts`         |
+| Validation against reference data                                              | A `datasetRef` queried with `in_set`, `lookup`, or `decide_keys` via `LookupPort`                                                | `docs/integration/adoption-limits.md`, `test/runtime/dataset-expressions.test.ts`, `spec/corpus/business-process/rate-table/`                                                            |
+| Conditional show, hide, require and disable, sections included                 | `visible`, `required`, and `enabled` rules, `visibleWhen` and `requiredWhen` properties, and layout section `visibleWhen`        | `packages/runtime/src/__tests__/conditional-section.test.ts`, `packages/runtime/src/__tests__/form-state.test.ts`, `test/runtime/visibility-cascade.test.ts`, `docs/authoring/layout.md` |
+| Defaults and narrowed option lists                                             | `optionSource.dependsOn`, `compute` rules, and the three option availability states                                              | `packages/runtime/src/__tests__/option-availability.test.ts`, `docs/authoring/configurators.md`                                                                                          |
+| A conditionally required explanation                                           | `requiredWhen` declared on the explanation field                                                                                 | `spec/semantics/rules-v1.md`, `test/model/validation-matrix.test.ts`                                                                                                                     |
+| Review outcome with a required explanation                                     | An outcome field with `requiredWhen` on the explanation; waived gates record a `reasonCode` and actor                            | `spec/corpus/business-process/case-review/`, `docs/integration/adoption-limits.md`                                                                                                       |
+| A checklist from earlier answers                                               | `rowsFrom` for expected counts, plus array-scope `compute`, host `append`, or `suggests.append` alternatives                     | `spec/semantics/model-v1.md`, `packages/runtime/src/__tests__/rows-from.test.ts`, `packages/runtime/src/__tests__/engine.test.ts`, `test/docs/workflow-touchpoints.test.ts`              |
+| Per-principal visibility of one artifact                                       | Five-state access overlay with `exact`, `template`, `container`, and `section` rules                                             | `packages/runtime/src/__tests__/access-readiness.test.ts`, `packages/runtime/src/__tests__/access-overlay.test.ts`, `examples/web/e2e/access.spec.ts`                                    |
+| Read-back of the report and readiness                                          | Sealed evaluation report, `FormState.verdict`, `blockers`, and deferred checks                                                   | `packages/runtime/src/__tests__/submission-verdict.test.ts`, `docs/integration/adoption-limits.md`                                                                                       |
+| Stages, queues, scheduling, roles and linked records                           | Managed by your application, paired with the form primitives and host loaders described above                                    | `docs/architecture/boundaries.md`, `docs/integration/adoption-limits.md`                                                                                                                 |
 
-## Where to go next
+## Next steps
 
-- [Host a form](./host-a-form.md): the provider, the hooks and the reference renderer.
-- [RBAC and access](./rbac-and-access.md): mapping the host's authorisation onto an overlay.
-- [Adoption limits](./adoption-limits.md): the requirements v1 does not meet, and the host's
-  alternative for each one.
-- [Architecture: boundaries](../architecture/boundaries.md): the division this page applies.
+- [Host a form](./host-a-form.md): Set up `FormProvider`, hooks, and the reference web renderer.
+- [RBAC and access](./rbac-and-access.md): Map your application's permissions to access overlays.
+- [Adoption limits](./adoption-limits.md): Review v1 scope boundaries and recommended host patterns.
+- [Architecture: boundaries](../architecture/boundaries.md): Read the full system responsibility split.

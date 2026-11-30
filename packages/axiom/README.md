@@ -1,6 +1,6 @@
 # `@azx-pbc/axiom`
 
-A convenience entry point that re-exports `@azx-pbc/axiom-runtime` and `@azx-pbc/axiom-react` under one import, so a React application can wire a compiled schema, hooks, and submit handler without installing two separate core packages.
+A single entry point that re-exports `@azx-pbc/axiom-runtime` and `@azx-pbc/axiom-react`. Install it when you want to wire a compiled schema, React hooks, and a submit handler with one package import.
 
 ## Install
 
@@ -42,19 +42,19 @@ export function Page({ compiled, record }: { compiled: CompiledSchema; record: W
 
 ## What this package includes
 
-`@azx-pbc/axiom` re-exports everything from `@azx-pbc/axiom-runtime` and `@azx-pbc/axiom-react` under one ESM entry point without adding behavior of its own:
+`@azx-pbc/axiom` re-exports everything from `@azx-pbc/axiom-runtime` and `@azx-pbc/axiom-react` under one ESM entry point without adding extra runtime code:
 
-| Entry point      | What it publishes                                                       |
-| ---------------- | ----------------------------------------------------------------------- |
-| `.`              | `@azx-pbc/axiom-react` and `@azx-pbc/axiom-runtime` under one ESM entry |
-| `./package.json` | The package manifest, for tooling that reads it through the specifier   |
+| Entry point      | What it publishes                                                   |
+| ---------------- | ------------------------------------------------------------------- |
+| `.`              | Everything from `@azx-pbc/axiom-react` and `@azx-pbc/axiom-runtime` |
+| `./package.json` | Package manifest for tooling                                        |
 
-Each underlying package also works standalone: `@azx-pbc/axiom-runtime` evaluates compiled artifacts, `@azx-pbc/axiom-compiler` compiles schemas at build time, and `@azx-pbc/axiom-react` provides headless React 19 hooks. Because lower packages never import `@azx-pbc/axiom`, you can switch to direct package imports at any time without changing your schemas or artifacts.
+Each underlying package also works on its own. `@azx-pbc/axiom-runtime` evaluates compiled artifacts, `@azx-pbc/axiom-compiler` compiles schemas at build time, and `@azx-pbc/axiom-react` provides headless React 19 hooks. Lower packages never depend on `@azx-pbc/axiom`, so you can switch to direct package imports at any time without changing your schemas or artifacts.
 
-## What this package does not include
+## What this package excludes
 
-- **UI renderers** — `@azx-pbc/axiom` is headless (runtime + React hooks). To use drop-in controls instead of building your own UI, install [`@azx-pbc/axiom-web`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/web/README.md) for browsers or [`@azx-pbc/axiom-native`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/native/README.md) for React Native.
-- **Schema compiler** — `@azx-pbc/axiom-compiler` is intentionally excluded so client bundles never ship the expression parser, YAML reader, or metaschema validator. Compile schemas at build time or on the server.
+- **UI renderers**: `@azx-pbc/axiom` is headless (runtime plus React hooks). If you want drop-in form controls, install [`@azx-pbc/axiom-web`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/web/README.md) for browsers or [`@azx-pbc/axiom-native`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/native/README.md) for React Native.
+- **Schema compiler**: `@azx-pbc/axiom-compiler` stays separate so client bundles do not ship the expression parser, YAML reader, or metaschema validator. Compile schemas at build time or on your server.
 
 ## Environment
 

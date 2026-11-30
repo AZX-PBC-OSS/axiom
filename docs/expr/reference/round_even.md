@@ -2,7 +2,7 @@
 
 # `round_even`
 
-Rounds to the nearest even last digit at `places` fraction digits: banker's rounding.
+Rounds `x` to `places` decimal places with ties rounded to the nearest even digit (banker's rounding).
 
 - **Signature:** `round_even(x: decimal, places: integer) -> decimal`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Rounds to the nearest even last digit at `places` fraction digits: banker's roun
 
 ## Examples
 
-### Example 1 — `EXPR-11.1.4`
+### Example 1 (`EXPR-11.1.4`)
 
 ```axiom
 expr: round_even(decimal "2.5", 0)
 expect: "2"
 ```
 
-### Example 2 — `EXPR-11.1.4`
+### Example 2 (`EXPR-11.1.4`)
 
 ```axiom
 expr: round_even(decimal "3.5", 0)
 expect: "4"
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: round_even(UNKNOWN, 0)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

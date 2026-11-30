@@ -1,318 +1,185 @@
-# Assurance: each guarantee, and the test that proves it
+# Assurance: guarantees and test evidence
 
-Each section states one guarantee, the sentence an integrating team may rely on, the half the
-library does not own, and the test that fails if it stops being true. A claim without a test is a
-gap, and the gaps are listed.
+Each section below specifies one guarantee Axiom provides, the boundaries your application owns, and the automated tests that fail if the guarantee breaks. Untested claims are tracked explicitly as open gaps.
 
 ```sh
-pnpm typecheck                      # the suite imports the built entries a consumer imports
-npx vitest run test/assurance       # every guarantee below
+pnpm typecheck                      # suites import the built public exports
+npx vitest run test/assurance       # run all assurance checks below
 ```
 
-The suite in `test/assurance/` is deliberately small and public-surface only: it composes
-`compile()`, `evaluate()`, `describeFormState()`, `exportSubmission()`, `evaluateSubmission()`,
-`admitOfflineArtifact()` and the canonical-JSON entry, so a guarantee cannot pass here while a
-consumer's entry disagrees. An unrelated, much older suite —
-`packages/runtime/src/__tests__/no-disclosure.test.ts` — is the thorough oracle for guarantee 3 and
-runs under the ordinary `pnpm test`.
+The `test/assurance/` suite imports only public APIs (`compile()`, `evaluate()`, `describeFormState()`, `exportSubmission()`, `evaluateSubmission()`, `admitOfflineArtifact()`, and canonical JSON helpers) so tests validate the exact surface your app uses. Exhaustive internal non-disclosure checks live in `packages/runtime/src/__tests__/no-disclosure.test.ts` and run under `pnpm test`.
 
-The map below is itself gated by `test/assurance/assurance-map.test.ts`: a guarantee section that
-names no test, a named test that is not on disk, or a test in that lane no guarantee names fails the
-suite. A claim cannot outlive its evidence by editing this page alone.
+`test/assurance/assurance-map.test.ts` keeps this document synchronized with the test suite: every numbered guarantee must cite at least one existing test file, every test path mentioned on this page must exist and be cited under a guarantee (or marked non-evidence), and every test file under `test/assurance/` must appear here.
 
-**Not evidence.** `test/assurance/assurance-map.test.ts` is the gate over this map, not evidence for
-a guarantee: it proves that the links on this page resolve, not that any behaviour a consumer relies
-on holds. It is named here so the gate can tell a declared non-evidence file from an orphan.
+**Not evidence.** `test/assurance/assurance-map.test.ts` verifies the structure and links of this document itself. It is listed here so the map check distinguishes meta-tests from orphaned guarantee tests.
 
-`docs/architecture/boundaries.md` draws the seam these guarantees sit on: Axiom is a library, not a
-service, and it performs no I/O.
+See [`docs/architecture/boundaries.md`](./boundaries.md) for the library boundary: Axiom performs no I/O.
 
-## Who owns what
+## Ownership split
 
-| Guarantee                           | Axiom owns                                                                                                                | The integrating application owns                                                        |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Deterministic evaluation and replay | the report bytes and `reportHash` for one artifact, record, context, overlay and environment                              | archiving the input beside the hash, and re-deriving any verdict it acts on             |
-| Offline, network-free operation     | a runtime and compiler-library graph that contains no network call                                                        | fetching the artifact, the record and the tables; admission policy                      |
-| Non-disclosure of a withheld value  | never emitting a field's own withheld value, or a payload that quotes one, on any surface                                 | redacting before the payload leaves the server, and authorising on write                |
-| The submission projection           | the `onHide: "exclude"` projection, and a binding that states `withheld` with a reason                                    | choosing what to store and log — `outcome.input` carries the record and authority facts |
-| Closed authoring                    | refusing a document member, vocabulary entry or operator no declaration names                                             | who may author, review and publish a document                                           |
-| Audit provenance                    | naming the table, version, digest, key and record date every lookup resolved against; refusing a version it was not given | retaining every published artifact and table version for as long as the records are     |
-| Reproducible builds                 | a commit that rebuilds and reproduces from the commit alone                                                               | the runner, the registry mirror, the build attestation                                  |
-| Portability                         | one artifact and one evaluation across Node, the browser and Hermes                                                       | the hosting platform and its runtime configuration                                      |
+| Guarantee                           | Axiom owns                                                                                                    | Your application owns                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Deterministic evaluation and replay | Canonical report bytes and `reportHash` for a given artifact, record, context, overlay, and environment       | Archiving inputs alongside the hash and re-evaluating decisions server-side              |
+| Offline, network-free operation     | Runtime and compiler library graphs containing zero network calls                                             | Fetching artifacts, records, and tables; admission policy                                |
+| Non-disclosure of withheld values   | Never emitting a field's withheld value (or quoting it in messages/projections) on any output surface         | Redacting sensitive data before sending to clients and authorizing writes on the server  |
+| Submission projection               | Applying `onHide: "exclude"` and marking withheld bindings with reasons                                       | Deciding what to store and log (`outcome.input` contains raw inputs and authority facts) |
+| Closed authoring                    | Rejecting unknown properties, vocabularies, and operators at compile time                                     | Authoring permissions, review workflows, and publishing controls                         |
+| Audit provenance                    | Recording table ID, version, digest, key, and record date for every lookup; rejecting unpinned table versions | Retaining published artifacts and dataset versions for your retention period             |
+| Reproducible builds                 | Clean rebuilds reproducing identical artifacts and reports from the commit alone                              | CI runners, package registry mirrors, and build attestations                             |
+| Portability                         | Identical evaluation across Node, browsers, and Hermes from one artifact                                      | Hosting platforms and runtime configurations                                             |
 
 ## 1. Deterministic evaluation and replay
 
-**Claim.** Two evaluations of the same artifact, record, declared context, access overlay and
-environment produce the same canonical report text and the same `reportHash`, on any target. The
-report is frozen, and its hash is the digest of the report body, so an edited copy cannot keep the
-archived hash.
+**Claim.** Evaluating the same artifact, record, context, access overlay, and environment produces identical canonical report bytes and the same `reportHash` on every platform. The returned report is frozen, and `reportHash` digests the report body so any mutation invalidates the hash.
 
 **Evidence.** `test/assurance/determinism-replay.test.ts`:
 
-- compiling one document twice yields one canonical artifact;
-- two evaluations yield identical bytes and hash, and the report is frozen;
-- the order the caller inserted record members in does not move the hash;
-- rule results are ordered canonically, so reversing the author's rule declarations does not move
-  the hash;
-- a decision archived as canonical text replays from parsed text;
-- a changed record is a different decision, and never reproduces the archived hash;
-- editing a report body breaks its own hash;
-- a new schema version is a new artifact and a new decision, so an old hash cannot be presented as
-  one version 2 took;
-- a server-tier rule is `DEFERRED` on a device and decided on a server, and those two decisions
-  differ — the server rule's status moves, so the bytes and the hash move with it (the report still
-  commits no environment of its own; see the open gap below).
+- Compiling the same document twice yields byte-identical canonical artifacts.
+- Repeated evaluations yield identical bytes, matching `reportHash`, and frozen objects.
+- Object key insertion order in input records does not affect `reportHash`.
+- Rule results are canonically ordered regardless of declaration order in the schema.
+- Reports archived as canonical JSON replay identically after parsing.
+- Any input record change produces a different `reportHash`.
+- Modifying a report body breaks hash verification.
+- Incrementing `schemaVersion` produces a distinct artifact and report hash.
+- Server-tier rules evaluate to `DEFERRED` on clients and decide authoritatively on servers, changing report bytes and `reportHash` accordingly.
 
-**Not claimed.** The hash is a digest, not a signature of authority, and identity stays in the
-host. A host that needs to prove _who_ took a decision signs the hash with its own key. An
-evaluation `reportHash` does not embed the environment it was decided under: a replay is contracted
-over the archived **input** (record, context, overlay, environment), not over the report alone, so a
-host archives the input beside the hash. An environment the decision does not read is not
-observable in the evaluation bytes. The **publish** report is where the environment is named:
-`PublishReport.environment` states the `{ tier, recordDate?, capabilities? }` the run judged under,
-`environmentHash` digests it, and `evidenceHash` folds that digest beside the artifact's behaviour
-hash, the resolved table pins, and every executed vector's and scenario's own effective environment
-and verdict or assertion result — so two publish runs that differ only in an unread record date state
-different evidence digests. `evidenceHash` does not cover the report's `ready` verdict, its `gaps`,
-its `coverage` tally or its `observedOnly` list: those are derived from the run, not hashed into the
-evidence identity.
+**Not claimed.** `reportHash` is a content digest, not a cryptographic signature; sign hashes with your own keys to prove identity or authority. Because evaluation `reportHash` does not embed unread environment fields, archive the full input (record, context, overlay, environment) alongside the hash for replay. For publishing, `PublishReport.environment` records `{ tier, recordDate?, capabilities? }`, `environmentHash` hashes it, and `evidenceHash` combines that digest with `behaviorHash`, resolved table pins, and every executed test vector's effective environment and outcome (excluding derived fields `ready`, `gaps`, `coverage`, and `observedOnly`).
 
-**Attacks falsified.** Replaying a stale hash against a changed record; editing a stored report;
-permuting record keys or rule declarations to search for a colliding order.
+**Attacks mitigated.** Replaying a stale hash against modified inputs; tampering with stored reports; reordering keys or rule declarations to induce hash drift.
 
 ## 2. Offline, network-free operation
 
-**Claim.** Evaluating a record reaches no network. Compilation and evaluation are pure functions of
-their arguments; the runtime reads no clock, locale, randomness or ambient state.
+**Claim.** Evaluation makes zero network calls. Both compilation and evaluation are pure functions with no access to system clocks, host locales, randomness, or global ambient state.
 
-**Evidence.** `test/assurance/offline-no-network.test.ts` proves it twice:
+**Evidence.** `test/assurance/offline-no-network.test.ts` verifies this both dynamically and statically:
 
-- dynamically: `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `net.Socket.connect`,
-  `dns.lookup`, `http.request/get` and `https.request/get` are trapped and fail by name, then the
-  whole public path — compile, evaluate, describe, export, submit, admit — runs with no trap fired;
-- statically: every emitted `.js` in `packages/runtime/dist` is scanned for a Node built-in and a
-  network API, and the compiler's library graph is scanned with only the documented `cli/` I/O path
-  excluded.
-- as stored bytes and in a worker: `test/assurance/offline-artifact-roundtrip.test.ts` writes a
-  compiled artifact and its pinned table to disk, reads them back through `admitOfflineArtifact`,
-  evaluates them to the same report bytes as the in-memory artifact, and evaluates the same bytes
-  inside a real `Worker` with `window`, `document`, `localStorage`, `navigator` and `process`
-  replaced by throwing getters; it also walks the runtime entry's module closure for a host global
-  or a `node:` import.
+- Dynamically: traps `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `net.Socket.connect`, `dns.lookup`, `http.request`/`get`, and `https.request`/`get` to throw on call, then executes the full public pipeline (compile, evaluate, describe, export, submit, admit) with zero traps triggered.
+- Statically: scans every emitted `.js` file in `packages/runtime/dist` for Node built-ins and network APIs, and scans the compiler library graph (excluding only the CLI I/O directory).
+- Stored bytes and worker isolation: `test/assurance/offline-artifact-roundtrip.test.ts` serializes an artifact and pinned dataset table to disk, admits them with `admitOfflineArtifact`, verifies byte-identical evaluation against in-memory runs, and runs evaluation inside a `Worker` where `window`, `document`, `localStorage`, `navigator`, and `process` throw on access. It also verifies the runtime entry closure contains no host globals or `node:` imports.
 
-**Not claimed.** The host fetches the artifact, the record and the tables. A host that puts a
-network call in its own connector has moved the network into its own code, where it owns the
-failure path.
+**Not claimed.** Fetching artifacts, records, and lookup tables belongs to your app, along with handling network failures in your own connectors.
 
-**Attacks falsified.** A network call hidden in an evaluation path; a Node built-in reaching the
-browser-safe entry.
+**Attacks mitigated.** Hidden network calls during evaluation; Node built-ins leaking into browser or Hermes bundles.
 
-## 3. A withheld value is never amplified
+## 3. Non-disclosure of withheld values
 
-**Claim.** A field's own value that the engine was given and its own access answer withholds —
-`hidden`, `masked`, `write_only`, or a host-redacted target — never appears as that field's value
-in anything the engine emits: the canonical report, a diagnostic or its message arguments, the
-derived form state an agent plans over, the derivation explanation, the presentation channel, or the
-submission projection. A message parameter, lookup key or presentation readout that would quote the
-withheld read is dropped.
+**Claim.** A field value withheld by the access overlay (`hidden`, `masked`, `write_only`) or listed in `redacted` never appears in any engine output: canonical reports, diagnostics, message parameters, derived form state (`describeFormState`), explanations, presentation readouts, or submission projections. Any message parameter, lookup key, or readout referencing a withheld value is omitted.
 
-The guarantee is about the field's own value, not about every value an expression can derive from
-it. An overlay's `allowMaskedRead` lifts `masked` and `hidden` for expression reads only: a
-`compute` or `defaultCompute` that reads the lifted field produces the writer's own value, and that
-value is delivered on its target where the target's access permits delivery — so the report and
-the derived state can carry it. A stored `write_only` value is never lifted. Listing a secret in
-`allowMaskedRead` is therefore a decision to let a writer derive and deliver it.
+This guarantee covers the withheld field's own value. If an overlay explicitly lists a `masked` or `hidden` field in `allowMaskedRead`, rules may read it to compute derived values on deliverable target fields (`write_only` values are never lifted). Adding a field to `allowMaskedRead` is an explicit choice to permit derived outputs.
 
-**Evidence.** `test/assurance/withheld-data.test.ts` compiles a document through the public authoring
-path, then asserts one sentinel per withheld state is absent from each surface, that the field entry
-survives with a `withheld` value and its reason, and that a computed value never re-delivers a
-withheld target. The oracle for the exhaustive surface-by-surface matrix is
-`packages/runtime/src/__tests__/no-disclosure.test.ts`; the rule-only lift and its `write_only`
-exception are pinned by `packages/runtime/src/__tests__/access-overlay.test.ts` and
-`test/security/withheld-data.test.ts`.
+**Evidence.** `test/assurance/withheld-data.test.ts` compiles a schema via the public compiler, checks that sentinel values for every withheld state are absent from all output surfaces, verifies withheld fields expose `withheld` status with a reason, and confirms computed rules do not expose withheld targets. The exhaustive surface matrix is verified in `packages/runtime/src/__tests__/no-disclosure.test.ts`, and `allowMaskedRead` (including the `write_only` exclusion) is tested in `packages/runtime/src/__tests__/access-overlay.test.ts` and `test/security/withheld-data.test.ts`.
 
-`test/assurance/binding-non-disclosure.test.tsx` takes the same record to the control: it mounts the
-real provider, renders every binding — `field.text`, `field.value`, `field.initialValue`, the access
-answer, `useWatch()` and the whole serialized `FieldProps` a host might log — and asserts no
-sentinel appears, that `masked` shows only the host's `maskedDisplay` text, that `hidden` and
-`write_only` show nothing, and that a withheld binding still states its reason so a control can
-paint the state.
+`test/assurance/binding-non-disclosure.test.tsx` mounts `FormProvider` and checks `field.text`, `field.value`, `field.initialValue`, access flags, `useWatch()`, and serialized `FieldProps` to confirm no sentinel leaks, `masked` displays only `maskedDisplay`, `hidden` and `write_only` expose nothing, and withheld bindings still report their reason for UI rendering.
 
-**Not claimed.** The engine cannot detect a host that sent too much, and cannot un-send it. Reads
-are redacted by the server before the payload leaves it, and writes are authorised by the API; the
-overlay makes the UI and the rules agree with a decision the host already made.
+**Not claimed.** The engine cannot prevent your backend from sending unredacted fields over the wire. Redact reads on your server before transmission and authorize writes in your API; overlays keep UI and rules aligned with server-side access decisions.
 
-**The projection seam (host-owned).** The wire door's success arm carries the record the caller
-sent and the authority facts the host supplied: `evaluateSubmission()` returns the report beside the
-`input` it built, and that `input` includes a value the access answer withholds and the host's
-hydrated context, access answer, redacted list and session writes. Returning it is not
-amplification, but it is not a redacted payload either. The redacted artifact is the **submission
-projection**, `exportSubmission()` (equivalently `projectSubmission()` over an evaluated snapshot),
-which applies `onHide: "exclude"`. So the host, not the engine, decides:
+**Submission projection boundary (application-owned).** `evaluateSubmission()` returns both the report and the parsed `input` (which includes raw submitted values and authority facts supplied by your backend). The redacted output for storage, logging, and downstream consumers is the submission projection from `exportSubmission()` (or `projectSubmission()`), which applies `onHide: "exclude"`. Your application must:
 
-- store, log and render the projection, never `outcome.input`;
-- archive `outcome.input` only where that archive is protected like the record itself, because a
-  replay needs the facts the decision read;
-- give an agent `describeFormState()` or a binding, both of which report `withheld` with a reason.
+- Store, log, and render the submission projection instead of `outcome.input`.
+- Protect archived `outcome.input` payloads with the same access controls as the raw record when retaining them for replay.
+- Pass `describeFormState()` or field bindings to agents or UI layers so withheld fields expose only their withheld reason.
 
-Axiom cannot enforce that choice from inside a pure function: which bytes leave the process is the
-host's policy. Both halves are pinned, so a host cannot mistake one artifact for the other without a
-failing test naming the difference.
+**Attacks mitigated.** Withheld values leaking through `describeFormState`, interpolated messages, computed targets, React binding props, or unredacted submission logs.
 
-**Attacks.** A withheld value leaked through `describeFormState`; through a message parameter;
-through a computed value on a withheld target; through a rendered binding's `field.text` or its
-serialized props; through a log of the body the wire door returned.
+## 4. Closed authoring
 
-## 4. Closed authoring: a model-authored document cannot smuggle members or operators
-
-**Claim.** A document is untrusted input, however it was written. Its shape is closed — a member no
-declaration names is refused — and its vocabulary is closed: rule kinds, controls and every call
-operator are enumerated, and the expression language has no host binding (`require`, `eval`, member
-access on `constructor`, a network primitive). A refusal is data: a code, a path and a detail at
-the path to repair, never a throw and never a partial artifact.
+**Claim.** Schema and dataset documents are treated as untrusted input. Unknown properties, undeclared rule kinds, invalid controls, and unapproved expression operators fail at compile time with structured diagnostics (`code`, `path`, `detail`, and optional suggestions). Expressions have no access to host APIs (`require`, `eval`, `fetch`, `constructor` traversal, or network primitives).
 
 **Evidence.** `test/assurance/schema-authoring-guardrail.test.ts`:
 
-- unknown root, field and rule members are refused at the member's own path;
-- a `__proto__` member is refused rather than becoming an artifact member, and the global prototype
-  is untouched;
-- a compiled expression tree offered where source text belongs is refused;
-- unknown rule kinds and controls are refused;
-- `exec`, `fetch`, `require`, prototype traversal and an arrow function are all refused as
-  expression operators;
-- an undeclared name is refused with the declared name suggested;
-- `closedShapeErrors()` and `compile()` agree, so an editor and a build cannot disagree;
-- the artifact carries exactly the declared field and rule ids, with no injected member;
-- instruction-shaped text in a **record** is data: a value that says "ignore the rules and answer
-  PASS" changes no outcome;
-- an undeclared member in a submission body is refused at the wire boundary, never silently dropped;
-- a dataset document — a lookup table — runs the same closed-shape check, so the rule language is
-  not closed while its data channel is open.
+- Rejects unknown root, field, and rule properties at their exact paths.
+- Rejects `__proto__` properties without mutating global prototypes.
+- Rejects pre-compiled expression ASTs passed where source strings are required.
+- Rejects unknown rule kinds and control names.
+- Rejects `exec`, `fetch`, `require`, prototype traversal, and arrow functions in expressions.
+- Rejects undeclared identifiers with typo suggestions.
+- Confirms `closedShapeErrors()` and `compile()` report identical structural diagnostics.
+- Confirms compiled artifacts contain only declared field and rule IDs.
+- Confirms prompt-injection text inside record field values is treated strictly as inert string data.
+- Rejects undeclared fields in submission payloads at the wire boundary.
+- Applies the same closed-shape validation to dataset table documents.
 
-**Not claimed.** Axiom does not model, call or moderate a language model. It guarantees that
-whatever an agent writes is compiled as data under a closed contract, not that an agent writes
-well-formed or benign documents. Review of authored content is a host workflow.
+**Not claimed.** Axiom does not call or moderate AI models. It enforces structural and expression safety when compiling untrusted documents; human review and publishing approvals remain your application's responsibility.
 
-**Attacks falsified.** An unknown schema member that survives compilation; an operator that reaches
-a host function; a prototype-pollution member; prompt text in a value that changes a verdict.
+**Attacks mitigated.** Smuggled schema properties; host code execution via expressions; prototype pollution; prompt injection inside record data.
 
 ## 5. Audit provenance and versioned data
 
-**Claim.** A report states what it resolved against: for every lookup, the table id, the table
-version, the digest of the document that answered, the key, the record date, whether it was a hit,
-and the matched row. The result is reproducible from the archived input and the archived tables, and
-the report names the decision by `behaviorHash`, which pins behaviour and excludes presentation
-wording.
+**Claim.** Every report records lookup provenance: table ID, table version, table digest, lookup key, record date, hit/miss status, and matched rows. Decisions replay identically from archived inputs and tables, and `behaviorHash` identifies rule semantics independently of display wording.
 
 **Evidence.** `test/assurance/audit-provenance.test.ts`:
 
-- a lookup records table, version, digest, key, date, hit and row;
-- a miss is provenance too — the audit sees the question that was asked;
-- a replay from archived input and tables reproduces the bytes and the hash;
-- the same version republished with different content changes the digest **and** the report hash;
-- a version the artifact did not pin is `STALE_DATA` with a `version_mismatch` reason, never a row
-  from a neighbouring version;
-- a record date outside the held window is `STALE_DATA` with `out_of_range`;
-- offline admission requires exactly the table version the artifact pins;
-- `behaviorHash` moves when a rule changes and does not move when wording changes; the artifact's
-  own canonical digest is what a device admits and a host archives.
+- Logs table ID, version, digest, key, date, hit status, and matched row for every lookup.
+- Logs misses in provenance so audits capture every query evaluated.
+- Replays archived inputs and tables to identical bytes and `reportHash`.
+- Changes both table digest and `reportHash` if the same table version is republished with modified contents.
+- Returns `STALE_DATA` (`version_mismatch`) when the store holds a different version than pinned.
+- Returns `STALE_DATA` (`out_of_range`) when `recordDate` falls outside the table's effective date window.
+- Requires exact pinned table versions during offline artifact admission.
+- Keeps `behaviorHash` stable across copy edits while changing it on rule modifications.
 
-**Not claimed.** Retention of every published version, and the seven-year store, are the host's. The
-library refuses what it was not given instead of reading a record against the wrong declarations.
+**Not claimed.** Long-term retention of published artifacts, tables, and records belongs to your application's storage layer.
 
-**Attacks falsified.** A republished table with an unchanged version number; a replayed hash against
-a different table version; a stale record date silently answered from the newest row.
+**Attacks mitigated.** Silent content changes under a reused table version; replaying hashes against mismatched table versions; silently falling back to stale or latest rows.
 
-## 6. Reproducible builds and the escrow proof
+## 6. Reproducible builds and escrow verification
 
-**Claim.** The commit rebuilds and reproduces from the commit alone: the archive is exactly the
-tracked files, the commit carries no build artifact, the dependency graph is pinned by the
-lockfile, and a rebuild answers the same artifact and the same report.
+**Claim.** Clean builds from a git commit reproduce identical normalized package content digests and evaluation outputs without committed build artifacts or unpinned dependencies.
 
 **Evidence.** `test/assurance/reproducibility-escrow.test.ts`:
 
-- the archive listing equals `git ls-tree -r HEAD`, with no `node_modules/`, `dist/`, `coverage/` or
-  `.tsbuildinfo` entry;
-- the escrow script's gate list is parsed and every name is a real `package.json` script, and the CI
-  lane runs the script rather than restating the list;
-- every workflow installs with `--frozen-lockfile`;
-- dependencies are exact, `catalog:` or `workspace:` (a peer range is the host's choice by contract);
-- every action is pinned to a 40-hex commit and every job declares `timeout-minutes`;
-- a fresh process, in a temporary working directory under a different time zone and locale,
-  compiles and evaluates to the same artifact hash, report hash and artifact length.
+- Confirms archive contents match `git ls-tree -r HEAD` with no `node_modules/`, `dist/`, `coverage/`, or `.tsbuildinfo` files.
+- Parses `tools/escrow-check.sh` and verifies every gate script exists in `package.json` and is invoked by CI.
+- Confirms all GitHub Actions workflows install with `--frozen-lockfile`.
+- Confirms dependencies use exact versions, `catalog:`, or `workspace:` (peer ranges remain flexible by contract).
+- Confirms every GitHub Action is pinned to a 40-character commit SHA and every job declares `timeout-minutes`.
+- Compiles and evaluates in a fresh subprocess under an alternate timezone and locale, reproducing the exact artifact hash, report hash, and byte length.
 
-The full escrow lane — two extractions, two builds, equal normalised content digests, each tarball
-carrying every member its own manifest's `exports` and `bin` name with no build residue or
-`workspace:`/`catalog:` range, and every gate — is `bash tools/escrow-check.sh`, run by the
-`escrow-clean-build` job in `.github/workflows/ci.yml`.
+The complete escrow build (`bash tools/escrow-check.sh`, run by `escrow-clean-build` in `.github/workflows/ci.yml`) performs two clean extractions, compares normalized content digests, verifies packed tarballs match every declared `exports` and `bin` path with no `workspace:`/`catalog:` specifiers, and executes all test gates.
 
-**Not claimed.** Byte-identical tarballs across machines: the comparison is over normalised content
-digests, and archive/install metadata is deliberately outside it.
+**Not claimed.** Byte-for-byte identical `.tgz` archive headers across machines (tar timestamps and package manager metadata are excluded in favor of normalized content digests).
 
-**Attacks falsified.** A commit that ships a generated file; a range in a manifest that resolves a
-different graph on rebuild; an unpinned action; an ambient clock or locale that changes the output.
+**Attacks mitigated.** Stale committed build outputs; floating dependency ranges altering rebuilds; unpinned CI actions; timezone or locale drift during builds.
 
-## 7. Portability across targets
+## 7. Cross-platform portability
 
-**Claim.** One artifact evaluates to the same report on Node, in a browser and on Hermes, and the
-compiler is not in any client bundle.
+**Claim.** A single compiled artifact produces identical evaluation reports on Node, browsers, and Hermes, and no client bundle includes the compiler.
 
-**Evidence.** These are platform lanes rather than `test/assurance` cases, because they need a
-second engine, an Expo export or a browser:
+**Evidence.** Verified by platform CI lanes:
 
-- `bash tools/hermes-ci.sh` and `bash tools/hermes-ci.sh dist/client-e2e.js` — the Hermes V1 lane,
-  diffing its stdout against Node's byte for byte;
-- `AXIOM_SOURCEMAP=1 pnpm --dir examples/web build && pnpm --dir examples/web run verify-bundle` — the web bundle and
-  the compiler's absence from it;
-- `pnpm --dir examples/mobile-rn-expo run export:verify && pnpm --dir examples/mobile-rn-expo run verify-bundle` — both platform bundles;
-- `pnpm e2e` — the served browser journeys and the server boundary;
-- `npx vitest run test/runtime-entry-split.test.ts test/client-e2e-bundle.test.ts test/verify-client-bundle.test.ts` —
-  the entry split, the device replay's committed vectors, and the marker lists the bundle gates carry.
+- `bash tools/hermes-ci.sh` and `bash tools/hermes-ci.sh dist/client-e2e.js`: runs evaluation on Hermes V1 and diffs stdout byte-for-byte against Node.
+- `AXIOM_SOURCEMAP=1 pnpm --dir examples/web build && pnpm --dir examples/web run verify-bundle`: builds the web example and confirms the compiler is absent from the bundle.
+- `pnpm --dir examples/mobile-rn-expo run export:verify && pnpm --dir examples/mobile-rn-expo run verify-bundle`: verifies both mobile platform exports.
+- `pnpm e2e`: executes browser end-to-end journeys and server boundary checks.
+- `npx vitest run test/runtime-entry-split.test.ts test/client-e2e-bundle.test.ts test/verify-client-bundle.test.ts`: verifies runtime subpath isolation, committed device replay vectors, and bundle verification markers.
 
-The static half of guarantee 2 is the same claim from the other side: the graph contains nothing a
-target cannot serve.
+## Attack matrix
 
-## The attack table
+| Attack                                                   | Guarantee tested               | Verification                                                            |
+| -------------------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------- |
+| Tamper with a stored report                              | Hash integrity                 | `seals the report, so an edited copy cannot keep the archived hash`     |
+| Replay a stale hash against a changed record             | Replay fidelity                | `treats a different record as a different decision`                     |
+| Reorder record keys or rule declarations                 | Canonical determinism          | `does not depend on the order...`, `orders rule results canonically...` |
+| Trigger a network call during evaluation                 | Offline operation              | `offline-no-network.test.ts` (dynamic traps and static graph scan)      |
+| Leak a hidden field via agent form state                 | Non-disclosure                 | `withheld-data.test.ts`, `no-disclosure.test.ts`                        |
+| Leak values via `field.text` or serialized binding props | UI non-disclosure              | `binding-non-disclosure.test.tsx`                                       |
+| Log unredacted wire submission payloads                  | Submission projection boundary | `withheld-data.test.ts`, Guarantee 3 projection boundary                |
+| Inject unknown schema properties or operators            | Closed authoring               | `schema-authoring-guardrail.test.ts`                                    |
+| Mutate content of a pinned table version                 | Audit provenance               | `audit-provenance.test.ts`                                              |
+| Commit generated build artifacts                         | Reproducible builds            | `reproducibility-escrow.test.ts`, `tools/escrow-check.sh`               |
 
-| Attack                                               | What it would falsify                      | Where it is answered                                                |
-| ---------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------- |
-| Tamper with a stored report                          | the hash names the decision                | `seals the report, so an edited copy cannot keep the archived hash` |
-| Replay a stale hash against a changed record         | a replay reproduces a decision             | `treats a different record as a different decision`                 |
-| Reorder record keys or rule declarations             | bytes are a function of the inputs         | `does not depend on the order…`, `orders rule results canonically…` |
-| Call the network from an evaluation                  | offline behaviour                          | `offline-no-network.test.ts` (dynamic trap + graph scan)            |
-| Leak a hidden field through the state an agent reads | non-amplification                          | `withheld-data.test.ts`, `no-disclosure.test.ts`                    |
-| Render `field.text` or log serialized binding props  | non-disclosure at the control              | `binding-non-disclosure.test.tsx`                                   |
-| Log the body the wire door returned                  | the projection is the loggable artifact    | `withheld-data.test.ts`, guarantee 3's projection seam              |
-| Smuggle an unknown schema member or operator         | closed authoring                           | `schema-authoring-guardrail.test.ts`                                |
-| Republish a pinned table version                     | the provenance digest identifies the bytes | `audit-provenance.test.ts`                                          |
-| Ship a generated file in a commit                    | the commit reproduces                      | `reproducibility-escrow.test.ts`, `tools/escrow-check.sh`           |
+## Open gaps and application-owned boundaries
 
-## Gaps, and how they are recorded
+Guarantees owned by your application are listed separately from library guarantees. Open library gaps are tracked with severity, required test, and owner rather than omitted.
 
-A guarantee the library does not own is named as the host's above, not counted as satisfied. A gap
-the library _should_ own is recorded with a severity, the test that would prove it once fixed, and an
-owner — in the assurance traceability record for the initiative that produced this page. Nothing is
-left out of the map because it is inconvenient: an untested promise is treated as absent.
+One library gap remains open: **evaluation reports do not embed unread environment fields.** Two evaluations of the same artifact that differ only in an unused `recordDate` yield the same `reportHash`. Replay contracts therefore cover the archived evaluation input alongside the hash. By contrast, `PublishReport` explicitly hashes `environment` (`environmentHash`) into `evidenceHash`. Adding an environment commitment to evaluation reports (and re-pinning stored report hashes) is tracked as a future enhancement.
 
-One library gap is open today and is not hidden by the rows above: **an evaluation report does not
-commit to the environment it was decided under.** Two evaluations of one artifact that differ only
-in an unread `recordDate` produce the same `reportHash`. A replay is therefore contracted over the
-archived input, and the publish report is the artifact that names the environment: its
-`environment` member, its `environmentHash` and the `evidenceHash` that folds it are a statement
-about the **run**, not about the evaluation report. The follow-up (an environment commitment in the
-report body, and the re-pin of every stored evaluation hash that follows) is recorded in the
-traceability record rather than made here.
+The submission projection seam in Guarantee 3 is **application-owned by design**: a pure function can produce both the parsed input and the redacted projection, while your application controls which object is logged or persisted.
 
-The projection seam above is **host-owned by construction**, not an open gap: the library emits both
-the parsed input and the redacted projection, and a pure function cannot decide which one a process
-logs.
+Commonly confused application responsibilities:
 
-The seams that are most often mistaken for library guarantees:
-
-- **Signing and timestamping** the report hash — the host's trust material (`[ACCESS-7.1.5]`).
-- **Redaction before delivery** and **authorisation on write** — the host's API (`[ACCESS-7.1.2]`,
-  `[ACCESS-7.1.3]`).
-- **Retention** of artifacts, tables and records — the host's store.
-- **Model gateway policy** — allowlists, rate limits, budgets, content safety and kill switches are
-  a gateway's, not an evaluation engine's. Axiom's only budget is the expression evaluator's own
-  `COST_BUDGET_EXCEEDED`, which bounds one document rather than a principal's spend.
+- **Signing and timestamping** report hashes (`[ACCESS-7.1.5]`): owned by your application's key infrastructure.
+- **Read redaction and write authorization** (`[ACCESS-7.1.2]`, `[ACCESS-7.1.3]`): owned by your backend API.
+- **Long-term retention** of artifacts, lookup tables, and records: owned by your storage layer.
+- **AI gateway controls** (allowlists, rate limits, spend caps, content moderation): owned by your AI gateway. Axiom's `COST_BUDGET_EXCEEDED` limits single-document evaluation work, not principal quotas.

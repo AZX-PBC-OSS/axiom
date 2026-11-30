@@ -1,15 +1,13 @@
 # `max`
 
-The largest value in a list. It is the mirror of `min`: the same orderable domains, the same
-`UNKNOWN` for an empty list, and the element's own domain as its result.
+Returns the largest value in a list, preserving the element type. Supports the same orderable types as `min` and returns `UNKNOWN` for an empty list.
 
 - **Signature:** `max(xs: list<T>) -> T`, `max(x in xs: expr) -> T`
-- **When an operand is undetermined:** Any undetermined element answers `UNKNOWN`, and so does an empty list.
-- **Errors raised:** `UNDECIDED_AGGREGATE` is a compile warning when the declaration cannot prove the list non-empty; it does not refuse the document.
+- **When an operand is undetermined:** Returns `UNKNOWN` if the list is empty or if any element is undetermined.
+- **Errors raised:** `UNDECIDED_AGGREGATE` (compile warning) when the schema does not guarantee a non-empty list; `TYPE_MISMATCH` at compile time for unorderable element types.
 - **Normative clauses:** `EXPR-6.1.9`, `EXPR-10.2.2`
 
-`T` must be an orderable type: `integer`, `decimal`, `string`, `date`, `instant`, `time`, `money`,
-`quantity`, or `duration`.
+`T` must be an orderable type: `integer`, `decimal`, `string`, `date`, `instant`, `time`, `money`, `quantity`, or `duration`.
 
 ## Examples
 
@@ -46,7 +44,7 @@ The largest value in a list. It is the mirror of `min`: the same orderable domai
 
 ### The latest date in a list
 
-`max` keeps the date domain, so a list of dates answers a date and compares to a date literal:
+`max` preserves the `date` type, so the result compares directly to a `date` literal:
 
 ```axiom-schema
 {
@@ -110,7 +108,7 @@ The largest value in a list. It is the mirror of `min`: the same orderable domai
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`min`](./min.md), the other extremum
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`min`](./min.md) (returns the smallest value)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

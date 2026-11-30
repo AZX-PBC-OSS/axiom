@@ -2,7 +2,7 @@
 
 # `money_scale`
 
-The fraction-digit scale of a money value, which two money values must share to be added.
+Returns the decimal scale (number of fractional digits) of a money value. Two money values must have the same currency and scale to be added or subtracted.
 
 - **Signature:** `money_scale(m: money) -> integer`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ The fraction-digit scale of a money value, which two money values must share to 
 
 ## Examples
 
-### Example 1 — `EXPR-7.2.12`
+### Example 1 (`EXPR-7.2.12`)
 
 ```axiom
 expr: money_scale(money { "minor": "1050", "currency": "AUD", "scale": 2 })
 expect: 2
 ```
 
-### Example 2 — `EXPR-7.2.1`
+### Example 2 (`EXPR-7.2.1`)
 
 ```axiom
 expr: money_scale(DEFERRED)
@@ -27,6 +27,6 @@ expect: DEFERRED
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

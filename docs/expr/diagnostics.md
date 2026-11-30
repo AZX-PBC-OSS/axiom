@@ -2,13 +2,12 @@
 
 # Expr v1 diagnostics
 
-Every runtime problem code and every compile finding the language defines. Each entry names the
-stage that raises it, its default severity, the message key a report carries, the specification
-clause that defines it, its cause, a minimal example, and the fix to apply. A code raised at both
-compile time and evaluation time lists both stages; `COST_BUDGET_EXCEEDED` is raised by the
-parser and by the evaluator’s own budget.
+Complete reference of Expr v1 compile-time and runtime diagnostic codes. Each entry lists its
+stage, default severity, message key, defining specification clause, cause, minimal example,
+and fix. Codes emitted in both stages list both (`COST_BUDGET_EXCEEDED` is raised by both the
+parser and the runtime evaluator budget).
 
-In executable documentation examples, assert an expected refusal with `error(CODE)`, for example
+In executable documentation examples, assert an expected error with `error(CODE)`, such as
 `error(ENGINE_ERROR)`.
 
 ## At a glance
@@ -51,9 +50,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `runtime.undetermined`
 - **Defined by:** [`EXPR-18.1.1`](../../spec/semantics/expr-v1.md)
-- **Cause:** A gate item or gate rule could not be decided on this device.
-- **Minimal example:** a gate item reading a required local measurement that is missing
-- **Fix:** Record the missing reading, or move the item to the server tier if it is a server check.
+- **Cause:** A gate item or gate rule could not be evaluated on this device.
+- **Minimal example:** A gate item reading a required local field that is missing.
+- **Fix:** Record the missing field value, or move the rule to the server tier if it requires server data.
 
 ### `ENGINE_ERROR`
 
@@ -61,9 +60,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `runtime.engine_error`
 - **Defined by:** [`EXPR-18.1.1`](../../spec/semantics/expr-v1.md)
-- **Cause:** The engine stopped before it could decide the rule. It hit an operation it cannot perform, a result outside its budget, a stored value outside its declaration, or a construct this build does not implement.
-- **Minimal example:** `+` on two money values whose currencies differ
-- **Fix:** Correct the inputs or the expression; the report names the path the engine refused.
+- **Cause:** Evaluation stopped after encountering an invalid operation, a result outside numeric limits, an out-of-domain stored value, or an unimplemented construct.
+- **Minimal example:** `+` on two money values with different currencies.
+- **Fix:** Fix the input data or expression. The report identifies the failing path.
 
 ### `STALE_DATA`
 
@@ -71,9 +70,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `runtime.stale_data`
 - **Defined by:** [`EXPR-18.1.1`](../../spec/semantics/expr-v1.md)
-- **Cause:** A lookup table version the artifact requires is missing, or its effective range does not cover the record date.
-- **Minimal example:** a data-bound price table resolved with no as-of date
-- **Fix:** Install the required table version on the device or supply the record date the table covers.
+- **Cause:** A required lookup table version is missing, or its effective date range does not cover the record date.
+- **Minimal example:** A date-bounded price table resolved without an as-of date.
+- **Fix:** Install the required table version on the device or pass a record date within its effective range.
 
 ### `ACCESS_DENIED`
 
@@ -81,9 +80,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** warn
 - **Message key:** `runtime.access_denied`
 - **Defined by:** [`EXPR-18.1.1`](../../spec/semantics/expr-v1.md)
-- **Cause:** An expression read a value it may not see: a stored write-only value, or a masked or hidden value the overlay does not list in `allowMaskedRead`.
-- **Minimal example:** a rule reading a stored `write_only` field that was not written in this session
-- **Fix:** Read a field the overlay grants, or evaluate the rule on the server where the value is readable.
+- **Cause:** An expression attempted to read a stored write-only field, or a masked or hidden field not listed in `allowMaskedRead`.
+- **Minimal example:** A rule reading a stored `write_only` field that was not written in the current session.
+- **Fix:** Read a field permitted by the access overlay, or evaluate the rule on the server where the value is readable.
 
 ### `DEFERRED_SERVER_CHECK`
 
@@ -91,9 +90,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** info
 - **Message key:** `runtime.deferred_server_check`
 - **Defined by:** [`EXPR-18.1.1`](../../spec/semantics/expr-v1.md)
-- **Cause:** A server-tier rule was evaluated on the client and its result is deferred to the server.
-- **Minimal example:** a server-tier history rule in a device artifact
-- **Fix:** Take no client action; the server enforces the rule when it receives the submission.
+- **Cause:** A server-tier rule ran on the client and was deferred to the server for final evaluation.
+- **Minimal example:** A server-tier history rule in a client artifact.
+- **Fix:** Take no client action; the server evaluates and enforces this rule on submission.
 
 ### `REQUIRED_UNKNOWN`
 
@@ -101,9 +100,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** warn
 - **Message key:** `runtime.required_unknown`
 - **Defined by:** [`EXPR-18.1.1`](../../spec/semantics/expr-v1.md)
-- **Cause:** A required rule could not read the input it requires, so the requirement is not satisfied and the device cannot say whether it should be.
-- **Minimal example:** a required rule reading a masked field
-- **Fix:** Grant the read, or enforce the requirement on the server; do not treat the field as optional.
+- **Cause:** A `required` rule could not read its input, leaving the requirement unsatisfied and undetermined.
+- **Minimal example:** A `required` rule reading a masked field.
+- **Fix:** Grant read access in the overlay, or enforce the requirement on the server.
 
 ### `ROW_IDENTITY`
 
@@ -111,9 +110,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `runtime.row_identity`
 - **Defined by:** [`EXPR-18.1.1`](../../spec/semantics/expr-v1.md)
-- **Cause:** A rule that answers per row met an array whose rows it cannot name: two rows share one key, a row states none, or the array has no reconciled identity.
-- **Minimal example:** two rows of a natural-key array both state `f_key: "a"`
-- **Fix:** Give each row a unique key, or supply the assigned-row manifest the session owns; never match rows by position.
+- **Cause:** A per-row rule encountered an array without valid row identities: duplicate natural keys, a missing key, or a missing assigned-row manifest.
+- **Minimal example:** Two rows in a natural-key array both set `f_key: "a"`.
+- **Fix:** Give every row a unique key, or supply the session assigned-row manifest.
 
 ### `SIGNATURE_COVER_EXCLUDED`
 
@@ -121,9 +120,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `runtime.signature_cover_excluded`
 - **Defined by:** [`EXPR-18.1.1`](../../spec/semantics/expr-v1.md)
-- **Cause:** The submission leaves out a value that a signature covers while still exporting the signature, so the export would carry a digest over data it does not carry.
-- **Minimal example:** a signature covering a field a `visible` rule hides under `onHide: "exclude"`
-- **Fix:** Keep the covered value in the projection (`onHide: "preserve"`), withhold the signature too, or re-sign the values that travel.
+- **Cause:** The submission excludes a field covered by a signature while still exporting that signature, breaking digest verification.
+- **Minimal example:** A signature covering a field hidden by a `visible` rule with `onHide: "exclude"`.
+- **Fix:** Keep the covered field in the projection (`onHide: "preserve"`), exclude the signature as well, or re-sign the exported values.
 
 ### `LATE_BOUND_TYPE_MISMATCH`
 
@@ -131,9 +130,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `runtime.late_bound_type_mismatch`
 - **Defined by:** [`EXPR-18.1.1`](../../spec/semantics/expr-v1.md)
-- **Cause:** A host supplied a value that contradicts the domain the artifact declares for the slot it is read into, such as a number for a `string` context root, text in a `decimal` dataset column, or an option code the field does not declare.
-- **Minimal example:** a context root declared `string` supplied the number `42`
-- **Fix:** Fix the host input so the value has the declared domain, or change the declaration to admit it. This is a host bug, not a form error: the host should log it rather than ask the respondent to correct the form.
+- **Cause:** Your app supplied a runtime value whose type contradicts the schema declaration (for example, a number for a `string` context root, text in a `decimal` dataset column, or an undeclared option code).
+- **Minimal example:** Passing the number `42` for a context root declared as `string`.
+- **Fix:** Correct your app input to match the declared type, or widen the schema declaration. Treat this as a host bug: the host should log it instead of showing it as a form validation error.
 
 ## Compile problem codes
 
@@ -143,9 +142,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `compile.expr_parse_error`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** The expression source is not valid Expr v1 syntax.
+- **Cause:** The expression contains invalid Expr v1 syntax.
 - **Minimal example:** `x in ys in zs`
-- **Fix:** Fix the syntax; the compiler names the token and the intended operator where one is close.
+- **Fix:** Correct the syntax using the token position and operator hint from the compiler error.
 
 ### `TYPE_MISMATCH`
 
@@ -153,9 +152,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `compile.type_mismatch`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** An operator received an operand outside its declared type.
+- **Cause:** An operator or function received an argument whose type does not match its signature.
 - **Minimal example:** `not "text"`
-- **Fix:** Compare or convert the operand first so the operator sees the type its signature declares.
+- **Fix:** Convert or compare the operand so it matches the expected input type.
 
 ### `UNKNOWN_IDENTIFIER`
 
@@ -163,9 +162,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `compile.unknown_identifier`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** An identifier, operator name or rule reference is not declared.
+- **Cause:** An identifier, built-in function name, or rule reference is not declared.
 - **Minimal example:** `sum1(xs)`
-- **Fix:** Use a declared name; the compiler offers the closest declared name within a bounded distance.
+- **Fix:** Use a declared identifier; check the compiler suggestion for close matches.
 
 ### `MONEY_ARITHMETIC`
 
@@ -173,9 +172,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `compile.money_arithmetic`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** Unary `-` has no money form. A money is added and subtracted with `+` and `-`; a `*` with two money operands is a `TYPE_MISMATCH`, and a number beside one money operand scales it.
-- **Minimal example:** `-f_total` where `f_total` is money
-- **Fix:** Add and subtract money with `+` and `-`, scale it with a unit-less number, or convert with `money_minor` and `money_from_minor`.
+- **Cause:** Unary `-` is not supported on money values. Add and subtract money with `+` and `-`, scale money by multiplying with a plain number, and note that multiplying two money values raises `TYPE_MISMATCH`.
+- **Minimal example:** `-f_total` where `f_total` has type `money`.
+- **Fix:** Use `+` and `-` between money values, multiply by a unitless number to scale, or convert with `money_minor` and `money_from_minor`.
 
 ### `PATTERN_UNSUPPORTED`
 
@@ -183,9 +182,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `compile.pattern_unsupported`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** A pattern uses a construct outside the bounded ASCII subset (`ascii_match`), uses exponential backtracking or disallowed flags in `matches`, or calls `matches` when `allowRegex: false`.
-- **Minimal example:** a lookahead in `ascii_match`, or calling `matches` when `allowRegex: false`
-- **Fix:** Rewrite the pattern inside the supported subset (backreferences, lookaround and nested quantifiers are refused), or enable `allowRegex` or replace `matches` with `ascii_match` or literal string built-ins.
+- **Cause:** A pattern uses regex features outside the `ascii_match` subset, uses exponential backtracking or disallowed flags in `matches`, or calls `matches` when `allowRegex: false`.
+- **Minimal example:** Using a lookahead in `ascii_match`, or calling `matches` with `allowRegex: false`.
+- **Fix:** Rewrite the pattern within the supported subset (without backreferences, lookarounds, or nested quantifiers), enable `allowRegex`, or replace `matches` with `ascii_match` or literal string functions.
 
 ### `COST_BUDGET_EXCEEDED`
 
@@ -193,9 +192,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `compile.cost_budget_exceeded`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** An expression exceeds the compile-time token, node or nesting budget, or evaluation crosses the runtime `evaluationBudget` or 10,000-element comprehension cap.
-- **Minimal example:** more than 4,000 tokens at compile time, or a comprehension exceeding `evaluationBudget` or 10,000 produced elements at runtime
-- **Fix:** Split the expression into named intermediate rules so each stays inside the compile budget, or reduce list sizes and comprehension fan-out to stay within `evaluationBudget` and the 10,000-element cap.
+- **Cause:** An expression exceeded compile-time token, AST node, or nesting limits, or exceeded runtime `evaluationBudget` or the 10,000-element comprehension cap.
+- **Minimal example:** More than 4,000 tokens at compile time, or a comprehension producing more than 10,000 elements at runtime.
+- **Fix:** Split large expressions into named intermediate rules to stay within compile budgets, or reduce list sizes and comprehension fan-out to stay within runtime limits.
 
 ### `CYCLE_DETECTED`
 
@@ -203,9 +202,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `compile.cycle_detected`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** A computed field depends on itself, directly or transitively.
-- **Minimal example:** a computed field whose expression reads that same field
-- **Fix:** Break the cycle by computing the value once and reading the computed field instead.
+- **Cause:** A computed field depends on itself directly or indirectly.
+- **Minimal example:** A computed field whose expression references its own `fieldId`.
+- **Fix:** Remove the circular reference by computing the base value in a separate field and referencing it.
 
 ### `DUPLICATE_WRITER`
 
@@ -213,9 +212,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `compile.duplicate_writer`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** Two rules write one field.
-- **Minimal example:** two `compute` rules targeting the same `fieldId`
-- **Fix:** Keep one writer and fold the other computation into it.
+- **Cause:** Multiple rules target the same field.
+- **Minimal example:** Two `compute` rules targeting the same `fieldId`.
+- **Fix:** Keep a single writer rule for the field and combine the logic into it.
 
 ### `TABLE_NOT_DECLARED`
 
@@ -223,9 +222,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `compile.table_not_declared`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** An expression names a dataset the schema does not declare.
+- **Cause:** An expression references a dataset table not declared in the schema.
 - **Minimal example:** `in_set(t_missing, code)`
-- **Fix:** Declare the table in the schema, or correct the table id.
+- **Fix:** Declare the dataset table in the schema or fix the table ID.
 
 ### `RULE_REFERENCE`
 
@@ -233,9 +232,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `compile.rule_reference`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** `rule_ok`, `no_blocking`, `rule_ok_in`, `no_blocking_in` or `required_in` reads the gate fold, the pass or block outcome of other rules, outside the `gate` rule that supplies it.
-- **Minimal example:** a `validate` rule whose expression is `rule_ok("r_total")`
-- **Fix:** Move the check into a gate item, or remove the fold from the expression that has no gate.
+- **Cause:** `rule_ok`, `no_blocking`, `rule_ok_in`, `no_blocking_in`, or `required_in` was called outside a `gate` rule.
+- **Minimal example:** A `validate` rule with `expr: rule_ok("r_total")`.
+- **Fix:** Move the expression into a `gate` item, or remove the gate-only built-in from the rule.
 
 ### `DEPRECATED_BUILTIN`
 
@@ -243,9 +242,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** warn
 - **Message key:** `compile.deprecated_builtin`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** The expression calls a built-in that is deprecated within Expr v1. The document still compiles and the runtime still answers the call.
+- **Cause:** The expression calls a deprecated Expr v1 built-in. The document still compiles and evaluates normally.
 - **Minimal example:** `member(f_record, "f_name")`
-- **Fix:** Write the source form the deprecation names, such as `f_record.f_name` or `lookup(t, [k]).col`.
+- **Fix:** Rewrite the call using the recommended syntax (for example, `f_record.f_name` or `lookup(t, [k]).col`).
 
 ### `UNDECIDED_AGGREGATE`
 
@@ -253,9 +252,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** warn
 - **Message key:** `compile.undecided_aggregate`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** An aggregate folds a list that may be empty, so the expression decides nothing when the list has no entries. The document still compiles and the runtime still evaluates the call.
-- **Minimal example:** `min(f_rows)` on an array that declares no `minItems`
-- **Fix:** Declare `minItems: 1` on the array when a form with no rows is impossible; a numeric total that should start at zero is `sum`.
+- **Cause:** An aggregate runs on a list that could be empty, returning `UNKNOWN` when there are no items. The document still compiles and evaluates normally.
+- **Minimal example:** `min(f_rows)` on an array without `minItems`.
+- **Fix:** Add `minItems: 1` if the array cannot be empty, or use `sum` if you want a numeric total that starts at zero.
 
 ### `REQUIRED_ON_ARRAY`
 
@@ -263,9 +262,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** warn
 - **Message key:** `compile.required_on_array`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** A field declares `required: true` on an `array` and no `minItems` of at least one, so the requirement admits an empty list: `required` asks whether a value is present, and `[]` is a value. The document still compiles and the runtime still evaluates it.
-- **Minimal example:** `required: true` on a photos array that states no `minItems`
-- **Fix:** Declare `minItems: 1` on the array when at least one entry is required; a count outside the declared range is a decided, blocking fact.
+- **Cause:** An array field sets `required: true` without `minItems >= 1`. Because `[]` counts as a present value, an empty array satisfies `required: true`. The document still compiles and evaluates normally.
+- **Minimal example:** `required: true` on a photos array with no `minItems`.
+- **Fix:** Add `minItems: 1` on the array to require at least one element.
 
 ### `INVALID_CONSTANT_EXPRESSION`
 
@@ -273,8 +272,8 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** block
 - **Message key:** `compile.invalid_constant_expression`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** An expression over literals can never produce a value: an integer result, including a `ceil` or `floor` of a decimal, leaves -(2^53 - 1)..(2^53 - 1); a divisor is the literal zero; a `between` range puts its low bound above its high bound.
-- **Minimal example:** `9007199254740991 + 1`, `f_count // 0` or `between(f_age, 65, 18)`
+- **Cause:** A constant expression can never produce a valid value: integer overflow (including `ceil` or `floor` outside `-(2^53 - 1)..(2^53 - 1)`), literal division by zero, or `between` with `low > high`.
+- **Minimal example:** `9007199254740991 + 1`, `f_count // 0`, or `between(f_age, 65, 18)`.
 - **Fix:** Correct the literal operands or bounds so the expression can produce a value: keep an integer result, including a `ceil` or `floor` of a decimal literal, inside -(2^53 - 1)..(2^53 - 1), divide by a non-zero value, and write `between(x, low, high)` with `low <= high`.
 
 ### `CONSTANT_COMPARISON`
@@ -283,9 +282,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** warn
 - **Message key:** `compile.constant_comparison`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** A comparison is always true or always false from the declared range of its operand, or a `matches` tests a literal empty pattern, so the expression decides one way on every record. The document still compiles and the runtime still evaluates it.
-- **Minimal example:** `len(f_name) < 0`, `year(f_date) > 9999` or `matches(f_name, "")`
-- **Fix:** Remove the comparison or compare against a bound the operand can reach; an empty pattern matches every string, so write the pattern the check meant or drop it.
+- **Cause:** A comparison is always true or always false given the operand bounds, or `matches` tests an empty pattern `""`. The document still compiles and evaluates normally.
+- **Minimal example:** `len(f_name) < 0`, `year(f_date) > 9999`, or `matches(f_name, "")`.
+- **Fix:** Change the comparison bound to a reachable value, or provide a non-empty regex pattern.
 
 ### `UNSATISFIABLE_CONDITION`
 
@@ -293,9 +292,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** warn
 - **Message key:** `compile.unsatisfiable_condition`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** A conjunction or disjunction over one field has literal bounds that cannot both hold, or a rule or gate item has a condition that is a literal `false` or an empty range, so it can never fire. The document still compiles and the runtime still evaluates it.
-- **Minimal example:** `f_count > 5 and f_count < 3`, a `validate` rule with `expr: false`, or a gate item with `expr: false`
-- **Fix:** Correct the bounds so the condition can hold, or remove the rule or gate item; a condition that never fires states nothing about the record.
+- **Cause:** A condition has contradictory bounds on the same field, or a rule or gate item has a constant `false` expression that can never fire. The document still compiles and evaluates normally.
+- **Minimal example:** `f_count > 5 and f_count < 3`, a `validate` rule with `expr: false`, or a gate item with `expr: false`.
+- **Fix:** Fix the bounds so the condition is satisfiable, or remove the unreachable rule or gate item.
 
 ### `REDUNDANT_CONDITION`
 
@@ -303,9 +302,9 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** warn
 - **Message key:** `compile.redundant_condition`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** A disjunction repeats one of its own branches, so the repeated branch states nothing the first one did not. The document still compiles and the runtime still evaluates it.
+- **Cause:** A disjunction (`or`) repeats an identical branch. The document still compiles and evaluates normally.
 - **Minimal example:** `f_status == "OPEN" or f_status == "OPEN"`
-- **Fix:** Remove the repeated branch, or change it to the alternative the author meant; a disjunction of identical conditions is just that condition.
+- **Fix:** Remove the duplicate branch or replace it with the intended condition.
 
 ### `REQUIRED_NEVER_VISIBLE`
 
@@ -313,15 +312,15 @@ In executable documentation examples, assert an expected refusal with `error(COD
 - **Default severity:** warn
 - **Message key:** `compile.required_never_visible`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** A field is required but its `visibleWhen` can never hold, so the requirement is addressed to a control the form never shows. The document still compiles and the runtime still evaluates it.
-- **Minimal example:** a required field whose `visibleWhen` is `false`, or whose bounds cannot both hold
-- **Fix:** Correct the visibility condition so the field can be shown while it is required, or remove the requirement if the field is genuinely never shown.
+- **Cause:** A required field has a `visibleWhen` condition that can never be true, so the form can never display it. The document still compiles and evaluates normally.
+- **Minimal example:** A required field with `visibleWhen: false` or contradictory bounds.
+- **Fix:** Fix `visibleWhen` so the field can become visible when required, or remove the requirement.
 
 ## Compile warnings
 
-A warning is advice, not a refusal: the document still compiles, `ok` stays true and the
-runtime still evaluates the expression. `axiom-cli check` writes each warning to stderr
-without changing its exit code, and `compile()` returns the same findings on `warnings`.
+Compile warnings are advisory: the document still compiles with `ok: true` and evaluates
+normally at runtime. `axiom-cli check` writes warnings to stderr without failing the exit
+code, and `compile()` returns them in the `warnings` array.
 
 | Code | Message key |
 | --- | --- |
@@ -335,10 +334,10 @@ without changing its exit code, and `compile()` returns the same findings on `wa
 
 ## Deprecated built-ins
 
-A deprecated name still compiles and still evaluates in Expr v1. The compiler returns a
-`DEPRECATED_BUILTIN` warning beside the artifact, and the runtime keeps answering the call
-while a v1 artifact that uses it remains in retention (`EXPR-1.1.4`, `EXPR-7.1.6`).
+Deprecated built-ins remain valid throughout Expr v1. The compiler emits a `DEPRECATED_BUILTIN`
+warning alongside the compiled artifact, and the runtime continues evaluating them so retained
+v1 artifacts keep working (`EXPR-1.1.4`, `EXPR-7.1.6`).
 
-| Name | Since | Write instead | Why |
+| Name | Since | Use instead | Reason |
 | --- | --- | --- | --- |
 | `member` | 0.0.1 | a postfix member read such as `lookup(t, [k]).col`, or a member path such as `f_record.f_name` | the direct call is the compiled form, not the authoring form |

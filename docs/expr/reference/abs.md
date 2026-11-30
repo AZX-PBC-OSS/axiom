@@ -2,7 +2,7 @@
 
 # `abs`
 
-The magnitude of a number, unchanged in domain: an integer stays an integer, a decimal stays exact text, and money keeps the currency and scale it was written with. Negation is a sign flip, so no digit is rounded.
+Returns the absolute value of `x` without changing its type. Integers remain integers, decimals remain exact decimals, and money keeps its currency and scale.
 
 - **Signature:** `abs(x: integer | decimal | money) -> integer | decimal | money`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,28 +11,28 @@ The magnitude of a number, unchanged in domain: an integer stays an integer, a d
 
 ## Examples
 
-### Example 1 — `EXPR-11.1.11`
+### Example 1 (`EXPR-11.1.11`)
 
 ```axiom
 expr: abs(-7)
 expect: 7
 ```
 
-### Example 2 — `EXPR-11.1.11`
+### Example 2 (`EXPR-11.1.11`)
 
 ```axiom
 expr: abs(decimal "-2.5")
 expect: "2.5"
 ```
 
-### Example 3 — `EXPR-11.1.11`
+### Example 3 (`EXPR-11.1.11`)
 
 ```axiom
 expr: abs(money { "minor": "-1050", "currency": "AUD", "scale": 2 })
 expect: {"minor": "1050", "currency": "AUD", "scale": 2}
 ```
 
-### Example 4 — `EXPR-8.1.7`
+### Example 4 (`EXPR-8.1.7`)
 
 ```axiom
 expr: abs(UNKNOWN)
@@ -41,6 +41,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

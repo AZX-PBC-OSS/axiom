@@ -1,31 +1,25 @@
 # Your first form in ten minutes
 
-This page compiles one document, evaluates one record and paints the result with the headless
-hooks. It is the shortest path through the three packages a hosted form needs. The longer task
-guide beside it, [Host a form](./host-a-form.md), covers rows, wizard, errors, styling and React
-Native.
+In this quickstart, you will compile a schema document, evaluate a record against it, and render an interactive form using Axiom's headless React hooks. For production patterns including repeating rows, wizards, error policies, styling, and React Native, continue to [Host a form](./host-a-form.md).
 
-Prerequisites:
+## Prerequisites
 
-- Node 24 or newer and a package manager.
-- `react` 19 and, for a TypeScript host, `@types/react` installed beside it.
-- A module resolver that reads an `exports` map (`bundler`, `node16` or `nodenext`).
+- Node 24 or later and a package manager (such as pnpm).
+- React 19 (plus `@types/react` if you use TypeScript).
+- A TypeScript or bundler `moduleResolution` setting that supports package `exports` (`bundler`, `node16`, or `nodenext`).
 
-Install the runtime and headless bindings as dependencies, and the compiler and React types as
-build-time dev dependencies:
+Install the runtime and headless React bindings as runtime dependencies, and add the compiler and React types as dev dependencies:
 
 ```sh
 pnpm add @azx-pbc/axiom-runtime @azx-pbc/axiom-react react@^19
 pnpm add -D @azx-pbc/axiom-compiler @types/react
 ```
 
-The packages are published as ESM-only modules for Node `>=24`. Keep `@azx-pbc/axiom-compiler` in
-`devDependencies`: a client ships the compiled artifact JSON, never the compiler.
+All Axiom packages are ESM-only and target Node 24+. Keep `@azx-pbc/axiom-compiler` in `devDependencies`: compile schemas at build time or on the server, and ship only the compiled JSON artifact to browsers and mobile apps.
 
-## 1. The document
+## 1. Define the schema document
 
-One form is one restricted-JSON document. Four root members are required: `schemaId`,
-`schemaVersion`, `exprVersion` and `fields`.
+An Axiom form starts as a restricted-JSON document with four required top-level properties: `schemaId`, `schemaVersion`, `exprVersion`, and `fields`.
 
 ```json
 {
@@ -36,14 +30,11 @@ One form is one restricted-JSON document. Four root members are required: `schem
 }
 ```
 
-A field whose primitive admits a control must declare one. Bounds and formats are rules or field
-declarations, not control keywords. The whole contract, generated from the registries, is
-[llms.txt](../llms.txt).
+Any scalar field whose primitive supports a UI control must specify `control`. Validation constraints like bounds and patterns are declared as rules or field constraints, separate from the control type. For the complete schema reference, see [llms.txt](../llms.txt).
 
-## 2. Compile, then evaluate
+## 2. Compile and evaluate
 
-`compile()` takes the document's **text**, not a parsed object. The result is a union: branch on
-`ok` before reading the artifact.
+`compile()` takes the raw JSON **string**, so serialize your object with `JSON.stringify` (or pass file contents directly). Check `result.ok` before reading `result.schema`.
 
 ```typescript
 import { compile } from '@azx-pbc/axiom-compiler';
@@ -80,20 +71,14 @@ export function evaluateRecord(artifact: CompiledSchema): EvaluationReport {
 }
 ```
 
-Two facts that cost first-time readers the most:
+Two important details before moving on:
 
-- A compile states **declared evidence**, never a publish verdict. `result.ok` means the
-  document is valid; it does not mean every rule has a firing and a non-firing case. That is
-  [Publishing](../authoring/publishing.md).
-- `evaluate()` expects a record already in the wire contract. For a body you did not construct,
-  use `evaluateSubmission(artifact, body)`: it takes `unknown`, refuses a stray authority member
-  at its path, and answers a report or a refusal rather than throwing.
+- **Compiling checks validity, while the publish gate checks test coverage.** When `result.ok` is `true`, your schema is structurally valid, and `result.declaredEvidence` lists any rule branches still missing test cases. To verify that every rule has passing and failing test evidence before release, see [Publishing](../authoring/publishing.md).
+- **Use `evaluateSubmission()` for untrusted input.** `evaluate()` expects a typed record that already conforms to the wire format. When validating incoming API payloads, call `evaluateSubmission(artifact, body)` instead: it accepts `unknown`, rejects unexpected authority fields at their exact JSON path, and returns a structured result instead of throwing.
 
-## 3. Paint it with the headless hooks
+## 3. Render with the headless React hooks
 
-`@azx-pbc/axiom-react` renders nothing. Mount one `FormProvider` per open form, bind each field
-with `useField`, and paint the states the binding reports. This snippet is complete enough to
-typecheck; replace the plain markup with your design system.
+`@azx-pbc/axiom-react` is completely headless and renders no markup of its own. Mount one `FormProvider` per form session, bind each field with `useField`, and connect the state to your own UI components. The example below compiles cleanly with TypeScript; swap the plain HTML elements for your design system components when ready.
 
 ```tsx
 import { FormProvider, useField, useForm, useFormState } from '@azx-pbc/axiom-react';
@@ -165,34 +150,22 @@ function SubmitButton(): ReactElement {
 }
 ```
 
-`handleSubmit` performs the submit and returns the `Promise<void>` that settles when it finishes;
-`void` marks the fire-and-forget click handler.
+`handleSubmit` runs validation and invokes your callback only when the form can be submitted, returning a Promise that resolves when submission finishes (`void` marks the click handler as intentionally fire-and-forget).
 
-Wire it up by passing the artifact from step 2 as `compiled` and the record your host loaded as
-`initialValues`, with a stable React key when either changes. Four binding facts worth knowing
-before you build a control:
+Pass the compiled artifact from step 2 as `compiled` and your loaded record as `initialValues`, and give `FormProvider` a React `key` whenever the artifact or record identity changes. Four rules of thumb to remember when building field components:
 
-- Access is fail-closed. A provider with no `overlay` and no `access` renders every field
-  `read_only`; a write to one throws a refusal naming the access state.
-- `field.text` is the display text; `field.value` is the wire value. A money field's value is an
-  object, and an empty value is `null`.
-- `field.mayWrite` is the one affordance answer. A control with no read-only state paints static
-  text when it is false.
-- `summary.verdict` is the submission answer: `SUBMIT`, `BLOCKED` or `UNDETERMINED`. It is not
-  the report's `status`; a hidden field can fail a rule while nothing on screen needs repair.
+- **Access fails closed.** Mounting `FormProvider` without `overlay` or `access` makes every field `read_only`, and attempting to write throws an access error.
+- **Display `field.text`, store `field.value`.** `field.text` gives you a display-ready string, while `field.value` holds the raw wire value (for example, `null` when empty, or an object for `money` fields).
+- **Check `field.mayWrite` before allowing edits.** For controls without a native read-only mode (like a dropdown or checkbox), render static text or disable the control when `field.mayWrite` is `false`.
+- **Gate submission on `summary.verdict`.** `summary.verdict` is `SUBMIT`, `BLOCKED`, or `UNDETERMINED`. It accounts for visibility and readiness, so a hidden field that fails a rule will not falsely block a form when nothing on screen needs user action.
 
-## 4. What is still the host's
+## 4. What your application still owns
 
-Axiom compiles, evaluates and exposes state. Your application still fetches the record, decides
-who may read and write it, stores the result and paints the page. Access is presentation and
-consistency, never authorisation; redact before the payload leaves the server and authorise every
-write in the API. The split is stated in [Architecture: boundaries](../architecture/boundaries.md)
-and in [Adoption limits](./adoption-limits.md).
+Axiom handles schema compilation, rule evaluation, and reactive form state. Your application remains responsible for loading records, deciding who can read and write each field, persisting submissions, and rendering the surrounding UI. Client-side access overlays control presentation and UX consistency; always redact sensitive fields before sending data to the client and authorize every write on your server. See [Architecture: boundaries](../architecture/boundaries.md) and [Adoption limits](./adoption-limits.md) for the full responsibility split.
 
-## Where to go next
+## Next steps
 
-- [Host a form](./host-a-form.md) — the production binding surface, errors and styling.
-- [Rules and validation](../authoring/rules-and-validation.md) — every rule kind and what it
-  decides.
-- [Publishing](../authoring/publishing.md) — the evidence a rule needs before it ships.
-- [Capabilities](../capabilities.md) — check a feature before you design around it.
+- [Host a form](./host-a-form.md): Production patterns for hooks, error display, repeating rows, wizards, and styling.
+- [Rules and validation](../authoring/rules-and-validation.md): Learn all rule types and how they evaluate.
+- [Publishing](../authoring/publishing.md): Add the test coverage required to pass the publish gate.
+- [Capabilities](../capabilities.md): Check supported v1 features before designing your form.

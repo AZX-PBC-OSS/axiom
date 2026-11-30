@@ -2,7 +2,7 @@
 
 # `parse_decimal`
 
-The canonical decimal a text spells, or `null` when it spells none. A non-canonical spelling such as `1.50`, an exponent and a value beyond the numeric budget are misses, never errors.
+Parses a canonical decimal string, returning `null` when the string does not match. Trailing zeros (`"1.50"`), scientific notation, and values outside the numeric budget return `null`.
 
 - **Signature:** `parse_decimal(s: string) -> decimal | null`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ The canonical decimal a text spells, or `null` when it spells none. A non-canoni
 
 ## Examples
 
-### Example 1 — `EXPR-7.2.10`
+### Example 1 (`EXPR-7.2.10`)
 
 ```axiom
 expr: parse_decimal("1.5")
 expect: "1.5"
 ```
 
-### Example 2 — `EXPR-7.2.10`
+### Example 2 (`EXPR-7.2.10`)
 
 ```axiom
 expr: parse_decimal("1.50")
 expect: null
 ```
 
-### Example 3 — `EXPR-7.2.1`
+### Example 3 (`EXPR-7.2.1`)
 
 ```axiom
 expr: parse_decimal(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

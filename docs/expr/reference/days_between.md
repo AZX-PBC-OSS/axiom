@@ -2,7 +2,7 @@
 
 # `days_between`
 
-The signed whole number of days from the first date to the second.
+Returns the signed number of whole days from date `a` to date `b`.
 
 - **Signature:** `days_between(a: date, b: date) -> integer`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ The signed whole number of days from the first date to the second.
 
 ## Examples
 
-### Example 1 — `EXPR-13.1.4`
+### Example 1 (`EXPR-13.1.4`)
 
 ```axiom
 expr: days_between(date "2026-01-31", date "2026-03-01")
 expect: 29
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: days_between(UNKNOWN, date "2026-03-01")
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

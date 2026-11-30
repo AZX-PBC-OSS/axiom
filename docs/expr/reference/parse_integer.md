@@ -2,7 +2,7 @@
 
 # `parse_integer`
 
-The canonical integer a text spells, or `null` when it spells none. Leading zeros, `+`, `-0`, a fraction, surrounding space and an unsafe value are all misses, never errors.
+Parses a canonical integer string, returning `null` when the string does not match. Leading zeros, `+`, `-0`, decimals, surrounding whitespace, and out-of-range values return `null`.
 
 - **Signature:** `parse_integer(s: string) -> integer | null`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ The canonical integer a text spells, or `null` when it spells none. Leading zero
 
 ## Examples
 
-### Example 1 — `EXPR-7.2.9`
+### Example 1 (`EXPR-7.2.9`)
 
 ```axiom
 expr: parse_integer("42")
 expect: 42
 ```
 
-### Example 2 — `EXPR-7.2.9`
+### Example 2 (`EXPR-7.2.9`)
 
 ```axiom
 expr: parse_integer("007")
 expect: null
 ```
 
-### Example 3 — `EXPR-7.2.1`
+### Example 3 (`EXPR-7.2.1`)
 
 ```axiom
 expr: parse_integer(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

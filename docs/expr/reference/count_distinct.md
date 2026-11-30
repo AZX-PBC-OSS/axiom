@@ -1,18 +1,13 @@
 # `count_distinct`
 
-How many distinct values a list holds. It compares whole list elements under the language's equality
-rule, so a list of `"A"`, `"A"`, `"B"` answers `2`.
+Counts the number of distinct values in a list using Expr v1 value equality (for example, `["A", "A", "B"]` returns `2`).
 
 - **Signature:** `count_distinct(xs: list<T>) -> integer`, `count_distinct(x in xs: key) -> integer`
-- **When an operand is undetermined:** An `UNKNOWN` or `DEFERRED` element makes the result that sentinel; an absent or `null` list answers `UNKNOWN`.
+- **When an operand is undetermined:** Returns `UNKNOWN` or `DEFERRED` if any element or projected key is undetermined. An omitted or `null` list returns `UNKNOWN`.
 - **Errors raised:** none at runtime.
 - **Normative clauses:** `EXPR-3.1.2`, `EXPR-10.2.5`
 
-A comprehension projects the value to count: `count_distinct(r in f_rows: r.f_code)` counts the
-equality classes of the codes a row list holds, exactly as `count_distinct(f_codes)` counts a
-declared list of the same codes. The projected key is a value of one domain; a record or a list has
-none, so the compiler refuses that key rather than answering from a canonical spelling. An undecided
-key makes the count undecided, never smaller.
+Use the comprehension form to project a primitive key from each row (for example, `count_distinct(r in f_rows: r.f_code)`). The projected key must be a scalar primitive; records and lists fail at compile time. An undetermined key makes the count undetermined.
 
 ## Examples
 
@@ -76,7 +71,7 @@ key makes the count undecided, never smaller.
 }
 ```
 
-### An absent list is undecided, not zero
+### An omitted list returns `UNKNOWN`
 
 ```axiom-schema
 {
@@ -106,11 +101,9 @@ key makes the count undecided, never smaller.
 }
 ```
 
-### Count the distinct codes a row list projects
+### Count distinct codes projected from rows
 
-The comprehension form counts the equality classes of the key each row projects, so a row list whose
-codes are `A`, `A` and `B` holds two distinct codes — the same answer a declared list of those codes
-gives.
+The comprehension form counts distinct values of the projected expression across rows (`A`, `A`, and `B` count as `2`):
 
 ```axiom-schema
 {
@@ -158,7 +151,7 @@ gives.
 
 ## See also
 
-- [Every built-in](./README.md)
+- [All built-in functions](./README.md)
 - [`is_unique`](./is_unique.md) and [`count_where`](./count_where.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

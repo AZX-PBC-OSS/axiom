@@ -1,10 +1,6 @@
 # @azx-pbc/axiom-native
 
-Axiom's reference React Native renderer for React 19 and React Native (`>=0.78`, verified on 0.88).
-`<RenderedForm>` paints a compiled artifact's layout tree and every control in `Control`, with
-nine-locale copy, runtime theming (`NativeThemeProvider` and `createNativeTheme`), control and
-layout override seams (`ControlComponents` and `LayoutComponents`), native accessibility projection,
-and typed capture action ports over `@azx-pbc/axiom-react` and `@azx-pbc/axiom-runtime`.
+Axiom's drop-in React Native renderer for React 19 and React Native (`>=0.78`, tested on 0.88). `<RenderedForm>` renders a compiled schema's layout tree and every built-in control in `Control`, with nine-locale copy, runtime theming (`NativeThemeProvider` and `createNativeTheme`), override seams (`ControlComponents` and `LayoutComponents`), native accessibility projection, and typed capture action ports over `@azx-pbc/axiom-react` and `@azx-pbc/axiom-runtime`.
 
 ## Install
 
@@ -12,9 +8,7 @@ and typed capture action ports over `@azx-pbc/axiom-react` and `@azx-pbc/axiom-r
 pnpm add @azx-pbc/axiom-native @azx-pbc/axiom-react @azx-pbc/axiom-runtime react@^19 react-native
 ```
 
-The package is ESM-only, requires Node `>=24` for tooling, and peers on `react` (`^19.0.0`),
-`react-native` (`>=0.78.0`), and optionally `expo` (`>=53.0.0`). It targets Hermes (ES2023) with
-zero `Intl` calls and zero DOM or Node imports.
+The package is ESM-only, requires Node `>=24` for tooling, and lists `react` (`^19.0.0`), `react-native` (`>=0.78.0`), and optional `expo` (`>=53.0.0`) as peer dependencies. It targets Hermes (ES2023) with zero `Intl`, DOM, or Node imports.
 
 ## Quickstart
 
@@ -57,55 +51,28 @@ export function Screen(props: {
 }
 ```
 
-## Subpath doors
+## Subpath exports
 
-- `@azx-pbc/axiom-native` exports the React Native components (`RenderedForm`, `LayoutTree`,
-  `ErrorSummary`, `Control`, `NativeConfigurator`), runtime theming (`theme`, `createNativeTheme`,
-  `NativeThemeContext`, `NativeThemeProvider`, `useNativeTheme`), override seams
-  (`ControlComponentsContext`, `useControlComponents`, `LayoutComponentsContext`,
-  `useLayoutComponents`), copy, host action ports, and native accessibility projection.
-- `@azx-pbc/axiom-native/copy` exports the nine-locale copy catalogue (`HOST_COPY_LOCALES`,
-  `hostCopy`, `HostCopyContext`, `useHostCopy`) without importing `react-native`.
-- `@azx-pbc/axiom-native/projection` exports the pure accessibility and column-width projector
-  (`toNativeProps`, `columnStyle`, `controlA11yProps`) without importing `react-native`.
+- `@azx-pbc/axiom-native`: React Native components (`RenderedForm`, `LayoutTree`, `ErrorSummary`, `Control`, `NativeConfigurator`), runtime theming (`theme`, `createNativeTheme`, `NativeThemeContext`, `NativeThemeProvider`, `useNativeTheme`), override contexts (`ControlComponentsContext`, `useControlComponents`, `LayoutComponentsContext`, `useLayoutComponents`), copy, device action ports, and accessibility projection.
+- `@azx-pbc/axiom-native/copy`: Nine-locale copy catalogue (`HOST_COPY_LOCALES`, `hostCopy`, `HostCopyContext`, `useHostCopy`) without importing `react-native`.
+- `@azx-pbc/axiom-native/projection`: Pure accessibility and column-width helpers (`toNativeProps`, `columnStyle`, `controlA11yProps`) without importing `react-native`.
 
-## The seams
+## Extension points
 
-- **Runtime theming:** `theme` exposes the default light color, spacing, radius, touch-target
-  (`44pt`), typography, and weight tokens. `createNativeTheme(overrides?, base?)` builds a complete
-  merged `NativeTheme` without mutating `theme` or `base`, `NativeThemeProvider` composes partial
-  overrides over any parent theme context, and `useNativeTheme()` reads the active tokens inside
-  controls, containers, and host overrides.
-- **Control overrides:** `ControlComponents` (supplied via `ControlComponentsContext.Provider` or
-  the `components` prop on `RenderedForm` / `LayoutTree`) replaces individual control entries while
-  keeping `<Control>`'s label, hint, withheld notice, and error banner intact. Custom controls
-  receive `ControlComponentProps` (`node`, `field`, `translate`, `a11y`, `theme`, `value`,
-  `setValue`, `trySetValue`, `error`, `required`, `disabled`, `readOnly`, `mayWrite`, `options`,
-  `constraints`).
-- **Layout container overrides:** `LayoutComponents` (supplied via `LayoutComponentsContext.Provider`
-  or the `layout` prop on `RenderedForm` / `LayoutTree`) wraps or replaces any non-field container
-  (`section`, `group`, `wizard`, `step`, `records`, `record`, `summary_card`, `heading`, `callout`,
-  `divider`, `sop_block`, `error_summary`) with `LayoutSlotProps` (`node`, `translate`, `level`,
-  `children`, `theme`).
-- **Host copy:** `HostCopy` carries nine shipped languages (`en`, `es`, `pt`, `fr`, `ar`, `de`,
-  `it`, `ru`, and `zh`), falling back to English for an unshipped locale. `HostCopy.display`
-  formats booleans and lists for `FormProvider`'s `valueDisplay`.
-- **Host actions:** `HostActions` supplies device capabilities the renderer does not own:
-  `captureSignature`, `captureMedia`, `mediaSrc`, and `capturePosition`. Without a capability
-  supplied, its control paints the recorded value read-only rather than offering an action that
-  could only fail.
-- **Confirmation journey:** `NativeConfigurator` and `useConfirmationStage` mount the inline
-  confirmation journey when a document declares option availability or rule alternatives.
+- **Runtime theming**: `theme` defines the default light color, spacing, radius, touch-target (`44pt`), typography, and weight tokens. `createNativeTheme(overrides?, base?)` returns a merged `NativeTheme` without mutating `theme` or `base`. Wrap a subtree in `NativeThemeProvider` to apply partial overrides, and call `useNativeTheme()` to read active tokens in controls and custom components.
+- **Control overrides**: Supply `ControlComponents` via `ControlComponentsContext.Provider` or the `components` prop on `RenderedForm` or `LayoutTree`. Custom controls replace only the input while keeping `<Control>`'s label, hint, withheld notice, and error banner intact. They receive `ControlComponentProps` (`node`, `field`, `translate`, `a11y`, `theme`, `value`, `setValue`, `trySetValue`, `error`, `required`, `disabled`, `readOnly`, `mayWrite`, `options`, `constraints`).
+- **Layout container overrides**: Supply `LayoutComponents` via `LayoutComponentsContext.Provider` or the `layout` prop on `RenderedForm` or `LayoutTree` to wrap or replace any non-field container (`section`, `group`, `wizard`, `step`, `records`, `record`, `summary_card`, `heading`, `callout`, `divider`, `sop_block`, `error_summary`). Containers receive `LayoutSlotProps` (`node`, `translate`, `level`, `children`, `theme`).
+- **Localized copy**: `HostCopy` includes nine languages (`en`, `es`, `pt`, `fr`, `ar`, `de`, `it`, `ru`, and `zh`) and falls back to English for unlisted locales. Pass `HostCopy.display` to `FormProvider`'s `valueDisplay` prop to format booleans and lists.
+- **Device actions**: `HostActions` provides native capabilities your app owns: `captureSignature`, `captureMedia`, `mediaSrc`, and `capturePosition`. If a callback is omitted, the corresponding control displays the stored value as read-only.
+- **Confirmation flow**: `NativeConfigurator` and `useConfirmationStage` render the inline confirmation step when a schema uses conditional option availability or rule suggestions.
 
-## What the host implements
+## What your app owns
 
-The package renders forms and projects accessibility props; it does not store or transport data. The
-host owns artifact and dataset storage, draft persistence, submission queuing, authentication, file
-upload and media storage, signature ceremonies, and location permissions.
+`@azx-pbc/axiom-native` renders forms and maps accessibility props. Your application owns artifact and dataset storage, draft persistence, submission queues, authentication, file upload and media storage, signature ceremonies, and location permissions.
 
 ## Links
 
 - [Documentation home](https://azx-pbc-oss.github.io/axiom/)
 - [React Native integration guide](https://github.com/AZX-PBC-OSS/axiom/blob/main/docs/integration/react-native.md)
-- [`@azx-pbc/axiom-react`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/react/README.md) — headless React 19 hooks
+- [`@azx-pbc/axiom-react`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/react/README.md): headless React 19 hooks
 - [Expo / React Native example app](https://github.com/AZX-PBC-OSS/axiom/tree/main/examples/mobile-rn-expo)

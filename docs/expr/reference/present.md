@@ -1,18 +1,13 @@
 # `present`
 
-Whether a path holds a value. It answers from presence metadata rather than the value, so an empty
-string, `0`, `false` and `[]` are all *present*: the author recorded them, and "present" is not a
-synonym for "truthy".
+Checks whether a path holds a non-null value. Uses presence metadata, so `""`, `0`, `false`, and `[]` all return `true`.
 
 - **Signature:** `present(path) -> boolean`
-- **When an operand is undetermined:** Never — the answer is a decided `false` where presence is merely unknown, including for a redacted or masked path.
+- **When an operand is undetermined:** Never undetermined. Returns `false` when presence cannot be confirmed, including for redacted or masked paths.
 - **Errors raised:** none at runtime.
 - **Normative clauses:** `EXPR-9.1.4`, `EXPR-7.2.3`
 
-`present(p)` is `false` for an absent path, an explicit `null` and a redacted path. `absent(p)` is
-`true` only for a genuinely absent path, so the two are never both `true`. Neither is a content
-test: `present(p)` says a value exists, while [`empty`](./empty.md) says it has content, so `""` is
-present and empty.
+`present(p)` returns `false` for an omitted path, an explicit `null`, or a redacted path. `absent(p)` returns `true` only when the path is omitted from the record. Use `present(p)` to test whether a value exists and [`empty`](./empty.md) to test whether a value has content (`""` is both present and empty).
 
 ## Examples
 
@@ -76,10 +71,9 @@ present and empty.
 }
 ```
 
-### An explicit null is neither present nor absent
+### An explicit `null` is neither present nor absent
 
-`present` and `absent` both answer `false` for a `null` the record holds explicitly: the path is
-there, and it holds no value:
+Both `present` and `absent` return `false` for an explicit `null` value:
 
 ```axiom-schema
 {
@@ -111,8 +105,8 @@ there, and it holds no value:
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`absent`](./absent.md), the genuinely-absent test
-- [`empty`](./empty.md), which answers whether the value has content
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`absent`](./absent.md) (checks whether a path is omitted)
+- [`empty`](./empty.md) (checks whether a value has no content)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

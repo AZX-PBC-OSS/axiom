@@ -199,7 +199,7 @@ describe('the wire primitive count', () => {
 
   it('enumerates exactly the tuple on the capabilities row', () => {
     const text = readFileSync(join(ROOT, 'docs', 'capabilities.md'), 'utf8');
-    const claim = /wire primitives\*\*\s*—\s*([^—\n]+)/.exec(text);
+    const claim = /wire primitives\*\*\s*[:—-]\s*([^.—\n]+)/.exec(text);
     expect(claim, 'docs/capabilities.md states no wire-primitives row').not.toBeNull();
     expect(backtickedMembers(claim?.[1] ?? '')).toEqual(PRIMITIVES);
   });

@@ -2,7 +2,7 @@
 
 # `round_up`
 
-Rounds away from zero at `places` fraction digits: Excel's ROUNDUP.
+Rounds `x` away from zero to `places` decimal places (matching Excel's `ROUNDUP`).
 
 - **Signature:** `round_up(x: decimal, places: integer) -> decimal`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Rounds away from zero at `places` fraction digits: Excel's ROUNDUP.
 
 ## Examples
 
-### Example 1 — `EXPR-11.1.4`
+### Example 1 (`EXPR-11.1.4`)
 
 ```axiom
 expr: round_up(decimal "1.21", 1)
 expect: "1.3"
 ```
 
-### Example 2 — `EXPR-11.1.4`
+### Example 2 (`EXPR-11.1.4`)
 
 ```axiom
 expr: round_up(decimal "-1.21", 1)
 expect: "-1.3"
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: round_up(UNKNOWN, 1)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)
