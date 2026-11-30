@@ -2,7 +2,7 @@
 
 # `is_url`
 
-Answers whether text is an ASCII `http://` or `https://` URL of at most 2048 characters whose authority is a host name with an optional port.
+Returns `true` if `s` is an ASCII `http://` or `https://` URL of at most 2048 characters with a valid host name and optional port.
 
 - **Signature:** `is_url(s: string) -> boolean`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Answers whether text is an ASCII `http://` or `https://` URL of at most 2048 cha
 
 ## Examples
 
-### Example 1 — `EXPR-7.2.6`
+### Example 1 (`EXPR-7.2.6`)
 
 ```axiom
 expr: is_url("https://example.com/a")
 expect: true
 ```
 
-### Example 2 — `EXPR-7.2.6`
+### Example 2 (`EXPR-7.2.6`)
 
 ```axiom
 expr: is_url("ftp://example.com")
 expect: false
 ```
 
-### Example 3 — `EXPR-7.2.1`
+### Example 3 (`EXPR-7.2.1`)
 
 ```axiom
 expr: is_url(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

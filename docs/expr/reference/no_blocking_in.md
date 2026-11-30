@@ -2,23 +2,23 @@
 
 # `no_blocking_in`
 
-No `block`-severity rule a declared layout step places blocks. An undecided rule makes it false, because nothing was decided.
+Returns `true` when no `block`-severity rule on the specified layout step is blocking. Returns `false` if any `block`-severity rule fails, is `UNKNOWN`, or is `DEFERRED`.
 
 - **Signature:** `no_blocking_in(stepId: string) -> boolean`
-- **When an operand is undetermined:** Returns `false` when any placed `block`-severity rule is `UNKNOWN`, `DEFERRED`, or blocking `FAIL`; an undetermined `stepId` propagates its sentinel.
+- **When an operand is undetermined:** Returns `false` when any placed `block`-severity rule is `UNKNOWN`, `DEFERRED`, or blocking `FAIL`. Propagates an undetermined `stepId` unchanged.
 - **Errors raised:** `ENGINE_ERROR`, `RULE_REFERENCE`, `UNKNOWN_IDENTIFIER`
 - **Normative clauses:** `EXPR-15.1.8`
 
 ## Examples
 
-### Example 1 — `EXPR-15.1.8`
+### Example 1 (`EXPR-15.1.8`)
 
 ```axiom
 expr: no_blocking_in("s_details")
 expect: UNKNOWN
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: no_blocking_in(UNKNOWN)
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

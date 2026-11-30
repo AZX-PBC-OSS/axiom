@@ -2,7 +2,7 @@
 
 # `matches`
 
-Searches text with an ECMAScript regular expression and the `u` flag always on, so `\p{L}`, `\p{Script=Han}`, `\p{Script=Arabic}` and astral characters are one expression each. The search is unanchored, like `RegExp.prototype.test`: anchor with `^` and `$` when the whole text must match. `flags` is an optional literal drawn from `i`, `m` and `s`; `g`, `y` and `d` are not available. A subject longer than 4,096 code points is refused, and a repeated group that backtracks exponentially is refused — a literal pattern at compile time, a computed one at evaluation. `ascii_match` remains the bounded ASCII subset; `matches` is the Unicode operator.
+Tests `s` against an ECMAScript Unicode regular expression (`u` flag always enabled), supporting properties like `\p{L}`, `\p{Script=Han}`, and astral characters. Searches are unanchored unless you add `^` and `$`. Optional `flags` supports `i`, `m`, and `s`. Rejects subjects longer than 4,096 code points and patterns with exponential backtracking (at compile time for literals, or at runtime for computed patterns). Use `ascii_match` when you need the bounded ASCII subset.
 
 - **Signature:** `matches(s: string, pattern: string, flags?: string) -> boolean`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,49 +11,49 @@ Searches text with an ECMAScript regular expression and the `u` flag always on, 
 
 ## Examples
 
-### Example 1 — `EXPR-14.1.12`
+### Example 1 (`EXPR-14.1.12`)
 
 ```axiom
 expr: matches("张伟", "^\\p{Script=Han}{2,}$")
 expect: true
 ```
 
-### Example 2 — `EXPR-14.1.12`
+### Example 2 (`EXPR-14.1.12`)
 
 ```axiom
 expr: matches("مرحبا", "^\\p{Script=Arabic}+$")
 expect: true
 ```
 
-### Example 3 — `EXPR-14.1.12`
+### Example 3 (`EXPR-14.1.12`)
 
 ```axiom
 expr: matches("José", "^[A-Za-zÀ-ÿ' -]+$")
 expect: true
 ```
 
-### Example 4 — `EXPR-14.1.12`
+### Example 4 (`EXPR-14.1.12`)
 
 ```axiom
 expr: matches("😀", "^\\p{Emoji}$")
 expect: true
 ```
 
-### Example 5 — `EXPR-14.1.12`
+### Example 5 (`EXPR-14.1.12`)
 
 ```axiom
 expr: matches("ABC", "^abc$", "i")
 expect: true
 ```
 
-### Example 6 — `EXPR-14.1.12`
+### Example 6 (`EXPR-14.1.12`)
 
 ```axiom
 expr: matches("abc", "b")
 expect: true
 ```
 
-### Example 7 — `EXPR-8.1.7`
+### Example 7 (`EXPR-8.1.7`)
 
 ```axiom
 expr: matches(UNKNOWN, "a")
@@ -62,6 +62,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

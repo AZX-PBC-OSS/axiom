@@ -2,37 +2,37 @@
 
 # `mode`
 
-The most frequent value, with ties broken by the smallest value under the canonical order, so the answer is deterministic. An empty list is `null`. Money is refused because a currency amount has no single canonical order for the tie-break.
+Returns the most frequent value in a list, breaking ties by picking the smallest value in canonical order. Returns `null` for an empty list. Rejects money lists because mixed currencies have no single canonical order.
 
 - **Signature:** `mode(xs: list<T>) -> T | null; mode(x in xs: expr) -> T | null`
-- **When an operand is undetermined:** A missing list or any missing element returns `UNKNOWN`, never the mode of what could be read.
+- **When an operand is undetermined:** Returns `UNKNOWN` if the list or any element is undetermined.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.13`
 
 ## Examples
 
-### Example 1 — `EXPR-10.2.13`
+### Example 1 (`EXPR-10.2.13`)
 
 ```axiom
 expr: mode([decimal "1", decimal "2", decimal "2"])
 expect: "2"
 ```
 
-### Example 2 — `EXPR-10.2.13`
+### Example 2 (`EXPR-10.2.13`)
 
 ```axiom
 expr: mode([decimal "3", decimal "2"])
 expect: "2"
 ```
 
-### Example 3 — `EXPR-10.2.13`
+### Example 3 (`EXPR-10.2.13`)
 
 ```axiom
 expr: mode([])
 expect: null
 ```
 
-### Example 4 — `EXPR-10.1.5`
+### Example 4 (`EXPR-10.1.5`)
 
 ```axiom
 expr: mode(UNKNOWN)
@@ -41,6 +41,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

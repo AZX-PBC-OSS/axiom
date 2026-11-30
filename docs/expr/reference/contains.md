@@ -2,7 +2,7 @@
 
 # `contains`
 
-A literal, case-sensitive substring test over text.
+Checks whether `s` contains the literal, case-sensitive substring `part`.
 
 - **Signature:** `contains(s: string, part: string) -> boolean`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ A literal, case-sensitive substring test over text.
 
 ## Examples
 
-### Example 1 — `EXPR-14.1.6`
+### Example 1 (`EXPR-14.1.6`)
 
 ```axiom
 expr: contains("abc", "b")
 expect: true
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: contains("abc", UNKNOWN)
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

@@ -1,16 +1,14 @@
 /**
- * Renders `docs/llms.txt`: the one page an author — human or model — reads before writing a
- * schema document, and the page an authoring loop re-reads when `compile()` refuses one.
+ * Generates `docs/llms.txt`: a single self-contained reference for humans and models authoring
+ * Axiom schema documents or repairing `compile()` diagnostics.
  *
- * Every fact on the page comes from a registry rather than from prose someone must remember
- * to update: the identifier grammar, the primitive and expression vocabulary and the call
- * operators come from the embedded metaschema, the control matrix from the compiler, the
- * built-in signatures from the runtime's documentation registry, and the problem codes from
- * the runtime's diagnostic catalogue. The page is therefore a projection of the contract it
- * describes, and `pnpm docs:check` compares it byte for byte like the reference pages.
+ * All contract facts are sourced directly from code registries: identifier grammar, primitive
+ * and expression vocabularies, and call operators from the embedded metaschema; the control
+ * matrix from the compiler; built-in signatures from the runtime documentation registry; and
+ * diagnostic codes from the runtime catalog. `pnpm docs:check` verifies the output byte for byte.
  *
- * The minimal document is rendered as an executable `axiom-schema` block, so the one example
- * the page hands an author is compiled by the same gate that ships it.
+ * The minimal document is also emitted as an executable `axiom-schema` block so the docs check
+ * compiles and evaluates it on every run.
  */
 import { CONTROLS_BY_PRIMITIVE } from '@azx-pbc/axiom-compiler';
 import type { ExprDiagnosticCode, SchemaDiagnosticCode } from '@azx-pbc/axiom-compiler';
@@ -194,17 +192,9 @@ export function firstSentence(text: string): string {
 export const LLMS_TXT_PATH = 'docs/llms.txt';
 
 /**
- * The page's size ceiling in bytes. It is declared here so the write and the check modes
- * read one number: raising it is the only way a larger page is accepted, and no tokenizer
- * stands between the gate and the bytes. The declaration vocabulary (`required`,
- * `minItems`/`maxItems`, `minimum`/`maximum`, the conditional and length declarations, and
- * their message keys), the step-scoped folds and the built-in signature table are what took the
- * page past 24 KiB; the list-producing and text built-ins that complete the expression
- * vocabulary took it past 28 KiB. The precedence ladder and the spelling table — the two facts
- * an author guesses before writing a first rule — took it past 36 KiB, and the accepted-spelling
- * table takes the words it needs. The configurator surface's three availability states and the
- * rule that the engine applies no alternative took the page past 39 KiB. The ceiling is 40 KiB:
- * still one page an author reads end to end, and still a number a change has to argue for.
+ * Size ceiling in bytes for `docs/llms.txt`. Both `--write` and `--check` enforce this limit so
+ * the document stays compact enough to fit in a single prompt context window. Raising the limit
+ * requires an intentional change here.
  */
 export const LLMS_TXT_CEILING_BYTES = 40_960;
 
@@ -432,112 +422,109 @@ interface DocumentRefusalDoc {
   readonly repair: string;
 }
 
-/** The document-refusal vocabulary, keyed by the compiler's own closed type. */
+/** Document-level compile error reference keyed by the compiler's error union. */
 const DOCUMENT_REFUSALS: { readonly [Code in DocumentRefusalCode]: DocumentRefusalDoc } = {
   JSON_INGEST_ERROR: {
     cause:
-      'The text is not restricted JSON: a duplicate member name, a non-integer number, a depth beyond 128, `-0`, or text that does not parse.',
+      'The input is not valid restricted JSON: duplicate keys, non-integer numbers, nesting depth over 128, `-0`, or invalid syntax.',
     repair:
-      'Send restricted JSON — unique members, integers only (a decimal is a string such as `"1.5"`), no `-0` — and read the offset the diagnostic carries.',
+      'Provide restricted JSON with unique keys, integer numbers only (encode decimals as strings such as `"1.5"`), and no `-0`. Check the diagnostic offset.',
   },
   YAML_INGEST_ERROR: {
     cause:
-      'The YAML authoring front door refused the stream: a second document, a custom tag (including `!!timestamp`, which would become a `Date`), a merge key (`<<`), a non-string key, a non-integer number, a duplicate key, or an alias that constructs a cycle.',
+      'The YAML parser rejected the input: multiple documents, custom tags (such as `!!timestamp`), merge keys (`<<`), non-string keys, non-integer numbers, duplicate keys, or cyclic aliases.',
     repair:
-      'Write the document JSON can express: one document, plain scalars with no tags, members written out instead of merged, string keys, integers only (a decimal is a string such as `"1.5"`), one key per mapping and no cyclic alias. Use JSON if a second spelling is not worth the YAML feature.',
+      'Use only JSON-compatible YAML: one document, plain scalars without custom tags, explicit keys without merges, string keys, integer numbers only (decimals as strings such as `"1.5"`), unique keys, and acyclic aliases.',
   },
   SCHEMA_INVALID: {
     cause:
-      'A closed-metaschema check refused a member: a missing required member, an unknown member, a wrong type, a value outside a closed vocabulary, or a member the closed shape refuses.',
+      'Metaschema validation failed: a missing required property, unknown property, wrong type, or unsupported enum value.',
     repair:
-      'Repair the member at the diagnostic `path`; `keyword`, `instancePath` and `schemaPath` name the check and where the contract declares it.',
+      'Fix the property at the diagnostic `path`. Inspect `keyword`, `instancePath`, and `schemaPath` for the exact constraint.',
   },
   OVERLAY_REFUSED: {
     cause:
-      'A layered compilation refused an overlay: it would remove or rename a published `fieldId`, redeclare a rule or table, weaken a safety bound, or narrow a field domain a retained value may hold.',
+      'Layered compilation rejected an overlay that removes or renames a published `fieldId`, redeclares a rule or table, weakens a safety bound, or narrows a field type.',
     repair:
-      'Change the named overlay so it adds rather than removes, and so a field domain or safety bound is preserved or tightened; the detail names the field, the overlay and the before and after values.',
+      'Update the overlay to be additive and preserve or tighten field domains and safety bounds. Check the diagnostic detail for the affected field and overlay.',
   },
   DUPLICATE_IDENTIFIER: {
     cause:
-      'Two declarations share an id: a `fieldId` anywhere in the document, a `ruleId`, a gate `itemId`, a wizard step id, a table id or a message key.',
-    repair: 'Give each declaration a unique id; an id is the report’s and an override’s identity.',
+      'Two declarations share the same ID (`fieldId`, `ruleId`, gate `itemId`, wizard step ID, table ID, or message key).',
+    repair: 'Assign each declaration a unique identifier.',
   },
   INVALID_ROW_KEY: {
     cause:
-      'An array’s natural `rowKey` names no direct member of the item, a member that is not a string or integer, or a computed member.',
+      'An array natural `rowKey` references a missing property, a non-string/non-integer property, or a computed field.',
     repair:
-      'Declare `{ "mode": "natural", "fieldId": ... }` on a record array, `{ "mode": "assigned" }` on a freeform scalar array, and no `rowKey` on a scalar array with an `options` or `optionSource` domain.',
+      'Use `{ "mode": "natural", "fieldId": ... }` on record arrays, `{ "mode": "assigned" }` on freeform scalar arrays, and omit `rowKey` on scalar arrays with `options` or `optionSource`.',
   },
   INVALID_CONTROL: {
     cause:
-      'The field’s primitive does not admit the control it declares, a primitive whose matrix admits one declares none, or a container declares a control.',
+      'The field `control` is incompatible with its `primitive`, a scalar field omits `control`, or a container (`record`/`array`) declares a `control`.',
     repair:
-      'Use a control `CONTROLS_BY_PRIMITIVE` lists for that primitive; a record or array declares members instead of a control.',
+      'Choose a control listed in `CONTROLS_BY_PRIMITIVE` for the field primitive, and omit `control` on `record` and `array` fields.',
   },
   INVALID_RULE_SCOPE: {
     cause:
-      'The rule’s scope does not fit its declaration: an `item` rule on an array inside another array or a record, a missing `targetFieldId` for a writer, `required` or `enabled` item rule, a target that is not a direct row member, or an `optionSource` that reads another array’s row.',
-    repair:
-      'Place the rule at the scope its field admits, and name the direct row member it writes or constrains in `targetFieldId`.',
+      'The rule `scope` does not match its target: an `item` rule on a nested array, a missing `targetFieldId` for a writer/`required`/`enabled` item rule, a target outside the direct row fields, or an `optionSource` referencing another array row.',
+    repair: 'Match the rule scope to its field and specify a direct row member in `targetFieldId`.',
   },
   SIGNATURE_COVERAGE: {
     cause:
-      'A `signature_ref`’s `covers` list names itself, its own container, a field the document does not declare, or a member of an array rather than the array.',
+      'A `signature_ref` `covers` list references itself, its parent container, an undeclared field, or an inner array element instead of the array field.',
     repair:
-      'Cover declared fields only — name the array itself when the whole list is covered — and never the signature or its container.',
+      'List only declared fields in `covers` (name the array field itself to cover all rows) and exclude the signature field and its container.',
   },
   INVALID_TEST_VALUE: {
     cause:
-      'A `testCases` entry’s `values`, `context`, `redacted`, `sessionWrites` or `expected` is not a canonical wire value for the field or rule it names, or it names a field the document does not declare.',
+      'A `testCases` entry contains a non-canonical JSON value in `values`, `context`, `redacted`, `sessionWrites`, or `expected`, or references an undeclared field.',
     repair:
-      'Write canonical wire values (a decimal is `"1.5"`, a date `"2026-03-01"`) and name declared fields only.',
+      'Use canonical JSON formats (decimals as `"1.5"`, dates as `"2026-03-01"`) and reference only declared fields.',
   },
   UNRESOLVED_MESSAGE_KEY: {
-    cause: 'A message slot names a key `messages` does not declare.',
-    repair: 'Declare the key in `messages`, or point the slot at one that exists.',
+    cause: 'A rule or field references a message key not defined in `messages`.',
+    repair: 'Define the key in `messages` or reference an existing key.',
   },
   MESSAGE_LOCALE: {
     cause:
-      'A message is missing a declared locale, states a locale the document does not declare, or the locale set or its spelling is not canonical and complete.',
+      'A message entry is missing a declared locale, includes an undeclared locale, or uses a non-canonical BCP-47 tag.',
     repair:
-      'Make every message complete in exactly the declared locales, in canonical BCP-47 form (`pt-BR`, not `pt-br`).',
+      'Provide every declared locale in every message entry using canonical BCP-47 tags (`pt-BR`, not `pt-br`).',
   },
   DATASET_DECLARATION_MISSING: {
-    cause:
-      'An expression or a `datasets` pin names a table no supplied declaration provides, so the rule cannot be typed or resolved.',
+    cause: 'An expression or `datasets` pin references a table not passed to `compile()`.',
     repair:
-      'Compile the table and pass its declaration in `compile()`’s `datasets`, at the version the document pins.',
+      'Compile the dataset table and pass its declaration in the `datasets` option of `compile()` at the pinned version.',
   },
   MESSAGE_COMPILE_ERROR: {
     cause:
-      'A message is not valid ICU MessageFormat 1: an unclosed brace, an unknown argument type, a malformed plural or select, or a branch the declared locales can never select.',
-    repair:
-      'Repair the message source at the path; the diagnostic names the offset and the compiler’s refusal.',
+      'A message string is invalid ICU MessageFormat 1: unclosed braces, unsupported argument type, malformed plural/select syntax, or unreachable plural branch.',
+    repair: 'Fix the ICU message syntax at the diagnostic path and offset.',
   },
   MESSAGE_BINDING: {
     cause:
-      'A message interpolates an argument its slot does not bind in `params`, or a `select` names a field with neither `options` nor `optionSource`, or a branch its domain cannot select.',
+      'A message references an argument not bound in `params`, or a `select` targets a field without `options` or `optionSource` or includes an impossible branch.',
     repair:
-      'Bind every interpolated argument in the slot’s `params`, and give a `select`’s field a closed or declared option domain.',
+      'Bind every interpolated placeholder in `params` and ensure `select` fields have a declared option domain.',
   },
   UNKNOWN_OPTION: {
     cause:
-      'A comparison, membership list or writer literal names a code the field’s closed `options` do not declare, so the expression can never hold or the writer can never produce the value the control reads.',
+      'An expression compares against or writes an option code not listed in the field `options`.',
     repair:
-      'Spell a declared option code, or add the code to the field’s `options`; a dynamic `optionSource` is admitted because the compiler cannot enumerate its domain.',
+      'Use a declared option code or add it to `options` (dynamic `optionSource` fields are exempt).',
   },
   PRIMARY_SELECTION: {
     cause:
-      'The document declares gates or screens but designates no `primaryGateId` or `primaryScreenId`, or the designation names none of the declared ones.',
+      'The schema declares gates or screens without setting `primaryGateId` or `primaryScreenId`, or the ID does not match any declared gate or screen.',
     repair:
-      'Set the root designation to one of the declared gates or screens, or declare none of that kind.',
+      'Set `primaryGateId` or `primaryScreenId` to a declared gate or screen ID, or remove all gates/screens.',
   },
   LAYOUT_STRUCTURE: {
     cause:
-      'The layout grammar refuses a node: illegal containment, a member the kind does not admit, a duplicated interactive field, a `colSpan` wider than its parent, a missing section anchor or step gate, a second wizard, or `visibleWhen` on a node that cannot be hidden (a group, wizard, field, heading, divider or data-bearing step; a section is admitted).',
+      'The layout tree violates structural rules: invalid nesting, unsupported node properties, duplicate interactive fields, `colSpan` wider than its parent, missing section anchor or step gate, multiple wizards, or `visibleWhen` on a node type other than a section.',
     repair:
-      'Read `layoutReason` (the closed `LayoutShapeReason`) and repair the node at its path; the same walk is what an editor underlines.',
+      'Inspect `layoutReason` (`LayoutShapeReason`) and fix the layout node at the reported path.',
   },
 };
 
@@ -615,23 +602,20 @@ const MINIMAL_VECTOR = {
 function minimalDocument(): readonly string[] {
   const required = namesAt(['required'], 'root required members');
   return [
-    'A document is one JSON object. It compiles when it declares every required root member,',
-    'at least one field, a `control` on every field whose primitive admits one, a declared message',
-    'for every message key it names, and rules whose expressions type against its own declarations.',
-    `Root members no document may omit: ${codeList(required)}.`,
+    'An Axiom schema is a single JSON object. It compiles when it includes every required root',
+    'property, at least one field, a valid `control` for every scalar field, a message entry for',
+    'every referenced message key, and type-checked rule expressions.',
+    `Required root properties: ${codeList(required)}.`,
     '',
-    'The block below is the whole of a working document, and it is the value `compile()` takes.',
-    'Compilation reads its text, so a caller serialises it first.',
+    'Below is a complete, minimal schema document ready to pass as a JSON string to `compile()`:',
     '',
     '```json',
     JSON.stringify(MINIMAL_DOCUMENT, null, 2),
     '```',
     '',
-    'The same document is executed by `pnpm docs:check` as the vector below: `schema` is the',
-    'document above, and `input`, `env` and `expect` state the record and the outcome the build',
-    'requires of it. A vector is a harness shape, not a document: `compile()` reads the `schema`',
-    'member, and handed the whole vector it refuses `schema`, `input`, `env` and `expect` as',
-    'undeclared root members.',
+    'For automated verification, `pnpm docs:check` runs the executable vector below. `schema` holds',
+    'the document above, while `input`, `env`, and `expect` are test harness fields (`compile()`',
+    'accepts only the `schema` object itself).',
     '',
     '```axiom-schema',
     JSON.stringify(MINIMAL_VECTOR, null, 2),
@@ -642,18 +626,18 @@ function minimalDocument(): readonly string[] {
 /** The "Authoring identifiers" section. */
 function authoringIdentifiers(): readonly string[] {
   return [
-    'Every identifier is lower-case ASCII in `snake_case`: a leading letter, then letters, digits',
-    'and underscores. Prefixes are author guidance rather than grammar.',
+    'All identifiers use lowercase ASCII `snake_case` (a leading letter followed by letters, digits,',
+    'or underscores). Prefixes like `f_` and `r_` are conventions for readability, not grammar rules.',
     '',
-    '| What it names | Pattern |',
+    '| Identifier kind | Pattern |',
     '| --- | --- |',
-    `| an identifier: \`fieldId\`, \`ruleId\`, \`tableId\` | ${code(textAt(['$defs', 'identifier', 'pattern'], 'the identifier pattern'))} |`,
-    `| a dotted name: a context root, a message key | ${code(textAt(['$defs', 'dottedName', 'pattern'], 'the dotted-name pattern'))} |`,
-    `| an expression identifier: a binder or a call name | ${code(textAt(['$defs', 'exprIdentifier', 'pattern'], 'the expression-identifier pattern'))} |`,
-    `| an expression path: a field or \`context.\` read | ${code(textAt(['$defs', 'exprPath', 'pattern'], 'the expression-path pattern'))} |`,
+    `| Schema IDs: \`fieldId\`, \`ruleId\`, \`tableId\` | ${code(textAt(['$defs', 'identifier', 'pattern'], 'the identifier pattern'))} |`,
+    `| Dotted names: context roots, message keys | ${code(textAt(['$defs', 'dottedName', 'pattern'], 'the dotted-name pattern'))} |`,
+    `| Expression identifiers: binders, function names | ${code(textAt(['$defs', 'exprIdentifier', 'pattern'], 'the expression-identifier pattern'))} |`,
+    `| Expression paths: fields or \`context.\` lookups | ${code(textAt(['$defs', 'exprPath', 'pattern'], 'the expression-path pattern'))} |`,
     '',
-    'An expression reads a field by its `fieldId` and a context root by its declared path, so a',
-    'misspelt name is a compile error rather than a silent `false`.',
+    'Expressions reference fields by `fieldId` and context roots by declared path. Misspelled',
+    'identifiers fail at compile time with `UNKNOWN_IDENTIFIER`.',
   ];
 }
 
@@ -675,56 +659,50 @@ function primitivesAndControls(): readonly string[] {
     'the control vocabulary and the control matrix',
   );
   const lines = [
-    `The closed primitives are ${codeList(primitives)}.`,
+    `Supported primitives: ${codeList(primitives)}.`,
     '',
-    'A control is a semantic affordance, not a component. A field must declare one when its',
-    'primitive admits any; the matrix below is the authority for which.',
+    'A `control` describes the semantic input affordance for a field. Every primitive that permits',
+    'controls must declare one from the matrix below:',
     '',
     '| Primitive | Controls |',
     '| --- | --- |',
   ];
   for (const [primitive, admitted] of Object.entries(CONTROLS_BY_PRIMITIVE)) {
-    // A record array declares its item's controls, and a record renders its members, so
-    // neither has a single control of its own.
-    lines.push(`| ${code(primitive)} | ${admitted.length === 0 ? '—' : codeList(admitted)} |`);
+    lines.push(`| ${code(primitive)} | ${admitted.length === 0 ? 'None' : codeList(admitted)} |`);
   }
   lines.push(
     '',
-    'These field members are declarations rather than free-form rules. Each compiles to one rule',
-    'with a deterministic id, and the cases that prove it sit in the sibling `<member>TestCases`',
-    'member beside the declaration:',
+    'Shorthand field keywords compile into rules with deterministic IDs. Attach inline test vectors',
+    'using the matching `<member>TestCases` property on the field:',
     '',
-    '| Member | Compiled rule |',
+    '| Field keyword | Compiled rule |',
     '| --- | --- |',
     '| `required: true` / `requiredWhen` | `r_<fieldId>_required` |',
     '| `visibleWhen` | `r_<fieldId>_visible` |',
     '| `minimum` / `maximum` | `r_<fieldId>_minimum` / `r_<fieldId>_maximum` |',
     '| `minLength` / `maxLength` | `r_<fieldId>_min_length` / `r_<fieldId>_max_length` |',
-    '| `minItems` / `maxItems` | a decided cardinality fact, not a rule |',
+    '| `minItems` / `maxItems` | Enforced directly as array cardinality (no generated rule) |',
     '',
-    'A declared option carries its own declarations. They compile into the field’s option slots',
-    'rather than into a rule, and a host-loaded domain states them itself:',
+    'Static option entries support conditional availability and suggested alternatives:',
     '',
-    '| Option member | What it declares |',
+    '| Option property | Purpose |',
     '| --- | --- |',
-    '| `availableWhen` | The condition under which the code may be chosen |',
-    '| `unavailableMessageKey` | The sentence beside a code that may not be chosen |',
-    '| `unavailableParams` | The expressions filling that sentence |',
-    '| `suggests` | The alternatives offered while the held code is unavailable |',
+    '| `availableWhen` | Boolean expression controlling whether the option can be selected |',
+    '| `unavailableMessageKey` | Message key explaining why the option is unavailable |',
+    '| `unavailableParams` | Parameter expressions for the unavailable message |',
+    '| `suggests` | Alternative values suggested when the selected option becomes unavailable |',
     '',
-    'Availability has three states: available, unavailable with the reason it states, and',
-    'undetermined with a cause (`unknown` or `deferred`). An undetermined option is never offered as',
-    'available, and a code the record holds is never cleared: readiness states that the code may not',
-    'be used and keeps the value. `suggests` is admitted on a declared option and on a `validate`',
-    'rule, where it is evaluated only when the rule decides `FAIL` or the held code is unavailable.',
-    'A rule result states its alternatives as wire values; an option states them on its readiness',
-    'blocker. The engine applies none of them. A host-loaded option page states `available: false`',
-    'itself, and its items carry no alternatives.',
+    'Option availability has three states: `available`, `unavailable` (with a reason), and',
+    '`undetermined` (`unknown` or `deferred`). Undetermined options are withheld from selection, and',
+    'an existing held value is kept in the record while readiness flags it as blocked. `suggests` is',
+    'supported on declared options and `validate` rules, evaluating only when a rule fails or a held',
+    'option is unavailable. Rule results expose alternatives as JSON values and option readiness',
+    'blockers list them directly; the engine never auto-applies suggestions. Host-loaded option pages',
+    'set `available: false` directly and do not include alternatives.',
     '',
-    'The bounds are field keywords: declare `minLength`, `maximum`, `minItems` and their siblings on',
-    'the field. A format or a cross-field condition is a `validate` rule whose expression states it.',
-    'A money field declares its `currency` and `scale`, so a consumer formats and parses from the',
-    'declaration and never from host-supplied format configuration.',
+    'Declare bounds (`minLength`, `maximum`, `minItems`, and siblings) directly on the field, and',
+    'write format or cross-field checks as `validate` rules. Money fields declare `currency` and',
+    '`scale` on the schema so every consumer formats and parses identically.',
   );
   return lines;
 }
@@ -742,42 +720,39 @@ function expressionsAndBuiltins(
   );
   const generated = new Map<string, BuiltinDoc>(builtins.map((builtin) => [builtin.name, builtin]));
   const lines = [
-    `Precedence, tightest first: ${EXPR_PRECEDENCE.map((rung) => rung.label).join('; ')}.`,
+    `Precedence (tightest first): ${EXPR_PRECEDENCE.map((rung) => rung.label).join('; ')}.`,
     '',
-    '`and`, `or` and `??` are left-associative. A comparison chain means the conjunction of its',
-    'adjacent pairs: `1 < x < 5` is `1 < x and x < 5`. `in` does not chain. Parentheses group any',
-    'expression. `/` divides two numbers at 34 significant digits with half-even rounding, and two',
-    'money values of one spelling as a decimal ratio; `//` floors the quotient and `%` is the',
-    'matching remainder, so `a == (a // b) * b + a % b` holds for every integer pair.',
+    '`and`, `or`, and `??` are left-associative. Chained comparisons expand into conjunctions of',
+    'adjacent pairs (`1 < x < 5` becomes `1 < x and x < 5`); `in` does not chain. Parentheses group',
+    'any sub-expression. `/` divides numbers to 34 significant digits (half-even) and divides matching',
+    'money values into a decimal ratio. `//` computes floor division and `%` computes the matching',
+    'remainder so `a == (a // b) * b + a % b` holds for all integers.',
     '',
-    'The spellings an author may write, and the canonical source the document holds:',
+    'Accepted syntax shorthands and their canonical forms:',
     '',
-    '| You may write | The document holds |',
+    '| Accepted syntax | Canonical form |',
     '| --- | --- |',
     ...EXPR_SPELLING_ROWS.map(
       (row) =>
         `| ${code(row.written.replaceAll('|', '\\|'))} | ${code(row.canonical.replaceAll('|', '\\|'))} |`,
     ),
     '',
-    'An accepted spelling maps one-to-one onto a node the language already has, so familiarity is',
-    'gained without a second meaning; `/` is canonical rather than an alias because it has its own',
-    'typing and evaluation rules. `**` and `^` print as `pow`, and the ternary prints as `if`. A',
-    'method outside the closed set and `\\` are refused with the Expr spelling to write instead.',
-    'An expression has no comment: put a note in `descriptionKey`, in the message catalogue, or in',
-    'the YAML file.',
+    'Each shorthand lowers directly to its canonical AST node (`/` is canonical with its own typing',
+    'rules; `**` and `^` print as `pow`; ternary `? :` prints as `if`). Unsupported method syntax',
+    'and `\\` fail at compile time with suggestions for the Expr v1 equivalent. Expressions do not',
+    'support inline comments; document intent in `descriptionKey`, `messages`, or YAML comments.',
     '',
-    'An expression is authored as source text in its slot; the compiler replaces it with the closed',
-    'tree the runtime evaluates. The tree has these node kinds:',
+    'Author expressions as strings; the compiler lowers them into a closed AST with these node kinds:',
     '',
     `${codeList(namesAt(['$defs', 'exprNode', 'properties', 'kind', 'enum'], 'the expression node kinds'))}.`,
     '',
-    'A literal declares its domain, so `"1.5"` and `decimal "1.5"` are different values. The domains',
-    `are ${codeList(namesAt(['$defs', 'literalDomain', 'enum'], 'the literal domains'))}.`,
+    'Typed literals declare their domain explicitly (`"1.5"` is a string; `decimal "1.5"` is a',
+    `decimal). Supported literal domains: ${codeList(namesAt(['$defs', 'literalDomain', 'enum'], 'the literal domains'))}.`,
     '',
-    'A reading the record never captured is absent — not `0`, `false` or `""` — and an operation on',
-    'it is `UNKNOWN` (test for empty text with `empty(x)` or `len(x) == 0`, not `x == null`); a',
-    'reading the host redacted is `DEFERRED`. `??` replaces an explicit `null` or an absent reading',
-    'and nothing else, so `UNKNOWN ?? x` is `UNKNOWN`.',
+    'Omitted fields are absent (distinct from `0`, `false`, and `""`) and evaluate to `UNKNOWN` in',
+    'most operations (check empty text with `empty(x)` or `len(x) == 0`). Redacted fields evaluate',
+    'to `DEFERRED`. The coalesce operator `??` replaces only `null` or absent values; `UNKNOWN ?? x`',
+    'remains `UNKNOWN`.',
     '',
     `Arithmetic call operators: ${codeList(ARITHMETIC_OPERATORS)}.`,
     '',
@@ -790,12 +765,12 @@ function expressionsAndBuiltins(
       const tag = DEPRECATED_NAMES.has(name) ? ' *(deprecated)*' : '';
       const builtin = generated.get(name);
       if (builtin !== undefined) {
-        items.push(`- ${code(builtin.signature)}${tag} — ${firstSentence(builtin.summary)}`);
+        items.push(`- ${code(builtin.signature)}${tag}: ${firstSentence(builtin.summary)}`);
         continue;
       }
       const authored = authoredPages.get(name);
       if (authored !== undefined) {
-        items.push(`- ${authored.signature}${tag} — ${firstSentence(authored.summary)}`);
+        items.push(`- ${authored.signature}${tag}: ${firstSentence(authored.summary)}`);
       }
     }
     if (items.length === 0) continue;
@@ -819,36 +794,33 @@ function diagnosticsAndRepair(diagnostics: readonly DiagnosticDoc[]): readonly s
       return `| ${code(key)} | ${doc.cause} | ${doc.repair} |`;
     });
   return [
-    '`compile()` answers one list of diagnostics. Each carries the `code` to repair, the `path` into',
-    'the document, and the `detail` that names the cause; where a check names one it also carries a',
-    'suggested `keyword`, the `expected` canonical form, and `suggestions` for a misspelt name. Repair',
-    'the `path`, then compile again: everything the stage that refused the document found is',
-    'reported together. A document the closed shape refuses — an unknown member, a missing message',
-    'key, a control its primitive does not admit — never reaches the language stage, so a fault in',
-    'an expression appears on the next compile.',
+    '`compile()` returns all diagnostics found in the failing stage. Each diagnostic includes a',
+    '`code`, a `path` in the schema document, and a `detail` message; when applicable it also',
+    'provides `keyword`, `expected`, and `suggestions` for typos. Fix each reported `path` and',
+    'recompile. A document that fails structural schema checks (unknown properties, missing message',
+    'keys, invalid controls) never reaches the language stage, so expression diagnostics appear on',
+    'the next compile pass.',
     '',
-    'Every language problem code the runtime or an expression refusal states:',
+    'Expression and runtime diagnostic codes:',
     '',
     '| Code | Stage | Default severity |',
     '| --- | --- | --- |',
     ...diagnostics.map((doc) => `| ${code(doc.code)} | ${stageLabel(doc)} | ${doc.severity} |`),
     '',
-    '`COST_BUDGET_EXCEEDED` is the one code raised at both stages: the parser refuses a source over',
-    'the token, node or nesting budget, and the evaluator records the same code when a rule or pass',
-    'crosses its evaluation budget, with `params` naming the dimension and the limit. A host that',
-    'handles a report branches on it too.',
+    '`COST_BUDGET_EXCEEDED` is emitted in both stages: at compile time when an expression exceeds',
+    'token, AST node, or nesting caps, and at runtime when evaluation exceeds `evaluationBudget`',
+    '(with `params` identifying the limit and dimension).',
     '',
-    'A document can also be refused before any expression is read. These codes name a document',
-    'member, not an expression, and are repaired where the path points:',
+    'Document-level compile errors (reported before expression evaluation):',
     '',
     '| Code | Cause | Repair |',
     '| --- | --- | --- |',
     ...documentRows,
     '',
-    '`CYCLE_DETECTED` and `DUPLICATE_WRITER` are document refusals too, and are listed with the',
-    'language codes above.',
+    '`CYCLE_DETECTED` and `DUPLICATE_WRITER` are also document-level errors and appear in the',
+    'expression table above.',
     '',
-    'Each entry in `docs/expr/diagnostics.md` states its cause, a minimal example and the fix.',
+    'See `docs/expr/diagnostics.md` for full causes, minimal examples, and fixes.',
   ];
 }
 
@@ -858,77 +830,65 @@ function publishContract(): readonly string[] {
   const required = testCase.required;
   const optional = testCase.members.filter((name) => !required.includes(name));
   return [
-    'Publishing requires executed evidence of a case on each branch a rule can take. An expression',
-    'that folds to a constant boolean — a literal, `not false`, `true and true` — on a `validate`,',
-    '`visible`, `required` or `enabled` rule fixes its outcome and leaves one branch; every other',
-    'rule needs one firing and one non-firing case. A `validate` case expects `FAIL` when it fires',
-    'and `PASS` when it does not; a `visible`, `required` or `enabled` rule fires on `PASS`, so a',
-    'constant `true` expression needs only the firing case and a constant `false` only the',
-    'non-firing one; a `compute` or `defaultCompute` case expects the value the rule',
-    'produces; a `gate` case expects `FAIL` when the gate folds to `FAIL` and `PASS` otherwise; a',
-    '`screen` case states `SCREEN_REFER` or `SCREEN_FAIL` when it fires and `SCREEN_PASS` otherwise,',
-    'while a plain `PASS` or `FAIL` is read as the rule’s own status.',
+    'Publishing requires executed test evidence covering every reachable branch of every rule.',
+    'Constant boolean expressions (literals, `not false`, `true and true`) on `validate`, `visible`,',
+    '`required`, or `enabled` rules have one reachable branch; all other rules need both a firing',
+    'and a non-firing case. `validate` expects `FAIL` when firing and `PASS` otherwise; `visible`,',
+    '`required`, and `enabled` fire on `PASS` (so constant `true` needs only the firing case and',
+    'constant `false` only the non-firing case); `compute` and `defaultCompute` expect their',
+    'computed value; `gate` expects `FAIL` when failing and `PASS` otherwise; `screen` expects',
+    '`SCREEN_REFER` or `SCREEN_FAIL` when firing and `SCREEN_PASS` otherwise (plain `PASS` or `FAIL`',
+    'asserts the rule status directly).',
     '',
-    'An assertion about a field’s consequence credits the rule that decided it: `requiredFields`,',
-    '`missingRequiredFields`, `visibleFields`, `hiddenFields`, `disabledFields` and the per-row',
-    '`required`/`enabled`/`missingRequired` facts are evidence of the one rule of that kind that',
-    'decided the fact, and earn nothing where no single rule did.',
+    'Field-level assertions (`requiredFields`, `missingRequiredFields`, `visibleFields`,',
+    '`hiddenFields`, `disabledFields`, and per-row `required`/`enabled`/`missingRequired`) credit',
+    'the single rule of that kind that determined the outcome.',
     '',
-    'A rule MAY embed `testCases`; an embedded list holds at least one case, and an empty list is',
-    'refused. Publishing evidence is the union of the embedded vectors and the external scenario',
-    'suites executed against the artifact, so a rule may omit `testCases` and be covered by a suite',
-    'alone.',
+    'Rules may embed a non-empty `testCases` array. Publish verification unions embedded vectors',
+    'with external scenario suites, so rules covered by external suites can omit inline `testCases`.',
     '',
-    'A field declaration MAY carry its rule’s evidence in the sibling `<member>TestCases` member —',
-    '`requiredTestCases` with `required: true` or `requiredWhen`, `visibleWhenTestCases`,',
-    '`minimumTestCases`, `maximumTestCases`, `minLengthTestCases` or `maxLengthTestCases` — and the',
-    'compiler copies it onto the synthesized rule as that rule’s `testCases`. The artifact is the',
-    'same bytes as the hand-written rule with the same cases; a gap names the field and the member,',
-    'and `minItems`/`maxItems`, a decided fact rather than a rule, carry no evidence member.',
+    'Shorthand field keywords accept inline test vectors in matching `<member>TestCases` properties',
+    '(`requiredTestCases`, `visibleWhenTestCases`, `minimumTestCases`, `maximumTestCases`,',
+    '`minLengthTestCases`, `maxLengthTestCases`). The compiler attaches them to the synthesized',
+    'rule identically to hand-written rules. `minItems` and `maxItems` are cardinality checks and do',
+    'not take test case properties.',
     '',
-    `A case requires ${codeList(required)}: the values by \`fieldId\` and the outcome or value it`,
-    `expects. It may also state ${codeList(optional)}: the context, the access overlay it is read`,
-    'under, withheld and session-written targets, capability flags, record date and tier.',
+    `Each test case requires ${codeList(required)} (input values by \`fieldId\` and the expected`,
+    `outcome). Optional properties: ${codeList(optional)} (context, access overlay, withheld and`,
+    'session-written targets, capability flags, record date, and tier).',
     '',
-    '`compile()` executes nothing, so it states `declaredEvidence` instead of a verdict: the `gaps`',
-    'its embedded vectors leave, with the same `kind`, `path` and `detail` a verification reports. It',
-    'has no `ready` member; `verifyPublishReadiness()` is the only entry that states readiness, which',
-    'it derives from the vectors and suites it executed.',
+    '`compile()` does not execute test cases; it returns `declaredEvidence` listing any uncovered',
+    'gaps. Call `verifyPublishReadiness()` to execute vectors and suites and compute readiness.',
     '',
-    'A verification executes its cases against a server artifact. A device artifact — one compiled',
-    'with a client target — is refused with a `client_artifact` gap before any case runs: its',
-    'server-tier rules are deferred stubs and a stub keeps no cases, so there is nothing to execute.',
-    'Verify the server artifact the same document compiles to.',
+    'Run `verifyPublishReadiness()` against the server artifact. Client artifacts fail with a',
+    '`client_artifact` gap because their server-tier rules are deferred stubs with no test cases.',
     '',
-    'What an agent may fill is not the report. `spec/semantics/engine-v1.md` §7 states the derived',
-    'form state a fill workflow reads: `fillable`, the four-state `missingRequired` (`missing`, `satisfied`, `undetermined`, `deferred`), the `invalidValue`',
-    'a written value left behind, the `options` or `optionSource` the control offers, the codes',
-    '`unavailableOptions` says this binding may not offer, `ready` with',
-    '`hasDeferredChecks`, and `verdict` with `undeterminedChecks`; a deferred check is a handoff, and',
-    'an undecided one is `UNDETERMINED`, never a field failure.',
+    'For form-filling workflows, read the derived form state specified in',
+    '`spec/semantics/engine-v1.md` §7: `fillable`, four-state `missingRequired` (`missing`,',
+    '`satisfied`, `undetermined`, `deferred`), `invalidValue`, `options`/`optionSource`,',
+    '`unavailableOptions`, `ready` with `hasDeferredChecks`, and `verdict` with `undeterminedChecks`.',
+    'Deferred checks signal a server handoff; undetermined checks yield `UNDETERMINED`.',
   ];
 }
 
 /** The "Compile loop" section. */
 function compileLoop(): readonly string[] {
   return [
-    '1. Write the document. Start from the minimal document above and add one field, one rule and',
-    '   one message at a time.',
-    '2. Call `compile(source)` from `@azx-pbc/axiom-compiler`. It answers `{ ok: true, schema, deps,',
+    '1. Author the schema document, starting from the minimal document above and adding fields,',
+    '   rules, and messages incrementally.',
+    '2. Run `compile(source)` from `@azx-pbc/axiom-compiler`. It returns `{ ok: true, schema, deps,',
     '   declaredEvidence }` or `{ ok: false, diagnostics }`.',
-    '3. If it refused, repair every diagnostic at its `path`: a name, a type, a missing message or a',
-    '   layout placement. Nothing is published from a refused document.',
-    '4. When it compiles, call `evaluate(schema, input, env)` from `@azx-pbc/axiom-runtime` and read',
-    '   the report: `status`, `rules`, keyed `gates` and `screens`, `diagnostics`, `lookups`.',
-    '5. Evaluate both tiers. A server-tier rule reports `DEFERRED` on the client by design: the',
-    '   client never enforces what it does not hold, and the server never trusts what it did not see.',
+    '3. If compilation fails, fix each diagnostic at its `path` and recompile.',
+    '4. Call `evaluate(schema, input, env)` from `@azx-pbc/axiom-runtime` and inspect `status`,',
+    '   `rules`, `gates`, `screens`, `diagnostics`, and `lookups`.',
+    '5. Test both client and server tiers. Server-tier rules report `DEFERRED` on the client and',
+    '   execute authoritatively on the server.',
     '',
-    'A tool that validates a document while it is being written can read the same contract as a',
-    'schema: `spec/metaschema/authoring.llm.json` is the authored-only projection of the published',
-    'metaschema, with the compiled tree and every definition only it reached left out.',
+    'For live editor validation while authoring, use `spec/metaschema/authoring.llm.json` (the',
+    'authored-only projection of the published metaschema without compiled AST definitions).',
     '',
-    'The same loop ran here: the minimal document in the first section is compiled and evaluated by',
-    '`pnpm docs:check`, so a contract change that broke it would fail the build rather than the page.',
+    '`pnpm docs:check` compiles and evaluates the minimal document above on every run to keep this',
+    'reference aligned with the compiler and runtime.',
   ];
 }
 
@@ -959,13 +919,12 @@ export function renderLlmsTxt(
   const lines = [
     GENERATED_BY,
     '',
-    '# Axiom — authoring a schema document',
+    '# Axiom: authoring a schema document',
     '',
-    'Axiom compiles one JSON document into the artifact that evaluates a record on a device and on',
-    'a server, and produces the same report on both. This page is the whole contract an author',
-    'needs: the smallest document that compiles, the identifier grammar, the control matrix, the',
-    'expression vocabulary and built-in signatures, the language and document problem codes, the',
-    'publish contract and the loop that turns a refusal into a document that compiles.',
+    'Axiom compiles a JSON schema document into an artifact that evaluates identically on client',
+    'devices and servers. This reference covers the complete authoring contract: minimal document,',
+    'identifier syntax, primitive-to-control matrix, expression grammar and built-in signatures,',
+    'diagnostics, publish verification rules, and the compile loop.',
     '',
   ];
   for (const heading of LLMS_SECTIONS) {

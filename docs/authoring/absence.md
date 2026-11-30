@@ -1,8 +1,9 @@
 # Absence: `present`, `absent`, `empty` and `null`
 
-A record can hold five distinct states where a value is expected, and five checks answer differently
-about each. This page keeps two questions separate: whether a field has a recorded value at all, and
-whether that value has content.
+A field in an Axiom record can be in one of five distinct states, and each built-in check handles those states differently. The key is keeping two questions separate:
+
+1. Does the record contain a value for this field?
+2. Does that value have non-empty content?
 
 | the record holds          | `present(x)` | `absent(x)` | `empty(x)` | `x == null` | `len(x) == 0` |
 | ------------------------- | ------------ | ----------- | ---------- | ----------- | ------------- |
@@ -14,45 +15,24 @@ whether that value has content.
 
 ## The three words are not synonyms
 
-- **`present(x)`** asks whether the record carries a non-null member at all. It is `true` for `""`,
-  `0`, `false`, and `[]`, because those are values the author recorded. It is `false` for a path the
-  record never stated, for an explicit `null`, and for a value the host withheld. It answers
-  `false` — a decided value — on a withheld path, because a field this device cannot read is not
-  confirmed present.
-- **`absent(x)`** is the narrowest test: the record has no such member. It is `false` for `""`, for
-  an explicit `null`, and for a withheld value, because each of those is a state the record or the
-  access overlay explicitly carries. Only a reading that was never captured is absent.
-- **`empty(x)`** asks whether the value has no content. It is `true` for an explicit `null`, for
-  a path that was never captured, for empty text `""`, and for an empty list `[]`; `0` and `false`
-  are values, so it is `false` for them. A withheld value is unreadable rather than empty, so the
-  answer is `DEFERRED`.
+- **`present(x)`** checks whether the record has a readable, non-null value. It returns `true` for `""`, `0`, `false`, and `[]` because those are explicit values stored on the record. It returns `false` for an omitted field, an explicit `null`, and a withheld (redacted) field. On a withheld field, `present(x)` returns a decided `false` because this device cannot confirm the field is present.
+- **`absent(x)`** is the narrowest check: it returns `true` only when the field is completely omitted from the record. It returns `false` for `""`, for an explicit `null`, and for a withheld field.
+- **`empty(x)`** checks whether a field lacks content. It returns `true` for an explicit `null`, an omitted field, an empty string `""`, and an empty list `[]`. It returns `false` for `0` and `false` because numbers and booleans count as content. On a withheld field, `empty(x)` returns `DEFERRED` because the client cannot inspect the value.
 
-`empty(x)` and `len(x) == 0` agree on text and lists; `present(x)` answers the different question
-of whether a non-null value exists at all.
+On strings and arrays, `empty(x)` and `len(x) == 0` agree. `present(x)` checks a separate question: whether any non-null value was recorded at all.
 
 ## The two value tests
 
-- **`x == null`** is true only for an explicit `null`. A path the record never stated is
-  `UNKNOWN`, not `null`: there is no value to compare, and the language does not invent one. A
-  withheld value is `DEFERRED`, because the comparison needs a value the host did not send.
-- **`len(x) == 0`** is the blank-text and empty-list test. It is `true` for `""` and `[]` and
-  `false` for content; on a `null`, an absent path or a withheld value it is `UNKNOWN` or
-  `DEFERRED`, because `len` needs a text or list and there is none to measure. It agrees with
-  `empty(x)` on text and lists, but it is still the spelling to use when the declaration is known:
-  `len` refuses a value of any other domain, while `empty` is total over every domain.
+- **`x == null`** evaluates to `true` only when the record explicitly stores `null`. On an omitted field, it evaluates to `UNKNOWN` because there is no value to compare. On a withheld field, it evaluates to `DEFERRED` because your backend did not send the value to this device.
+- **`len(x) == 0`** tests specifically for an empty string `""` or an empty array `[]`. It evaluates to `UNKNOWN` on `null` or an omitted field, and `DEFERRED` on a withheld field. Because `len` only accepts strings and arrays (failing type checks on other primitives), prefer `len(x) == 0` or `len(x) > 0` when you know the field is a present string or list, and use `empty(x)` when you want a check that works on every primitive type.
 
 ## What to write
 
-- To require _any_ recorded value, including `""`: `present(x)`.
-- To require a value the record states, allowing `null`: `not absent(x)`.
-- To require content — a non-null value that is not empty text or an empty list: `not empty(x)`.
-- To accept only a non-blank string or non-empty list: `len(x) > 0`, once the field is known to
-  be present.
-- To tell "never captured" from "explicitly cleared": `absent(x)` versus `x == null`; they answer
-  `true` on different records and neither implies the other.
-- On a withheld value, do not ask the respondent to repair the form: the host withheld it deliberately,
-  so every value test is `DEFERRED` and the report says so rather than turning it into `UNKNOWN`.
+- **Require any recorded non-null value (allowing `""`):** `present(x)`
+- **Require the field key to exist in the record (allowing `null`):** `not absent(x)`
+- **Require non-empty content (rejects omitted, `null`, `""`, and `[]`):** `not empty(x)`
+- **Require a non-empty string or array when the field is known to be present:** `len(x) > 0`
+- **Distinguish an omitted field from an explicitly cleared field:** compare `absent(x)` against `x == null`
+- **Handle withheld fields:** avoid prompting the user to fix a redacted field. Value checks on withheld fields return `DEFERRED`, allowing the client to hand the check off to the server cleanly.
 
-The language has no `undefined`: absence is already `UNKNOWN` to a value read and `null` is an
-explicit value. And `""` is present, so `present(x)` is not the blank test; `empty(x)` and
-`len(x) == 0` are.
+Axiom has no `undefined` value: reading an omitted field evaluates to `UNKNOWN`, and `null` is an explicit value. Because `""` counts as present, use `empty(x)` or `len(x) == 0` (or a `minLength: 1` field declaration) when you want to reject blank strings.

@@ -2,44 +2,44 @@
 
 # `avg`
 
-The exact mean of a numeric list, as canonical decimal text. A mean with no finite decimal spelling is `UNKNOWN` rather than rounded; write `round(sum(xs) / len(xs), places)` when a stated precision is what you want. An empty list is `UNKNOWN`, and money is refused because a currency amount divided by a count need not land on a minor unit.
+Returns the exact arithmetic mean of a numeric list as a canonical decimal. Returns `UNKNOWN` for empty lists or non-terminating decimal quotients (use `round(sum(xs) / len(xs), places)` when you want explicit rounding). Rejects money lists because dividing by a count may not land on an exact minor unit.
 
 - **Signature:** `avg(xs: list<integer | decimal>) -> decimal; avg(x in xs: expr) -> decimal`
-- **When an operand is undetermined:** A missing list or any missing element returns `UNKNOWN`, never a partial mean.
+- **When an operand is undetermined:** Returns `UNKNOWN` if the list or any element is undetermined, preventing partial averages.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.7`
 
 ## Examples
 
-### Example 1 — `EXPR-10.2.7`
+### Example 1 (`EXPR-10.2.7`)
 
 ```axiom
 expr: avg([decimal "1", decimal "2", decimal "3"])
 expect: "2"
 ```
 
-### Example 2 — `EXPR-10.2.7`
+### Example 2 (`EXPR-10.2.7`)
 
 ```axiom
 expr: avg([decimal "0", decimal "1"])
 expect: "0.5"
 ```
 
-### Example 3 — `EXPR-10.2.7`
+### Example 3 (`EXPR-10.2.7`)
 
 ```axiom
 expr: avg([])
 expect: UNKNOWN
 ```
 
-### Example 4 — `EXPR-10.2.7`
+### Example 4 (`EXPR-10.2.7`)
 
 ```axiom
 expr: avg([decimal "1", decimal "2", decimal "2"])
 expect: UNKNOWN
 ```
 
-### Example 5 — `EXPR-10.1.5`
+### Example 5 (`EXPR-10.1.5`)
 
 ```axiom
 expr: avg(UNKNOWN)
@@ -48,6 +48,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

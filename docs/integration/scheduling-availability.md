@@ -1,18 +1,12 @@
 # Live scheduling availability
 
-Live slot availability belongs to the host, not the compiled artifact. The document declares the
-inputs that scope a lookup (such as a service area and a preferred date) and points the slot field
-at a host `optionSource` with `dependsOn`. At runtime the host supplies an `OptionLoader` on
-`FormProvider`, pages through results by cursor, marks or omits unavailable slots, and handles
-submit-time conflicts when another booking claims a slot between selection and submission.
+Live slot availability lives in your backend, outside the compiled schema artifact. Your schema declares the input fields that filter available slots (such as service area and preferred date) and connects the slot field to a host `optionSource` with `dependsOn`. At runtime, your app passes an `OptionLoader` to `FormProvider`, paginates slots by cursor, marks or omits taken slots, and recovers cleanly if another booking claims a slot before submission completes.
 
-Read with [Host a form](./host-a-form.md) (mounting `FormProvider` and binding controls) and
-[Rules semantics](../../spec/semantics/rules-v1.md) (normative option availability rules).
+See also: [Host a form](./host-a-form.md) for mounting `FormProvider` and binding controls, and [Rules semantics](../../spec/semantics/rules-v1.md) for normative option availability rules.
 
-## 1. Declare a dependent host source
+## 1. Declare a dependent option source
 
-Declare the scoping inputs as ordinary fields and list their `fieldId` values in
-`optionSource.dependsOn` on the slot field.
+Define the filter inputs as regular fields and list their `fieldId` values in `optionSource.dependsOn` on the slot field:
 
 ```json
 {
@@ -64,22 +58,13 @@ Declare the scoping inputs as ordinary fields and list their `fieldId` values in
 }
 ```
 
-`useAsyncOptions` keys each page list by `sourceId`, every declared `dependsOn` value, the row key
-when the field sits inside an array, the session `recordDate`, and the access version. When a
-respondent changes `f_service_area` or `f_preferred_date`, the page machine cancels any in-flight
-`CancellationSignal`, drops stale pages, and starts one fresh lookup at `cursor: null`. If an
-access overlay withholds any dependency, `readable` is false and the loader is never called.
+`useAsyncOptions` keys its cached pages by `sourceId`, each `dependsOn` field value, the row key (for array items), the session `recordDate`, and the access version. Whenever the user changes `f_service_area` or `f_preferred_date`, Axiom aborts any in-flight `CancellationSignal`, clears stale pages, and starts a fresh request at `cursor: null`. If the active access overlay withholds any dependency field, `readable` is `false` and the loader is skipped.
 
-A `timeslot` schedule field declares the exact same `optionSource` shape with
-`"primitive": "timeslot"` and `"control": "timeslot"`. The difference is the wire value each
-`OptionItem` carries: a scalar code for `string`, or a `TimeslotValue` record
-(`{ slotId, localDate, start, end }`) for `timeslot`.
+A `timeslot` field uses the exact same `optionSource` configuration with `"primitive": "timeslot"` and `"control": "timeslot"`. The only difference is each `OptionItem`'s value shape: a scalar code for `string`, or a `TimeslotValue` object (`{ slotId, localDate, start, end }`) for `timeslot`.
 
-## 2. Page availability by cursor and mark unavailable slots
+## 2. Paginate by cursor and mark unavailable slots
 
-Register the loader on `FormProvider` through `optionSources`, keyed by the `sourceId` the
-artifact declares. Each `OptionRequest` carries `dependsOn`, `cursor` (`null` on page one, or the
-previous page's `nextCursor`), `pageSize`, and `signal`.
+Register your loader in `FormProvider`'s `optionSources` map under the matching `sourceId`. Each `OptionRequest` provides `dependsOn`, `cursor` (`null` for the first page, or the previous `nextCursor`), `pageSize`, and `signal`:
 
 ```typescript
 import type { OptionLoader, OptionRequest } from '@azx-pbc/axiom-react';
@@ -144,48 +129,23 @@ export function createSlotLoader(): OptionLoader {
 }
 ```
 
-With `RenderedForm`, coded slot options handle cursor paging and unavailable entries out of the
-box:
+When using `RenderedForm`, coded slot options support cursor pagination and unavailable markers automatically:
 
-- **Cursor paging:** While `nextCursor` is a non-null string, `hasMore` is true and `RenderedForm`
-  paints a "Load more options" action backed by `loadMore`. Pressing it fetches the next cursor and
-  appends the new items without dropping earlier pages. When the final page returns
-  `nextCursor: null`, the action disappears and focus returns to the control.
-- **Unavailable coded slots:** When any loaded coded item states `available: false`, the runtime
-  records it in `unavailableOptions` and `RenderedForm` paints a focusable choice list
-  (`role="listbox"`) where each unavailable slot carries `aria-disabled="true"` and the translated
-  `unavailableMessageKey` (or the host's default unavailable copy). Selecting or holding an
-  unavailable coded slot emits an `unavailableOption` entry in `FormBlocker`, moving the form
-  verdict to `BLOCKED` so `handleSubmit` refuses to submit.
+- **Cursor pagination:** While `nextCursor` is a non-null string, `hasMore` is `true` and `RenderedForm` displays a "Load more options" button wired to `loadMore`. Clicking it fetches the next page and appends items without losing earlier pages. When the final page returns `nextCursor: null`, the button disappears and focus moves back to the control.
+- **Unavailable coded slots:** When any loaded coded item sets `available: false`, Axiom records it in `unavailableOptions` and `RenderedForm` displays a focusable choice list (`role="listbox"`) where unavailable slots have `aria-disabled="true"` and show the translated `unavailableMessageKey` (or default unavailable text). Holding an unavailable coded slot adds an `unavailableOption` entry to `FormBlocker`, setting the form verdict to `BLOCKED` so `handleSubmit` blocks submission.
 
-## 3. Coded slots versus `timeslot` schedules (`RULES-7.1.5`)
+## 3. Coded slots versus `timeslot` fields (`RULES-7.1.5`)
 
-Normative `[RULES-7.1.5]` draws a deliberate line between scalar coded options and record-valued
-`timeslot` items:
+Specification rule `[RULES-7.1.5]` distinguishes scalar coded options from structured `timeslot` records:
 
-- `UnavailableOption.code` is `string | number`. Scalar domains (`string`, `integer`, `boolean`,
-  `duration`, and scalar arrays) map onto a code, so `available: false` on a host page populates
-  `unavailableOptions` and emits an `unavailableOption` blocker when that code is held.
-- A `timeslot` value is a record (`TimeslotValue`), which has no scalar `UnavailableOption.code`
-  spelling. Setting `available: false` on a `timeslot` `OptionItem` therefore emits neither an
-  `unavailableOptions` entry nor an `unavailableOption` blocker.
-- In `@azx-pbc/axiom-web`, the default `ScheduleField` calendar paints every offered `TimeslotValue`
-  from `items` without rendering its own cursor-paging button or per-slot disabled state.
+- `UnavailableOption.code` is typed as `string | number`. Scalar domains (`string`, `integer`, `boolean`, `duration`, and scalar arrays) map directly to codes, so returning `available: false` populates `unavailableOptions` and creates an `unavailableOption` blocker if that code is selected.
+- A `timeslot` value is a structured `TimeslotValue` record with no scalar code representation. Setting `available: false` on a `timeslot` `OptionItem` therefore does not populate `unavailableOptions` or emit an `unavailableOption` blocker.
+- In `@azx-pbc/axiom-web`, the default `ScheduleField` calendar displays every offered `TimeslotValue` from `items` without rendering a cursor-paging button or per-slot disabled states.
 
-Two host patterns keep `timeslot` scheduling strict and accessible under `[RULES-7.1.5]`:
+Use these two patterns to keep `timeslot` booking strict and accessible under `[RULES-7.1.5]`:
 
-1. **Omit taken windows on reload:** Structural option eligibility (`invalidOption`) compares
-   offered items with wire-value equality, which works for `TimeslotValue` records. When a reloaded
-   availability page omits a window that was taken concurrently, the runtime marks the held
-   `timeslot` ineligible (`invalidOption`) and moves the form verdict to `BLOCKED` until the
-   respondent chooses an offered window.
-2. **Compose cursor paging and unavailable slots with `useAsyncOptions`:** When a `timeslot` view
-   needs visible disabled windows (`item.available === false`) or a cursor-paging button, supply a
-   custom `timeslot` control via `RenderedForm`'s `components` prop using `ControlComponentProps`
-   and `useAsyncOptions`. `@azx-pbc/axiom-web` exports two helpers for formatting timeslot items:
-   `slotOf(value)` validates a wire `TimeslotValue` and extracts its local date and start/end
-   minutes, and `rangeLabel(slot, locale)` formats the time window (such as `9:00–11:00 AM` or
-   `09:00–11:00`) using the built-in schedule copy without calling `Intl`.
+1. **Omit taken windows when reloading:** Structural option validation (`invalidOption`) checks offered items using deep wire-value equality, which supports `TimeslotValue` records. When a refreshed availability response omits a window that another booking claimed, Axiom marks the currently selected `timeslot` as `invalidOption` and sets the form verdict to `BLOCKED` until the user selects a valid offered window.
+2. **Add custom paging and disabled windows with `useAsyncOptions`:** If your `timeslot` UI needs visible disabled windows (`item.available === false`) or a "Load more" button, pass a custom `timeslot` component via `RenderedForm`'s `components` prop using `ControlComponentProps` and `useAsyncOptions`. `@azx-pbc/axiom-web` exports two formatting helpers for this: `slotOf(value)` validates a wire `TimeslotValue` and extracts its local date and start/end minutes, and `rangeLabel(slot, locale)` formats the window (for example, `9:00-11:00 AM` or `09:00-11:00`) using built-in copy without calling `Intl`.
 
 ```tsx
 import type { ReactElement } from 'react';
@@ -257,27 +217,18 @@ export function PagedTimeslotControl({
 }
 ```
 
-## 4. Recover from a submit-time conflict without losing answers
+## 4. Handle submit-time conflicts without losing user input
 
-Availability changes between the moment a page loads and the moment a respondent submits. Axiom
-evaluates rules deterministically against the state it holds; the host booking API arbitrates the
-atomic claim on submit.
+Availability can change between loading slots and submitting the form. Axiom evaluates rules deterministically against the state currently loaded, while your booking API arbitrates the atomic reservation when the request arrives.
 
-The same conflict recovery loop works for both coded slot options and `timeslot` schedules:
+The same conflict recovery pattern works for both coded slot fields and `timeslot` schedules:
 
-1. Submit the writable projection through `handleSubmit` from `useForm`.
-2. When the booking API rejects the request because another booking took the chosen slot (for
-   example HTTP 409), surface a conflict alert (`role="alert"`) and call `reload` on
-   `useAsyncOptions` for the slot field.
-3. Do not call `reset`. Every other field in the session (contact details, service area, preferred
-   date, notes) remains intact.
-4. Because `useAsyncOptions` shares one page-machine entry per binding inside `FormProvider`,
-   calling `reload` from the host submit bar reloads the options rendered inside `RenderedForm`.
-5. The refreshed availability page marks the taken coded slot `available: false` (producing an
-   `unavailableOption` blocker) or omits the taken `timeslot` window (producing an `invalidOption`
-   blocker). Both move the verdict to `BLOCKED`.
-6. The respondent picks a still-available slot (from page one or after calling `loadMore`), the
-   verdict returns to `SUBMIT`, and resubmitting succeeds with every original answer preserved.
+1. Submit the writable form values through `handleSubmit` from `useForm`.
+2. If your booking API returns a conflict (such as HTTP 409) because another user claimed the slot, show a `role="alert"` message and call `reload()` on `useAsyncOptions` for the slot field.
+3. Do not call `reset()`. Leaving the session intact preserves all other user answers (contact info, service area, date, and notes).
+4. Because `useAsyncOptions` shares one pagination state per field binding inside `FormProvider`, calling `reload()` from your submit bar automatically updates the slot control inside `RenderedForm`.
+5. The reloaded page marks the taken coded slot `available: false` (adding an `unavailableOption` blocker) or omits the taken `timeslot` window (adding an `invalidOption` blocker). In both cases, the form verdict transitions to `BLOCKED`.
+6. Once the user selects another available slot (either from page one or after clicking `loadMore`), the verdict returns to `SUBMIT`, and resubmitting completes with every previous answer intact.
 
 ```tsx
 import { useState } from 'react';
@@ -371,22 +322,18 @@ function BookingSubmitBar(): ReactElement {
 
 ## 5. Production checklist
 
-Verify each of these behaviours before shipping a scheduling flow:
+Verify these behaviors before shipping a scheduling flow:
 
-| Area                          | What to verify                                                                                                                                                                                                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dependent host reload         | Changing service area or preferred date cancels any in-flight `CancellationSignal`, drops stale pages, and queries the loader at `cursor: null` with updated `dependsOn` values.                                                                                    |
-| Cursor paging                 | Triggering `loadMore` requests `nextCursor`, appends subsequent pages without dropping earlier items, and hides the load-more action once `nextCursor` is `null`.                                                                                                   |
-| Unavailable slot handling     | Coded unavailable slots paint `aria-disabled="true"` with their reason and block submission via `unavailableOption`. Custom `timeslot` controls refuse selection of `available: false` items and omit taken windows on reload so `invalidOption` blocks submission. |
-| Submit-time conflict recovery | A concurrent booking returns a conflict status (such as HTTP 409), surfaces a `role="alert"` message, calls `reload()` without resetting other form answers, blocks until a fresh slot is chosen, and succeeds on resubmit.                                         |
+| Area                          | What to verify                                                                                                                                                                                                                                                       |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dependent host reload         | Changing service area or preferred date aborts any in-flight `CancellationSignal`, drops stale pages, and calls the loader at `cursor: null` with the updated `dependsOn` values.                                                                                    |
+| Cursor pagination             | Calling `loadMore` passes `nextCursor`, appends new items without dropping earlier pages, and hides the load-more button when `nextCursor` is `null`.                                                                                                                |
+| Unavailable slot handling     | Coded unavailable slots display `aria-disabled="true"` with their reason and block submission via `unavailableOption`. Custom `timeslot` controls block selection of `available: false` items and omit taken windows on reload so `invalidOption` blocks submission. |
+| Submit-time conflict recovery | A concurrent booking returns a conflict status (such as HTTP 409), renders a `role="alert"` message, calls `reload()` without resetting other form answers, blocks until a new slot is chosen, and succeeds on resubmit.                                             |
 
-## Where to go next
+## Next steps
 
-- [Host a form](./host-a-form.md) — mounting `FormProvider`, `useAsyncOptions`, and custom control
-  slots.
-- [Host a workflow](./host-a-workflow.md) — staging multi-step bookings, reviews, and searchable
-  catalogs.
-- [Backend evaluation, form rules, and agent loops](./backend-and-guards.md) — validating final
-  submissions on the server with `evaluateSubmission`.
-- [Custom components](./custom-components.md) — building design-system controls over the headless
-  hooks.
+- [Host a form](./host-a-form.md): Mount `FormProvider`, configure `useAsyncOptions`, and override control slots.
+- [Host a workflow](./host-a-workflow.md): Build multi-stage bookings, reviews, and searchable catalogs.
+- [Backend evaluation, form rules, and agent loops](./backend-and-guards.md): Re-validate final submissions on the server with `evaluateSubmission`.
+- [Custom components](./custom-components.md): Build design-system controls over the headless hooks.

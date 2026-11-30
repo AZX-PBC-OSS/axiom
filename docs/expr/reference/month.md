@@ -2,30 +2,30 @@
 
 # `month`
 
-The month of a civil date, `1` for January through `12` for December. It is total on a valid date: every date names one month, so a month bucket needs no host calendar.
+Returns the month number of a civil date (`1` for January through `12` for December).
 
 - **Signature:** `month(d: date) -> integer`
-- **When an operand is undetermined:** An undetermined or empty operand answers `UNKNOWN`.
+- **When an operand is undetermined:** Returns `UNKNOWN` for an undetermined or empty operand.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-13.1.12`
 
 ## Examples
 
-### Example 1 — `EXPR-13.1.12`
+### Example 1 (`EXPR-13.1.12`)
 
 ```axiom
 expr: month(date "2026-01-31")
 expect: 1
 ```
 
-### Example 2 — `EXPR-13.1.12`
+### Example 2 (`EXPR-13.1.12`)
 
 ```axiom
 expr: month(date "2026-12-01")
 expect: 12
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: month(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

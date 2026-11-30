@@ -1,6 +1,46 @@
 # Axiom documentation
 
-Define form schemas, validation rules, layouts, and translations once in JSON or YAML, then compile them into a deterministic artifact that evaluates identically on servers, browsers, and React Native (Hermes). Your application fetches data, enforces authentication and authorization, and persists submissions while Axiom handles exact decimal and money math, civil dates, rules, gates, and canonical hashing. Render forms with headless React 19 hooks, use the drop-in Web and React Native renderers, or embed the authoring store and rule-builder UI inside your own Admin Studio.
+Axiom lets you define form fields, validation rules, layouts, datasets, and translations once in JSON or YAML, compile them into a static artifact, and run that artifact identically on servers, browsers, and React Native (Hermes).
+
+Your app handles data fetching, authentication, authorization, and persistence. Axiom handles exact decimal and money math, civil dates, rules, gates, canonical SHA-256 hashing, and form UI state. Render forms with headless React 19 hooks, drop in the Web or React Native renderers, or embed the visual rule builder inside your own Admin Studio.
+
+## How it works in 10 seconds
+
+Write a schema with fields and a rule, compile it once, and evaluate any record against it:
+
+```ts
+import { compile } from '@azx-pbc/axiom-compiler';
+import { evaluate } from '@azx-pbc/axiom-runtime';
+
+const compiled = compile(
+  JSON.stringify({
+    schemaId: 'quote_limit',
+    schemaVersion: 1,
+    exprVersion: 1,
+    messages: { 'rule.positive': { en: 'Amount must be greater than zero.' } },
+    fields: [{ fieldId: 'f_amount', primitive: 'decimal', control: 'decimal' }],
+    rules: [
+      {
+        ruleId: 'r_positive',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_amount',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'rule.positive',
+        expr: 'f_amount > 0',
+      },
+    ],
+  }),
+);
+
+if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+
+const report = evaluate(compiled.schema, { values: { f_amount: '125.50' } }, { tier: 'client' });
+// report.status === 'PASS', report.reportHash === '<sha256>'
+```
+
+The same compiled JSON artifact runs in your Node API, in React on the web, and on mobile under Hermes, returning the exact same verdict and SHA-256 `reportHash`.
 
 ## Quick install
 
@@ -39,7 +79,7 @@ pnpm add @azx-pbc/axiom @azx-pbc/axiom-compiler react@^19
 
     ---
 
-    Walk up the schema ladder from a four-field document to layouts, rules, datasets, and translations.
+    Start from a minimal four-field document and build up to layouts, rules, datasets, and translations.
 
     [Authoring getting started](./authoring/getting-started.md)
 
@@ -47,7 +87,7 @@ pnpm add @azx-pbc/axiom @azx-pbc/axiom-compiler react@^19
 
     ---
 
-    Check what ships today, what is host-owned, and how Axiom compares with other form and rule engines.
+    Check what ships today, what your application owns, and how Axiom compares with other form and rule engines.
 
     [Capabilities](./capabilities.md) · [Comparisons](./architecture/comparisons.md)
 
@@ -72,18 +112,18 @@ pnpm add @azx-pbc/axiom @azx-pbc/axiom-compiler react@^19
     | [React Native integration](./integration/react-native.md) | Render compiled forms on iOS and Android with `@azx-pbc/axiom-native`. |
     | [Custom components](./integration/custom-components.md) | Connect your own design system using headless React hooks. |
     | [Public forms](./integration/public-forms.md) | Anonymous consent forms, fail-closed access overlays, and signature capture. |
-    | [Scheduling & availability](./integration/scheduling-availability.md) | Dependent host option loaders, cursor paging, and conflict recovery. |
+    | [Scheduling & availability](./integration/scheduling-availability.md) | Dependent option loaders, cursor paging, and conflict recovery. |
     | [Partly held records](./integration/host-a-form.md#a-record-the-backend-only-partly-holds) | Handle redacted, masked, and write-only fields cleanly in the UI. |
-    | [Host a workflow](./integration/host-a-workflow.md) | Coordinate multi-stage forms, reviews, and gate verdicts across host stages. |
+    | [Host a workflow](./integration/host-a-workflow.md) | Coordinate multi-stage forms, reviews, and gate verdicts across application stages. |
     | [Configurators](./authoring/configurators.md) | Conditional option availability, authored suggestions, and staged writes. |
-    | [Capabilities](./capabilities.md) | Verify support and host responsibilities before designing a feature. |
+    | [Capabilities](./capabilities.md) | Verify support and application responsibilities before designing a feature. |
 
 === "Form author & PM"
 
     | Guide | What you will learn |
     | --- | --- |
-    | [Authoring getting started](./authoring/getting-started.md) | Schema structure from minimal JSON/YAML to production forms. |
-    | [Fields and controls](./authoring/fields-and-controls.md) | Wire primitives, control hints, options, and validation bounds. |
+    | [Authoring getting started](./authoring/getting-started.md) | Schema structure from minimal JSON or YAML to production forms. |
+    | [Fields and controls](./authoring/fields-and-controls.md) | Data types, control hints, options, and validation bounds. |
     | [Rules and validation](./authoring/rules-and-validation.md) | Validation, visibility, requiredness, gates, screens, and severities. |
     | [Layout](./authoring/layout.md) | Sections, groups, columns, wizards, callouts, and summary cards. |
     | [Computed fields](./authoring/computed-fields.md) | Derived values, default computations, and auditable overrides. |
@@ -97,8 +137,8 @@ pnpm add @azx-pbc/axiom @azx-pbc/axiom-compiler react@^19
     | Guide | What you will learn |
     | --- | --- |
     | [Architecture layers](./architecture/layers.md) | Package layering, subpath exports, and allowed dependencies. |
-    | [Architecture boundaries](./architecture/boundaries.md) | What Axiom owns versus what your host application owns. |
-    | [Extensibility](./architecture/extensibility.md) | Open extension seams, closed contracts, and deliberate limits. |
+    | [Architecture boundaries](./architecture/boundaries.md) | What Axiom owns and what your application owns. |
+    | [Extensibility](./architecture/extensibility.md) | Open extension points, fixed contracts, and deliberate limits. |
     | [Backend and guards](./integration/backend-and-guards.md) | Untrusted submission parsing, server-tier rules, external context, and replay. |
     | [Offline artifacts](./integration/offline-artifacts.md) | Artifact admission, dataset pins, readiness checks, and long-term retention. |
     | [Offline SQL](./integration/offline-sql.md) | Device storage schema for artifacts, datasets, drafts, reports, and queues. |
@@ -127,7 +167,7 @@ pnpm add @azx-pbc/axiom @azx-pbc/axiom-compiler react@^19
 
     | Guide | What you will learn |
     | --- | --- |
-    | [Assurance](./architecture/assurance.md) | Security and determinism guarantees, proving suites, and open gaps. |
+    | [Assurance](./architecture/assurance.md) | Security and determinism guarantees, test suites, and open gaps. |
     | [Offline artifacts](./integration/offline-artifacts.md) | Lookup provenance, signature digests, and seven-year audit records. |
     | [Versioning](./integration/versioning.md) | Expr v1 answer lock, schema retention, and deterministic replay. |
     | [RBAC and access](./integration/rbac-and-access.md) | Access overlay semantics and the server-side authorization boundary. |
@@ -136,7 +176,7 @@ pnpm add @azx-pbc/axiom @azx-pbc/axiom-compiler react@^19
 
 | Section                                            | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Capabilities](./capabilities.md)                  | Feature-by-feature status matrix with proofs and links to guides.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| [Capabilities](./capabilities.md)                  | Feature-by-feature status matrix with tests and links to guides.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | [Authoring](./authoring/README.md)                 | [Getting started](./authoring/getting-started.md), [fields and controls](./authoring/fields-and-controls.md), [layout](./authoring/layout.md), [rules](./authoring/rules-and-validation.md), [dates and times](./authoring/dates-and-times.md), [media](./authoring/media-and-attachments.md), [signatures](./authoring/signature-capture.md), [localisation](./authoring/localisation.md), [configurators](./authoring/configurators.md), and [publishing](./authoring/publishing.md).                                                                                                                                                                                                                                                                                           |
 | [Integration](./integration/README.md)             | [Five-minute overview](./integration/README.md), [first form](./integration/first-form.md), [host a form](./integration/host-a-form.md), [React Native](./integration/react-native.md), [custom components](./integration/custom-components.md), [public forms](./integration/public-forms.md), [scheduling](./integration/scheduling-availability.md), [host a workflow](./integration/host-a-workflow.md), [Admin Studio](./integration/admin-studio.md), [backend and guards](./integration/backend-and-guards.md), [RBAC and access](./integration/rbac-and-access.md), [offline artifacts](./integration/offline-artifacts.md), [offline SQL](./integration/offline-sql.md), [output safety](./integration/output-safety.md), and [versioning](./integration/versioning.md). |
 | [Expr v1](./expr/README.md)                        | [Language summary](./expr/language.md), [guide](./expr/guide.md), [cookbook](./expr/cookbook.md), [from spreadsheets](./expr/from-spreadsheets.md), [diagnostics](./expr/diagnostics.md), [changelog](./expr/CHANGELOG.md), and [built-in function reference](./expr/reference/README.md).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |

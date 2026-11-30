@@ -1,116 +1,73 @@
-# Mutation testing: does a passing test notice a wrong program?
+# Mutation testing
 
-Line coverage says a statement executed. Mutation testing changes one operator or branch at a
-time and asks whether the suite fails. A surviving mutant here is a test that ran and did not
-notice. The lane carries a `thresholds.break` measured on the scope below (95.97 measured on the
-0.0.1 release tree, 2026-11-27, break 95.9). It is not a coverage gate, and the number is the measured tree
-rather than a target: one new survivor over 149 mutants (0.67 points) fails the run.
+Line coverage shows that a statement ran; mutation testing modifies one operator or branch at a time and checks whether your tests catch the bug. A surviving mutant flags a behavior change that passed the test suite undetected.
+
+The mutation lane enforces a measured `thresholds.break` of **95.9** (measured at 95.97 on the 0.0.1 release tree, 2026-11-27, break 95.9). Because this scope contains 149 mutants, a single new survivor (0.67 points) fails the gate.
 
 ```sh
-pnpm mutation            # self-check, then the configured modules
-pnpm mutation:dry        # mutant count and dry run, no mutant execution
-pnpm mutation --mutate packages/runtime/src/expr/logic.ts   # one bounded-scope file while working
+pnpm mutation                                               # sentinel self-check, then configured modules
+pnpm mutation:dry                                           # count mutants without running them
+pnpm mutation --mutate packages/runtime/src/expr/logic.ts   # mutate one file locally
 ```
 
-`premutation` runs `mutation:selfcheck` first. It mutates `test/mutation/sentinel.ts`, whose one
-arithmetic mutant must be reported killed. A runner that cannot kill that cannot be trusted to
-call a survivor in the evaluator a test gap, and its score is fiction.
+`premutation` always runs `mutation:selfcheck` first against `test/mutation/sentinel.ts`, confirming that a single arithmetic mutant is killed. If the runner cannot detect that known mutation, the score is invalid and the run stops immediately.
 
-## Scope, and what is deferred
+## Scope and deferred areas
 
-Mutated, with the dedicated suite named as `testFiles`:
+Currently mutated modules (paired with dedicated `testFiles`):
 
-- `packages/runtime/src/expr/direction.ts` (90.91 total / 95.24 covered);
-- `packages/runtime/src/expr/logic.ts` (97.14 / 97.14);
-- `packages/runtime/src/expr/decimal-precision.ts` (95.45 / 95.45).
+- `packages/runtime/src/expr/direction.ts` (90.91 total / 95.24 covered)
+- `packages/runtime/src/expr/logic.ts` (97.14 / 97.14)
+- `packages/runtime/src/expr/decimal-precision.ts` (95.45 / 95.45)
 
-That is 149 mutants, 143 killed, 5 survived and 1 no-coverage: **95.97 total / 96.62 covered**,
-which is the measured `thresholds.break` (95.9). Static mutants (module-level constants) are
-excluded with `ignoreStatic`: measured at 28% of the mutants and 99% of the running time, because
-each needs a module reload and a whole test file re-run. Their constants are asserted by the
-ordinary suite, and a static-only pass is the honest way to spend that cost when it is wanted.
+Across these three files: 149 mutants total, 143 killed, 5 survived, and 1 no-coverage (**95.97 total / 96.62 covered**), establishing the enforced `thresholds.break` (95.9). Module-level static mutants are excluded via `ignoreStatic` because they represent 28% of mutants and 99% of runtime (requiring full module reloads per mutant) while already being checked directly by unit tests.
 
-Deferred, with the reason:
+Deferred scopes:
 
-- The wider `packages/runtime/src/expr/**` and `eval/**` scope — 24,672 mutants. Because that wider
-  scope has not yet had a clean full dry run and survivor attribution pass, no threshold is set over
-  it; widening the configured scope requires a clean dry run and a newly measured score.
-- `packages/compiler/src/compile/**` — its suites drive the compiler through process boundaries,
-  so a mutant costs seconds rather than milliseconds. It is the next area once this one has a
-  baseline.
-- The throughput suite (`scale.test.ts`) and the two deliberate operation-budget cases — per-test
-  coverage instrumentation wraps their inner loops, so they take tens of seconds in a dry run.
-  They assert a bound, not an operator, and `pnpm test` still runs them.
-- The Hermes, packed-tarball, browser and CLI lanes — their reach into a pure module is nil and
-  their cost per mutant is seconds.
+- **Full `packages/runtime/src/expr/**` and `eval/**` (24,672 mutants):** Not yet triaged with a clean dry run and survivor attribution pass, so no threshold is configured over it yet.
+- **`packages/compiler/src/compile/**`:** Tests drive compilation across broader fixtures where each mutant costs seconds instead of milliseconds. Planned after expanding runtime coverage.
+- **Scale and budget suites (`scale.test.ts` and operation-budget tests):** Coverage instrumentation slows inner loops dramatically, and these tests assert structural bounds rather than branch operators (they continue running under `pnpm test`).
+- **Hermes, packed-tarball, browser, and CLI suites:** Slow per-mutant execution with minimal added branch reach into pure runtime modules.
 
-## The configuration fork
+## Separate Vitest configuration
 
-`vitest.mutation.config.ts` is deliberately a fork of `vitest.config.ts`. The ordinary suite
-imports each package through its `exports` map against built `dist`; that is the consumer
-contract and `pnpm test` keeps it. Mutation instruments source, so the fork aliases the package
-names to `src` — without it the tests execute `dist` and every mutant survives untouched. It also
-rewrites relative `…/dist/…js` imports to the sibling `src` file, because a handful of suites read
-measurement hooks there and two module instances make every counter read zero. `fsModuleCache` is
-off: Vitest 5 otherwise reuses a transform across runner processes.
+`vitest.mutation.config.ts` intentionally forks `vitest.config.ts`. Standard tests import packages through their built `dist` `exports` maps to match consumer behavior. Because Stryker instruments `src` files directly, the mutation config aliases package specifiers (and internal `.../dist/...js` measurement imports) to `src` and disables `fsModuleCache` so Vitest 5 does not reuse stale transforms across worker processes.
 
-## What counts as a survivor worth a test
+## Triaging surviving mutants
 
-A survivor is a test gap when the mutation is a real behavioural change reachable through a public
-door: a flipped comparison, a dropped branch, a moved boundary. It is not a gap when:
+A surviving mutant requires a new test when it represents an observable behavior change through a public entry point (such as a flipped comparison, dropped branch, or shifted boundary). It does not indicate a missing test when:
 
-- **the guard is dead** — a private formatter re-checks a value its only caller already validated,
-  or a filter runs after an early return has removed every element it would reject;
-- **the result is the same** — `0n.toString()` is `'0'`, an empty list sums to `'0'` through the
-  general fold, or a cache hit only changes how long the same answer takes;
-- **the mutation is a message wording** — diagnostic text is a contract where a test asserts it,
-  and `StringLiteral` mutations of default `path = ''` arguments only move a path no caller reads.
+- **The guard is redundant:** A private helper re-checks an invariant already enforced by its sole caller, or filters elements already excluded earlier.
+- **The output is identical:** For example, `0n.toString()` equals `'0'`, an empty list sums to `'0'` through the loop, or a cache hit affects only execution speed.
+- **Only non-contract diagnostic wording changed:** Default `path = ''` literals or unasserted error text variations.
 
-Record the argument beside the code with a one-line `// Stryker disable next-line <Mutator>` only
-when the mutant is genuinely equivalent; a disable without that sentence is a hole.
+Add a `// Stryker disable next-line <Mutator>` comment with a one-line explanation only for genuinely equivalent mutants.
 
-The first triage found these equivalent, and they are recorded here rather than silenced in code:
+Previously triaged equivalent mutants recorded for reference:
 
-- `monthsBetween`'s `if (months !== 0)`: `from` is always the earlier date, so within one month
-  `to.day >= from.day` and the guard cannot change the answer. The whole condition is redundant
-  with the comparison it guards.
-- `sum`'s empty-list early return: the general fold already sums no values to `'0'`.
-- `sum`'s final `filter`: the loops above have returned for every undetermined entry, so it
-  removes nothing.
-- The plural-rule cache hit: it returns the same resolved rule; only the time changes.
-- `catalogueLocales`' sort and its empty-set early return: order is not observable (a sole
-  locale is the only order-sensitive read, and it has length one), and an empty set reaches
-  `no_catalogue` through the fallback too.
-- `moneyAmountText`'s guards: its only caller passes a `MoneyValue` that `toMoneyValue` already
-  validated, so the private second check cannot fire.
-- `assertCivilDate`'s month guard: `daysInMonth(year, month)` is `0` for an invalid month, so the
-  day guard on the next line refuses exactly the same inputs; only the wording differs.
+- `monthsBetween` (`if (months !== 0)`): `from` is always earlier than `to`, so within one month `to.day >= from.day` always holds.
+- `sum` empty-list early return: the main loop already produces `'0'` for empty numeric lists.
+- `sum` final `filter`: earlier loops return immediately on undetermined elements, so nothing remains to filter.
+- Plural-rule cache hit: affects latency only, returning the same rule.
+- `catalogueLocales` sort and empty-set early return: order is unobservable (single-locale fallback only reads length 1) and empty sets already fall through to `no_catalogue`.
+- `moneyAmountText` defensive guards: its sole caller supplies validated `MoneyValue` instances from `toMoneyValue`.
+- `assertCivilDate` month guard: `daysInMonth(year, month)` returns `0` for invalid months, so the day guard on the next line rejects the exact same inputs.
 
-## Known baseline caveats
+## Runner caveats
 
-`@stryker-mutator/vitest-runner` 10.1.1 under Vitest 5.1.1 has been reported to attribute a
-survivor to code a test kills. The form observed in this tree was checked against the bounded
-scope above:
+`@stryker-mutator/vitest-runner` 10.1.1 with Vitest 5.1.1 has known cases where a mutant killed by a test can be misreported as surviving. We verified the bounded scope directly:
 
 ```sh
-# The reported survivor at direction.ts:82 is `script !== undefined &&` -> `true`.
-# That mutant is equivalent: an undefined script fails /^[a-z]{4}$/ either way.
-# The whole-condition replacement is the one a test kills:
+# Reported survivor at direction.ts:82 is `script !== undefined &&` -> `true`.
+# Equivalent mutant: an undefined script fails /^[a-z]{4}$/ regardless.
+# Replacing the full condition is killed by tests:
 #   if (script !== undefined && /^[a-z]{4}$/u.test(script))  ->  if (true)
 pnpm exec vitest run --config vitest.mutation.config.ts packages/runtime/src/__tests__/direction.test.ts
 # 9 failed | 15 passed
 ```
 
-So the bounded survivors are not the covered-but-killed form: `direction.ts`'s is equivalent, and
-the survivors in `logic.ts` and `decimal-precision.ts` name real untested branches (the retained
-cache eviction, the undetermined guard, a default path). That is why the measured score is the
-gate for this scope rather than a number published without attribution. The wider expression run's
-663 survivors have not been re-checked against this runner version and remain unmeasured; when the
-bounded scope is widened, a full dry run and spot attribution pass are required before raising or
-extending `thresholds.break`. The sentinel self-check catches total misattribution (zero kills).
+In this bounded scope, the `direction.ts` survivor is genuinely equivalent, while survivors in `logic.ts` and `decimal-precision.ts` correspond to real untested branches (cache eviction, an undetermined guard, and a default path). Before widening the mutation scope or raising `thresholds.break`, run a full dry run and spot-check survivor attribution. The sentinel self-check guards against complete runner misattribution (zero kills).
 
-## Dependency
+## Dependencies
 
-`@stryker-mutator/core` and `@stryker-mutator/vitest-runner` are pinned root devDependencies,
-both Apache-2.0. They replace a hand-rolled mutant runner (mutation switching, per-test coverage
-selection, incremental reporting, and the JSON/HTML reports would each be a tool to maintain).
+`@stryker-mutator/core` and `@stryker-mutator/vitest-runner` are pinned root devDependencies (Apache-2.0), providing mutation switching, per-test coverage filtering, and incremental reporting without custom tooling.

@@ -32,12 +32,15 @@ export async function actAs(page: Page, principal: string): Promise<void> {
 
 /** Opens one fixture's tab without leaving the workspace (the browser may have reloaded it). */
 export async function enterFixture(page: Page, name: string): Promise<void> {
-  // A reload now restores the workspace from the address bar, so only click the card when the
-  // landing page is actually showing.
-  if ((await page.locator('[data-render-tree]').count()) === 0) {
-    await page.locator(`[data-fixture-open="${name}"]`).click();
+  const tree = page.locator('[data-render-tree]');
+  const card = page.locator(`[data-fixture-open="${name}"]`);
+  // Wait until either the restored workspace renders or the landing gallery appears; checking
+  // count() immediately after reload races against async artifact/record loading.
+  await expect(tree.or(card)).toBeVisible();
+  if (await card.isVisible()) {
+    await card.click();
+    await expect(tree).toBeVisible();
   }
-  await expect(page.locator('[data-render-tree]')).toBeVisible();
 }
 
 /** Opens the workspace settings disclosure so a journey can use the demo controls. */

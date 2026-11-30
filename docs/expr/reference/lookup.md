@@ -1,17 +1,13 @@
 # `lookup`
 
-Resolve a keyed table by composite key and return the matching row as a record. `keys` is a list of
-canonical scalars, one per key-role column in declaration order; the result shape is set by the
-table's hit policy — one row for `UNIQUE` and `FIRST`, a bounded list for `COLLECT`.
+Queries a keyed dataset table by composite key and returns the matching row or rows. `keys` is a list of scalar values matching each `key`-role column in declaration order. The return type follows the table hit policy: a single `record` for `UNIQUE` and `FIRST`, or a `list<record>` for `COLLECT`.
 
 - **Signature:** `lookup(table, keys: list, asOf?: date) -> record | list<record>`
-- **When an operand is undetermined:** A missing key element makes the result `UNKNOWN`; a missing table version answers `UNKNOWN` with `STALE_DATA`.
-- **Errors raised:** `STALE_DATA` for a missing version or a date outside its range; `TABLE_NOT_DECLARED`; `TYPE_MISMATCH` for a key of the wrong primitive or arity.
+- **When an operand is undetermined:** Any missing key element returns `UNKNOWN`. A missing table version returns `UNKNOWN` and emits `STALE_DATA`.
+- **Errors raised:** `STALE_DATA` for a missing version or out-of-range date; `TABLE_NOT_DECLARED`; `TYPE_MISMATCH` for wrong key types or arity.
 - **Normative clauses:** `EXPR-15.1.2`, `EXPR-15.1.3`, `EXPR-15.1.4`
 
-A column is read by its **column id** (`c_rate`), not by a human label, using postfix `.c_rate`
-(`lookup(...).c_rate`). `asOf` is required for a `data`-bound table and forbidden for a
-`behavior`-bound one.
+Access output columns by **column ID** using postfix notation (for example, `lookup(...).c_rate`). Pass `asOf` for `data`-bound tables and omit it for `behavior`-bound tables.
 
 ## Examples
 
@@ -62,7 +58,7 @@ A column is read by its **column id** (`c_rate`), not by a human label, using po
 }
 ```
 
-### A composite key names one value per key column
+### Composite key matching multiple key columns
 
 ```axiom-schema
 {
@@ -115,7 +111,7 @@ A column is read by its **column id** (`c_rate`), not by a human label, using po
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`decide_keys`](./decide_keys.md), the decision-table sibling
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`decide_keys`](./decide_keys.md) (decision table lookup)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

@@ -2,7 +2,7 @@
 
 # `add_years`
 
-Shifts a civil date by whole years, clamping 29 February to 28 February in a target year that is not a leap year.
+Shifts a civil date by `n` whole years, clamping February 29 to February 28 when the target year is not a leap year.
 
 - **Signature:** `add_years(d: date, n: integer) -> date`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Shifts a civil date by whole years, clamping 29 February to 28 February in a tar
 
 ## Examples
 
-### Example 1 — `EXPR-13.1.9`
+### Example 1 (`EXPR-13.1.9`)
 
 ```axiom
 expr: add_years(date "2024-02-29", 1)
 expect: "2025-02-28"
 ```
 
-### Example 2 — `EXPR-13.1.9`
+### Example 2 (`EXPR-13.1.9`)
 
 ```axiom
 expr: add_years(date "2024-02-29", 4)
 expect: "2028-02-29"
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: add_years(UNKNOWN, 1)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

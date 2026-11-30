@@ -1,15 +1,13 @@
 # `min`
 
-The smallest value in a list. It is the aggregate for "the lowest reading recorded", and it keeps the
-element's own domain: a list of decimals answers a `decimal`, a list of dates answers a `date`.
+Returns the smallest value in a list, preserving the element type (for example, a list of decimals returns a `decimal`, and a list of dates returns a `date`).
 
 - **Signature:** `min(xs: list<T>) -> T`, `min(x in xs: expr) -> T`
-- **When an operand is undetermined:** Any undetermined element answers `UNKNOWN`, and so does an empty list — there is no smallest element of nothing.
-- **Errors raised:** `UNDECIDED_AGGREGATE` is a compile warning when the declaration cannot prove the list non-empty; it does not refuse the document. An unorderable element is `TYPE_MISMATCH` at compile time.
+- **When an operand is undetermined:** Returns `UNKNOWN` if the list is empty or if any element is undetermined.
+- **Errors raised:** `UNDECIDED_AGGREGATE` (compile warning) when the schema does not guarantee a non-empty list; `TYPE_MISMATCH` at compile time for unorderable element types.
 - **Normative clauses:** `EXPR-6.1.9`, `EXPR-10.2.2`
 
-`T` must be an orderable type: `integer`, `decimal`, `string`, `date`, `instant`, `time`, `money`,
-`quantity`, or `duration`.
+`T` must be an orderable type: `integer`, `decimal`, `string`, `date`, `instant`, `time`, `money`, `quantity`, or `duration`.
 
 ## Examples
 
@@ -89,10 +87,9 @@ element's own domain: a list of decimals answers a `decimal`, a list of dates an
 }
 ```
 
-### An empty list has no smallest element
+### An empty list returns `UNKNOWN`
 
-`min([])` is `UNKNOWN`, unlike `sum([])`, which is `0`. A minimum is a fact about an element, and an
-empty list has none:
+Unlike `sum([])` (which returns `"0"` for numeric lists), `min([])` returns `UNKNOWN` because an empty list has no minimum element:
 
 ```axiom-schema
 {
@@ -132,7 +129,7 @@ empty list has none:
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`max`](./max.md), the other extremum
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`max`](./max.md) (returns the largest value)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

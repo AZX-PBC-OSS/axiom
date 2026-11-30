@@ -1,30 +1,25 @@
 # `has_cap`
 
-Reports whether the host advertises a named capability. The host supplies the list as
-`env.capabilities`; the engine reads it and nothing else. `has_cap` is a feature question, so a
-field's access is decided by the host's overlay and never by this answer.
+Checks whether the evaluation environment advertises a capability name in `env.capabilities`. Capabilities are feature flags defined by your app; field-level access control is governed separately by access overlays.
 
 - **Signature:** `has_cap(name: string) -> boolean`
-- **When an operand is undetermined:** An absent or `null` name answers `UNKNOWN`; an undetermined
-  name propagates its own sentinel. A name the environment omits answers `false`.
-- **Errors raised:** `ENGINE_ERROR` when the operand is not text, or when the call has other than
-  one argument. A non-string operand is a `TYPE_MISMATCH` at compile time.
+- **When an operand is undetermined:** An omitted or `null` name returns `UNKNOWN`; an undetermined name propagates its sentinel. A string not present in `env.capabilities` returns `false`.
+- **Errors raised:** `ENGINE_ERROR` at runtime for a non-string argument or wrong argument count; `TYPE_MISMATCH` at compile time for a non-string argument.
 - **Normative clauses:** `EXPR-7.1.4`, `EXPR-6.1.10`
 
-The capability names are the host's vocabulary. The engine defines no name, assigns no meaning to a
-name and infers no access from one.
+Capability names are application-defined strings. The engine defines no built-in capability names and derives no field permissions from them.
 
 ## Arguments
 
-| Argument | Type | Meaning |
+| Argument | Type | Description |
 | --- | --- | --- |
-| `name` | `string` | the capability flag the host lists in `env.capabilities` |
+| `name` | `string` | Capability flag to check against `env.capabilities` |
 
 ## Examples
 
-### The host advertises the capability
+### Capability present in the environment
 
-`env.capabilities` lists `offline_export`, so the predicate passes:
+`env.capabilities` includes `"offline_export"`, so the rule passes:
 
 ```axiom-schema
 {
@@ -55,9 +50,9 @@ name and infers no access from one.
 }
 ```
 
-### An omitted capability answers false
+### Omitted capability returns `false`
 
-The same document under an environment that lists no capability answers `false`, so the rule fails:
+When `env.capabilities` omits `"offline_export"`, `has_cap` returns `false` and the rule fails:
 
 ```axiom-schema
 {
@@ -88,10 +83,9 @@ The same document under an environment that lists no capability answers `false`,
 }
 ```
 
-### An absent name is undecided
+### Missing capability name returns `UNKNOWN`
 
-A name read from a field the record does not hold is `UNKNOWN`, so an unanswered question never
-reads as a missing feature:
+Reading the capability name from an omitted field evaluates to `UNKNOWN`:
 
 ```axiom-schema
 {
@@ -123,8 +117,7 @@ reads as a missing feature:
 
 ## See also
 
-- [Every built-in](./README.md)
-- [RBAC and access](../../integration/rbac-and-access.md), where the host's access overlay decides a
-  field's access
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [RBAC and access](../../integration/rbac-and-access.md) (field-level access overlays)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

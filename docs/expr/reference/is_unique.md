@@ -1,12 +1,9 @@
 # `is_unique`
 
-Whether a list has no duplicates. One argument compares the elements themselves; two arguments
-compare a single declared member (`is_unique(xs, key)`) or a composite key of declared members
-(`is_unique(xs, [k1, k2])`) of each record row; a comprehension (`is_unique(x in xs: key)`) compares
-a projected expression per element.
+Checks whether a list contains no duplicate values. One argument compares elements directly; two arguments compare a single field (`is_unique(xs, key)`) or composite key (`is_unique(xs, [k1, k2])`) across record rows; a comprehension (`is_unique(x in xs: key)`) compares a projected expression for each element.
 
 - **Signature:** `is_unique(xs: list<T>) -> boolean`, `is_unique(xs: list<record>, key: path) -> boolean`, `is_unique(xs: list<record>, [k1, k2, ...]) -> boolean`, `is_unique(x in xs: key) -> boolean`
-- **When an operand is undetermined:** The fold resolves with precedence `UNKNOWN` > `DEFERRED` > `false` > `true` — an undecided element beats a duplicate (never the reverse), matching `EXPR-10.2.5`. An absent or `null` list answers `UNKNOWN`.
+- **When an operand is undetermined:** Resolves with precedence `UNKNOWN` > `DEFERRED` > `false` > `true` (an undetermined element takes precedence over a duplicate per `EXPR-10.2.5`). An omitted or `null` list returns `UNKNOWN`.
 - **Errors raised:** none at runtime.
 - **Normative clauses:** `EXPR-6.1.5`, `EXPR-10.2.5`
 
@@ -72,9 +69,9 @@ a projected expression per element.
 }
 ```
 
-### One member of every row is the key
+### Comparing one field per row
 
-Pass the array field directly (`is_unique(f_rows, f_code)`), not wrapped in brackets (`[f_rows]`):
+Pass the array field directly (`is_unique(f_rows, f_code)`), not wrapped in brackets:
 
 ```axiom-schema
 {
@@ -114,7 +111,7 @@ Pass the array field directly (`is_unique(f_rows, f_code)`), not wrapped in brac
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`count_distinct`](./count_distinct.md), which counts the classes instead of testing them
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`count_distinct`](./count_distinct.md) (counts distinct values instead of returning a boolean)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

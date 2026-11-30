@@ -1,34 +1,35 @@
 # Proving your own document on the device engine
 
-Axiom ships to Hermes V1, the engine React Native 0.88.1 builds, and that engine is not the one
-`pnpm test` runs on. The suite executes the Hermes corpus bundle on Node — once with the locale
-database, once without — and that proves the artifact is self-contained and its bytes do not depend
-on the host. It does not prove Hermes, because a C++ engine built from a React Native tag is the
-only thing that can.
+Axiom targets Hermes V1 (the JavaScript engine bundled with React Native 0.88.1), which differs
+from the Node V8 runtime used by `pnpm test`. Running the Hermes corpus bundle on Node (with and
+without ICU locale data) confirms that the bundle is self-contained and host-independent, while
+actually running it on Hermes requires compiling and executing the C++ engine built from React
+Native's pinned tag.
 
-This page is how a host runs its own document's embedded cases on that engine, and how to read the
-result. The repository does exactly this in the `hermes-v1-parity` job of
-[`ci.yml`](../../.github/workflows/ci.yml); the commands below are the same ones, with `--from`
-naming your document instead of only the committed corpus.
+This guide explains how to run your own document's embedded `testCases` on Hermes and interpret the
+results. The commands match the `hermes-v1-parity` job in
+[`ci.yml`](../../.github/workflows/ci.yml), passing your document with `--from`.
 
-## 1. The seam, in one paragraph
+## 1. How the parity check works
 
-`tools/build-hermes-corpus.ts` accepts `--from <document-or-directory>` (repeatable) and
-`--out <bundle.js>`. Each adopted document is compiled with `target: 'client'`, its embedded
-`testCases` are executed with the compiler's own runner, a case that does not hold refuses the
-build, and the cases that did hold are carried into a single-file IIFE bundle together with the
-compiled client artifact and the report hash each case produced. `tools/hermes-ci.sh` then compiles
-that bundle to Hermes bytecode with the pinned engine and requires its stdout to be byte-identical
-to Node's.
+`tools/build-hermes-corpus.ts` accepts one or more `--from <document-or-directory>` flags and an
+`--out <bundle.js>` path:
 
-The bundle is additive: it also carries the repository's golden corpus, expression examples and
-documented schema patterns. Adopting one document does not trim that proof down; it adds your cases
-to it.
+1. Compiles each document with `target: 'client'`.
+2. Runs its embedded `testCases` on Node using the compiler runner (failing the build if any case
+   fails).
+3. Bundles the compiled client artifacts, passing cases, and their expected `reportHash` values
+   into a single self-contained IIFE JavaScript file alongside the repository's built-in golden
+   corpus.
+4. `tools/hermes-ci.sh` compiles that bundle to Hermes bytecode with the pinned Hermes engine, runs
+   it, and asserts that stdout is byte-identical to Node's stdout.
 
-## 2. The commands
+Your documents are added on top of the repository's golden corpus, expression examples, and schema
+patterns; nothing from the built-in suite is removed.
 
-Run from the repository root. The first two steps are the ordinary build, because the bundle is
-assembled from the entry points the packages publish:
+## 2. Running the commands
+
+Run these commands from the repository root after building the workspace packages:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -39,180 +40,143 @@ node dist/adopter-corpus.js
 tools/hermes-ci.sh dist/adopter-corpus.js
 ```
 
-The build prints what it carried, so the number of adopted cases is visible before the engine runs.
-The counts before the comma are the repository's own corpus; the tail is yours:
+The bundle builder prints a summary showing the repository corpus counts followed by your adopted
+cases:
 
 ```text
 dist/adopter-corpus.js: <bytes> bytes, <n> golden vectors, ..., 2 adopted cases from 1 document
 ```
 
-`--from` rules:
+### `--from` and `--out` behavior
 
-- It may be repeated: every source is read, and a document named by two sources is compiled once.
-- A source is either one authoring document or a directory. A directory means every `.json`, `.yaml`
-  or `.yml` file directly inside it, in code-point order. The walk is not recursive, because the
-  directory an adopter uses may also hold compiled artifacts and tables, and a nested walk would
-  compile those as documents.
-- `--out` must name a `.js` file inside the repository. It defaults to `dist/hermes-corpus.js`;
-  name a different file so your proof does not overwrite the repository's committed bundle.
+- `--from` can be repeated. Duplicate references to the same document are compiled once.
+- Passing a file compiles that document. Passing a directory compiles every `.json`, `.yaml`, and
+  `.yml` file directly inside it in code-point order. The scan is non-recursive so subdirectories
+  containing compiled artifacts or datasets are skipped.
+- `--out` must point to a `.js` file inside the repository. It defaults to `dist/hermes-corpus.js`;
+  choose a separate filename so you do not overwrite the repository's default bundle.
 
-The last command is Linux-only by design. `tools/hermes-ci.sh` builds Hermes from source with the
-Ubuntu toolchain and stops with a named refusal on any other system, so run it on a Linux host, a
-Linux container or a CI runner — the repository's job uses `ubuntu-latest`. The script reads the
-`hermes-compiler` version from the installed React Native manifest
-(`examples/mobile-rn-expo/node_modules/react-native/package.json`), builds that exact tag, and
-caches it under `~/.hermes-build` (override with the HERMES_CACHE_DIR environment variable). At
-this writing the pinned tag is `hermes-v260318099.0.5`; the script reads the manifest rather than
-this page, so the engine cannot drift away from the one a device runs.
+### Linux requirement and Hermes caching
 
-The first run compiles the engine and installs its build dependencies through `apt-get`. If those
-dependencies are already installed, set `HERMES_SKIP_DEPS=1` to skip the install — but not before:
-the script refuses a missing `cmake`, `ninja`, `clang` or `python3` by name rather than letting
-CMake fail pages later.
+`tools/hermes-ci.sh` builds Hermes from source using the Ubuntu toolchain and exits with an error on
+non-Linux systems. Run it on a Linux machine, container, or CI runner (such as `ubuntu-latest`).
 
-## 3. What travels to the device
+The script reads the pinned `hermes-compiler` version directly from
+`examples/mobile-rn-expo/node_modules/react-native/package.json` (currently `hermes-v260318099.0.5`),
+builds that exact tag, and caches the compiled engine under `~/.hermes-build` (override with
+`HERMES_CACHE_DIR`). On a cold run, it installs build prerequisites via `apt-get`. Once `cmake`,
+`ninja`, `clang`, and `python3` are installed, set `HERMES_SKIP_DEPS=1` to skip `apt-get` (missing
+tools fail immediately with a clear error).
 
-Only client-tier cases, because only client-tier rules exist on the device.
+## 3. What runs on the device
 
-A client artifact replaces every server-tier rule with a deferred stub: the authored expression is
-not in the artifact, so there is nothing on the device to evaluate. The seam follows that fact
-rather than working around it:
+Only client-tier test cases are included in the bundle, because client artifacts replace server-tier
+rules with deferred stubs containing no expressions.
 
-- A case on a rule whose `evaluateOn` is `client` travels. Its record, its environment and the
-  report hash the build computed for it are carried in the bundle.
-- A case on a server-tier rule does not travel. A document whose only cases are server-tier is
-  refused with:
+- Cases targeting rules with `evaluateOn: 'client'` are bundled together with their record values,
+  environment, and build-time `reportHash`.
+- Cases targeting server-tier rules are omitted. If a document has no client-tier cases, the build
+  fails with:
 
   ```text
   adopted document <label> declares no test case a client artifact carries; a server-tier rule's cases do not travel to the device
   ```
 
-- A case that explicitly declares `tier: "server"` is refused before that, because the bundle runs
-  a client artifact:
+- Any case declaring `tier: "server"` fails immediately because the bundle executes a client
+  artifact:
 
   ```text
   adopted document <label> rule `<ruleId>` case <n> declares tier "server", but the bundle runs a client artifact on the device; a case the device cannot decide belongs on the server artifact
   ```
 
-- A case that omits `tier` is read as the device's, `client`.
+- Cases that omit `tier` default to `client`.
 
-The expectation a case states (`PASS`, `FAIL`, `true`, `false`) is judged at build time and is not
-carried. What the device checks is stronger than a restated expectation: it re-evaluates the same
-record in the same environment and requires the report's canonical bytes to hash to the value the
-build recorded. That is why a held case is evidence about the engine, not a printout of a value
-somebody wrote down.
+Rule expectations (`PASS`, `FAIL`, `true`, `false`) are checked at build time on Node. On the device
+engine, the bundle performs a stronger check: it re-evaluates each case and verifies that the
+canonical report bytes hash to the exact `reportHash` recorded during the build.
 
-## 4. A client rule that reads a pinned table
+## 4. Client rules that read pinned datasets
 
-A `datasetRef` names a table and the version it is pinned to; it does not carry the table's kind,
-columns or rows. The compiler therefore needs the table's compiled declaration at compile time,
-for every table a client-tier rule reads — the output of `compileDataset`, passed as
-`options.datasets` when calling the compiler library, or `--dataset` on `axiom-cli compile`,
-`check` and `test`. Without it the compile refuses rather than checking the expression against no
-schema:
+A `datasetRef` specifies a table ID and version, not its schema or rows. When compiling client-tier
+rules that query a pinned table, the compiler requires the compiled dataset declaration (from
+`compileDataset`, passed via `options.datasets` or `--dataset` on `axiom-cli`). Without it,
+compilation fails:
 
 ```text
 DATASET_DECLARATION_MISSING $.rules[11].expr: this expression reads table `t_slot_capacity`, which the document's `datasets` member pins but no compiled declaration describes; pass that declaration with `--dataset <file>` on `check`, `compile` or `test`, or `options.datasets` to `compile()`
 ```
 
-This seam does not carry a compiled dataset declaration: `--from` and `--out` are its only options,
-and the tools-level build function takes no dataset list. A document whose client rule reads a
-pinned table is therefore refused at that step, by name, and no bundle is written. That is
-deliberate — bundling the run without the declaration would answer from no data and print a pass.
+`tools/build-hermes-corpus.ts` currently accepts only `--from` and `--out` and does not accept
+dataset declarations, so documents with client-tier dataset lookups fail at build time without
+writing a bundle.
 
-Two honest ways forward today:
+Two supported workflows today:
 
-- Keep the lookup on the server tier. The client artifact then carries a deferred stub, the table is
-  not pinned on the device (a client artifact pins only tables its client rules read), and the
-  document's other client cases travel normally. The decision is made where the table lives.
-- Prove the table-reading rule on the Node harness with the declaration the compiler needs:
-  `pnpm exec axiom-cli test path/to/your-form.json --dataset path/to/table.set.json`. That executes
-  the same embedded cases at the same tiers, and it is a sanity check in the sense section 7
-  describes — it is not the device engine.
+- **Move the dataset lookup to the server tier.** The client artifact replaces the rule with a
+  deferred stub and omits the table pin, letting all other client-tier test cases run on Hermes.
+- **Test dataset-reading rules on Node with `axiom-cli`:**
+  `pnpm exec axiom-cli test path/to/your-form.json --dataset path/to/table.set.json`. This runs the
+  same embedded cases on Node (note that this does not exercise the Hermes engine).
 
-If the lookup genuinely must run on the device, the seam has to learn to carry the declaration;
-until it does, this page will not claim it does.
+## 5. Source documents only (no prebuilt artifacts)
 
-## 5. A prebuilt artifact is not accepted
-
-`--from` never adopts a prebuilt artifact as the thing the device receives. It compiles the source
-you name. A device artifact is refused outright, because the closed document contract cannot
-express the tier it states:
+`--from` compiles authored source documents and does not accept prebuilt client artifacts. Passing a
+compiled client artifact fails schema validation because `target` is a compile option, not an
+authored document property:
 
 ```text
 adopted document <label> did not compile for the device:
   SCHEMA_INVALID $.target: unevaluatedProperties: Property "target" does not match unevaluated properties schema.
 ```
 
-The tier is a compile option, so no authored document states `target`; the artifact states the tier
-it was built for. A server artifact is not a shortcut either. The document contract admits the
-compiler's closed AST as an expression, so a server artifact can be read as a document — but the
-seam then compiles it with `target: 'client'`, so what the bundle carries is an artifact this build
-produced, not the one you brought. Nothing precompiled is reused, and a pin's `sha256` is a fact of
-the build rather than of the draft. The build decides the tier, the pins and the hashes, on the
-machine that writes the bundle. That is also the limit of the guarantee: a bundle is plain
-JavaScript and is not signed, so the hash proves the running engine reproduces the build the bundle
-carries, not who produced it.
+Passing a server artifact also does not skip compilation: although its AST parses as a valid
+document, the builder recompiles it with `target: 'client'` from scratch, generating fresh pins and
+hashes. Because the output bundle is unsigned JavaScript, matching hashes prove runtime parity
+between Node and Hermes for that bundle (not provenance of who generated the file).
 
-## 6. Reading a failing result
+## 6. Interpreting failures
 
-There are three failure shapes, and they mean different things.
+Failures fall into three categories:
 
-**A case that does not hold at build time.** The compile ran the case on Node before writing the
-bundle, and the expectation was false. The build prints the rule, the case and the observed result,
-and writes no bundle. Repair the document or the case; nothing reaches the device.
+1. **Build-time test failure:** A case failed its declared expectation on Node before bundling. The
+   builder prints the rule ID, case ID, and actual result, and writes no bundle. Fix the document or
+   test case and re-run.
+2. **Runtime `reportHash` mismatch:** Hermes re-evaluated a case and produced different canonical
+   report bytes than Node produced during bundling:
 
-**A hash mismatch.** The bundle carries the hash each held case produced at build time. The device
-re-evaluates the record and requires the same hash. A mismatch aborts the run with the case named:
+   ```text
+   hermes corpus: path/to/your-form.json: case `c_ranked` on `r_ranking_within_favourites` reports 4f6d7b41ac0c480d4d0a3929a689e18469d2d3bc54287de6c012353c2131daed, not the golden 0000000000000000000000000000000000000000000000000000000000000000
+   ```
 
-```text
-hermes corpus: path/to/your-form.json: case `c_ranked` on `r_ranking_within_favourites` reports 4f6d7b41ac0c480d4d0a3929a689e18469d2d3bc54287de6c012353c2131daed, not the golden 0000000000000000000000000000000000000000000000000000000000000000
-```
+   Because the artifact and expected hash travel in the same bundle, a mismatch on an unmodified
+   bundle running under Hermes indicates a real JS engine divergence. Report it as a portability bug
+   instead of retrying.
+3. **Stdout diff with matching hashes:** `tools/hermes-ci.sh` diffs the entire stdout output between
+   Node and Hermes. Differences in line endings, formatting, or labels fail the check and appear
+   directly in the diff.
 
-The hash is over the report's canonical restricted-JSON text, so this is not a formatting
-difference. It means the engine that just ran the case produced different report bytes from the
-engine that built the bundle, for the same artifact, record and environment. The hash and the
-artifact travel in the same file, so a stale build cannot cause this: either the bundle was edited
-after it was written, or the running engine genuinely disagrees with the one that produced the
-hash. On the Node leg the first explanation is the likely one; on the Hermes leg, with an
-unmodified bundle, it is a real engine divergence. Treat it as a portability defect to report, not
-as a flake to retry — the whole point of the hash is that the same input has one report.
+A passing run proves that Node and Hermes produced byte-identical stdout and matching canonical
+report hashes for every bundled case.
 
-**A stdout difference with matching hashes.** `tools/hermes-ci.sh` also diffs the complete stdout of
-both engines, so a difference outside the hash lines — the canonical ordering of the report, the
-line-ending behaviour of `print`, an adopted document's label — fails the lane too. Read the diff:
-it names the byte the two hosts disagree about.
+## 7. Node sanity check vs. Hermes verification
 
-A pass means both engines printed identical bytes for every carried case, and the case's report
-hash on the device is the one the build computed. That is the claim.
+Running `node dist/adopter-corpus.js` verifies that the bundle is self-contained and internally
+consistent on Node (also tested in `test/offline/adopter-document.test.ts`), but it does not prove
+compatibility with Hermes's bytecode compiler, numeric/string primitives, or ECMA-402 surface.
 
-## 7. The Node leg is a sanity check; the Hermes leg is the proof
+`tools/hermes-ci.sh` provides the device-engine proof by compiling to Hermes bytecode and executing
+on React Native's exact Hermes tag (built with `Intl` enabled). Before running the corpus, the
+script probes Hermes with a small snippet expecting `object undefined function function` to confirm
+the build configuration (`Intl` enabled, without `Intl.PluralRules`). Axiom's runtime does not rely
+on host `Intl.PluralRules` (it uses bundled CLDR plural data), and the probe confirms the CI engine
+matches the device build.
 
-`node dist/adopter-corpus.js` is worth running, and it is not the device proof. It shows that the
-bundle is self-contained, that it runs on the host that built it, and that the hashes it carries are
-the hashes its own evaluation produces. It cannot show that Hermes, with its own bytecode compiler,
-its own number and string implementations and its own Intl surface, agrees.
+## 8. Running in CI
 
-`tools/hermes-ci.sh` is the proof. It compiles the bundle to Hermes bytecode, runs it on the exact
-tag React Native pins — built with Intl enabled, the way the engine ships — and requires byte
-identity with Node. A green run is how an adopter satisfies "the same cases pass on the device": the
-device engine evaluated the same artifact and the same records and produced the same report bytes.
-A green Node run alone is not that claim, and this repository does not treat it as one. The
-repository pins this seam's Node leg in `test/offline/adopter-document.test.ts`: it builds the
-bundle for one fixture, runs it, and refuses each thing the device cannot prove.
+In `.github/workflows/ci.yml`, the `hermes-v1-parity` job runs on `ubuntu-latest` after
+`static-checks` and `checks (Node 26)` pass. It caches `~/.hermes-build` keyed by the React Native
+Hermes tag, builds the corpus and client replay bundles, and runs `tools/hermes-ci.sh` on both.
 
-The lane also probes the engine before spending the corpus run on it: a trivial program must print
-`object undefined function function`, which pins that the build took the Intl option and that the
-engine's ECMA-402 surface has no plural rules. The runtime reads none of that database — plural
-categories come from the carried CLDR data — so the probe exists to keep the lane honest about what
-it built, not because the runtime needs it.
-
-## 8. Where the repository runs it
-
-The `hermes-v1-parity` job in `ci.yml` runs on `ubuntu-latest`, after `static-checks` and the
-`checks (Node 26)` gate are green, with the engine cache keyed by the tag resolved from the same
-React Native manifest. It builds the committed corpus bundle and the client replay bundle, then runs
-`tools/hermes-ci.sh` on each. The engine build is the slow part on a cold cache; the cached build
-makes subsequent runs compile the bundle only. Your own pipeline can mirror that shape: install,
-typecheck, build your bundle, restore `~/.hermes-build` under a key derived from the tag, run the
-script.
+To mirror this in your own CI pipeline: install dependencies, run `pnpm typecheck`, build your
+bundle with `tools/build-hermes-corpus.ts`, restore `~/.hermes-build` keyed by the pinned Hermes
+tag, and run `tools/hermes-ci.sh`.

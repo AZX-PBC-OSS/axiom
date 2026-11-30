@@ -1,44 +1,27 @@
 # React Native integration
 
-`@azx-pbc/axiom-native` is Axiom's reference renderer for React Native and Expo. It paints the
-host-neutral `RenderNode` tree produced by `@azx-pbc/axiom-react` with React Native primitives,
-built-in nine-locale host copy, runtime design tokens, typed device capture ports, and control and
-container override seams.
+`@azx-pbc/axiom-native` is Axiom's reference renderer for React Native and Expo. It renders the platform-neutral `RenderNode` tree from `@azx-pbc/axiom-react` using standard React Native components, and includes built-in nine-locale UI copy, runtime design tokens, typed device capture hooks, and override slots for custom controls and layout containers.
 
-See the [Expo mobile example](../../examples/mobile-rn-expo) for a complete runnable Expo app
-wiring these APIs together.
+For a complete runnable Expo application wiring these APIs together, see the [Expo mobile example](../../examples/mobile-rn-expo).
 
 ## 1. Install and runtime constraints
 
-Install the runtime, the headless React bindings, and the React Native renderer:
+Install the runtime, headless React bindings, and React Native renderer:
 
 ```sh
 pnpm add @azx-pbc/axiom-native @azx-pbc/axiom-react @azx-pbc/axiom-runtime react@^19 react-native
 ```
 
-The package targets React 19 (`^19.0.0`), React Native `>=0.78.0` (verified on 0.88), and Expo `>=53.0.0` (optional peer, verified on 58) on Hermes:
+`@azx-pbc/axiom-native` targets React 19 (`^19.0.0`), React Native `>=0.78.0` (verified on 0.88), and Expo `>=53.0.0` (optional peer, verified on 58) running on Hermes:
 
-- **ES2023 floor on Hermes:** Every shipped module compiles to ES2023 without DOM globals, Node
-  built-ins, or ES2024-only string methods.
-- **Zero `Intl` calls:** Localization uses Axiom's compiled message catalogue and the nine shipped
-  host copy locales in `@azx-pbc/axiom-native/copy` so formatted output matches across iOS, Android,
-  and Node without relying on device ICU builds.
-- **No compiler in the mobile bundle:** Never import `@azx-pbc/axiom-compiler` or
-  `@azx-pbc/axiom-builder` in app code. Compile schemas at build time or on the server and ship the
-  compiled artifact JSON to the device.
-- **Narrow runtime imports for Metro:** Metro does not tree-shake unused exports from a barrel.
-  Import evaluator and cache helpers from narrow subpaths such as `@azx-pbc/axiom-runtime/evaluate`
-  and `@azx-pbc/axiom-runtime/cache`. See [Proving your document on Hermes](./hermes-parity.md) for
-  verifying your artifacts directly on Hermes.
+- **ES2023 floor on Hermes:** Every shipped module compiles to ES2023 without DOM globals, Node built-ins, or ES2024-only string methods.
+- **No `Intl` dependency:** Localization uses Axiom's compiled message catalogue and the nine built-in locales in `@azx-pbc/axiom-native/copy`, so formatted text is identical across iOS, Android, and Node regardless of device ICU builds.
+- **No compiler in the mobile bundle:** Keep `@azx-pbc/axiom-compiler` and `@azx-pbc/axiom-builder` out of your app bundle. Compile schemas at build time or on the server and ship the compiled JSON artifact to devices.
+- **Use narrow runtime imports for Metro:** Metro does not tree-shake unused exports from barrel files. Import helpers from dedicated subpath exports such as `@azx-pbc/axiom-runtime/evaluate` and `@azx-pbc/axiom-runtime/cache`. To verify your artifacts directly on Hermes, see [Proving your document on Hermes](./hermes-parity.md).
 
 ## 2. Mount a form screen
 
-Wrap your screen with `HostActionsContext.Provider`, `HostCopyContext.Provider`, and
-`FormProvider`, then render `ErrorSummary` and `RenderedForm` inside a `ScrollView` with
-`keyboardShouldPersistTaps="handled"` inside your `SafeAreaView` and `KeyboardAvoidingView`. In
-production React Native and Expo apps, import `SafeAreaView` from `react-native-safe-area-context`
-rather than React Native's legacy iOS-only export so insets work consistently on both iOS and
-Android:
+Wrap your screen in `HostActionsContext.Provider`, `HostCopyContext.Provider`, and `FormProvider`, then render `ErrorSummary` and `RenderedForm` inside a `ScrollView` with `keyboardShouldPersistTaps="handled"`, nested inside `SafeAreaView` and `KeyboardAvoidingView`. For consistent safe-area insets on both iOS and Android, import `SafeAreaView` from `react-native-safe-area-context` instead of React Native's legacy iOS-only export:
 
 ```tsx no-extract
 import type { ReactElement } from 'react';
@@ -108,15 +91,11 @@ export function FormScreen(props: {
 }
 ```
 
-Access is fail-closed: any field omitted from `access` (or `overlay`) renders read-only. Pass
-`copy.display` to `FormProvider`'s `valueDisplay` prop so booleans, lists, dates, quantities, and
-durations render in the active locale.
+Access control fails closed: any field omitted from `access` (or `overlay`) renders as read-only. Pass `copy.display` to `FormProvider`'s `valueDisplay` prop so booleans, lists, dates, quantities, and durations format properly in the active locale.
 
 ### Submit the form
 
-Use `useForm().handleSubmit` and `useFormState()` inside `FormProvider` to wire your submit button.
-`handleSubmit` only invokes your callback when `verdict` is `SUBMIT` and passes the writable
-projection of the record:
+Use `useForm().handleSubmit` and `useFormState()` inside `FormProvider` to wire your submit button. `handleSubmit` calls your handler only when `verdict` is `SUBMIT`, passing the writable subset of field values:
 
 ```tsx no-extract
 import type { ReactElement } from 'react';
@@ -153,13 +132,9 @@ export function SubmitButton(props: {
 
 ## 3. Customize brand and dark-mode themes
 
-`@azx-pbc/axiom-native` ships a default light `theme` object with six token groups: `color`,
-`space`, `radius`, `size`, `text`, and `weight`. Every control, layout container, and
-`NativeConfigurator` panel reads the active theme from `NativeThemeContext` via `useNativeTheme()`.
+`@azx-pbc/axiom-native` includes a default light `theme` object organized into six token groups: `color`, `space`, `radius`, `size`, `text`, and `weight`. Every built-in control, layout container, and `NativeConfigurator` panel reads the active theme from `NativeThemeContext` via `useNativeTheme()`.
 
-Use `createNativeTheme` to construct reusable palettes without mutating `theme`, and mount
-`NativeThemeProvider` around your app or screen. Nested `NativeThemeProvider` components compose
-partial overrides over the inherited parent theme:
+Use `createNativeTheme` to build reusable palettes without mutating `theme`, and wrap your app or screen in `NativeThemeProvider`. Nested `NativeThemeProvider` components merge partial overrides on top of the inherited theme:
 
 ```tsx no-extract
 import type { ReactElement, ReactNode } from 'react';
@@ -196,28 +171,18 @@ export function AppTheme({ children }: { readonly children: ReactNode }): ReactE
 }
 ```
 
-Keep `size.target` at or above `44` points so touchable chips and action buttons maintain a
-reliable hit target on iOS and Android. You can also pass `theme` directly to `<RenderedForm>` or
-`<LayoutTree>` for scoped overrides; omitting the prop inherits the outer `NativeThemeProvider`.
+Keep `size.target` at `44` points or higher so touch targets remain comfortable on iOS and Android. You can also pass `theme` directly to `RenderedForm` or `LayoutTree` for localized overrides; omitting the prop inherits the outer `NativeThemeProvider`.
 
 ## 4. Override individual controls and layout containers
 
-`@azx-pbc/axiom-native` provides the same two disjoint override seams as `@azx-pbc/axiom-web`:
+`@azx-pbc/axiom-native` supports the same two override maps as `@azx-pbc/axiom-web`:
 
-- `ControlComponents` replaces the interactive entry for one control kind (`text`, `select`,
-  `date`, `radio`, `signature`, `media`, and the rest) while `<Control>` keeps the field wrapper,
-  visible label, required marker, description hint, withheld notice, and error banner intact.
-- `LayoutComponents` wraps or replaces any non-field container (`section`, `group`, `wizard`,
-  `step`, `records`, `record`, `summary_card`, `heading`, `callout`, `divider`, `sop_block`,
-  `error_summary`) while receiving the adapter's default rendered element as `children`.
+- `ControlComponents` replaces the interactive input for a specific control kind (`text`, `select`, `date`, `radio`, `signature`, `media`, and others), while `Control` continues to handle the outer field wrapper, label, required indicator, description, withheld notice, and error banner.
+- `LayoutComponents` wraps or replaces non-field containers (`section`, `group`, `wizard`, `step`, `records`, `record`, `summary_card`, `heading`, `callout`, `divider`, `sop_block`, `error_summary`) and receives the default rendered output as `children`.
 
 ### Custom control slot
 
-Every custom control receives `ControlComponentProps`: `node`, `field`, `translate`, `a11y`,
-`theme`, `value`, `setValue`, `trySetValue`, `error`, `required`, `disabled`, `readOnly`,
-`mayWrite`, `options`, and `constraints`. Spread `a11y` onto your interactive element so
-`accessibilityLabel`, `accessibilityHint`, `aria-describedby`, and `aria-invalid` stay aligned with
-the binding:
+Each custom control receives `ControlComponentProps`: `node`, `field`, `translate`, `a11y`, `theme`, `value`, `setValue`, `trySetValue`, `error`, `required`, `disabled`, `readOnly`, `mayWrite`, `options`, and `constraints`. Spread `a11y` onto your input element so `accessibilityLabel`, `accessibilityHint`, `aria-describedby`, and `aria-invalid` stay wired to the field binding:
 
 ```tsx no-extract
 import type { ReactElement } from 'react';
@@ -259,15 +224,11 @@ const components: ControlComponents = {
 };
 ```
 
-Computed, masked, and stored `write_only` fields bypass custom control slots and stay static
-read-only text so a host override never exposes an input for a value the session will not accept.
+Computed, masked, and stored `write_only` fields always render as static read-only text and bypass custom control slots, preventing overrides from exposing an editable input for a value the session will reject.
 
 ### Custom layout container slot
 
-Every layout container slot receives `LayoutSlotProps`: `node`, `translate`, `level`, `children`,
-and `theme`. Return `children` inside your own chrome to wrap a container without re-walking the
-tree or re-implementing row bindings and wizard state, or ignore `children` to replace chrome
-nodes such as `callout` or `divider`:
+Each layout slot receives `LayoutSlotProps`: `node`, `translate`, `level`, `children`, and `theme`. Wrap `children` in your own container to style sections without re-implementing tree traversal, row bindings, or wizard navigation, or render directly from `node` to replace display elements like `callout` or `divider`:
 
 ```tsx no-extract
 import type { ReactElement } from 'react';
@@ -306,8 +267,7 @@ const layout: LayoutComponents = {
 };
 ```
 
-Pass overrides either through `ControlComponentsContext.Provider` /
-`LayoutComponentsContext.Provider` or directly on `<RenderedForm>` / `<LayoutTree>`:
+Supply overrides either via `ControlComponentsContext.Provider` and `LayoutComponentsContext.Provider`, or directly as props on `RenderedForm` or `LayoutTree`:
 
 ```tsx no-extract
 <RenderedForm
@@ -319,57 +279,36 @@ Pass overrides either through `ControlComponentsContext.Provider` /
 />;
 ```
 
-When `components`, `layout`, or `theme` are omitted on `<RenderedForm>` or
-`<LayoutTree>`, outer context providers are inherited unchanged.
+Omitting `components`, `layout`, or `theme` on `RenderedForm` or `LayoutTree` preserves the values inherited from outer context providers.
 
 ## 5. Wire device capabilities and offline persistence
 
-Axiom performs no I/O, storage, or permission prompts. Provide native capabilities through
-`HostActionsContext.Provider`:
+Axiom performs no device I/O, file storage, or permission prompts. Provide native integrations through `HostActionsContext.Provider`:
 
-- `captureMedia(fieldId, request?)`: opens the camera or document picker, hashes the file bytes
-  with `sha256HexOfBytes` from `@azx-pbc/axiom-runtime`, stores or queues the binary in your app's
-  storage, and returns the closed `media_ref` record (or `undefined` if cancelled). The renderer
-  validates `accept`, `minBytes`, and `maxBytes` before committing.
-- `mediaSrc(reference)`: returns a local or signed preview URI for a captured `media_ref` when
-  your host displays previews.
-- `capturePosition(fieldId)`: requests location permission and returns a tagged
-  `HostPositionResult` (`granted` with latitude, longitude, optional accuracy, and `capturedAt`, or
-  `denied`, `unavailable`, or `timed-out`). The adapter canonicalizes coordinates with exact
-  decimals.
-- `captureSignature(fieldId, request?)`: runs your host signature ceremony over the currently
-  rendered record values, commits the `signature_ref` through `form.batch` with `origin: 'system'`,
-  and returns `undefined` on success or an error detail string on failure.
+- `captureMedia(fieldId, request?)`: Opens the camera or document picker, hashes the file bytes with `sha256HexOfBytes` from `@azx-pbc/axiom-runtime`, saves or queues the binary in your app's storage, and returns the `media_ref` object (or `undefined` if the user cancels). The renderer validates `accept`, `minBytes`, and `maxBytes` before committing.
+- `mediaSrc(reference)`: Returns a local or signed preview URI for a captured `media_ref` so the UI can display thumbnails.
+- `capturePosition(fieldId)`: Requests location permission and returns a tagged `HostPositionResult` (`granted` with latitude, longitude, optional accuracy, and `capturedAt`, or `denied`, `unavailable`, or `timed-out`). The adapter converts coordinates into exact decimal format.
+- `captureSignature(fieldId, request?)`: Runs your signature flow over the current rendered field values, commits the `signature_ref` through `form.batch` with `origin: 'system'`, and returns `undefined` on success or an error message on failure.
 
-If any capability is omitted from `HostActions`, its control stays read-only rather than rendering
-a button that can only fail.
+If you omit a capability from `HostActions`, its control stays read-only so users never see an action button that cannot succeed.
 
-For offline-first mobile apps using `expo-sqlite` or another device SQLite store, follow
-[Offline SQL device store](./offline-sql.md) for artifact and dataset admission, draft persistence,
-sealed reports, and a claim-safe submission queue, and
-[Offline artifacts and seven-year records](./offline-artifacts.md) for lookup provenance and
-seven-year verification.
+For offline-first mobile apps backed by `expo-sqlite` or another SQLite database, see [Offline SQL device store](./offline-sql.md) for artifact and dataset storage, drafts, sealed reports, and a claim-safe submission queue, and [Offline artifacts and seven-year records](./offline-artifacts.md) for lookup provenance and long-term verification.
 
-## 6. Subpath doors
+## 6. Subpath exports
 
 `@azx-pbc/axiom-native` publishes three ESM entry points:
 
 | Subpath                            | Contents                                                                                                                                                                                                                                                                                                                                                                                                                  | Imports `react-native`? |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | `@azx-pbc/axiom-native`            | `RenderedForm`, `LayoutTree`, `ErrorSummary`, `Control`, `NativeConfigurator`, `useConfirmationStage`, `declaresAlternatives`, theming (`theme`, `createNativeTheme`, `NativeThemeContext`, `NativeThemeProvider`, `useNativeTheme`), override seams (`ControlComponentsContext`, `useControlComponents`, `LayoutComponentsContext`, `useLayoutComponents`), `HostActionsContext`, `useHostActions`, copy, and projection | Yes                     |
-| `@azx-pbc/axiom-native/copy`       | Nine-locale host copy catalogue (`HOST_COPY_LOCALES`, `hostCopy`, `HostCopyContext`, `useHostCopy`)                                                                                                                                                                                                                                                                                                                       | No                      |
-| `@azx-pbc/axiom-native/projection` | Pure native accessibility and column-width projection (`toNativeProps`, `controlA11yProps`, `columnStyle`)                                                                                                                                                                                                                                                                                                                | No                      |
+| `@azx-pbc/axiom-native/copy`       | Nine-locale UI copy catalogue (`HOST_COPY_LOCALES`, `hostCopy`, `HostCopyContext`, `useHostCopy`)                                                                                                                                                                                                                                                                                                                         | No                      |
+| `@azx-pbc/axiom-native/projection` | Pure native accessibility and column-width helpers (`toNativeProps`, `controlA11yProps`, `columnStyle`)                                                                                                                                                                                                                                                                                                                   | No                      |
 
-Use `/copy` and `/projection` in Node tests or shared libraries that need localized native copy or
-accessibility projection without pulling in `react-native`.
+Use `/copy` and `/projection` in Node tests or shared packages that need localized copy or accessibility props without importing `react-native`.
 
-## Where to go next
+## Next steps
 
-- [Offline SQL device store](./offline-sql.md) — `OfflineStore` transactions, migrations, and the
-  `expo-sqlite` adapter.
-- [Offline artifacts and seven-year records](./offline-artifacts.md) — digest verification and
-  lookup provenance on device.
-- [Proving your document on Hermes](./hermes-parity.md) — verifying your own document's embedded
-  cases on the pinned Hermes V1 engine.
-- [Host a form](./host-a-form.md) — full headless hook reference (`useField`, `useFieldArray`,
-  `useBufferedInput`, `useAsyncOptions`, and `useWizard`).
+- [Offline SQL device store](./offline-sql.md): Implement `OfflineStore` transactions, migrations, and the `expo-sqlite` adapter.
+- [Offline artifacts and seven-year records](./offline-artifacts.md): Handle digest verification and lookup provenance on device.
+- [Proving your document on Hermes](./hermes-parity.md): Run your form's embedded test cases on the pinned Hermes V1 engine.
+- [Host a form](./host-a-form.md): Complete reference for headless hooks (`useField`, `useFieldArray`, `useBufferedInput`, `useAsyncOptions`, and `useWizard`).

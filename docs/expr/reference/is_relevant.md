@@ -1,16 +1,13 @@
 # `is_relevant`
 
-Whether a field is in play for this record: visible, unmasked and not hidden. It reads relevance
-metadata and never the value, so it answers a decided boolean even when the field's own value is
-unreadable.
+Checks whether a field is active for the current record (visible, unmasked, and not hidden). Reads relevance metadata without reading the field value, so it always returns a boolean even when the value itself is unreadable.
 
 - **Signature:** `is_relevant(path) -> boolean`
-- **When an operand is undetermined:** Never — a `visible` rule that is `UNKNOWN` or `DEFERRED` leaves the field visible, so a masked or hidden field is `false` and everything else is `true`.
+- **When an operand is undetermined:** Never undetermined. If a `visible` rule evaluates to `UNKNOWN` or `DEFERRED`, the field stays visible. Masked or hidden fields return `false`; all other fields return `true`.
 - **Errors raised:** none at runtime.
 - **Normative clauses:** `EXPR-9.1.6`
 
-A field is not relevant when the access overlay masks or hides it, or when a `visible` rule that
-names it decided `FAIL`. Use it to avoid showing a message about a field the author cannot see.
+A field is not relevant when the access overlay masks or hides it, or when a `visible` rule targeting it evaluates to `FAIL`. Use `is_relevant` to avoid emitting validation messages about fields the user cannot see.
 
 ## Examples
 
@@ -53,10 +50,9 @@ names it decided `FAIL`. Use it to avoid showing a message about a field the aut
 }
 ```
 
-### An undecided visible rule leaves the field relevant
+### An undetermined `visible` rule leaves the field relevant
 
-A `visible` rule that could not be decided does not make the field irrelevant: relevance is metadata,
-and the question is never left undecided:
+An undetermined `visible` rule keeps the field relevant and always returns a definite boolean:
 
 ```axiom-schema
 {
@@ -97,7 +93,7 @@ and the question is never left undecided:
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`present`](./present.md) and [`absent`](./absent.md), the presence tests
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`present`](./present.md) and [`absent`](./absent.md) (presence checks)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

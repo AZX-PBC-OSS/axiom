@@ -2,7 +2,7 @@
 
 # `floor`
 
-The greatest integer not above the decimal: toward negative infinity, so a negative fraction rounds away from zero. A result outside the canonical integer range is refused.
+Returns the largest integer less than or equal to `x` (rounding toward negative infinity). Fails with an error if the result exceeds the safe integer range.
 
 - **Signature:** `floor(x: decimal) -> integer`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ The greatest integer not above the decimal: toward negative infinity, so a negat
 
 ## Examples
 
-### Example 1 — `EXPR-11.1.13`
+### Example 1 (`EXPR-11.1.13`)
 
 ```axiom
 expr: floor(decimal "2.9")
 expect: 2
 ```
 
-### Example 2 — `EXPR-11.1.13`
+### Example 2 (`EXPR-11.1.13`)
 
 ```axiom
 expr: floor(decimal "-2.1")
 expect: -3
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: floor(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

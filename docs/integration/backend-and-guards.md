@@ -1,143 +1,150 @@
-# Backend evaluation, form rules and agent loops
+# Backend evaluation, form rules, and agent loops
 
-`@azx-pbc/axiom-runtime` is target-neutral: the same evaluation a device runs is a pure function
-a backend calls. There is no service to deploy and no state to hold — you supply the artifact, the
-environment and the authority (the hydrated context, the access answer, the withheld references,
-the session's own writes and the table port); the body supplies only the record. The engine returns
-the canonical report and its `reportHash`.
+`@azx-pbc/axiom-runtime` is target-neutral: the same pure evaluation function that runs on a client
+device also runs in your backend. You do not deploy a separate service or store runtime state inside
+the library. On each request, you pass the compiled artifact, the server environment, and your
+server-side authority (hydrated context, access rules, redacted field list, session writes, and
+table lookups), while the HTTP request body supplies only the submitted field values. The engine
+returns a canonical report and its deterministic `reportHash`.
 
-Read with [the authoring contract](../llms.txt) (the schema and expression contract an artifact was
-compiled from) and [Context semantics](../../spec/semantics/context-v1.md) (what an evaluation may
-read).
+Read alongside [the authoring contract](../llms.txt) (the schema and expression contract) and
+[Context semantics](../../spec/semantics/context-v1.md) (what an evaluation can read).
 
 ## 1. An untrusted submission: `evaluateSubmission()` and `evaluateGate()`
 
-A request body is `unknown`: it came from the network, so the backend cannot assume its shape.
-`evaluateSubmission(compiled, body, env?, authority?, trust?, options?)` is the door for it. The
-body carries **the principal's answers only**: `context`, `overlay`, `access`, `redacted` and
-`sessionWrites` in it are refused at `$.<member>`, and so is a value for a binding the access
-answer does not let the principal write. The host passes those facts through `authority:
-SubmissionAuthority`, which also carries the `lookup` port and the server's `heldValues` for the
-bindings the body may not state; its access source is `authority.overlay` or `authority.access`,
-never both, and supplying both is refused at `authority.access`. A client must not author the
-access answer or the server-owned context it is judged by.
+Treat every incoming HTTP request body as `unknown`. Use
+`evaluateSubmission(compiled, body, env?, authority?, trust?, options?)` as your backend entry point
+for untrusted payloads.
 
-That closure is also the body's type. A document the host has not narrowed is `unknown` and states
-no members, so it crosses the door and is judged by the refusal above; a value whose _type_ can
-state one of those members — a stored projection, a request the host merged its authority into —
-does not compile at the call, because a body is never something a host has already answered.
+The request `body` can contain **only the user's submitted values**. Any host-owned member in `body`
+(`context`, `overlay`, `access`, `redacted`, or `sessionWrites`) is rejected at `$.<member>`. Any
+value targeting a field that the principal cannot write is also rejected. Pass all server-owned
+facts through `authority: SubmissionAuthority`, which includes the `lookup` port and the server's
+`heldValues` for non-writable fields. Provide either `authority.overlay` or `authority.access`, not
+both; passing both is rejected at `authority.access`. Clients must never supply their own access
+policy or server context.
 
-### What the process trusts: the fifth argument
+TypeScript enforces this boundary at compile time as well. An unnarrowed `unknown` value passes into
+`evaluateSubmission()` and is validated at runtime, whereas a typed value that can contain host-only
+members (such as a stored projection or a pre-merged request object) fails to compile.
 
-Closing the body's shape does not answer three questions its claims depend on, so the door takes a
-`trust: SubmissionTrust` and never assumes one:
+### Trust stances: the fifth argument
 
-| Stance                               | What the door enforces                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `{ kind: 'access', entries }`        | The host's resolved access projection, for the whole call: the evaluation reads through it and every value the body carries is judged by `checkWrite`. A `read_only`, `masked` or `hidden` binding is refused with the predicate's own `ACCESS_DENIED` naming the binding and the access; an `enabled` rule that does not pass is `DISABLED`. Stating `authority.overlay`/`authority.access` beside it is refused (`trust.entries`), because the two answers could disagree. |
-| `{ kind: 'verified', signatures }`   | Every `signature_ref` the body carries must be the blob the host captured, cover exactly the field's declared `covers`, name the record's `schemaVersion`, and recompute to the digest the record holds. A body signature with no stated capture is refused.                                                                                                                                                                                                                 |
-| `{ kind: 'trusted-host', reason }`   | The caller authorised the body before this call. The reason is required and travels beside the decision, so the omission is not what states the trust. `evaluateSubmission()` still refuses host-only members (`context`, `overlay`, `access`, `redacted`, `sessionWrites`) in `body` even under `trusted-host`; `submissionVerdict()` treats `body` as a host-constructed `EvaluationInput` under `trusted-host` (see the warning below).                                   |
-| `{ kind: 'unstated' }` (the default) | The door refuses every `signature_ref` the body carries (no capture was stated) and every table the artifact did not declare, and it does **not** claim to have checked write authority. The answer states `trust: 'unstated'`; a server that stores the record states `access` or `trusted-host`.                                                                                                                                                                           |
+Validating the request body shape does not prove write authorization, signature custody, or dataset
+membership. Pass an explicit `trust: SubmissionTrust` argument to declare what your backend expects
+the engine to enforce:
 
-`{ kind: 'access' }` also admits `signatures`, so a server that both authorises writes and captures
-attestations states one stance. The artifact's `datasets` list is the allow-list for every table an
-expression reads, in every stance: a rehydrated artifact has no compiler in front of it, so a rule
-naming a table it did not declare is refused with `TABLE_NOT_DECLARED`, the rule id and the table.
-The allow-list walks every slot a rule can read from — its expression, a parameter, a screen reason
-and its parameters, a gate's `activeWhen`, and every gate item's expression and parameters — because
-a gate item that reads a table is a read the rule performed.
+| Stance                             | Enforcement behavior                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ kind: 'access', entries }`      | Uses your resolved access projection for the entire evaluation and validates every field in `body` through `checkWrite`. Writes to `read_only`, `masked`, or `hidden` bindings fail with `ACCESS_DENIED` (identifying the binding and access state); writes to fields disabled by an `enabled` rule fail with `DISABLED`. Passing `authority.overlay` or `authority.access` alongside `trust.entries` fails at `trust.entries` to prevent conflicting policies. |
+| `{ kind: 'verified', signatures }` | Requires every `signature_ref` in `body` to match a server-captured blob, cover the exact `covers` field list, match the record's `schemaVersion`, and recompute to the stored digest. Any body signature without a matching capture fails.                                                                                                                                                                                                                     |
+| `{ kind: 'trusted-host', reason }` | Declares that your backend already authorized `body` before calling the runtime. The `reason` string is required and is recorded alongside the result. Even with `trusted-host`, `evaluateSubmission()` still rejects host-only members (`context`, `overlay`, `access`, `redacted`, `sessionWrites`) inside `body`. By contrast, `submissionVerdict()` accepts them in `body` under `trusted-host` (see warning below).                                        |
+| `{ kind: 'unstated' }` (default)   | Rejects every `signature_ref` in `body` (no capture was provided) and every undeclared table lookup, and does **not** enforce write permissions. The result reports `trust: 'unstated'`. Any server that persists submissions should pass `access` or `trusted-host`.                                                                                                                                                                                           |
 
-**`outcome === 'evaluated'` is the parse answer; the decision is `readiness.verdict`.** A body the
-door could read comes back with a sealed report whose `status` is the rules fold and a separate
-`readiness` field on the envelope. A declared count, a media constraint or a hidden section can
-leave `status` `PASS` while `readiness.verdict` is `BLOCKED`. A handler that stores on
-`outcome === 'evaluated'`, or on `status` alone, stores a record readiness refused.
+`{ kind: 'access' }` also accepts `signatures`, letting your backend enforce write permissions and
+verify server-captured signatures in one call.
 
-### The server's record: `authority.heldValues`
+In every trust stance, the artifact's `datasets` list acts as an allow-list for table reads. Because
+a rehydrated artifact runs without a compiler in front of it, any rule referencing an undeclared
+table fails with `TABLE_NOT_DECLARED` (identifying the rule ID and table). This check inspects every
+slot a rule can read: its main expression, message parameters, screen reasons and their parameters,
+a gate's `activeWhen` condition, and every gate item's expression and parameters.
 
-A non-writable binding is the server's record, not the client's claim, so the client's body leaves
-it out. `authority.heldValues` is the record the server already holds, keyed by `fieldId`; the door
-validates it like a body value and merges it **beneath** the body's answers. A rule that reads a
-`read_only` binding therefore reads the server's value, and a body that states a value for a binding
-the access stance refuses is refused with `ACCESS_DENIED` naming the binding and the access — never
-silently overridden. `heldValues` is read only under `{ kind: 'access' }`, because that is the stance
-that names what the principal may write; a `write_only` value the body carries and
-`authority.sessionWrites` does not record is refused as `WRITE_UNRECORDED` rather than dropped from
-the stored projection.
+**`outcome === 'evaluated'` is the parse answer; the decision is `readiness.verdict`.** When the
+engine accepts the request shape, it returns both a sealed report (whose `status` reflects rules
+only) and a separate `readiness` object. A declared `minItems` limit, media constraint, or hidden
+section can leave `report.status` as `PASS` while `readiness.verdict` is `BLOCKED`. If your
+handler persists records based on `outcome === 'evaluated'` or `report.status` alone, it will store
+submissions that failed readiness checks.
 
-The same arguments serve `submissionVerdict(compiled, body, env?, authority?, trust?, options?)`, the
-stateless door that answers the folded `SUBMIT`/`BLOCKED`/`UNDETERMINED`/`REFUSED` decision instead of
-the whole report. Under every non-`trusted-host` stance (`access`, `verified`, `unstated`), both
-doors run the same body admission and write checks, so an untrusted body refused at one door is
-refused at the other with the same `{ code, path, detail, cause? }`.
+### Merging server-owned fields: `authority.heldValues`
 
-The two doors intentionally differ under `{ kind: 'trusted-host', reason }`:
+Clients should omit fields they are not allowed to write. Pass the server's existing values for
+those fields in `authority.heldValues` (keyed by `fieldId`). The engine validates `heldValues` just
+like body values and merges them **beneath** the client's writable answers.
 
-- **`evaluateSubmission()`** always refuses host-only members (`context`, `overlay`, `access`,
+- Rules that read a `read_only` field see the server's stored value.
+- If the client includes a value for a non-writable field in `body`, the call fails with
+  `ACCESS_DENIED` (identifying the binding and access state) instead of silently overwriting it.
+- `heldValues` is only applied under `{ kind: 'access' }`, where write permissions are explicit.
+- If `body` includes a value for a `write_only` field that is missing from
+  `authority.sessionWrites`, the call fails with `WRITE_UNRECORDED` instead of silently dropping it.
+
+### `evaluateSubmission()` vs. `submissionVerdict()`
+
+`submissionVerdict(compiled, body, env?, authority?, trust?, options?)` takes the same arguments and
+returns a single aggregated `SUBMIT`, `BLOCKED`, `UNDETERMINED`, or `REFUSED` outcome instead of a
+full sealed report. Under `access`, `verified`, and `unstated` trust stances, both functions run
+identical body validation and write checks, returning the same `{ code, path, detail, cause? }` error
+envelope on failure.
+
+Their behavior intentionally diverges under `{ kind: 'trusted-host', reason }`:
+
+- **`evaluateSubmission()`** always rejects host-only members (`context`, `overlay`, `access`,
   `redacted`, `sessionWrites`) in `body` at `$.<member>`, even with `trusted-host`. Pass host facts
-  through `authority` instead.
+  through `authority`.
 - **`submissionVerdict()`** under `{ kind: 'trusted-host', reason }` treats `body` as a
-  host-constructed `EvaluationInput` — accepting host-only members directly inside `body` and
-  refusing them in `authority` so the two sources cannot disagree.
+  host-constructed `EvaluationInput`. It accepts host-only members directly inside `body` and rejects
+  them in `authority` so the two sources cannot conflict.
 
 !!! warning "Never pass raw network input (`req.body`) to `submissionVerdict()` with `trusted-host`"
 
-    Because `submissionVerdict()` under `{ kind: 'trusted-host', reason }` admits `context`,
+    Because `submissionVerdict()` under `{ kind: 'trusted-host', reason }` accepts `context`,
     `overlay`, `access`, `redacted`, and `sessionWrites` directly inside `body`, forwarding an
-    untrusted HTTP payload with `trusted-host` lets a caller supply its own access overlay or
+    untrusted HTTP payload with `trusted-host` lets a client supply its own access overlay or
     server context. Reserve `trusted-host` on `submissionVerdict()` for host-constructed records
     (stored projections, replay harnesses, test vectors). For network requests, use
     `evaluateSubmission()` or call `submissionVerdict()` with `{ kind: 'access', entries }`.
 
-Every trust refusal is data, with the door's `{ code, path, detail }` envelope plus a tagged
-`cause` — `write` (the `WriteRefusal`), `signature` (the verifier's outcome) or `dataset` (the
-table and the expression) — so one branch handles a bad body, a bad authority and an unauthorised
-write.
+### Common rejection paths
 
-Every refusal names the member and the reason, with a path a log can be searched by. The ones a
-first integration meets:
+Every trust or validation failure is returned as structured data with `{ code, path, detail }` plus
+an optional tagged `cause` (`write` with the `WriteRefusal`, `signature` with the verifier outcome,
+or `dataset` with the table and expression). You can log and route malformed bodies, bad authority
+inputs, and unauthorized writes through one error-handling branch.
 
-| Body or call                                                                                                              | Refusal                                                                                       |
-| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| not an object, or `values` not an object                                                                                  | `$` (`a submission body must be an object`) or `$.values` (`values must be an object`)        |
-| a declared field whose value the wire cannot carry (a string where an `integer` is declared, an object where `string` is) | `$.values.<fieldId>`, the primitive's own wording                                             |
-| a member the artifact does not declare                                                                                    | `$.values.<fieldId>`, naming the artifact                                                     |
-| a body stating `context`, `overlay`, `access`, `redacted` or `sessionWrites`                                              | `$.<member>`, the host's answer about this submission, never a member of its body             |
-| an `authority` supplying both `overlay` and `access`                                                                      | `authority.access`, the overlay-or-projection refusal                                         |
-| an `authority.overlay` whose `accessVersion` disagrees with `env.accessVersion`                                           | `$.accessVersion`, naming both versions                                                       |
-| a body stating `overrides`                                                                                                | `$`, an undeclared member; the approval set is `evaluateGate`'s fourth argument               |
-| an `env.tier` that is not exactly `client` or `server`                                                                    | `$.tier`, `tier must be "server" or "client"`                                                 |
-| a `trust` value of an unknown kind, or a malformed access entry                                                           | `trust.kind` or `trust.entries[<index>]`, the access vocabulary's own wording                 |
-| a body value for a `read_only` binding under `{ kind: 'access' }`                                                         | `$.values.<fieldId>`, `ACCESS_DENIED` naming the binding and the access                       |
-| a `write_only` value the session did not record                                                                           | `$.values.<fieldId>`, `WRITE_UNRECORDED` naming the binding; add `authority.sessionWrites`    |
-| a `redacted`, `sessionWrites` or `access` reference naming no declaration                                                 | `authority.<member>[<index>].fieldId` (or `trust.entries[<index>].fieldId`), naming the field |
-| a `heldValues` key naming no declaration                                                                                  | `authority.heldValues.<fieldId>`, naming the field                                            |
-| a per-row `read_only` entry on an assigned array, with `options.identity`                                                 | `$.values.<fieldId>[<index>].<member>`, `ACCESS_DENIED` with `cause.write.rowKey`             |
-| a body `signature_ref` with no capture, the wrong capture, a different `schemaVersion` or changed covered values          | `$.values.<fieldId>`, `ACCESS_DENIED`/`ENGINE_ERROR` with a `cause.kind: 'signature'`         |
-| a rule naming a table the artifact does not declare (in `expr`, a parameter, a screen reason or a gate item)              | `$.rules.<ruleId>` (or the slot, e.g. `.gate.items[0].expr`), `TABLE_NOT_DECLARED`            |
+| Input or call defect                                                                                                      | Rejection path and details                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `body` is not an object, or `body.values` is not an object                                                                | `$` (`a submission body must be an object`) or `$.values` (`values must be an object`)      |
+| Value does not match the field's declared primitive (for example, a string for an `integer`, or an object for a `string`) | `$.values.<fieldId>`, with the primitive's validation message                               |
+| Field not declared in the compiled artifact                                                                               | `$.values.<fieldId>`, referencing the artifact                                              |
+| `body` contains `context`, `overlay`, `access`, `redacted`, or `sessionWrites`                                            | `$.<member>`, because host-owned facts cannot appear in the request body                    |
+| `authority` supplies both `overlay` and `access`                                                                          | `authority.access`, rejecting conflicting access sources                                    |
+| `authority.overlay.accessVersion` does not match `env.accessVersion`                                                      | `$.accessVersion`, listing both versions                                                    |
+| `body` contains `overrides`                                                                                               | `$`, undeclared member (pass approved overrides as the fourth argument to `evaluateGate()`) |
+| `env.tier` is neither `'client'` nor `'server'`                                                                           | `$.tier`, `tier must be "server" or "client"`                                               |
+| Unknown `trust.kind` or malformed access entry                                                                            | `trust.kind` or `trust.entries[<index>]`, with the access validation message                |
+| `body` writes to a `read_only` field under `{ kind: 'access' }`                                                           | `$.values.<fieldId>`, `ACCESS_DENIED` with the binding and access state                     |
+| `body` writes to a `write_only` field omitted from `authority.sessionWrites`                                              | `$.values.<fieldId>`, `WRITE_UNRECORDED` (add the field to `authority.sessionWrites`)       |
+| `redacted`, `sessionWrites`, or `access` references an undeclared field                                                   | `authority.<member>[<index>].fieldId` (or `trust.entries[<index>].fieldId`)                 |
+| `heldValues` includes an undeclared field key                                                                             | `authority.heldValues.<fieldId>`                                                            |
+| Per-row `read_only` entry on an assigned array with `options.identity`                                                    | `$.values.<fieldId>[<index>].<member>`, `ACCESS_DENIED` with `cause.write.rowKey`           |
+| `signature_ref` missing a capture, mismatched capture, wrong `schemaVersion`, or modified covered values                  | `$.values.<fieldId>`, `ACCESS_DENIED` or `ENGINE_ERROR` with `cause.kind: 'signature'`      |
+| Rule references an undeclared table (in `expr`, parameter, screen reason, or gate item)                                   | `$.rules.<ruleId>` (or slot such as `.gate.items[0].expr`), `TABLE_NOT_DECLARED`            |
 
-The same reader refuses every other member it does not admit. A malformed authority is refused at
-`authority.<member>` (or `authority.access` for the pair), a malformed trust stance at
-`trust.<member>`, and a malformed environment member at its own path (`$.accessVersion`,
-`$.recordDate`, `$.capabilities[0]`). The body cannot state an approval: `overrides` is not a member
-`toSubmissionInput` admits, so a forwarded record cannot nominate one.
+Any other unrecognized or malformed member is rejected at its corresponding path: `authority.<member>`
+(or `authority.access` for the pair), `trust.<member>`, or environment paths such as
+`$.accessVersion`, `$.recordDate`, and `$.capabilities[0]`. `toSubmissionInput` does not accept
+`overrides`, so clients cannot inject gate approvals through the request body.
 
-### HTTP status routing and restricted-JSON ingestion
+### HTTP status routing and restricted-JSON parsing
 
-Do not return `400 Bad Request` blindly for every refusal — refusals distinguish client mistakes,
-authorisation failures, and server misconfiguration:
+Map failure paths and codes to distinct HTTP status codes so client errors, authorization denials,
+and server bugs are handled separately:
 
-| HTTP status                 | Refusal paths and codes                                                                                                                     | Handling                                                                                                                                             |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `400 Bad Request`           | Client body/input shape defects: `$`, `$.values.*`, `$.<hostOnlyMember>`                                                                    | Return a safe client validation error; never echo raw values.                                                                                        |
-| `403 Forbidden`             | Authorisation, write-guard, and signature refusals: `ACCESS_DENIED`, `WRITE_UNRECORDED`, `DISABLED`, or `cause.kind` of `write`/`signature` | Reject the write without revealing hidden field names or server-held values.                                                                         |
-| `500 Internal Server Error` | Server/host misconfiguration: `authority.*`, `trust.*`, `$.tier`, `$.accessVersion`, `$.recordDate`, `TABLE_NOT_DECLARED`                   | Log `code`, `path`, `detail`, and `cause` server-side only; return a generic error and never echo internal paths or table names to external callers. |
+| HTTP status                 | Error paths and codes                                                                                                                       | Recommended handling                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `400 Bad Request`           | Client payload shape errors: `$`, `$.values.*`, `$.<hostOnlyMember>`                                                                        | Return a safe client validation error; do not echo raw submitted values.                                                           |
+| `403 Forbidden`             | Authorization, write-guard, and signature failures: `ACCESS_DENIED`, `WRITE_UNRECORDED`, `DISABLED`, or `cause.kind` of `write`/`signature` | Reject the write without leaking hidden field names or server-held values.                                                         |
+| `500 Internal Server Error` | Server misconfiguration: `authority.*`, `trust.*`, `$.tier`, `$.accessVersion`, `$.recordDate`, `TABLE_NOT_DECLARED`                        | Log `code`, `path`, `detail`, and `cause` server-side only; return a generic error without exposing internal paths or table names. |
 
-On security-sensitive HTTP endpoints, enforce a request body byte limit at your HTTP layer and parse
-the raw request text with `parseRestrictedJson(rawText)` from `@azx-pbc/axiom-runtime` before
-calling `evaluateSubmission()`. Standard `JSON.parse` silently keeps the last duplicate key in an
-object and accepts floating-point exponents or `-0`; `parseRestrictedJson(rawText)` refuses
-duplicate keys and non-restricted numbers before any field value reaches evaluation.
+On security-sensitive endpoints, enforce a maximum request body size in your HTTP server and parse
+the raw request string with `parseRestrictedJson(rawText)` from `@azx-pbc/axiom-runtime` before
+calling `evaluateSubmission()`. Standard `JSON.parse` silently keeps the last duplicate object key
+and accepts floating-point exponents or `-0`. `parseRestrictedJson(rawText)` rejects duplicate keys
+and non-restricted numbers before evaluation begins.
+
+### Reference backend handler
 
 ```typescript
 import { evaluateGate, evaluateSubmission, exportSubmission } from '@azx-pbc/axiom-runtime';
@@ -167,8 +174,8 @@ export type SubmissionOutcome =
  * write. `authority` is the host's answer about that request: the hydrated context, the access
  * overlay or projection (never both), the withheld references, the session's own writes, the
  * server's `heldValues` for the bindings the body may not state, and the table port. `trust` is
- * what this process states it has authorised — write access, server-captured signatures, or a
- * reason it already authorised the body — and `env` and the compiled artifact are the host's too.
+ * what this process states it has authorised (write access, server-captured signatures, or a
+ * reason it already authorised the body), and `env` and the compiled artifact are the host's too.
  *
  * `ok: true` here means *accepted*: the door could read the body and `readiness.verdict` is
  * `SUBMIT`. A `BLOCKED` or `UNDETERMINED` readiness is the engine's answer too, and it is held
@@ -213,63 +220,76 @@ export function judge(
 }
 ```
 
-The report this returns is canonical. When the device evaluated with the same artifact, record,
-context, overlay and environment, its `reportHash` is this one: two evaluations of the same inputs
-produce the same bytes. The body could not supply the context or the access answer, so the client's
-hash is a proposal until the server re-derives with its own authority (`[ACCESS-7.1.4]`).
+The returned report is canonical. If the client evaluated with the same artifact, values, context,
+overlay, and environment, its `reportHash` matches byte for byte. Because the client cannot author
+server context or access policy, treat any client-supplied `reportHash` as a proposal until your
+server re-evaluates with its own authority (`[ACCESS-7.1.4]`).
 
 **`report.status` is the rules fold; `readiness` on the submission envelope is the admission
-answer.** A declared `minItems`, a media constraint, a `rowsFrom` count or a field inside a hidden
-section is not a rule result, so `status` can be `PASS` while `readiness.verdict` is `BLOCKED`. A
-backend gates on `readiness.verdict` (or `submissionVerdict().outcome`) and names
-`readiness.blockers`; it never reads `status` as permission to store.
+answer.** Structural constraints such as `minItems`, media limits, `rowsFrom` counts, or fields
+inside hidden sections are not rule results, so `report.status` can be `PASS` while
+`readiness.verdict` is `BLOCKED`. Always gate persistence on `readiness.verdict` (or
+`submissionVerdict().outcome`) and inspect `readiness.blockers`.
 
-`evaluateGate()` takes the same optional `FormStateOptions` as `submissionVerdict()` and
-`describeFormState()`: when this process holds an assigned-row manifest (`identity`) or a loaded host
-option domain (`optionDomains`), pass the same value to the gate call it passes to readiness, so the
-two doors fold one set of host facts. Called without them, a door states only the facts the artifact
-alone decides.
+`evaluateGate()` accepts the same optional `FormStateOptions` as `submissionVerdict()` and
+`describeFormState()`. If your backend holds an assigned-row manifest (`identity`) or dynamic option
+domains (`optionDomains`), pass the same options to both `evaluateGate()` and readiness checks so
+they evaluate identical host facts.
 
-`evaluateSubmission()` returns the sealed report with `readiness` beside its rules-only `status`,
-`reportHash` included. `submissionVerdict()` is the readiness door: its `report` is
-`Omit<EvaluationReport, 'reportHash'>`, because the verdict folds readiness into one answer and does
-not re-seal. Under every untrusted stance (`access`, `verified`, `unstated`), both doors run the
-same body admission and write checks; only under `{ kind: 'trusted-host', reason }` does
-`submissionVerdict()` admit host-only members directly in `body` (while `evaluateSubmission()` still
-refuses them). A backend that archives a hash takes it from `evaluateSubmission().report` (or
-`evaluate()` for a typed input), never from `submissionVerdict().report`.
+Keep in mind the report hash difference between the two entry points:
 
-The door is not idempotent: a retried request is a second acceptance. Key your store row on
-`(principalId, submissionId)` and treat a duplicate as a no-op returning the first answer; the
-engine holds no submission id and will not detect the replay for you.
+- `evaluateSubmission()` returns the full sealed report (including `reportHash`) alongside
+  `readiness`.
+- `submissionVerdict()` returns `Omit<EvaluationReport, 'reportHash'>` because it focuses on the
+  combined readiness verdict without sealing a hash.
 
-**The typed door.** `evaluate(compiled, input, env)` takes an `EvaluationInput` — a value already in
-the wire contract — and is the call for a record your own code constructed: a vector, a stored
-record, a test. It does not re-validate the container, so do not hand it `JSON.parse(body)`.
-`toEvaluationInput(value)` and `toEvaluationEnv(env, lookup?)` are the two parsers it assumes the
-caller ran; they throw `AxiomError` carrying `code` and `path`, and `refusalOf(error)` turns one into
-the same `{ code, path, detail }` the door returns. A stored projection from your own store may
-carry every member, because it is not an untrusted body; an HTTP body goes through
-`toSubmissionInput(body, authority)`. An unparseable `tier` is refused there rather than
-defaulted (`tier: 'Server'` is a typo, not a tier). An omitted `tier` is `client` — the fail-closed
-local default (`DEFAULT_EVALUATION_TIER`) — so a backend states `tier: 'server'` explicitly, and
-states it against the server artifact: the runtime refuses a device artifact at that tier.
+When archiving an audit hash, take `reportHash` from `evaluateSubmission().report` (or from
+`evaluate()` for trusted internal inputs).
 
-A `DEFERRED` verdict on a device is the server's queue, not its answer: the client cannot run a
-server-tier check, so the rule stays `DEFERRED` (`DEFERRED_SERVER_CHECK`) and the server settles it —
-typically to a report `status` of `FAIL` when the check does not pass, or `PASS` when it does. Never fake a transport
-failure as a rule outcome; the check stays deferred until your connector answers. A required
-context root you could not hydrate reads as `UNKNOWN` (`CTX-2.1.4`): every rule that read it
-reports `UNKNOWN`, a block-severity one takes the report's `status` to `UNKNOWN`, and a `warn`
-one leaves the status where it was — so hold on the rule's `UNKNOWN`, never on the status alone.
-The report names the rule; `inspectDeps(compiled)` names the context roots that rule reads, which
-is how your handler names the connector it has to call.
+The door is not idempotent: retrying an accepted request creates a second acceptance. Key your
+persistence table on `(principalId, submissionId)` and treat duplicates as no-ops that return the
+original result. The engine does not track submission IDs or deduplicate retries.
 
-## 2. Standalone guards: `compileExpr` + `evaluateExpr`
+### Trusted internal evaluation: `evaluate()`
 
-A standalone form rule or check rarely needs a whole form. `compileExpr` from
-`@azx-pbc/axiom-compiler` compiles one expression against a declaration set — context roots and
-literals only, unless you declare record fields — and `evaluateExpr` answers it statelessly.
+Use `evaluate(compiled, input, env)` when your own backend code already constructed a valid
+`EvaluationInput` (for example, test vectors, stored records, or replay jobs). It skips outer
+container validation, so never pass raw `JSON.parse(body)` directly to it.
+
+If you need standalone parsing helpers, `toEvaluationInput(value)` and
+`toEvaluationEnv(env, lookup?)` validate inputs and throw `AxiomError` with `code` and `path`;
+`refusalOf(error)` converts that error into the same `{ code, path, detail }` structure returned by
+`evaluateSubmission()`. Stored projections from your own database can pass through
+`toEvaluationInput()`, whereas untrusted HTTP bodies must go through `evaluateSubmission()` or
+`toSubmissionInput(body, authority)`.
+
+Note how `env.tier` behaves:
+
+- An invalid value (such as `tier: 'Server'`) is rejected explicitly.
+- An omitted `tier` defaults to `'client'` (`DEFAULT_EVALUATION_TIER`), which fails closed for
+  server rules.
+- Always pass `tier: 'server'` explicitly on the backend and evaluate against the **server**
+  compiled artifact. Passing a client artifact with `tier: 'server'` throws an error because its
+  server-tier rules were compiled down to deferred stubs.
+
+### Handling `DEFERRED` and `UNKNOWN` rules
+
+- **`DEFERRED` (`DEFERRED_SERVER_CHECK`):** Client devices cannot evaluate server-tier rules, so
+  those rules remain `DEFERRED` on the device. Your backend runs the server checks and resolves them
+  (typically to `PASS` or `FAIL`). Do not turn a transient network or transport outage into a fake
+  rule failure; leave the check deferred until the downstream service responds.
+- **`UNKNOWN` (`CTX-2.1.4`):** When a required context root is missing, every rule that reads it
+  evaluates to `UNKNOWN`. A `block`-severity rule sets `report.status` to `UNKNOWN`, while a
+  `warn`-severity rule leaves `report.status` unchanged. Check individual rule statuses for
+  `UNKNOWN` before accepting a submission. The report identifies which rules evaluated to `UNKNOWN`,
+  and `inspectDeps(compiled)` lists the context roots each rule reads so your backend knows which
+  connector to invoke.
+
+## 2. Standalone guards: `compileExpr` and `evaluateExpr`
+
+You can compile and run individual expressions without declaring a full form. `compileExpr` from
+`@azx-pbc/axiom-compiler` compiles a single expression against a declaration set (context roots,
+literals, and optional record fields), and `evaluateExpr` evaluates it statelessly.
 
 ```typescript
 import { compileExpr } from '@azx-pbc/axiom-compiler';
@@ -313,30 +333,33 @@ export function guardVerdict(
 }
 ```
 
-The one host/server channel is a declared `context` root judged by a rule: your connector fetches
-the external fact, maps it to the declared root's wire value, and the rule expresses the decision.
-Axiom does not fetch, persist or authorise context (`CTX-2.1.3`); a transient transport failure
-stays a host-owned concern, archived by you so a replay reproduces the report. `evaluateExpr`
-resolves declared datasets through `env.lookup`; a table it cannot resolve at the record date is
-`STALE_DATA`, never a silently chosen row.
+### Integrating external service facts
 
-### Worked: an address lookup is a warning
+Pass external service lookups into Axiom as declared `context` roots. Your connector calls the
+external service, maps its response to the root's declared type, and lets your rules evaluate the
+decision. Axiom does not fetch, store, or authorize context (`CTX-2.1.3`), so your backend handles
+retries and archives the hydrated context alongside the submission for deterministic replay. When an
+expression queries a declared dataset through `env.lookup`, any missing or out-of-window table for
+the record date evaluates to `STALE_DATA`.
 
-The connector asks the address service and writes its answer into the declared `address_lookup`
-root. A miss is the service answering, not a failure of the call: the rule states it at
-`severity: 'warn'`, so that rule reports `FAIL` while the report `status` stays `PASS` and the
-submit proceeds with the message shown. `not_found` is the only value that fires the warning, so
-`found` and `not_found` are the connector's two answers and neither of them is the absence of an
-answer.
+#### Example: address lookup warning
 
-### Worked: a duplicate service blocks or refers
+Your connector queries an address service and sets the `address_lookup` context root to `'found'` or
+`'not_found'`. A `'not_found'` result is a valid service response modeled as a `severity: 'warn'`
+rule: `r_address_resolved` evaluates to `FAIL`, while `report.status` remains `PASS` so the
+submission can proceed with a visible warning.
 
-The same shape carries the duplicate answer in the declared `duplicate_service` root. `confirmed` is
-a `block` violation; `probable` is a `screen` rule's `referWhen`, which reports `SCREEN_REFER` —
-the engine's own "needs manual review", a decision rather than a pass (`RULES-2.1.3`) — so the host
-routes the submission to a reviewer instead of refusing it. When the connector has not answered, do
-not write `none` for it: an unhydrated root reads `UNKNOWN` (`CTX-2.1.4`), the rule that read it
-decides nothing, and the submission is held rather than reported as open.
+#### Example: duplicate check that blocks or routes to review
+
+Your connector sets `duplicate_service` to `'none'`, `'probable'`, or `'confirmed'`:
+
+- `'confirmed'` triggers a `block` validation rule (`r_no_confirmed_duplicate`).
+- `'probable'` triggers a `screen` rule's `referWhen` condition, producing `SCREEN_REFER` (meaning
+  manual review is required under `RULES-2.1.3`). Your backend routes the submission to a reviewer
+  instead of rejecting it.
+- If the connector did not respond, omit `duplicate_service` instead of substituting `'none'`. An
+  omitted required root evaluates to `UNKNOWN` (`CTX-2.1.4`), holding the submission until the fact
+  is available.
 
 ```typescript
 import { compile } from '@azx-pbc/axiom-compiler';
@@ -443,27 +466,31 @@ export function decide(
 }
 ```
 
-| Connector answer                  | Report                                                        | Host action              |
-| --------------------------------- | ------------------------------------------------------------- | ------------------------ |
-| `address_lookup: 'found'`         | `r_address_resolved` `PASS`                                   | submit                   |
-| `address_lookup: 'not_found'`     | `r_address_resolved` `FAIL` at `warn`; `status` `PASS`        | submit and show the miss |
-| `duplicate_service: 'none'`       | `r_no_confirmed_duplicate` `PASS`                             | submit                   |
-| `duplicate_service: 'confirmed'`  | `r_no_confirmed_duplicate` `FAIL` at `block`; `status` `FAIL` | refuse                   |
-| `duplicate_service: 'probable'`   | `screens.r_duplicate_review` `SCREEN_REFER`; `status` `FAIL`  | route to a reviewer      |
-| no answer: the root is unhydrated | the rule that read it is `UNKNOWN`                            | hold; the fact is absent |
+| Connector response               | Report output                                                   | Backend action               |
+| -------------------------------- | --------------------------------------------------------------- | ---------------------------- |
+| `address_lookup: 'found'`        | `r_address_resolved` is `PASS`                                  | Submit                       |
+| `address_lookup: 'not_found'`    | `r_address_resolved` is `FAIL` (`warn`); `status` is `PASS`     | Submit and display warning   |
+| `duplicate_service: 'none'`      | `r_no_confirmed_duplicate` is `PASS`                            | Submit                       |
+| `duplicate_service: 'confirmed'` | `r_no_confirmed_duplicate` is `FAIL` (`block`); `status` `FAIL` | Reject submission            |
+| `duplicate_service: 'probable'`  | `screens.r_duplicate_review` is `SCREEN_REFER`; `status` `FAIL` | Route to manual review       |
+| Omitted (root not hydrated)      | Reading rule is `UNKNOWN`                                       | Hold until fact is available |
 
-Two things the `status` column cannot say on its own. A referral reports `status` `FAIL`, because
-`RULES-2.1.3` makes it a decision rather than a pass: the screen outcome, not the status, is what
-separates routing from refusing. And a check this tier cannot run is not a connector answer at
-all — a rule the artifact declares server-only reports `DEFERRED` on a device
-(`DEFERRED_SERVER_CHECK`), the report's own `status` is `DEFERRED`, and the ruling above is
-`deferred`: run the check and re-evaluate, as section 1 says. Neither unsettled state is `open`.
+Note two cases where `report.status` alone is insufficient:
+
+1. **Manual review (`SCREEN_REFER`):** A referral sets `report.status` to `FAIL` (`RULES-2.1.3`).
+   Inspect `report.screens` to distinguish routing to a reviewer from rejecting a confirmed
+   duplicate.
+2. **Deferred server checks (`DEFERRED`):** A server-only rule evaluated on a client tier reports
+   `DEFERRED` with `DEFERRED_SERVER_CHECK`, setting `report.status` to `DEFERRED` and mapping to
+   `deferred` in the `externalRuling` helper above. Run the check on the server and re-evaluate. Neither
+   unsettled state is `open`.
 
 ### Replaying a decision from archived facts
 
-The facts are part of the input, not a cache: archive `input` beside `reportHash`, and a replay
-reproduces the same hash. Changing a fact a rule reads changes the ruling and the hash, which is
-why the archived facts — not only the record — are what make a replay a reproduction.
+Archive the complete `input` (including `input.context`) alongside `reportHash`. Replaying the same
+artifact and archived `input` reproduces the exact `reportHash`. If any external fact changes, both
+the ruling and `reportHash` change, so always replay against the archived facts instead of calling
+live external services again.
 
 ```typescript
 import { evaluate } from '@azx-pbc/axiom-runtime';
@@ -488,10 +515,10 @@ export function replay(
 
 ## 3. Agent loops: `describeFormState` and `docs/llms.txt`
 
-An agent filling a form needs a description, not a render tree. `describeFormState` evaluates
-once and derives the per-field state an agent plans over: what is visible, what is writable, what
-blocks. The artifact-side contract an agent reads is published in
-[the authoring contract](../llms.txt).
+AI agents filling forms need structured per-field state instead of UI markup. `describeFormState()`
+runs one evaluation and returns a `FormState` describing visibility, writability, current values,
+and active blockers. Give your agent [the authoring contract](../llms.txt) for schema and expression
+semantics.
 
 ```typescript
 import { describeFormState } from '@azx-pbc/axiom-runtime';
@@ -515,40 +542,37 @@ export function agentView(
 }
 ```
 
-`describeFormState` never amplifies a field's own value: a masked, hidden or redacted value is not
-spelled as that field's `value` (`[ACCESS-7.1.6]`). The entry itself stays — `state.fields` carries
-the field with `value.kind: 'withheld'` and its access answer — so an agent plans over every declared
-field and sees which values are not its to read, rather than confusing a withheld field with one the
-artifact never declared. A field the agent may not write reports `enabled: false`; the
-agent's proposed writes still cross your API, which authorises each one itself
-(`[ACCESS-7.1.3]`).
+`describeFormState()` never exposes raw values for fields the principal cannot read (`[ACCESS-7.1.6]`):
 
-The one value a derived state can spell is a writer's output. A `compute` or `defaultCompute` whose
-expression reads a field the overlay's `allowMaskedRead` lifts produces a value the engine treats as
-the writer's own: the report and the derived state carry it on its target wherever that target's
-access permits delivery. Message parameters, lookup keys and presentation readouts that would quote
-the lifted read are still dropped, and a stored `write_only` value is never lifted. A host that puts
-a secret in `allowMaskedRead` is choosing to let a writer derive it; withhold the writer's target as
-well if the derived value must not reach the device.
+- Masked, hidden, or redacted fields remain present in `state.fields` with `value.kind: 'withheld'`
+  and their resolved access state. This lets an agent distinguish a withheld field from an
+  undeclared field.
+- Fields the agent cannot edit report `enabled: false`. Every write proposed by an agent must still
+  pass through your backend API for authorization (`[ACCESS-7.1.3]`).
+- **Derived values from `allowMaskedRead`:** If a `compute` or `defaultCompute` rule reads a field
+  listed in `overlay.allowMaskedRead`, its computed output is written to the target field and
+  included in `FormState` whenever the target field's own access allows reading. Message parameters,
+  lookup keys, and presentation readouts quoting the lifted field are still dropped, and stored
+  `write_only` values are never lifted. If a derived value must stay confidential, restrict access
+  to the target field as well.
 
-The same rule as `describeFormState` re-run on the server with the server's
-overlay decides what a submitted value is worth — a client answer, agent or human, is a proposal
-(`[ACCESS-7.1.4]`).
+Re-run evaluation on the server using the server's overlay when the agent submits; every client
+submission (human or agent) is treated as an unverified proposal (`[ACCESS-7.1.4]`).
 
-## Refusals and repairs
+## Errors and fixes
 
-| Signal                                   | Where it names the cause                                           | Repair                                                                                                                                   |
-| ---------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `compileExpr` returns `ok: false`        | the diagnostic's code and path                                     | fix the source; a construct that cannot be proved valid never reaches evaluation                                                         |
-| `UNKNOWN_IDENTIFIER`                     | an undeclared record field or context root                         | declare the root in the compilation's declarations; reserved roots (`context.record_date`, `context.schema_version`) need no declaration |
-| `UNKNOWN` from a required root           | the rule the report names, and the root `inspectDeps` names for it | hydrate the root before the submission counts; hold the submission, and never read the status alone                                      |
-| `STALE_DATA`                             | the `tableId` and reason                                           | install the table versions the record date needs; never fall back to a neighbouring version                                              |
-| `DEFERRED_SERVER_CHECK`                  | the rule the report names                                          | run the server-owned check and re-evaluate; a device cannot settle it                                                                    |
-| gate refused with a well-formed override | the override boundary's refusal reason                             | submit approved overrides as declared; an override waives, it does not authorise                                                         |
+| Signal                                       | Where to find the cause                                      | How to fix                                                                                                                                |
+| -------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `compileExpr` returns `ok: false`            | `diagnostics[].code` and `path`                              | Fix the expression syntax or types; invalid expressions never reach runtime evaluation.                                                   |
+| `UNKNOWN_IDENTIFIER`                         | Undeclared field or context root                             | Add the root to your compilation declarations. Reserved roots (`context.record_date`, `context.schema_version`) do not need declarations. |
+| `UNKNOWN` from a required context root       | Rule ID in the report; context root path via `inspectDeps()` | Hydrate the missing root before accepting the submission. Check rule statuses directly instead of relying on `report.status` alone.       |
+| `STALE_DATA`                                 | `tableId` and stale reason                                   | Install the dataset versions covering `recordDate`; do not substitute neighboring versions.                                               |
+| `DEFERRED_SERVER_CHECK`                      | Rule ID in the report                                        | Execute the server-tier check on the backend and re-evaluate.                                                                             |
+| Gate rejected despite a well-formed override | Override validation reason                                   | Submit approved overrides through `evaluateGate()`'s fourth argument; overrides waive a gate check and do not authorize the caller.       |
 
-## What the host owns
+## What your backend owns
 
-The connector that fetches each external fact, the mapping of a connector result to a declared
-context root, side effects, and archiving those facts so a replay reproduces the `reportHash`
-are yours. The engine holds a `LookupPort`, never a database; a `reportHash` is a digest of the
-canonical report, not a signature of authority.
+Your backend owns external connectors, mapping external results to declared context roots, side
+effects, idempotency keys, and archiving evaluation inputs so replays reproduce `reportHash`. The
+runtime depends only on `LookupPort` (it holds no database connection), and `reportHash` is a
+deterministic digest of canonical report bytes (not an authorization signature).

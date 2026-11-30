@@ -1,48 +1,38 @@
 # Computed fields
 
-A computed field is a value the engine writes. The document declares the field and one writer rule;
-a respondent never types the target, and the value the record arrived with is not an input to the
-decision. A total, a reference number, a derived status and a server-computed stamp are the same
-shape.
+A computed field's value is produced by the evaluation engine instead of typed by the user. Declare the field in `fields[]` and attach a single `compute` or `defaultCompute` rule to it. Totals, generated reference numbers, derived statuses, and server-side timestamps all use this pattern.
 
 ## Choose the rule kind
 
-| Kind             | Who owns the value                 | A respondent may override |
-| ---------------- | ---------------------------------- | ------------------------- |
-| `compute`        | the rule, on every record          | never                     |
-| `defaultCompute` | the rule, until an override exists | through `overrideFieldId` |
+| Kind             | Who controls the value             | Can the user override it?  |
+| ---------------- | ---------------------------------- | -------------------------- |
+| `compute`        | The rule, on every evaluation      | No                         |
+| `defaultCompute` | The rule, until an override is set | Yes, via `overrideFieldId` |
 
-A field has one writer. Two rules writing one field are refused with `DUPLICATE_WRITER`, and a
-writer that reads its own target is refused with `CYCLE_DETECTED`.
+Each target field can have at most one writer rule. Attaching two writer rules to the same field fails compilation with `DUPLICATE_WRITER`, and referencing the target field inside its own expression fails with `CYCLE_DETECTED`.
 
 ## The writer owns the value
 
-The rule is the sole authority for its target. A stored total is not evidence about the lines it
-once summed, so an arriving `f_total` of `999` is replaced by the computed value and the submission
-carries the computed one. When the inputs are undetermined the rule produces no value: the result
-status is `UNKNOWN` or `DEFERRED`, the report carries `value: null`, and the submission omits the
-target. That omission is what separates "not known yet" from "zero".
+For a `compute` rule, the engine always recalculates the field from its inputs. If an incoming record contains a stale value such as `f_total: "999"`, the engine ignores it, writes the newly computed value, and emits the computed value in the submission.
+
+When any input is missing or unreadable, the rule produces `UNKNOWN` or `DEFERRED`, records `value: null` in the rule result, and omits the field from the submission. Omitting the field keeps "not yet computable" distinct from `0`, `false`, or `""`.
 
 ## What the client sees
 
-The field state names the writer, so a host does not have to infer it from the rules. A computed
-field carries `systemComputed: true` and `fillable: false`. The access overlay's state still stands:
-a `read_write` overlay leaves `access: "read_write"` and `writable: true`, and `fillable` stays
-`false`. Paint the control by `fillable`; `access` alone admits a computed field.
+Field state metadata explicitly marks computed fields so your UI does not have to inspect rules:
 
-A `server` writer is not evaluated on a device. On the client tier its result is `DEFERRED` with
-`value: null`, the field's computation is `{ kind: "undetermined", status: "DEFERRED" }`, and the
-submission omits the target until a server evaluates it.
+- `systemComputed` is `true`.
+- `fillable` is `false`.
 
-`axiom-cli compile` targets `server` by default and keeps every rule. `axiom-cli compile --target
-client` replaces each server-tier rule with a `DEFERRED` stub that keeps its id, kind, severity,
-targets and message. The device therefore reports the check as deferred instead of silently running
-server logic.
+Access overlays remain independent: even if an overlay grants `access: "read_write"` (`writable: true`), `fillable` stays `false`. Use `fillable` to decide whether to render an editable input.
+
+A `server`-tier `compute` rule never executes on a client device. On the client tier, its rule status is `DEFERRED` with `value: null`, the field's computation state is `{ kind: "undetermined", status: "DEFERRED" }`, and the submission omits the field until the server evaluates it.
+
+By default, `axiom-cli compile` targets `server` and keeps every rule intact. Running `axiom-cli compile --target client` replaces each `evaluateOn: "server"` rule with a `DEFERRED` stub that keeps its ID, kind, severity, targets, and message key while stripping the expression.
 
 ## A total over rows
 
-`f_total` is computed from the line array. The writer is client-tier, so a device shows the total as
-the respondent edits:
+In this example, `f_total` sums quantity times rate across every row in `f_lines`. Because `evaluateOn` is `"client"`, browsers and mobile apps recalculate the total live as the user edits rows:
 
 ```axiom-schema
 {
@@ -98,14 +88,11 @@ the respondent edits:
 }
 ```
 
-A money total multiplies minor units and converts once; the
-[cookbook's line-total recipe](../expr/cookbook.md#line-totals-and-a-grand-total) states that
-expression.
+For `money` totals, multiply minor units and convert once at the end. See the [cookbook's line-total recipe](../expr/cookbook.md#line-totals-and-a-grand-total) for the exact expression.
 
 ## A server-computed reference
 
-A reference derived from server-held data belongs on the server. On the client the rule defers, the
-field holds no value, and the submission omits it:
+When a computed value relies on server-only logic or data, set `evaluateOn: "server"`. On the client tier, the rule evaluates to `DEFERRED` and the field is omitted from the submission:
 
 ```axiom-schema
 {
@@ -139,29 +126,20 @@ field holds no value, and the submission omits it:
 }
 ```
 
-## Defaults a respondent can override
+## Defaults a user can override
 
-`defaultCompute` writes a default and keeps the respondent's value once one exists. Declare
-`overrideFieldId` naming a companion field on the same row or record. While that companion is absent
-or `null` the default applies; any value of it the evaluation can read, that is decided and not
-`null`, activates the override, and then the field keeps the value the record already holds. A later
-recompute does not clobber it, and the default rule reports the kept value.
+Use `defaultCompute` when you want the engine to suggest a calculated value while still letting the user override it. Set `overrideFieldId` to reference a companion field on the same record or array row:
 
-The engine looks for no member inside the companion and interprets no member name, so the companion
-is any value you can read: a string `"manual"`, an `integer` turn number, a `record`. An auditable
-override is therefore yours to declare. Make the companion a `record` carrying
-`original_computed`, `reason_code`, `note` and `overridden_by`, capture those members in your own
-form, and authorise the act that wrote them. The engine derives neither the original value nor the
-actor.
+- While the companion field is omitted or `null`, the `defaultCompute` rule writes its calculated default.
+- As soon as the companion field holds any readable, non-null value, the override is active and the target field keeps its existing user value across future recalculations.
 
-A companion this device may not read leaves the default unapplied, because the engine cannot tell
-whether an override is active. The companion persists exactly when it is part of the hydrated,
-synced or replayed record, which is what makes a hydrate, a sync and a replay keep the override.
+The engine does not require any specific shape or property names inside the companion field. It can be a string like `"manual"`, an integer, or a structured `record`. To build an auditable override trail, define the companion as a `record` containing `original_computed`, `reason_code`, `note`, and `overridden_by`, capture those fields in your form, and authorize the write on your backend. The engine does not populate the original value or actor automatically.
+
+If the companion field is redacted from the client, the engine cannot determine whether an override is active, so it leaves the default unapplied. Because the companion field is stored inside the record itself, overrides automatically persist across hydration, sync, and replay.
 
 ## One row at a time
 
-A member of an array holds one value per row, so a writer that addresses a member takes
-`scope: "item"`, `fieldId` naming the top-level array, and `targetFieldId` naming the member:
+To compute a field inside each row of an array, set `scope: "item"`, put the top-level array ID in `fieldId`, and put the row member field ID in `targetFieldId`:
 
 ```text
 { "ruleId": "r_row_total", "kind": "compute", "scope": "item",
@@ -169,21 +147,15 @@ A member of an array holds one value per row, so a writer that addresses a membe
   "evaluateOn": "client", "expr": "$it.f_line_qty * $it.f_line_rate" }
 ```
 
-The row's `rowKey` addresses the result. A natural key is in the record; an `assigned` key comes
-from the host's `idFactory`, and an item writer whose row cannot be identified stays undetermined.
-A writer outside `item` scope that names a row member is refused with `INVALID_RULE_SCOPE`.
+Each row's result is keyed by its `rowKey`. Natural keys come from the row's key field; `assigned` keys come from your app's `idFactory`. If a row cannot be identified, its item computation stays undetermined. Targeting an array member field from outside `item` scope fails compilation with `INVALID_RULE_SCOPE`.
 
 ## Prove it before publishing
 
-A writer needs the same evidence as any other rule: one case that produces a value and one that
-produces `UNKNOWN`. A money expectation is the wire object `{ minor, currency, scale }`. The
-[publishing page](./publishing.md#a-worked-compute-case) has the worked money case and the
-`verifyPublishReadiness` call that executes it.
+Like other rules, a `compute` or `defaultCompute` rule needs test evidence covering both outcomes: one case that computes a value and one case that evaluates to `UNKNOWN`. When asserting a `money` result, provide the full JSON object `{ minor, currency, scale }`. See [Publishing: a worked compute case](./publishing.md#a-worked-compute-case) for a complete money example and `verifyPublishReadiness` call.
 
 ## See also
 
-- [Rules and validation](./rules-and-validation.md), the eight kinds and their outcome tables
-- [Arrays and row keys](./arrays-and-row-keys.md), for `scope: "item"` and row identity
-- [Publishing](./publishing.md), for the cases a writer needs
-- [Expr guide: computed values](../expr/guide.md#12-computed-values), for the report and submission
-  rules
+- [Rules and validation](./rules-and-validation.md): all eight rule kinds and outcome tables.
+- [Arrays and row keys](./arrays-and-row-keys.md): `scope: "item"` and row identity.
+- [Publishing](./publishing.md): required test coverage for computed rules.
+- [Expr guide: computed values](../expr/guide.md#12-computed-values): detailed report and submission behavior.

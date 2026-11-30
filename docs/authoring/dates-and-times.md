@@ -1,53 +1,36 @@
 # Dates, times, instants, durations, and bookable slots
 
-Axiom provides five temporal primitives for five distinct questions. Pick by what the data means,
-not by how a picker looks.
+Axiom provides five temporal primitives for five distinct kinds of data. Choose the primitive that matches the meaning of the value you are storing:
 
-| You are asking                       | `primitive` | Wire spelling                                    | Control                                   |
-| ------------------------------------ | ----------- | ------------------------------------------------ | ----------------------------------------- |
-| Which calendar day was it?           | `date`      | `YYYY-MM-DD`, no time, no zone                   | `date`                                    |
-| What time of day was it?             | `time`      | `HH:MM`, or `HH:MM:SS` when seconds are non-zero | `time`                                    |
-| Which exact moment was it, globally? | `instant`   | `YYYY-MM-DDTHH:mm:ss.sssZ`, UTC, three decimals  | `datetime`                                |
-| How long did it take?                | `duration`  | `{ amount, unit }`                               | `duration`, `select`, `radio`, `combobox` |
-| Which time slot did the person book? | `timeslot`  | `{ slotId, localDate, start, end }`              | `timeslot`                                |
+| Question you are recording       | `primitive` | JSON format                                      | Control                                   |
+| -------------------------------- | ----------- | ------------------------------------------------ | ----------------------------------------- |
+| Which calendar day?              | `date`      | `YYYY-MM-DD` (no time, no time zone)             | `date`                                    |
+| What time of day?                | `time`      | `HH:MM`, or `HH:MM:SS` when seconds are non-zero | `time`                                    |
+| Which exact global moment?       | `instant`   | `YYYY-MM-DDTHH:mm:ss.sssZ` (UTC, 3 decimals)     | `datetime`                                |
+| How long did it take?            | `duration`  | `{ amount, unit }`                               | `duration`, `select`, `radio`, `combobox` |
+| Which scheduled slot was chosen? | `timeslot`  | `{ slotId, localDate, start, end }`              | `timeslot`                                |
 
-All five use canonical text or closed objects — never a JSON floating-point number or a host
-`Date` object. Date, time, and instant strings sort chronologically in standard code-point order.
+All five primitives use canonical strings or structured JSON objects (no floating-point timestamps or JavaScript `Date` objects). `date`, `time`, and `instant` strings sort chronologically in standard code-point order.
 
 ## A civil date (`date`)
 
-`date` is a calendar day with no time and no time zone. Use it for due dates, visit dates, and birth
-dates — anything where the day itself is the fact. `minimum` and `maximum` take `YYYY-MM-DD` strings
-and compile to validation rules.
+`date` stores a calendar day with no clock time and no time zone. Use it for due dates, visit dates, and birth dates. `minimum` and `maximum` accept `YYYY-MM-DD` strings and compile to validation rules.
 
-The record's own date is supplied by the host as `context.record_date`. It is a civil date, never
-derived from an instant, which keeps calculations such as `days_between(context.record_date, f_due)`
-deterministic across time zones and replays.
+Your app supplies the record's own reference date via `context.record_date`. Because `context.record_date` is a civil date (independent of time-zone conversion), expressions like `days_between(context.record_date, f_due)` always produce the same result across devices, time zones, and replays.
 
 ## A time of day (`time`)
 
-`time` is a wall-clock reading with no date and no time zone: `"09:30"`, or `"09:30:45"` when
-seconds are non-zero. Zero seconds are omitted in canonical form (`"09:30"`, not `"09:30:00"`). Use
-`time` for opening hours, shift start times, or daily reminders.
+`time` stores a wall-clock time with no date and no time zone: `"09:30"`, or `"09:30:45"` when seconds are non-zero. Canonical format omits `:00` seconds (`"09:30"`). Use `time` for opening hours, shift start times, or daily reminders.
 
 ## An instant (`instant`)
 
-`instant` is a UTC point in time with exactly three fractional digits — for example,
-`2026-11-24T08:30:00.000Z` — so each moment has one canonical spelling and one hash. `minimum` and
-`maximum` take canonical instant strings, and `minutes_between(a, b)` measures signed whole minutes
-between two instants.
+`instant` stores an exact UTC timestamp with three fractional millisecond digits, such as `2026-11-24T08:30:00.000Z`, guaranteeing one canonical format and one hash per moment. `minimum` and `maximum` accept canonical instant strings, and `minutes_between(a, b)` calculates signed whole minutes between two instants.
 
-An instant is not a civil date. If you also need the local calendar day when an event happened,
-store a separate `date` field rather than slicing the UTC string: Axiom carries no time-zone
-database to convert UTC to local dates. When a UTC calendar day is what you want, `civil_date(t)`
-extracts the UTC date explicitly and `start_of_day(t)` returns the instant at UTC midnight for that
-day.
+An `instant` does not include a local time zone, and Axiom does not bundle a time-zone database. If you also need the local calendar day when an event occurred, store a separate `date` field alongside the `instant`. When you specifically want the UTC calendar day, use `civil_date(t)` to extract the UTC `date` or `start_of_day(t)` to get UTC midnight for that day.
 
 ## A duration (`duration`)
 
-`duration` represents an integer length of time in a declared unit: `{ amount, unit }`, where
-`unit` is `"seconds"`, `"minutes"`, or `"hours"` (defaulting to `"minutes"` when omitted on the
-field declaration).
+`duration` stores an integer length of time in a single declared unit: `{ amount, unit }`, where `unit` is `"seconds"`, `"minutes"`, or `"hours"` (defaults to `"minutes"` when omitted on the field).
 
 ```json
 {
@@ -58,16 +41,11 @@ field declaration).
 }
 ```
 
-Addition (`+`), subtraction (`-`), and ordering require matching units — v1 performs no implicit
-conversion between units. To compare or compute across units, convert explicitly with
-[`duration_minutes`](../expr/reference/duration_minutes.md) or
-[`duration_seconds`](../expr/reference/duration_seconds.md). When a `duration` field uses a chooser
-control (`select`, `radio`, or `combobox`), its `options` codes are positive safe integers
-representing amounts in the declared `unit`.
+Addition (`+`), subtraction (`-`), and ordering require matching units, because v1 does not convert units implicitly. To compare or combine durations with different units, convert explicitly with [`duration_minutes`](../expr/reference/duration_minutes.md) or [`duration_seconds`](../expr/reference/duration_seconds.md). When a `duration` field uses a chooser control (`select`, `radio`, or `combobox`), its `options` codes must be positive safe integers in the field's declared `unit`.
 
 ## A bookable slot (`timeslot`)
 
-`timeslot` is a specific option a person can book, not a bare time of day:
+`timeslot` represents a specific scheduled slot that a user can select:
 
 ```json
 {
@@ -78,13 +56,11 @@ representing amounts in the declared `unit`.
 }
 ```
 
-`start` and `end` are canonical UTC instants with `start < end` enforced at the wire boundary.
-`localDate` is the service-local civil date of `start` supplied by the host; rules compare
-`f_slot.localDate` directly against a window rather than re-deriving a local day. `slotId` is the
-host-owned option identifier.
+- `start` and `end`: canonical UTC instants validated to satisfy `start < end`.
+- `localDate`: the service-local civil date of `start` supplied by your backend, so rules can compare `f_slot.localDate` directly against a date window.
+- `slotId`: your backend's unique slot identifier.
 
-A `timeslot` field usually declares `optionSource` rather than static `options`, so availability is
-loaded dynamically for the fields it depends on:
+Because slot availability changes dynamically, a `timeslot` field typically declares `optionSource` linked to the fields that determine availability:
 
 ```json
 {
@@ -138,13 +114,11 @@ loaded dynamically for the fields it depends on:
 }
 ```
 
-The instant is stored verbatim and `days_between` writes a whole number of days to `f_days_left`.
-Because `f_days_left` is the target of a `compute` rule, renderers display it read-only.
+In this example, `f_recorded_at` passes through unchanged and `days_between` computes `7` into `f_days_left`. Because `f_days_left` is computed by a rule, renderers display it read-only.
 
 ## Shipped controls on web and mobile
 
-All five temporal primitives have editable controls in both `@azx-pbc/axiom-web` and
-`@azx-pbc/axiom-native`:
+All five temporal primitives ship with editable controls in both `@azx-pbc/axiom-web` and `@azx-pbc/axiom-native`:
 
 | Control    | `@azx-pbc/axiom-web`                                                                                                                                       | `@azx-pbc/axiom-native`                                          |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -156,6 +130,6 @@ All five temporal primitives have editable controls in both `@azx-pbc/axiom-web`
 
 ## Related
 
-- [Fields and controls](./fields-and-controls.md#the-matrix) — full primitive-to-control matrix.
-- [Getting started](./getting-started.md) — formatting dates and instants in localised messages.
-- [Model specification](../../spec/semantics/model-v1.md) §2.1 — normative wire formats.
+- [Fields and controls](./fields-and-controls.md#the-matrix): full primitive-to-control matrix.
+- [Getting started](./getting-started.md): formatting dates and instants in localized messages.
+- [Model specification](../../spec/semantics/model-v1.md) §2.1: normative JSON formats.

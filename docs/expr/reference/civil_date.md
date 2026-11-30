@@ -2,7 +2,7 @@
 
 # `civil_date`
 
-The UTC civil date the instant falls on: the date part of its canonical spelling. An instant carries no zone, so UTC is the only calendar the language can read without a locale database. This is the explicit conversion a date window needs; `start_of_day` keeps the instant at that day's midnight.
+Extracts the UTC civil date (`YYYY-MM-DD`) from an instant. Use `start_of_day` if you want to keep the value as an `instant` at midnight UTC.
 
 - **Signature:** `civil_date(t: instant) -> date`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ The UTC civil date the instant falls on: the date part of its canonical spelling
 
 ## Examples
 
-### Example 1 — `EXPR-13.1.10`
+### Example 1 (`EXPR-13.1.10`)
 
 ```axiom
 expr: civil_date(instant "2026-03-01T13:45:12.345Z")
 expect: "2026-03-01"
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: civil_date(UNKNOWN)
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

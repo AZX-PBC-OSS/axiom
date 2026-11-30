@@ -2,7 +2,7 @@
 
 # `is_phone`
 
-Answers whether text is a strict E.164 number: a leading `+`, then 1 to 15 ASCII digits with a non-zero first digit and no other character.
+Returns `true` if `s` is a strict E.164 phone number: a leading `+` followed by 1 to 15 ASCII digits starting with a non-zero digit.
 
 - **Signature:** `is_phone(s: string) -> boolean`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Answers whether text is a strict E.164 number: a leading `+`, then 1 to 15 ASCII
 
 ## Examples
 
-### Example 1 — `EXPR-7.2.5`
+### Example 1 (`EXPR-7.2.5`)
 
 ```axiom
 expr: is_phone("+61491570006")
 expect: true
 ```
 
-### Example 2 — `EXPR-7.2.5`
+### Example 2 (`EXPR-7.2.5`)
 
 ```axiom
 expr: is_phone("0491570006")
 expect: false
 ```
 
-### Example 3 — `EXPR-7.2.1`
+### Example 3 (`EXPR-7.2.1`)
 
 ```axiom
 expr: is_phone(DEFERRED)
@@ -34,6 +34,6 @@ expect: DEFERRED
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

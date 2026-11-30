@@ -8386,7 +8386,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/absent.md#a-path-the-record-never-stated-is-absent/1",
+      "id": "docs/expr/reference/absent.md#an-omitted-path-is-absent/1",
       "source": {
         "schema": {
           "schemaId": "s_absent_missing",
@@ -8566,7 +8566,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/all.md#one-row-fails-so-the-fold-fails/1",
+      "id": "docs/expr/reference/all.md#one-failing-row-fails-the-result/1",
       "source": {
         "schema": {
           "schemaId": "s_all_fail",
@@ -8666,7 +8666,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/all.md#a-missing-list-is-not-an-empty-list/1",
+      "id": "docs/expr/reference/all.md#missing-lists-return-unknown/1",
       "source": {
         "schema": {
           "schemaId": "s_all_absent",
@@ -8972,7 +8972,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/count_distinct.md#an-absent-list-is-undecided-not-zero/1",
+      "id": "docs/expr/reference/count_distinct.md#an-omitted-list-returns-unknown/1",
       "source": {
         "schema": {
           "schemaId": "s_count_distinct_absent",
@@ -9020,7 +9020,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/count_distinct.md#count-the-distinct-codes-a-row-list-projects/1",
+      "id": "docs/expr/reference/count_distinct.md#count-distinct-codes-projected-from-rows/1",
       "source": {
         "schema": {
           "schemaId": "s_count_distinct_projection",
@@ -9146,7 +9146,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/count_where.md#count-where-an-undecided-element-keeps-the-count-undecided/1",
+      "id": "docs/expr/reference/count_where.md#undetermined-elements-keep-the-count-undetermined/1",
       "source": {
         "schema": {
           "schemaId": "s_count_where_unknown",
@@ -9213,7 +9213,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/decide_keys.md#fold-the-rows-a-collection-policy-returns/1",
+      "id": "docs/expr/reference/decide_keys.md#aggregate-rows-from-a-collect-table/1",
       "source": {
         "schema": {
           "schemaId": "s_decide_collect",
@@ -9306,7 +9306,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/decide_keys.md#a-unique-policy-returns-one-row/1",
+      "id": "docs/expr/reference/decide_keys.md#read-a-column-from-a-unique-table/1",
       "source": {
         "schema": {
           "schemaId": "s_decide_unique",
@@ -9392,7 +9392,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/digest.md#a-stored-digest-matches-the-covered-value/1",
+      "id": "docs/expr/reference/digest.md#stored-digest-matches-the-covered-value/1",
       "source": {
         "schema": {
           "schemaId": "s_digest_match",
@@ -9498,7 +9498,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/digest.md#an-unread-covered-value-leaves-the-digest-undecided/1",
+      "id": "docs/expr/reference/digest.md#missing-covered-value-returns-unknown/1",
       "source": {
         "schema": {
           "schemaId": "s_digest_unknown",
@@ -9550,7 +9550,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/filter.md#keep-the-matching-rows/1",
+      "id": "docs/expr/reference/filter.md#keep-matching-rows/1",
       "source": {
         "schema": {
           "schemaId": "s_filter_rows",
@@ -9611,7 +9611,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/filter.md#a-filtered-list-feeds-a-projection/1",
+      "id": "docs/expr/reference/filter.md#chaining-filter-with-map/1",
       "source": {
         "schema": {
           "schemaId": "s_filter_then_map",
@@ -9672,7 +9672,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/has_cap.md#the-host-advertises-the-capability/1",
+      "id": "docs/expr/reference/has_cap.md#capability-present-in-the-environment/1",
       "source": {
         "schema": {
           "schemaId": "s_has_cap_listed",
@@ -9723,7 +9723,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/has_cap.md#an-omitted-capability-answers-false/1",
+      "id": "docs/expr/reference/has_cap.md#omitted-capability-returns-false/1",
       "source": {
         "schema": {
           "schemaId": "s_has_cap_absent",
@@ -9771,7 +9771,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/has_cap.md#an-absent-name-is-undecided/1",
+      "id": "docs/expr/reference/has_cap.md#missing-capability-name-returns-unknown/1",
       "source": {
         "schema": {
           "schemaId": "s_has_cap_unknown",
@@ -9819,7 +9819,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/in_set.md#a-behaviour-bound-set-answers-membership/1",
+      "id": "docs/expr/reference/in_set.md#membership-check-on-a-behavior-bound-set/1",
       "source": {
         "schema": {
           "schemaId": "s_in_set_behavior",
@@ -9947,7 +9947,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/in_set.md#a-missing-value-is-undecided-not-false/1",
+      "id": "docs/expr/reference/in_set.md#missing-values-return-unknown/1",
       "source": {
         "schema": {
           "schemaId": "s_in_set_absent",
@@ -10064,7 +10064,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/is_relevant.md#an-undecided-visible-rule-leaves-the-field-relevant/1",
+      "id": "docs/expr/reference/is_relevant.md#an-undetermined-visible-rule-leaves-the-field-relevant/1",
       "source": {
         "schema": {
           "schemaId": "s_relevant_visible_unknown",
@@ -10227,7 +10227,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/is_unique.md#one-member-of-every-row-is-the-key/1",
+      "id": "docs/expr/reference/is_unique.md#comparing-one-field-per-row/1",
       "source": {
         "schema": {
           "schemaId": "s_unique_row_key",
@@ -10295,7 +10295,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/keys.md#read-the-columns-a-declared-record-declares/1",
+      "id": "docs/expr/reference/keys.md#read-declared-fields-of-a-record/1",
       "source": {
         "schema": {
           "schemaId": "s_keys_record",
@@ -10499,7 +10499,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/lookup.md#a-composite-key-names-one-value-per-key-column/1",
+      "id": "docs/expr/reference/lookup.md#composite-key-matching-multiple-key-columns/1",
       "source": {
         "schema": {
           "schemaId": "s_lookup_composite",
@@ -10600,7 +10600,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/map.md#a-projection-is-a-list-the-consumers-accept/1",
+      "id": "docs/expr/reference/map.md#projecting-a-field-from-record-rows/1",
       "source": {
         "schema": {
           "schemaId": "s_map_codes",
@@ -10661,7 +10661,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/map.md#the-filter-is-part-of-the-projection/1",
+      "id": "docs/expr/reference/map.md#filtering-and-projecting-in-one-pass/1",
       "source": {
         "schema": {
           "schemaId": "s_map_filtered",
@@ -10725,7 +10725,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/map.md#an-empty-source-is-an-empty-list/1",
+      "id": "docs/expr/reference/map.md#empty-source-list-returns-an-empty-list/1",
       "source": {
         "schema": {
           "schemaId": "s_map_empty",
@@ -11217,7 +11217,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/min.md#an-empty-list-has-no-smallest-element/1",
+      "id": "docs/expr/reference/min.md#an-empty-list-returns-unknown/1",
       "source": {
         "schema": {
           "schemaId": "s_min_empty",
@@ -11276,7 +11276,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/no_blocking.md#nothing-blocks/1",
+      "id": "docs/expr/reference/no_blocking.md#no-blocking-rules-fail/1",
       "source": {
         "schema": {
           "schemaId": "s_no_blocking_pass",
@@ -11360,7 +11360,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/no_blocking.md#a-blocking-failure-answers-false/1",
+      "id": "docs/expr/reference/no_blocking.md#blocking-validation-failure-returns-false/1",
       "source": {
         "schema": {
           "schemaId": "s_no_blocking_fail",
@@ -11444,7 +11444,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/no_blocking.md#an-undecided-rule-blocks/1",
+      "id": "docs/expr/reference/no_blocking.md#undetermined-rule-blocks-the-gate/1",
       "source": {
         "schema": {
           "schemaId": "s_no_blocking_unknown",
@@ -11656,7 +11656,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/rule_ok.md#a-gate-item-folds-a-rule-that-passes/1",
+      "id": "docs/expr/reference/rule_ok.md#gate-item-referencing-a-passing-rule/1",
       "source": {
         "schema": {
           "schemaId": "s_rule_ok_pass",
@@ -11740,7 +11740,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/rule_ok.md#the-folded-rule-fails-so-the-item-fails/1",
+      "id": "docs/expr/reference/rule_ok.md#referenced-rule-fails/1",
       "source": {
         "schema": {
           "schemaId": "s_rule_ok_fail",
@@ -11824,7 +11824,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/rule_ok.md#the-folded-rule-is-undecided/1",
+      "id": "docs/expr/reference/rule_ok.md#referenced-rule-is-undetermined/1",
       "source": {
         "schema": {
           "schemaId": "s_rule_ok_unknown",

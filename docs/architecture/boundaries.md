@@ -1,204 +1,116 @@
-# Boundaries: what Axiom is, and what the integrating application owns
+# Boundaries: what Axiom owns vs. what your application owns
 
-Axiom is a **library**, not a service. It defines a document and artifact contract, evaluates that
-artifact against one record, and publishes headless bindings. The library performs no I/O: no fetch,
-no storage, no clock, no locale lookup, no ambient state. Every fact it did not receive is absent,
-and that absence is a stated outcome rather than a guess.
+Axiom is an I/O-free library, not a hosted service. It defines a closed document and artifact contract, evaluates compiled artifacts against records, and ships headless UI bindings. The library performs no I/O: no network calls, no storage access, no clock reads, no host locale lookups, and no ambient state reads. Any input not passed to `evaluate()` is treated as absent and represented explicitly in the outcome.
 
-[`assurance.md`](./assurance.md) maps each guarantee this shape buys to the executable test that
-proves it and the command that runs it.
+See [`assurance.md`](./assurance.md) for the guarantees this architecture provides and the tests that verify each one.
 
-The one I/O path is the `axiom-cli` command (`packages/compiler/src/cli.ts` and `src/cli/`), a
-build-time command that reads schema, suite and dataset files (and `-` for standard input) and
-writes an artifact, a report or a diff (and `-` for standard output). The CLI is a build tool, not a
-runtime: `packages/compiler`'s browser-safe entry carries no Node built-in, and no device path
-imports the CLI. A host that compiles in a browser calls `compile()` directly on text it already
-holds.
+The one I/O path is the `axiom-cli` command (`packages/compiler/src/cli.ts` and `packages/compiler/src/cli/`), which reads schema, suite, and dataset files (or stdin via `-`) and writes artifacts, reports, or diffs (or stdout via `-`). The browser-safe entry point of `@azx-pbc/axiom-compiler` contains no Node built-ins, and no device path imports the CLI. Browser-based authoring tools call `compile()` directly on in-memory strings.
 
-Each package's host surface is the entry points its `exports` map publishes. The runtime and the
-compiler also publish a `./testing` subpath (`packages/runtime/src/testing.ts` and
-`packages/compiler/src/testing.ts`) for this repository's own parity suites, counted budget tests
-and drift gates. That door is **not a host API and carries no compatibility guarantee**: it holds
-the parity oracle, the process-lifetime counters and the compiler's message-slot walk, none of
-which a host calls. The counters are deliberately absent from the runtime's `.` and `./evaluate`
-doors, because `./evaluate` is the narrow entry a Hermes host takes to avoid the root graph.
+Each package's public API is defined by its `package.json` `exports` map. `@azx-pbc/axiom-runtime` and `@azx-pbc/axiom-compiler` also expose `./testing` (`packages/runtime/src/testing.ts` and `packages/compiler/src/testing.ts`) for internal parity suites, budget counters, and drift tests. `./testing` is internal and carries no semver compatibility guarantee; test counters are kept out of `.` and `./evaluate` so Hermes and mobile bundles stay minimal.
 
-One engine serves a service catalogue, an intake form and an agent filling a form in a chat, and
-none of them shares a backend or a process model.
+Because the engine is stateless and I/O-free, the same compiled artifact can power a web intake form, a mobile offline app, a backend validation service, and an AI chat workflow without sharing a backend framework.
 
-## The layers
+## Responsibility layers
 
-| Layer                                                   | Owner                                                                                                                                           | What crosses the seam                                                                                 |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| **Configuration**                                       | The application authors it — by hand, or through `@azx-pbc/axiom-builder`, Axiom's host-side authoring store — and Axiom compiles and hashes it | one JSON document → one frozen artifact, identified by its canonical digest and by its `behaviorHash` |
-| **Data**                                                | The application fetches it and decides what to send                                                                                             | the record and declared context for _one_ evaluation; nothing else is read                            |
-| **Access**                                              | The application decides it from its own authority                                                                                               | an overlay (`{ accessVersion, defaultAccess, rules[] }`) and the set of withheld targets              |
-| **Rules and validation**                                | Axiom                                                                                                                                           | outcome, diagnostics, computed values, visibility, gates, screens and the canonical report            |
-| **State**                                               | The application owns the lifecycle; Axiom's session holds UI state only                                                                         | committed values, patches and subscriptions — never persistence or orchestration                      |
-| **Transport, storage, workflow, queues, notifications** | The application                                                                                                                                 | nothing: Axiom has no client for any of them                                                          |
+| Layer                                                   | Owner                                                                                              | Data crossing the boundary                                                                    |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| **Configuration**                                       | Your app authors schemas (by hand or via `@azx-pbc/axiom-builder`); Axiom compiles and hashes them | One JSON/YAML schema -> one frozen artifact with canonical digest and `behaviorHash`          |
+| **Data**                                                | Your app fetches records and selects what to send                                                  | One record and declared context per evaluation                                                |
+| **Access**                                              | Your app determines permissions from its own auth layer                                            | An access overlay (`{ accessVersion, defaultAccess, rules[] }`) and withheld target list      |
+| **Rules and validation**                                | Axiom                                                                                              | Rule outcomes, diagnostics, computed values, visibility, gates, screens, and canonical report |
+| **State**                                               | Your app owns persistence and lifecycle; Axiom's React store holds transient UI state              | Committed values, patches, and subscriptions                                                  |
+| **Transport, storage, workflow, queues, notifications** | Your app                                                                                           | None (Axiom includes no transport or workflow client)                                         |
 
-Authoring is a host-side capability, not a device one. The builder is part of the eight-package
-lockstep release: it depends on the compiler and the runtime, is banned from the runtime, the
-compiler, the React bindings and every example client by `pnpm lint`'s one-way graph, and is checked
-for absence in the emitted client bundles by `tools/verify-client-bundle.ts`. The document it
-produces is compiled at build time or on the server; a device receives the artifact.
+Authoring is a host-side capability, not a device one. `@azx-pbc/axiom-builder`, Axiom's host-side authoring store, ships as part of the eight-package lockstep release, depends on the compiler and runtime, is blocked from client packages by `.oxlintrc.json` import rules, and is verified absent from client bundles by `tools/verify-client-bundle.ts`. Compile documents at build time or on your server and ship only the compiled artifact to devices.
 
-The four middle layers meet in one pure evaluation. Configuration is immutable and hashed; data and
-access are inputs to one call; rules are the function. Two evaluations of the same artifact, record,
-context, overlay and environment produce the same report bytes, on any host, offline.
+The four middle layers meet in a single pure evaluation call. Given the same artifact, record, context, access overlay, and environment, `evaluate()` produces identical canonical report bytes offline on every supported runtime.
 
-The layers a _consumer_ can stop at — the exact package door for each, what it adds, and the
-contract that lets a host replace a piece without taking the level above — are stated in
-[`layers.md`](./layers.md). This page owns the application seam; that page owns the ladder. The
-one-row-per-seam inventory, with an honest open/closed/gap status and the test that proves each,
-is [`extensibility.md`](./extensibility.md).
+For package-level adoption layers and customization contracts, see [`layers.md`](./layers.md). For the full inventory of open extension points and closed vocabularies, see [`extensibility.md`](./extensibility.md).
 
-## The lifecycle of one interaction
+## Interaction lifecycle
 
-1. The application authors a document and calls `compile()`. The compiler either returns a frozen
-   artifact or refuses with every problem it found, each naming a `code`, a `path` and a `detail`
-   (plus structured hints such as `suggestions`, `expected` or a layout reason where the refusal
-   knows them). A compile diagnostic states what is wrong with the document. A one-sentence
-   `repair` belongs to the authoring store's `AuthoringRefusal`, not to the compile: the editor
-   states how to fix a change it declined, and the compiler states why a document fails.
-2. A request arrives. The application authenticates the principal, decides what that principal may
-   see and change, and fetches only that data.
-3. It passes the record, the declared context, the resolved access overlay and the environment
-   (tier, record date, capabilities, lookup port) to `evaluate()` — or, for an interactive surface,
-   to the session the React bindings drive.
-4. Axiom returns the canonical report: rule outcomes, diagnostics, computed values, visibility, keyed
-   gates and screens, lookup provenance, the access projection and the `reportHash`.
-5. The application renders from that report and, when the user submits, sends the submission to its
-   own API.
-6. The API validates and authorises the submission itself. A client-produced report hash, gate
-   verdict or submission projection is a proposal; the server re-derives what it acts on.
+1. Your app authors a schema and calls `compile()`. The compiler returns either a frozen artifact or a list of diagnostics naming a `code`, a `path` and a `detail` (plus optional `suggestions`, `expected`, or layout reasons). Compile diagnostics explain why a document failed; one-line repair guidance belongs to the authoring store's `AuthoringRefusal` in `@azx-pbc/axiom-builder`.
+2. When a request arrives, your app authenticates the user, resolves permissions, and fetches only authorized data.
+3. Your app passes the record, declared context, access overlay, and evaluation environment (tier, record date, capabilities, lookup port) to `evaluate()` or the React `FormProvider` store.
+4. Axiom returns the canonical report: rule statuses, diagnostics, computed values, field visibility, gates, screens, lookup provenance, access projection, and `reportHash`.
+5. Your UI renders from the report and posts submissions to your backend API.
+6. Your backend re-evaluates and authorizes the submission before persisting or acting on it. Client-generated report hashes, gate verdicts, and projections are untrusted proposals.
 
-## Access is presentation, not protection
+## Access overlays are presentation, not security
 
-The access overlay exists so the UI and the rules agree with a decision the application already made:
-which controls render, which are read-only, which values a rule may answer from. It is not a security
-boundary. Client code is untrusted — a principal can read everything a device holds and submit
-anything — so the API redacts on read and authorises on write
-(`spec/semantics/access-v1.md` `[ACCESS-7.1.1]`–`[ACCESS-7.1.6]`).
+Access overlays keep client UI controls and rule evaluations consistent with server-side permissions (controlling visibility, read-only state, and readable inputs). They are not a security boundary: client devices are untrusted, so your backend must redact fields before sending responses and authorize every write on submission (`spec/semantics/access-v1.md` `[ACCESS-7.1.1]` to `[ACCESS-7.1.6]`).
 
-What Axiom guarantees on the client is narrower and exact: it never invents a value it was not given,
-it never emits a field's own withheld value — or a message argument, lookup key or presentation
-readout that would quote one — and it refuses a write its own projection disallows so the control and
-the refusal cannot disagree. An expression read lifted by `allowMaskedRead` is the stated exception:
-a `compute`/`defaultCompute` that reads the lifted field delivers the value it derives on a
-deliverable target.
+On the client, Axiom enforces three narrow guarantees: it never invents unprovided values, it never leaks a withheld field's value into reports, messages, lookup keys, or display readouts, and it rejects writes disallowed by the active overlay. The sole explicit exception is `allowMaskedRead`, which permits expressions (`compute`/`defaultCompute`) to read a `masked` or `hidden` field and output a derived value to a deliverable target field.
 
-## Server-tier rules on a device
+## Server-tier rules on client devices
 
-A client-target compile does not strip a server-tier rule. It keeps the declaration — `ruleId`, kind,
-scope, field, severity, message key and gate items — and replaces its expression with the boolean
-literal `true` (each gate item's expression likewise). The device therefore reports the rule
-`DEFERRED` instead of evaluating it, so a report still names every rule the artifact declares and a
-gate still shows the item it is waiting on. The authored expression only ever reaches a server
-artifact, which the application evaluates where it runs its server.
+Compiling for a client target does not strip a server-tier rule from the artifact. It retains each rule's metadata (`ruleId`, kind, scope, field, severity, message key, gate items) and replaces its expression with the boolean literal `true`. During client evaluation, the runtime reports the rule `DEFERRED`, preserving full report structure and gate visibility while keeping sensitive server logic off client devices. The full expression ships only in server artifacts.
 
 ## One owner per fact
 
-Every concept below has one owner. A second file that carries the same fact is a generated copy, and
-a gate compares it with the owner. A table entry with no gate is a decision to be made, not a copy to
-be trusted.
+Every contract fact has one authoritative source file. Derived files are generated and verified in CI:
 
-| Fact                                      | Owner                                                                                                                                                               | Generated or derived copy                                                                                                                      | Gate                                                                                                                                                     |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Document and artifact contract            | `spec/metaschema/schema.v1.json` (with `spec/metaschema/common.v1.json`)                                                                                            | `packages/compiler/src/schema/schema-v1.generated.ts`, `packages/runtime/src/model/members.generated.ts`, `spec/metaschema/authoring.llm.json` | `pnpm metaschema:check` (byte-for-byte, via `tools/sync-metaschema.ts --check`)                                                                          |
-| Artifact shape the runtime evaluates      | `packages/runtime/src/model/schema.ts` and `packages/runtime/src/model/types.ts`; artifact-only root members in `packages/compiler/src/compile/artifact-members.ts` | none: `compile()` validates the composed artifact against the metaschema plus exactly that artifact-only list before narrowing it              | `packages/compiler/src/__tests__/artifact-members.test.ts` and the member-list alignment in `packages/compiler/src/__tests__/artifact-alignment.test.ts` |
-| Locale-tag grammar                        | `packages/compiler/src/messages/locale.ts`                                                                                                                          | the `$defs.localeCode` pattern in the metaschema                                                                                               | the locale drift case in `packages/compiler/src/__tests__/locales.test.ts`                                                                               |
-| Layout grammar                            | `packages/compiler/src/layout/grammar.ts`                                                                                                                           | the `layoutNode` definition in the metaschema                                                                                                  | `packages/compiler/src/__tests__/artifact-alignment.test.ts`                                                                                             |
-| Control matrix                            | `packages/compiler/src/schema/controls.ts`                                                                                                                          | the `field.control` vocabulary in the metaschema                                                                                               | `packages/compiler/src/__tests__/artifact-alignment.test.ts`                                                                                             |
-| Message slots                             | `packages/compiler/src/messages/slots.ts`                                                                                                                           | the message-key members of the metaschema                                                                                                      | `packages/runtime/src/__tests__/architecture-authorities.test.ts`                                                                                        |
-| Rule firing table                         | `packages/runtime/src/eval/firing.ts`                                                                                                                               | none: publish readiness, the scenario runner and a host all call it                                                                            | the publish and scenario suites, `packages/compiler/src/__tests__/publish-verify.test.ts`                                                                |
-| Rule-kind vocabulary                      | `packages/runtime/src/model/types.ts` (`RULE_KINDS`, `RuleKind`)                                                                                                    | none: `isRuleKind`, the runtime's `no_blocking` and the compiler's cross-checks read the tuple                                                 | `packages/runtime/src/__tests__/vocabulary.test.ts`, `packages/compiler/src/__tests__/authored-compile.test.ts`                                          |
-| Tier vocabulary                           | `packages/runtime/src/model/types.ts` (`TIERS`, `Tier`, `DEFAULT_EVALUATION_TIER`, `DEFAULT_EVIDENCE_TIER`)                                                         | none: the artifact target, evaluation environment, publish environment, suite reader and CLI all name it                                       | `packages/compiler/src/__tests__/tier-default.test.ts`, `packages/runtime/src/__tests__/request.test.ts`                                                 |
-| Deferred client stub                      | `packages/compiler/src/compile/rules.ts` (`clientStub`, `isDeferredStub`)                                                                                           | none: publish readiness reads the predicate rather than the shape                                                                              | `packages/compiler/src/__tests__/publish-verify.test.ts`, `packages/compiler/src/__tests__/client-stub.test.ts`                                          |
-| Unreachable branch of a literal rule      | `packages/runtime/src/eval/firing.ts` (`unreachableBranchOf`)                                                                                                       | none: the publish fold reads it beside the firing table                                                                                        | `packages/runtime/src/__tests__/form-state.test.ts`, `packages/compiler/src/__tests__/publish-verify.test.ts`                                            |
-| Artifact revision classification          | `packages/compiler/src/publish/classify.ts` (`classifyArtifactDiff`)                                                                                                | none: `axiom-cli diff` and the builder's `diffAgainstPublished` both read it                                                                   | `packages/compiler/src/__tests__/classify.test.ts`                                                                                                       |
-| Revision migration classification         | `packages/compiler/src/publish/migrations.ts` (`revisionRequirements`)                                                                                              | none: `axiom-cli diff` prints it and the builder's `diffAgainstPublished` reads one hop at a time                                              | `packages/compiler/src/__tests__/migrations.test.ts`, `packages/builder/src/__tests__/diff.test.ts`                                                      |
-| Row identity, both doors                  | `packages/runtime/src/eval/addressing.ts` (`addressingOfItems`) and `spec/semantics/identity-v1.md` `IDENT-2.1.9`                                                   | the session manifest (`eval/engine/identity.ts`), the reader's covered targets and the item rule all call the one answer                       | `packages/runtime/src/__tests__/row-identity-contract.test.ts`, `row-addressing-authority.test.ts`                                                       |
-| Submission verdict                        | `packages/runtime/src/eval/verdict.ts` (`submissionVerdict`) and `packages/runtime/src/eval/state/readiness.ts` (`FormState.verdict`)                               | the React `FormSummary.verdict` reads the derived state; `handleSubmit` reads the summary rather than `ready`                                  | `packages/runtime/src/__tests__/submission-verdict.test.ts`                                                                                              |
-| Step-scoped rule folds                    | `packages/runtime/src/eval/rule/steps.ts`, stated by `spec/semantics/rules-v1.md` `RULES-1.1.12`                                                                    | none: `rule_ok_in`, `no_blocking_in` and `required_in` all read the one step index                                                             | `packages/runtime/src/__tests__/step-scope.test.ts`                                                                                                      |
-| Report bytes and commitments              | `packages/runtime/src/canonical/jcs.ts` and `packages/runtime/src/eval/seal.ts`                                                                                     | none                                                                                                                                           | the golden oracle, `packages/runtime/src/__tests__/golden-oracle.test.ts`                                                                                |
-| Publish environment and evidence digest   | `packages/compiler/src/publish/environment.ts` (`normalizeEnvironment`, `environmentHashOf`)                                                                        | none: `environment` and `environmentHash`; `evidenceHash` folds them with behaviour, pins and each case's verdict                              | the environment and evidence-hash cases in `packages/compiler/src/__tests__/publish-verify.test.ts`                                                      |
-| Text direction per locale                 | `packages/runtime/src/expr/direction.ts` (the vendored CLDR 49 script map)                                                                                          | none: the map travels with the runtime because Hermes carries no text-direction data                                                           | `packages/runtime/src/__tests__/direction.test.ts`                                                                                                       |
-| Built-in reference pages                  | `packages/runtime/src/expr/builtin-docs.ts` (and `builtins.ts`)                                                                                                     | `docs/expr/reference`, `docs/expr/diagnostics.md`, `docs/llms.txt`                                                                             | `pnpm docs:check`                                                                                                                                        |
-| Runtime entry names                       | the `exports` map of `packages/runtime/package.json` and its entry modules                                                                                          | `test/runtime-entry-split.test.ts`                                                                                                             | `pnpm test:unit test/runtime-entry-split.test.ts`                                                                                                        |
-| Package entry names and test-only surface | the `exports` maps of `packages/runtime/package.json` and `packages/compiler/package.json`, and their `src/testing.ts` doors                                        | `test/package-entry-surface.test.ts`                                                                                                           | `pnpm test:unit test/package-entry-surface.test.ts`                                                                                                      |
-| Client-bundle absence of build packages   | the one-way graph in `.oxlintrc.json` plus `tools/verify-client-bundle.ts`                                                                                          | the marker lists the bundle gates carry                                                                                                        | `pnpm lint` and `test/verify-client-bundle.test.ts`                                                                                                      |
+| Contract fact                         | Authoritative source                                                                                                               | Generated or derived copy                                                                                                                      | Verification gate                                                                                                        |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Document and artifact schema          | `spec/metaschema/schema.v1.json` (with `spec/metaschema/common.v1.json`)                                                           | `packages/compiler/src/schema/schema-v1.generated.ts`, `packages/runtime/src/model/members.generated.ts`, `spec/metaschema/authoring.llm.json` | `pnpm metaschema:check` (`tools/sync-metaschema.ts --check`)                                                             |
+| Runtime artifact shape                | `packages/runtime/src/model/schema.ts`, `packages/runtime/src/model/types.ts`, `packages/compiler/src/compile/artifact-members.ts` | None (`compile()` validates directly against metaschema + artifact-only members)                                                               | `packages/compiler/src/__tests__/artifact-members.test.ts`, `packages/compiler/src/__tests__/artifact-alignment.test.ts` |
+| Locale-tag grammar                    | `packages/compiler/src/messages/locale.ts`                                                                                         | `$defs.localeCode` pattern in metaschema                                                                                                       | `packages/compiler/src/__tests__/locales.test.ts`                                                                        |
+| Layout grammar                        | `packages/compiler/src/layout/grammar.ts`                                                                                          | `layoutNode` definition in metaschema                                                                                                          | `packages/compiler/src/__tests__/artifact-alignment.test.ts`                                                             |
+| Control matrix                        | `packages/compiler/src/schema/controls.ts`                                                                                         | `field.control` enum in metaschema                                                                                                             | `packages/compiler/src/__tests__/artifact-alignment.test.ts`                                                             |
+| Message slots                         | `packages/compiler/src/messages/slots.ts`                                                                                          | Message-key properties in metaschema                                                                                                           | `packages/runtime/src/__tests__/architecture-authorities.test.ts`                                                        |
+| Rule firing table                     | `packages/runtime/src/eval/firing.ts`                                                                                              | None (shared by publish verification, scenario runner, and apps)                                                                               | `packages/compiler/src/__tests__/publish-verify.test.ts`                                                                 |
+| Rule-kind vocabulary                  | `packages/runtime/src/model/types.ts` (`RULE_KINDS`, `RuleKind`)                                                                   | None (read directly by `isRuleKind`, `no_blocking`, and compiler checks)                                                                       | `packages/runtime/src/__tests__/vocabulary.test.ts`, `packages/compiler/src/__tests__/authored-compile.test.ts`          |
+| Tier vocabulary                       | `packages/runtime/src/model/types.ts` (`TIERS`, `Tier`, `DEFAULT_EVALUATION_TIER`, `DEFAULT_EVIDENCE_TIER`)                        | None (shared across artifacts, env, publish, suites, CLI)                                                                                      | `packages/compiler/src/__tests__/tier-default.test.ts`, `packages/runtime/src/__tests__/request.test.ts`                 |
+| Deferred client stubs                 | `packages/compiler/src/compile/rules.ts` (`clientStub`, `isDeferredStub`)                                                          | None (read directly by publish verification)                                                                                                   | `packages/compiler/src/__tests__/publish-verify.test.ts`, `packages/compiler/src/__tests__/client-stub.test.ts`          |
+| Unreachable branch analysis           | `packages/runtime/src/eval/firing.ts` (`unreachableBranchOf`)                                                                      | None (used alongside firing table)                                                                                                             | `packages/runtime/src/__tests__/form-state.test.ts`, `packages/compiler/src/__tests__/publish-verify.test.ts`            |
+| Artifact revision diff classification | `packages/compiler/src/publish/classify.ts` (`classifyArtifactDiff`)                                                               | None (shared by `axiom-cli diff` and builder `diffAgainstPublished`)                                                                           | `packages/compiler/src/__tests__/classify.test.ts`                                                                       |
+| Revision migration requirements       | `packages/compiler/src/publish/migrations.ts` (`revisionRequirements`)                                                             | None (shared by `axiom-cli diff` and builder `diffAgainstPublished`)                                                                           | `packages/compiler/src/__tests__/migrations.test.ts`, `packages/builder/src/__tests__/diff.test.ts`                      |
+| Row identity addressing               | `packages/runtime/src/eval/addressing.ts` (`addressingOfItems`), `spec/semantics/identity-v1.md` `IDENT-2.1.9`                     | Shared by session manifest (`eval/engine/identity.ts`), covered targets, and item rules                                                        | `packages/runtime/src/__tests__/row-identity-contract.test.ts`, `row-addressing-authority.test.ts`                       |
+| Submission verdict                    | `packages/runtime/src/eval/verdict.ts` (`submissionVerdict`), `packages/runtime/src/eval/state/readiness.ts` (`FormState.verdict`) | Read by React `FormSummary.verdict` and `handleSubmit`                                                                                         | `packages/runtime/src/__tests__/submission-verdict.test.ts`                                                              |
+| Step-scoped rule aggregates           | `packages/runtime/src/eval/rule/steps.ts`, `spec/semantics/rules-v1.md` `RULES-1.1.12`                                             | Shared by `rule_ok_in`, `no_blocking_in`, and `required_in`                                                                                    | `packages/runtime/src/__tests__/step-scope.test.ts`                                                                      |
+| Canonical report serialization        | `packages/runtime/src/canonical/jcs.ts`, `packages/runtime/src/eval/seal.ts`                                                       | None                                                                                                                                           | `packages/runtime/src/__tests__/golden-oracle.test.ts`                                                                   |
+| Publish environment and evidence hash | `packages/compiler/src/publish/environment.ts` (`normalizeEnvironment`, `environmentHashOf`)                                       | None (`environment`, `environmentHash`, `evidenceHash`)                                                                                        | `packages/compiler/src/__tests__/publish-verify.test.ts`                                                                 |
+| Locale text direction                 | `packages/runtime/src/expr/direction.ts` (vendored CLDR 49 script map)                                                             | None (bundled in runtime for Hermes compatibility)                                                                                             | `packages/runtime/src/__tests__/direction.test.ts`                                                                       |
+| Built-in reference docs               | `packages/runtime/src/expr/builtin-docs.ts` (and `builtins.ts`)                                                                    | `docs/expr/reference`, `docs/expr/diagnostics.md`, `docs/llms.txt`                                                                             | `pnpm docs:check`                                                                                                        |
+| Runtime subpath exports               | `packages/runtime/package.json` `exports` map                                                                                      | `test/runtime-entry-split.test.ts`                                                                                                             | `pnpm test:unit test/runtime-entry-split.test.ts`                                                                        |
+| Package public vs. testing exports    | `packages/runtime/package.json`, `packages/compiler/package.json`, `src/testing.ts`                                                | `test/package-entry-surface.test.ts`                                                                                                           | `pnpm test:unit test/package-entry-surface.test.ts`                                                                      |
+| Client bundle isolation               | `.oxlintrc.json` import rules, `tools/verify-client-bundle.ts`                                                                     | Bundle gate marker lists                                                                                                                       | `pnpm lint`, `test/verify-client-bundle.test.ts`                                                                         |
 
-## What TypeScript cannot state
+## Compile-time type boundaries
 
-Some combinations the API exists to refuse are also refused in the type system, so a TypeScript
-host meets them while the program is being written rather than as a refusal of a call it made.
-That is not the whole set: most of these rows are answered at the boundary too. `evaluateSubmission`
-and the wire readers refuse the access pair at `$.access` and `authority.access`
-(`packages/runtime/src/model/wire.ts`), a host-only body member at `$.<member>`, `tier` at
-`$.tier`, and an artifact's `exprVersion` in `assertArtifactReceipt`; `FormProvider` throws
-`AccessSourceError` for a pair of access sources (`packages/react/src/store/inputs.ts`). A
-JavaScript host therefore meets those at run time, at the boundary it crosses. Two rows are the
-type's alone: a `SubmissionAuthority` carrying `values` is inert at run time, because the record is
-read from the body, and a `lookup` value missing one of `LookupPort`'s four resolution members is
-carried into the environment untouched.
+Invalid API combinations are blocked in TypeScript types as well as at runtime boundaries. Most checks also run at runtime for JavaScript callers: `evaluateSubmission` and wire readers reject conflicting `overlay` + `access` combinations at `$.access` and `authority.access` (`packages/runtime/src/model/wire.ts`), host-only submission body fields at `$.<member>`, invalid `tier` values at `$.tier`, and unsupported `exprVersion` values in `assertArtifactReceipt`; `FormProvider` throws `AccessSourceError` if both access sources are supplied (`packages/react/src/store/inputs.ts`). Two constraints are enforced purely at compile time: passing `values` on `SubmissionAuthority` (ignored at runtime) and passing a partial `LookupPort` missing required methods.
 
-The pins for these combinations live in `test/types/cannot-state.test.ts`, whose compilation is
-the assertion: each pin is an unused-when-widened `@ts-expect-error`, so `pnpm typecheck` fails the
-moment a public type becomes wide enough to express what it refuses. This table is the
-authoritative set, and a row below and its pin in that lane stand or fall together. That lane is
-the authority for the table rather than the only file holding a pin: the access-pair row is
-pinned again in `packages/runtime/src/__tests__/request.test.ts`, `access-overlay.test.ts`,
-`submission-boundary.test.ts` and `test/security/access-algebra.test.ts`. Those copies were kept,
-not moved, because each sits beside the runtime case that exercises the same boundary; none of them
-is a second authority over the table.
+`test/types/cannot-state.test.ts` pins every row below with `@ts-expect-error` assertions so `pnpm typecheck` fails if any public type widens unintentionally. Additional runtime boundary pins sit alongside their unit suites (`packages/runtime/src/__tests__/request.test.ts`, `access-overlay.test.ts`, `submission-boundary.test.ts`, and `test/security/access-algebra.test.ts`).
 
-One row is stated against the _value's_ type rather than against a member. An untrusted submission
-body arrives `unknown`, which states no members, so `evaluateSubmission` is generic over it and
-refuses a typed value that can state a host-only member: removing that refusal leaves the pin's
-directive unused, exactly as widening a member would. The guard reads those members through
-`keyof`, so a type whose `keyof` names none crosses it and meets the runtime refusal instead:
-`unknown`, and any shape with a string index signature, where `keyof` collapses to
-`string | number` and a member the shape also declares by name stays invisible.
+For `evaluateSubmission`, untrusted submission bodies typed as `unknown` (or shapes with string index signatures) bypass static `keyof` checks and hit runtime wire validation, while statically typed objects containing host-only keys fail at compile time.
 
-| Illegal combination                                                        | Where the type refuses it                                                                                                |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `overlay` with `access` on one `EvaluationInput`                           | the `AccessSource` union in `packages/runtime/src/model/access.ts`                                                       |
-| `overlay` with `access` on one `SubmissionAuthority`                       | the same `AccessSource` union, shared by both doors                                                                      |
-| a `SubmissionAuthority` carrying a submission body (a value with `values`) | `SubmissionAuthority.values?: never`, so the typed value that holds the record is not what only the host states          |
-| a body of `evaluateSubmission` whose _type_ states a host-only member      | the body parameter's guard in `packages/runtime/src/eval/evaluate.ts`, over `HostOnlySubmissionMember` (`model/wire.ts`) |
-| a `Tier` outside the `'client' \| 'server'` pair                           | the `Tier` tuple in `packages/runtime/src/model/types.ts`                                                                |
-| an artifact `exprVersion` other than `1`                                   | the literal member on `CompiledSchema` and `CompiledExpression`                                                          |
-| a `FormProvider` with both access sources                                  | `FormProviderProps` = the provider's base props & the same `AccessSource` union                                          |
-| a `lookup` value missing one of `LookupPort`'s four resolution members     | the `LookupPort` interface a host supplies at `EvaluationEnv.lookup` and `SubmissionAuthority.lookup`                    |
+| Disallowed combination                                                    | Type enforcement                                                                                              |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Both `overlay` and `access` on `EvaluationInput`                          | `AccessSource` discriminated union in `packages/runtime/src/model/access.ts`                                  |
+| Both `overlay` and `access` on `SubmissionAuthority`                      | Shared `AccessSource` union                                                                                   |
+| `values` passed on `SubmissionAuthority`                                  | `SubmissionAuthority.values?: never`                                                                          |
+| Typed submission body containing host-only fields in `evaluateSubmission` | Generic body guard over `HostOnlySubmissionMember` (`packages/runtime/src/eval/evaluate.ts`, `model/wire.ts`) |
+| `Tier` outside `'client' \| 'server'`                                     | `Tier` tuple in `packages/runtime/src/model/types.ts`                                                         |
+| Artifact `exprVersion` other than `1`                                     | Literal `1` on `CompiledSchema` and `CompiledExpression`                                                      |
+| `FormProvider` receiving both `overlay` and `access`                      | `FormProviderProps` intersecting base props with `AccessSource`                                               |
+| Partial `LookupPort` missing any of its four methods                      | `LookupPort` interface on `EvaluationEnv.lookup` and `SubmissionAuthority.lookup`                             |
 
 ## Deferred structural splits
 
-Several internal modules currently group more than one mechanism behind a single file boundary. They
-are tracked here as candidate structural refactors rather than public-surface changes:
+These internal module splits are tracked for future cleanup without affecting public APIs:
 
-- `packages/react/src/form-store.ts`: extract `store/submit.ts` (submit lifecycle, in-flight call,
-  failing bindings) and `store/chrome.ts` (layout and gate views with their identity memos), leaving
-  the session shell to own the engine, candidate, commit and publish core.
-- `packages/runtime/src/eval/engine/ops.ts`: extract `engine/declarations.ts` (the declaration index
-  and record path read/write) and `engine/session-writes.ts` (unlock bookkeeping).
-- `packages/builder/src/store/apply.ts`: extract `store/layout-edit.ts` (unifying the path-rebuild
-  recursion shared by `appendLayoutChild` and `setGroupColumnsIn`) and `i18n/mint.ts` (key
-  derivation, collision handling and catalogue writes).
-- Diagnostic location: make `SchemaDiagnostic.instancePath` total so semantic walkers emit one
-  canonical location representation instead of pairing a rendered `path` with `parseDocumentPath`.
-- Preview handle: construct the `compilePreview` engine wrapper from an explicit allow-list of
-  runtime members rather than spreading `...engine` with an `Omit` list, so newly added runtime
-  members stay hidden from previews by default.
+- `packages/react/src/form-store.ts`: split out `store/submit.ts` (submission lifecycle and failing bindings) and `store/chrome.ts` (memoized layout and gate views).
+- `packages/runtime/src/eval/engine/ops.ts`: split out `engine/declarations.ts` (declaration index and path I/O) and `engine/session-writes.ts` (session write tracking).
+- `packages/builder/src/store/apply.ts`: split out `store/layout-edit.ts` (shared layout path updates for `appendLayoutChild` and `setGroupColumnsIn`) and `i18n/mint.ts` (message key generation and catalog writes).
+- Diagnostic locations: populate `SchemaDiagnostic.instancePath` consistently across semantic walkers instead of combining rendered `path` strings with `parseDocumentPath`.
+- Preview handle: build the `compilePreview` engine wrapper from an explicit allow-list instead of spreading `...engine` with `Omit`, keeping newly added internal runtime methods hidden by default.
 
-## Deliberately absent
+## Explicitly out of scope
 
-- No storage, database or record lifecycle.
-- No authentication, session or token handling; no principal, role or credential in the schema.
-- No transport: no HTTP client, no retries, no queues, no webhooks.
-- No workflow: no task assignment, sequencing, escalation, dashboards or notifications.
-- No clock, locale or randomness: a record date and a locale catalogue are inputs.
-- No server-tier execution environment: a device artifact keeps a server-tier rule's declaration as
-  a `DEFERRED` stub (above); the application evaluates the real expression on its own server.
-- No authoring surface on a device: the builder is a host-side package, and every client-bundle gate
-  proves it absent.
+- No database, persistence, or record lifecycle management.
+- No authentication, session tokens, users, or roles inside schemas.
+- No HTTP clients, retries, message queues, or webhooks.
+- No workflow orchestration, task assignment, escalation, dashboards, or notifications.
+- No ambient clock, host locale reads, or randomness (record dates and message catalogs are explicit inputs).
+- No hosted server-tier execution (client artifacts emit `DEFERRED` stubs; your backend runs the server artifact).
+- No authoring surface on a device (builder packages stay strictly out of client bundles).

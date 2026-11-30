@@ -1,10 +1,11 @@
 # Typed bindings from a document literal
 
-Axiom's artifact is runtime data: a compiled `CompiledSchema` carries its fields as strings, so an
-untyped binding cannot catch a misspelled field id at compile time. `defineDocument` closes that gap
-without changing the runtime. It compiles an authored TypeScript literal and returns the same
-`CompiledSchema` artifact, carrying the literal's field shape in the type system. The typed React
-hooks read that shape while the untyped hooks remain available for runtime-loaded artifacts.
+Because a compiled `CompiledSchema` is runtime JSON data, its field IDs are plain strings. An
+untyped React hook call cannot catch a misspelled field ID at TypeScript compile time.
+`defineDocument` solves this without changing runtime behaviour: it compiles an authored TypeScript
+object literal and returns the exact same `CompiledSchema` artifact while preserving its field
+types in TypeScript. Typed React hooks read those types directly, while untyped hooks remain
+available for schemas loaded dynamically at runtime.
 
 ## The definition
 
@@ -57,21 +58,21 @@ const claim = defineDocument({
 });
 ```
 
-`defineDocument` reads the literal through `serializeDocument` and compiles it with the same
-restricted-JSON door as every other document. The value it returns **is** the artifact: pass it to
-`FormProvider compiled={claim}` exactly as before. If the document does not compile, it throws a
-`DefinitionError` carrying the compiler's diagnostics. A definition is authored in source, so the
-module cannot stand without it, and failing at import is louder than failing at the first render.
+`defineDocument` serialises the literal via `serializeDocument` and compiles it through the
+standard restricted-JSON compiler pipeline. The return value **is** the compiled artifact: pass it
+directly to `<FormProvider compiled={claim}>`. If compilation fails, `defineDocument` throws a
+`DefinitionError` containing the compiler diagnostics, surfacing authoring bugs immediately at
+module load time.
 
-A typed hook also refuses a definition the provider did not compile: the artifact's `schemaId` and
-`schemaVersion` must match the definition's, so binding `claim`'s field to a provider rendering
-another document (or another version of it) raises an `AxiomError` instead of reading a field that
-means something else. Mount the provider with the definition the bindings name.
+Typed hooks also verify that `FormProvider` was mounted with the matching schema: the provider's
+`schemaId` and `schemaVersion` must match the definition passed to the hook. Passing a mismatched
+definition throws an `AxiomError` to prevent accidentally reading fields from a different schema or
+version.
 
-The `const` type parameter keeps the literal. An inline literal, or a value declared `as const`,
-preserves the ids and primitives; a document held as `AuthoringDocument` has already widened them
-to `string`, and the derived shape says so rather than inventing precision (every field id of a
-non-tuple field list falls back to `string`).
+`defineDocument` uses a `const` type parameter to retain literal field IDs and primitives. Pass an
+inline object literal (or a value marked `as const`) to keep full type precision. If you pass a
+variable typed broadly as `AuthoringDocument`, TypeScript has already widened its field IDs to
+`string`, and the inferred shape widens accordingly.
 
 ## Typed fields
 
@@ -79,32 +80,31 @@ non-tuple field list falls back to `string`).
 import { useField } from '@azx-pbc/axiom-react';
 
 function Total() {
-  // A scalar: no row key exists, so a third argument is a compile error.
+  // Scalar field: no row key exists, so passing a third argument is a compile error.
   const total = useField(claim, 'f_total');
   return <output>{total.text}</output>;
 }
 
 function LineAmount({ rowKey }: { rowKey: string }) {
-  // A member of an array holds one value per row, so the row key is required.
+  // Array member: holds one value per row, so rowKey is required.
   const amount = useField(claim, 'f_line_amount', rowKey);
   return <input value={amount.text} onChange={() => undefined} />;
 }
 ```
 
-The row-key rule is the declaration's, not a naming convention:
+Row-key requirements follow each field's schema declaration:
 
-| Field                                     | Requirement | Why                                                                                                |
-| ----------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------- |
-| a top-level scalar or record              | forbidden   | it holds no rows; the runtime refuses a row key with "holds no rows, so a row key cannot name one" |
-| an array container (`fields`, or `items`) | optional    | it binds as the whole array, and can also bind one addressed row                                   |
-| a member of an array, at any depth        | required    | its value lives once per row; a row-less binding would report an absent value forever              |
-| an array declared inside another array    | forbidden   | v1 addresses no nested row, so the runtime would refuse the key rather than bind a container       |
+| Field kind                            | `rowKey` argument | Reason                                                                                              |
+| ------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------- |
+| Top-level scalar or record            | Forbidden         | Holds no rows; at runtime, passing a row key throws `"holds no rows, so a row key cannot name one"` |
+| Array container (`fields` or `items`) | Optional          | Binds the entire array when omitted, or addresses a single row when provided                        |
+| Member of an array (at any depth)     | Required          | Exists once per row; binding without a row key would always read as absent                          |
+| Array nested inside another array     | Forbidden         | v1 does not address nested rows, so runtime lookups reject a key on a nested array                  |
 
-A wrong id, a missing row key on a member, and a stray row key on a scalar are each a compile
-error **and** a runtime refusal: the typed hook funnels into the same binding the untyped hook
-uses, and the store's `fieldFactsOf` rejects the same three combinations. The typed door does not
-add a second check; it moves the refusal to the compiler and leaves the runtime's own answer in
-place for JavaScript callers.
+An invalid field ID, a missing row key on an array member, or an unexpected row key on a scalar
+causes both a TypeScript compile error **and** a runtime error. Typed hooks delegate to the exact
+same binding code as untyped hooks, and the store's `fieldFactsOf` enforces the same checks for
+untyped JavaScript callers.
 
 ## Typed form state and submit
 
@@ -115,13 +115,13 @@ function SubmitBar() {
   const summary = useFormState(claim);
   const handle = useForm(claim);
 
-  // `dirtyFields`, `touchedFields` and `missingRequiredFields` are the definition's binding keys:
-  // a declared field id, or a declared field id and a row key.
+  // `dirtyFields`, `touchedFields`, and `missingRequiredFields` are typed to this
+  // schema's binding keys (a declared field ID, or a field ID paired with a row key).
   const dirty = summary.dirtyFields;
 
   const submit = (): void => {
     void handle.handleSubmit((values) => {
-      // `values` is the definition's record, not `Record<string, unknown>`.
+      // `values` is typed to this schema's record shape instead of `Record<string, unknown>`.
       console.log(values.f_total);
     });
   };
@@ -134,59 +134,61 @@ function SubmitBar() {
 }
 ```
 
-`useFormState(def)` deliberately carries no record _value_. It subscribes only to the facts that
-change readiness, validity and the counters, so a keystroke that changes a value alone does not
-re-render a host reading it. The record type belongs to the submit door, where committed state is
-read at the call: `handleSubmit`'s callback and `exportSubmission()` are typed as `RecordOf<Shape>`.
-`handleSubmit` performs the submit and returns the `Promise<void>` that settles when it finishes;
-the deprecated `submitHandler` returns the same call as a thunk for a handler that must be bound
-directly.
+`useFormState(def)` intentionally omits raw field values. It subscribes only to readiness,
+validity, and summary counters so individual keystrokes that leave readiness unchanged do not
+re-render submit bars or headers. Typed record values live on the submit APIs: both the
+`handleSubmit` callback and `exportSubmission()` return `RecordOf<Shape>`. `handleSubmit` executes
+submission immediately and returns a `Promise<void>`; the deprecated `submitHandler` wraps the same
+call in a thunk for handlers that expect a callback function directly.
 
 ## What each primitive infers
 
-The record type comes directly from the wire contracts in `@azx-pbc/axiom-runtime`:
+Inferred record member types map directly to the types exported by `@azx-pbc/axiom-runtime`:
 
-| Primitive       | Record member type       | What is not in the type                                                                                   |
-| --------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `string`        | `string`                 | —                                                                                                         |
-| `boolean`       | `boolean`                | —                                                                                                         |
-| `integer`       | `number`                 | safe-integer range is a runtime check                                                                     |
-| `decimal`       | `DecimalString`          | canonical spelling is branded; the numeric value is not a `number`                                        |
-| `money`         | `MoneyValue`             | declared `currency` and `scale` are runtime members, not literal types                                    |
-| `date`          | `string`                 | canonical civil-date text (`YYYY-MM-DD`), not a `Date`                                                    |
-| `instant`       | `string`                 | canonical UTC instant text (`.sssZ`), not a `Date`                                                        |
-| `time`          | `string`                 | canonical clock text (`HH:MM` or `HH:MM:SS`), not a `Date`                                                |
-| `duration`      | `DurationValue`          | `{ amount, unit }`; declared `unit` is a runtime check, not a literal type                                |
-| `timeslot`      | `TimeslotValue`          | the `start < end` constraint is a runtime check                                                           |
-| `address`       | `AddressValue`           | `{ line1, line2?, city, region?, postalCode, country }`; country code format is checked at runtime        |
-| `coordinate`    | `CoordinateValue`        | `{ latitude, longitude, accuracy? }`; canonical decimal text and bounds are checked at runtime            |
-| `quantity`      | `WireValue`              | degrades to `WireValue` rather than a narrowed shape; declared `units` and `scale` are checked at runtime |
-| `media_ref`     | `WireRecord`             | closed member set is validated by the metaschema registry, with no TS interface                           |
-| `signature_ref` | `WireRecord`             | closed member set is validated by the metaschema registry, with no TS interface                           |
-| `record`        | the declared members     | each member is optional; a record need not carry every field                                              |
-| `array`         | `readonly` element array | item count range, row identity, and row order are runtime facts                                           |
+| Primitive       | Inferred TypeScript type | Runtime-only details                                                                               |
+| --------------- | ------------------------ | -------------------------------------------------------------------------------------------------- |
+| `string`        | `string`                 | -                                                                                                  |
+| `boolean`       | `boolean`                | -                                                                                                  |
+| `integer`       | `number`                 | Safe-integer bounds are checked at runtime                                                         |
+| `decimal`       | `DecimalString`          | Branded canonical decimal string                                                                   |
+| `money`         | `MoneyValue`             | Declared `currency` and `scale` are runtime properties, widened from literal types                 |
+| `date`          | `string`                 | Canonical civil-date string (`YYYY-MM-DD`)                                                         |
+| `instant`       | `string`                 | Canonical UTC timestamp string (`.sssZ`)                                                           |
+| `time`          | `string`                 | Canonical wall-clock string (`HH:MM` or `HH:MM:SS`)                                                |
+| `duration`      | `DurationValue`          | `{ amount, unit }`; declared `unit` is checked at runtime                                          |
+| `timeslot`      | `TimeslotValue`          | `start < end` ordering is checked at runtime                                                       |
+| `address`       | `AddressValue`           | `{ line1, line2?, city, region?, postalCode, country }`; country code format is checked at runtime |
+| `coordinate`    | `CoordinateValue`        | `{ latitude, longitude, accuracy? }`; decimal formatting and bounds are checked at runtime         |
+| `quantity`      | `WireValue`              | Uses `WireValue`; declared `units` and `scale` are checked at runtime                              |
+| `media_ref`     | `WireRecord`             | Validated by the metaschema registry (no dedicated TypeScript interface)                           |
+| `signature_ref` | `WireRecord`             | Validated by the metaschema registry (no dedicated TypeScript interface)                           |
+| `record`        | Declared member object   | Every member is optional; partial records are valid                                                |
+| `array`         | `readonly` element array | Item-count limits, row keys, and row order are checked at runtime                                  |
 
-Every member is optional and admits `null`: the projection omits a field no input supplied, and
-`null` is the authored empty value. An array of records infers its rows structurally; a scalar
-array infers its item primitive and admits `null` elements, which the wire reader accepts.
+Every member property is optional and allows `null`: omitted inputs are absent from the submission,
+while `null` represents an explicit empty value. Record arrays infer structured row objects, and
+scalar arrays infer their item primitive plus `null` elements.
 
-The declared rule ids are carried too, as `RuleIdsOf<typeof claim>`, so a host that names a rule
-in its own telemetry does not spell the id a second time.
+Rule IDs are also inferred via `RuleIdsOf<typeof claim>`, letting you reference rule IDs in
+telemetry or analytics without duplicating string literals.
 
 ## What stays untyped
 
-- **Row-key values.** A natural key is data and a host-assigned key is minted at runtime, so the
-  type states that a key is required, never which keys exist.
-- **The artifact's own runtime checks.** `defineDocument` guarantees the literal compiled at the
-  moment it was called; it cannot make a later hand-written `CompiledSchema` carry a shape.
-- **The untyped hooks.** `useField(fieldId, rowKey)`, `useFormState()`, and `useFormHandle()` keep
-  their signatures and their recorded limit: a row key on a scalar compiles and the runtime refuses
-  it. That is intentional for hosts that load compiled artifacts dynamically at runtime.
+- **Row-key values:** Natural keys come from user data and assigned keys are generated at runtime.
+  TypeScript enforces whether a `rowKey` argument is required, while the specific key values remain
+  runtime strings.
+- **Hand-constructed artifacts:** `defineDocument` guarantees type alignment for the schema it
+  compiles; it cannot attach inferred field types to an arbitrary `CompiledSchema` constructed
+  elsewhere.
+- **Untyped hooks:** `useField(fieldId, rowKey)`, `useFormState()`, and `useFormHandle()` retain
+  their original untyped signatures so apps that load compiled schemas dynamically at runtime keep
+  working. Passing a row key to a scalar field compiles under the untyped hook and throws at
+  runtime.
 
 ## Related
 
-- [Adoption limits](../integration/adoption-limits.md) — records the untyped hook row-key limit
-  alongside the typed hooks that close it.
-- [Getting started](./getting-started.md) — authoring JSON or YAML schemas with `axiom-cli`.
-- [Admin Studio](../integration/admin-studio.md) — authoring and managing schemas through the
-  builder's authoring store.
+- [Adoption limits](../integration/adoption-limits.md): how typed hooks close the untyped row-key
+  check gap.
+- [Getting started](./getting-started.md): authoring JSON or YAML schemas with `axiom-cli`.
+- [Admin Studio](../integration/admin-studio.md): editing and managing schemas via the builder's
+  authoring store.

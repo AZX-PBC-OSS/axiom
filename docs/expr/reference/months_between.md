@@ -2,7 +2,7 @@
 
 # `months_between`
 
-The signed whole number of months from the first date to the second, truncated toward zero.
+Returns the signed number of whole months from date `a` to date `b`, truncated toward zero.
 
 - **Signature:** `months_between(a: date, b: date) -> integer`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ The signed whole number of months from the first date to the second, truncated t
 
 ## Examples
 
-### Example 1 — `EXPR-13.1.4`
+### Example 1 (`EXPR-13.1.4`)
 
 ```axiom
 expr: months_between(date "2026-01-31", date "2026-04-30")
 expect: 3
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: months_between(UNKNOWN, date "2026-04-30")
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

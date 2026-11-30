@@ -2,7 +2,7 @@
 
 # `join`
 
-Concatenates a list of text with `separator` between entries. An empty list is the empty string, so a separator is never emitted on its own.
+Concatenates a list of strings with `separator` between adjacent elements. Returns `""` for an empty list.
 
 - **Signature:** `join(xs: list<string>, separator: string) -> string`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Concatenates a list of text with `separator` between entries. An empty list is t
 
 ## Examples
 
-### Example 1 — `EXPR-14.1.11`
+### Example 1 (`EXPR-14.1.11`)
 
 ```axiom
 expr: join(["a", "b"], "-")
 expect: "a-b"
 ```
 
-### Example 2 — `EXPR-14.1.11`
+### Example 2 (`EXPR-14.1.11`)
 
 ```axiom
 expr: join([], "-")
 expect: ""
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: join(UNKNOWN, "-")
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

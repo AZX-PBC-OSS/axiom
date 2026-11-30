@@ -2,7 +2,7 @@
 
 # `trim`
 
-Strips leading and trailing ASCII whitespace in one linear scan; every other code point is data, so the result never depends on a Unicode table.
+Removes leading and trailing ASCII whitespace in a single linear pass. Non-ASCII whitespace is left unchanged so behavior stays identical across platforms.
 
 - **Signature:** `trim(s: string) -> string`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Strips leading and trailing ASCII whitespace in one linear scan; every other cod
 
 ## Examples
 
-### Example 1 — `EXPR-7.2.2`
+### Example 1 (`EXPR-7.2.2`)
 
 ```axiom
 expr: trim("  padded  ")
 expect: "padded"
 ```
 
-### Example 2 — `EXPR-7.2.2`
+### Example 2 (`EXPR-7.2.2`)
 
 ```axiom
 expr: trim("\t x \n")
 expect: "x"
 ```
 
-### Example 3 — `EXPR-7.2.1`
+### Example 3 (`EXPR-7.2.1`)
 
 ```axiom
 expr: trim(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

@@ -2,7 +2,7 @@
 
 # `round`
 
-Rounds to `places` fraction digits, nearest with ties away from zero: Excel's ROUND.
+Rounds `x` to `places` decimal places using nearest-with-ties-away-from-zero rounding (matching Excel's `ROUND`).
 
 - **Signature:** `round(x: decimal, places: integer) -> decimal`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Rounds to `places` fraction digits, nearest with ties away from zero: Excel's RO
 
 ## Examples
 
-### Example 1 — `EXPR-11.1.4`
+### Example 1 (`EXPR-11.1.4`)
 
 ```axiom
 expr: round(decimal "2.5", 0)
 expect: "3"
 ```
 
-### Example 2 — `EXPR-11.1.4`
+### Example 2 (`EXPR-11.1.4`)
 
 ```axiom
 expr: round(decimal "1.25", 1)
 expect: "1.3"
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: round(UNKNOWN, 2)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

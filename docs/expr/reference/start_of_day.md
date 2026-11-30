@@ -2,7 +2,7 @@
 
 # `start_of_day`
 
-The instant at 00:00:00.000Z of the UTC date the operand falls on. An instant carries no zone, and a civil day begins at different instants in different zones, so UTC midnight is the only boundary the language can state without reading a locale database. `start_of_day(d: date)` would be the identity and is deliberately not a built-in.
+Truncates a UTC instant to `00:00:00.000Z` on the same UTC date. Operates in UTC because instants have no timezone offset.
 
 - **Signature:** `start_of_day(t: instant) -> instant`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ The instant at 00:00:00.000Z of the UTC date the operand falls on. An instant ca
 
 ## Examples
 
-### Example 1 — `EXPR-13.1.10`
+### Example 1 (`EXPR-13.1.10`)
 
 ```axiom
 expr: start_of_day(instant "2026-03-01T13:45:12.345Z")
 expect: "2026-03-01T00:00:00.000Z"
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: start_of_day(UNKNOWN)
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

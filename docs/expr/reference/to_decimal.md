@@ -2,7 +2,7 @@
 
 # `to_decimal`
 
-Widens an integer or decimal operand to an exact decimal, so a count takes part in decimal arithmetic without a coercion.
+Converts an integer or decimal to an exact decimal so integer values can participate in decimal arithmetic explicitly.
 
 - **Signature:** `to_decimal(x: integer | decimal) -> decimal`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Widens an integer or decimal operand to an exact decimal, so a count takes part 
 
 ## Examples
 
-### Example 1 — `EXPR-7.2.7`
+### Example 1 (`EXPR-7.2.7`)
 
 ```axiom
 expr: to_decimal(4)
 expect: "4"
 ```
 
-### Example 2 — `EXPR-7.2.7`
+### Example 2 (`EXPR-7.2.7`)
 
 ```axiom
 expr: to_decimal(decimal "1.5")
 expect: "1.5"
 ```
 
-### Example 3 — `EXPR-7.2.1`
+### Example 3 (`EXPR-7.2.1`)
 
 ```axiom
 expr: to_decimal(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

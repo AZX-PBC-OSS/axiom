@@ -1,41 +1,22 @@
-# Host a form — Web and React Native in 15 minutes
+# Host a form: Web and React Native in 15 minutes
 
-`@azx-pbc/axiom-react` binds a compiled artifact to controls. It renders nothing itself: you
-mount one `FormProvider` per open form, bind each field with `useField`, and paint the states it
-reports with your own components. The same code runs on React 19 Web and React Native — the
-package has no DOM, no CSS and no compiler dependency.
+`@azx-pbc/axiom-react` connects a compiled Axiom artifact to your UI controls. It is completely headless: you mount one `FormProvider` per open form, bind each field with `useField`, and render the resulting state with your own components. Because the package has zero DOM, CSS, or compiler dependencies, the exact same hooks work on both React 19 Web and React Native.
 
-Read with [the authoring contract](../llms.txt) and
-[Model semantics](../../spec/semantics/model-v1.md) (the artifact wire contract).
+Read alongside [the authoring contract](../llms.txt) and [Model semantics](../../spec/semantics/model-v1.md) (the compiled artifact wire format).
 
-Prerequisites:
+## Prerequisites
 
-- a compiled artifact (`compile()` from `@azx-pbc/axiom-compiler` at build time, or one your API
-  serves), typed as `CompiledSchema` from `@azx-pbc/axiom-runtime`;
-- the record the host loads for the current principal, keyed by `fieldId`;
-- the access answer for that principal — a 4-level `overlay` or a flattened `access` projection.
-  Access is fail-closed: a field neither shape mentions resolves to `read_only`, so a form you mean
-  to be editable must name its editable fields;
-- `@azx-pbc/axiom-runtime` and `@azx-pbc/axiom-react` installed, and `react` 19 present;
-- for a TypeScript host, `@types/react` installed beside `react` (React ships no declarations) and a
-  `moduleResolution` of `node16`, `nodenext`, or `bundler`. The packages are exports-only, so the
-  legacy `node` (`node10`) resolver sees no door and reports TS2307; see
-  [Adoption limits: supported matrix](./adoption-limits.md#1-supported-matrix).
+- A compiled schema artifact (`CompiledSchema` from `@azx-pbc/axiom-runtime`), produced at build time via `compile()` from `@azx-pbc/axiom-compiler` or fetched from your API.
+- The initial record values for the current user, keyed by `fieldId`.
+- The user's access policy: either a rule-based `overlay` or a flattened `access` list. Access fails closed: any field not mentioned defaults to `read_only`, so explicitly grant `read_write` to editable fields.
+- `@azx-pbc/axiom-runtime`, `@azx-pbc/axiom-react`, and React 19 installed.
+- For TypeScript projects: `@types/react` installed alongside React, and `moduleResolution` set to `node16`, `nodenext`, or `bundler`. Axiom packages are exports-only, so legacy `node` (`node10`) resolution reports TS2307; see [Adoption limits: supported matrix](./adoption-limits.md#1-supported-matrix).
 
 ## 1. Mount one session
 
-`FormProvider` owns the engine for one open form: the compiled artifact, the record it opens
-with, and the access answer your server resolved. Every hook below it reads that session. Access is
-one of two first-class shapes, never both: the flattened `access` projection this sample passes, or
-the 4-level `overlay` the runtime resolves. A field neither shape mentions resolves to `read_only`,
-so a provider with no access source renders a form that cannot be typed into — the first `setValue`
-throws `WriteRefusedError` with `ACCESS_DENIED`. A provider given both shapes throws
-`AccessSourceError` (`ACCESS_SOURCE_INVALID`), because either could be the stale answer.
+`FormProvider` manages the evaluation engine for a single open form session, holding the compiled artifact, initial values, and access policy resolved by your backend. All hooks inside the subtree subscribe to that session. Pass either the flattened `access` array (shown below) or a rule-based `overlay`, never both. Omitting both makes every field `read_only` (the first `setValue` throws `WriteRefusedError` with `ACCESS_DENIED`), while passing both throws `AccessSourceError` (`ACCESS_SOURCE_INVALID`).
 
-The session is created once per mount, so it does not adopt a new input in place: a different
-artifact throws rather than evaluating against the old session, and a new starting record is
-ignored — the values entered so far belong to the open form. Key the provider on both so a switch
-starts a new session, or rebaseline the open one with `reset(values)` from `useForm`.
+`FormProvider` initializes its engine once on mount. Passing a new `compiled` artifact on a subsequent render throws an error, and passing a new `initialValues` object is ignored to protect unsaved user edits in the active session. Give `FormProvider` a React `key` tied to the artifact and record ID when switching records, or call `reset(values)` from `useForm` to rebaseline the current session in place.
 
 ```tsx
 import { FormProvider, useField, useForm, useFormState } from '@azx-pbc/axiom-react';
@@ -255,173 +236,60 @@ function bindingOf(blocker: Extract<FormBlocker, { kind: 'rule' | 'required' }>)
 declare function submitToHostApi(values: Readonly<Record<string, unknown>>): Promise<void>;
 ```
 
-`useField` reports the evaluated state of one binding: `value`, `visible`, `enabled`, `mayWrite`,
-`disabled`, `readOnly`, `required`, `maskedText`, `errors`, `dirty`, the resolved `hints`, `a11y`,
-and the stable setters. It subscribes only to that binding, so an edit to one field does not
-re-render a control bound to another. `valueDisplay` on the provider is the host's text for a value
-no control edits: a boolean and a list have no locale-neutral spelling, so without the port they
-render as empty text. `useForm` returns the imperative handle (`handleSubmit`, whose call performs
-the submit and returns its promise; `reset`, `exportSubmission`, the atomic session operations) and
-never subscribes; `useFormState` returns the form-level summary (`isValid`, `isSubmitting`, `errors`,
-`blockers`, `ready`, `verdict`, `undeterminedChecks`).
+Here is how the three core hooks divide responsibilities:
 
-**Gate a submission on `summary.verdict`, not on `ready`.** `verdict` is `SUBMIT`, `BLOCKED` or
-`UNDETERMINED`, and it folds every gate’s verdict and local readiness into one answer. `SUBMIT` means
-nothing this device can see blocks or leaves undecided; `BLOCKED` names its decided causes in
-`blockers`; `UNDETERMINED` means nothing decided is wrong, but a block check could not be decided, and
-`undeterminedChecks` names each open question. A gate item the engine could not decide is one of
-those open questions — `{ kind: 'gate', gateId, itemId? }` — not a blocker, even though the gate’s own
-surface verdict stays `BLOCKED` (`evaluateGate` has no undecided arm). `ready` is the local half of that fold and is stated so
-a control can explain itself; it is not permission, and a clean record with a deferred server check is
-`ready: true` with `verdict: SUBMIT` while the server still decides. The imperative handle already
-tells the truth this way: `handleSubmit` calls `onInvalid` for `BLOCKED` and `UNDETERMINED`, and
-`onValid` only for `SUBMIT`. An `UNDETERMINED` call may carry no `errors` and no `blockers` — the
-open questions are in `getState().undeterminedChecks`, because they are not failures — so a host that
-wants to explain the refusal reads the summary rather than only the callback arguments. **A stateless
-evaluate states readiness on its own.** `evaluate(compiled, input, env)` returns the sealed report
-whose `status` is the rules fold. `evaluateReadiness(compiled, input, env, options)` returns the
-admission answer — `verdict` (`SUBMIT`/`BLOCKED`/`UNDETERMINED`), `blockers` and
-`undeterminedChecks` — and `evaluateSubmission().readiness` is the same field on a body this process
-did not construct. A declared `minItems`, a media constraint, a `rowsFrom` count or a field inside a
-hidden section can leave `status` `PASS` while `readiness.verdict` is `BLOCKED`; gate a server
-handler on `readiness.verdict` or `submissionVerdict().outcome`, never on `report.status`.
+- **`useField(fieldId)`** returns the evaluated state for a single binding: `value`, `text`, `visible`, `enabled`, `mayWrite`, `disabled`, `readOnly`, `required`, `maskedText`, `errors`, `dirty`, `hints`, `a11y`, and stable setters. Each call subscribes only to its own field, preventing sibling controls from re-rendering on keystrokes. Pass `valueDisplay` on `FormProvider` to format non-editable booleans and lists into localized strings (without it, they render as empty strings).
+- **`useForm()`** returns imperative session actions (`handleSubmit`, `reset`, `exportSubmission`, and atomic batch/proposal methods) and never triggers re-renders.
+- **`useFormState()`** subscribes to form-level summary state (`isValid`, `isSubmitting`, `errors`, `blockers`, `ready`, `verdict`, and `undeterminedChecks`).
 
-**A submission body carries the principal's answers only.** `handleSubmit` hands your callback
-`exportSubmission({ writableOnly: true })`: exactly the values the session's access permits the
-principal to write, plus a natural row-key member (the row's identity) and a `signature_ref` (the
-evidence the server verifies). A non-writable binding — a `read_only` total, a `write_only` value
-the session did not write, a masked value — is the server's record, not the client's claim, so it
-does not travel. Your API authorises each value itself: the body is a proposal, never permission
-(`[ACCESS-7.1.4]`). `exportSubmission()` without the option is still the full readable projection,
-which is the record a server stores; the writable projection is the body a client posts.
+### Gate submission on `verdict`, not `ready` or `report.status`
 
-A stateless backend that needs the folded answer calls
-`submissionVerdict(compiled, body, env, authority, trust, options)` — sharing the same arguments,
-`SubmissionTrust`, and refusal vocabulary as `evaluateSubmission`. Under non-`trusted-host` stances,
-a body may not state `context`, `overlay`, `access`, `redacted`, or `sessionWrites`: those are the
-host's facts, and a request stating one is refused at `$.<member>`. Under
-`trust: { kind: 'trusted-host', reason }`, `submissionVerdict` treats `body` as a host-constructed
-`EvaluationInput` (stored record, vector, test) and accepts host-only members directly in `body`,
-whereas `evaluateSubmission` always refuses host-only members in `body` even under `trusted-host`
-(see [Backend evaluation, form rules, and agent loops](./backend-and-guards.md#1-an-untrusted-submission-evaluatesubmission-and-evaluategate)).
-The safe default is `{ kind: 'unstated' }`: it admits no body-supplied host fact and claims no write
-check.
+Always check `summary.verdict` before submitting. It combines all gate verdicts and local readiness into three values:
 
-`authority.heldValues` is the server's record for the bindings the principal may not write. The
-door merges it beneath the body's answers, so a rule that reads a `read_only` binding reads the
-server's value and a forged body cannot flip a verdict; a body that states a value for a binding
-the access stance refuses is a refusal naming the binding and the access, never a silent override.
-`evaluateSubmission` refuses a `write_only` value the session did not record (`WRITE_UNRECORDED`)
-rather than dropping it from the projection, and `authority.sessionWrites` is how the host says
-this request may fill it. Both doors take the host's assigned-row `identity` through the same
-`FormStateOptions`, so a per-row write lock on an assigned array is enforceable when the host names
-the rows.
+- **`SUBMIT`**: No local blockers or open questions remain. (Deferred server checks still need server-side verification.)
+- **`BLOCKED`**: One or more blocking checks failed; inspect `summary.blockers`.
+- **`UNDETERMINED`**: No check failed, but at least one blocking check could not be evaluated; inspect `summary.undeterminedChecks` (including undecided gate items `{ kind: 'gate', gateId, itemId? }`).
 
-`submissionVerdict`'s `report` member is `Omit<EvaluationReport, 'reportHash'>`: the verdict runs
-one evaluation and returns the facts, not the sealed bytes. When the archive needs the canonical
-hash, call `evaluateSubmission` (or `evaluate` for a value already in the wire contract) and read
-`report.reportHash` from that result. The verdict's report and the evaluate call describe the same
-evaluation; the hash is the seal over it, and the host never computes or re-seals one itself. The
-`REFUSED` arm is the same `{ code, path, detail, cause? }` a bad wire value or a refused write gets
-from `evaluateSubmission`, so one handler covers both.
+`handleSubmit` enforces this automatically, invoking `onValid` only on `SUBMIT` and `onInvalid` on `BLOCKED` and `UNDETERMINED`. When `verdict` is `UNDETERMINED`, `errors` and `blockers` may be empty, so read `getState().undeterminedChecks` to explain why submission was held back.
 
-`mayWrite` is the one affordance answer. It is the runtime's `fillable`: the access permits a user
-write, every `enabled` rule passes, no writer owns the value, the field is not a `signature_ref`, and
-the binding is visible. A `<select>`, checkbox, `Pressable` or any other control with no read-only
-state gates on it: when it is false, paint `field.text` as static text (or set `disabled` on a
-control that has that state) rather than offering a write the session will refuse. `enabled` is not
-that answer: a writer-owned value and a `signature_ref` are `enabled` and still `mayWrite: false`. A
-text input is the one exception, and only when the reason is access exactly `read_only`: it may stay
-focusable and copyable with `readOnly`. Every other false answer — `masked`, a computed value, a
-signature, a failed `enabled` rule or a hidden binding — paints static or disabled.
+On your backend, `evaluate(compiled, input, env)` returns the sealed report whose `status` summarizes rule outcomes alone, while `evaluateReadiness(compiled, input, env, options)` computes full admission readiness (`verdict`, `blockers`, and `undeterminedChecks`). Constraints such as `minItems`, media limits, `rowsFrom` counts, or hidden sections can leave `report.status` as `PASS` while `readiness.verdict` is `BLOCKED`. Always gate server acceptance on `readiness.verdict` (from `evaluateSubmission().readiness`) or `submissionVerdict().outcome`.
 
-`maskedText` is present exactly when the resolved access is `masked`; when it is present, render it
-as static text and never an input, `<select>` or `useBufferedInput`. It is the provider's
-`maskedDisplay` text for that `fieldId`, or `''` when the host supplied none, and it is never derived
-from the withheld value or its length. It is the **visible placeholder**, not the announcement: the
-withholding itself has to be said programmatically — a visually-hidden sentence inside the labelled
-output, or `aria-description` — because bullets alone tell a screen-reader user nothing about why
-the value is absent. `field.text` carries the same text for a display path; a control that branches
-on `maskedText` first has one place to enforce the rule.
+### Writable projections and server-side verification
 
-Accessibility is your markup, informed by the binding: the example uses a semantic heading, a
-`label` tied to the control by `field.a11y.controlId` (never `bindingKey`: a natural row key is user
-text, and an HTML id may not carry its whitespace), `aria-describedby` pointing at
-`a11y.errorId` (rendered politely with `aria-live="polite"`, not assertive `role="alert"`) when
-`showError` is true and otherwise at `a11y.descriptionId`, and one `role="alert"` region reserved
-for the submission-time blocking summary. A static value keeps those relations too: the
-`<output>` a read-only field paints carries the same label, `aria-describedby` and `aria-invalid`,
-so a failure is attached to the value instead of standing beside it unattached. `a11y.descriptionId` is present only when the field
-declares a `descriptionKey`, so a control never points at an element nothing renders.
-`field.a11y` and `field.hints` carry the state and input hints the control announces; `a11y.busy`
-is true only while a submission that can settle a deferred check is in flight — at rest the deferred
-check is an `errors` entry, not a loading state — and `field.text` is the display text for every
-domain. `getInputHints(control)` resolves those platform hints from a declared control kind alone,
-for a host that paints its own control outside a binding.
+`handleSubmit` passes `exportSubmission({ writableOnly: true })` to your submit callback: only fields the user is allowed to write, plus natural row-key fields (for row identity) and `signature_ref` values (which your server verifies). Non-writable fields (`read_only` totals, untouched `write_only` fields, and `masked` fields) stay on the server and are omitted from client payloads. Treat every client payload as an untrusted proposal and authorize each write on your API (`[ACCESS-7.1.4]`). Calling `exportSubmission()` with no options returns the full readable projection used for server persistence.
 
-`showErrors` (`'touched' | 'always' | 'submit'`) decides when an already-evaluated failure is
-revealed, and a provider that names none uses `'touched'`. Evaluation stays live under every
-policy. A write the session refused is shown immediately under every policy: it answers
-something the user just did.
+On a stateless backend, call `submissionVerdict(compiled, body, env, authority, trust, options)` (using the same `SubmissionTrust` and error format as `evaluateSubmission`). Under non-`trusted-host` trust modes, `body` may contain only field values; including `context`, `overlay`, `access`, `redacted`, or `sessionWrites` in `body` fails at `$.<member>`. Under `trust: { kind: 'trusted-host', reason }`, `submissionVerdict` treats `body` as a host-constructed `EvaluationInput` and accepts host-only properties directly in `body`, whereas `evaluateSubmission` always rejects host-only properties inside `body` even under `trusted-host` (see [Backend evaluation, form rules, and agent loops](./backend-and-guards.md#1-an-untrusted-submission-evaluatesubmission-and-evaluategate)). The default trust stance is `{ kind: 'unstated' }`, which blocks client-supplied host metadata and skips write checks.
 
-The region renders `summary.visibleBlockers`, the painted blocking reasons, because each entry
-names its own rule, gate item or required binding: the key is the binding plus the rule id (a
-row-scoped rule names its row too), a gate item its gate and item id, and a missing required value
-its field (or row), so no two lines collide and each line names the control it is about.
-`summary.visibleBlockingErrors` states the painted binding reasons without the binding, so two
-failing `validate` rules can share a `kind` — use it for a count or a validity flag, not for one
-rendered line per failure. `summary.blockers` and `summary.errors` keep the engine's full lists;
-`summary.unansweredBlockers` names the reasons the policy is still holding back.
+Pass server-stored values for non-writable fields in `authority.heldValues`. Axiom merges `heldValues` underneath the client body so rules referencing `read_only` fields read your server's authoritative data, while any unauthorized client write fails with an access error. For `write_only` fields written during the request, declare them in `authority.sessionWrites` (otherwise `evaluateSubmission` fails with `WRITE_UNRECORDED`). Both functions accept persisted assigned-row manifests via `FormStateOptions` (`identity`) to enforce per-row write locks.
 
-Submit is a proposal, not an authorisation: `handleSubmit` hands your callback the writable
-projection — the principal's answers only, with `read_only` values left to the server — and your
-API validates and authorises it itself ([`ACCESS-7.1.4`]).
+Note that `submissionVerdict`'s `report` property is `Omit<EvaluationReport, 'reportHash'>` because it skips canonical sealing. When you need the canonical `reportHash` for audit storage, call `evaluateSubmission` (or `evaluate` for internal trusted records) and read `report.reportHash`. Both functions share the same `{ code, path, detail, cause? }` error structure when returning `REFUSED`.
+
+### Check `mayWrite`, `maskedText`, and accessibility attributes
+
+- **`field.mayWrite`** is the single check for whether a control should accept user input. It is `true` only when access permits writes, every `enabled` rule passes, no `compute` rule owns the field, the field is not a `signature_ref`, and the field is visible. Controls without a read-only state (dropdowns, checkboxes, buttons) should disable or render `field.text` statically when `mayWrite` is `false`. Text inputs are the sole exception when access is `read_only`, where keeping `<input readOnly>` allows users to focus and copy text.
+- **`field.maskedText`** is defined when access is `masked`. Render it as static text (never inside an `<input>`, `<select>`, or `useBufferedInput`), using the provider's `maskedDisplay` value for that field (or `''` if unset), and pair it with visually hidden text or `aria-description` so screen-reader users know the value is withheld.
+- **Accessibility attributes:** Connect `<label htmlFor>` to `field.a11y.controlId` (which is encoded and safe even when natural row keys contain spaces). Point `aria-describedby` to `field.a11y.errorId` (using polite `aria-live="polite"`) when `showError` is `true`, and to `field.a11y.descriptionId` otherwise (`descriptionId` is defined only when the field declares `descriptionKey`). Keep these attributes on `<output>` elements for read-only fields too, and reserve one `role="alert"` region for the form-level blocker summary. `field.a11y.busy` is `true` only while a submission settling a deferred check is in flight. If you need platform input hints outside a `useField` binding, call `getInputHints(control)` directly.
+- **Blocker summaries:** Render `summary.visibleBlockers` for your submit-time alert list because every entry has a unique key by rule, gate item, or required binding. (`summary.visibleBlockingErrors` is useful for counts or flags, while `summary.blockers` and `summary.errors` contain all evaluated items and `summary.unansweredBlockers` lists blockers still waiting on user input.)
 
 ## When errors appear
 
-`FormProvider` takes one policy for the whole session:
+Configure the form-wide error display timing on `FormProvider`:
 
 ```text
 showErrors?: 'touched' | 'always' | 'submit' // default: 'touched'
 ```
 
-The engine is unchanged by it. Every rule is evaluated on every pass, `BLOCKED` and
-`UNDETERMINED` remain facts of the record, and `verdict` is still the one answer a submission
-gates on. The policy decides only which decided failure a control paints.
+This setting controls UI visibility only: rules always evaluate live on every change, and `summary.verdict` always reflects the true record state.
 
-- **`'touched'`** (the default) paints a failure once the user has visited the binding **and** no
-  operand the rule reads is still unanswered. A binding is _touched_ when it is blurred or when a
-  deliberate user write changes its value; a write of the value it already held is not a change.
-  `FieldProps.touched` and `FormSummary.touchedFields` report it, and `dirty` remains the separate
-  question of whether the record moved from the one the session opened with.
-- A rule whose operands are **incomplete** shows nothing even on a touched binding: the rule is
-  `UNKNOWN`/`DEFERRED`, or it reads a field that holds no value and that the user has neither
-  visited nor written. A comparison with an unanswered operand is the common case — the engine
-  may already have decided a failure from a coalesced default, but the message would accuse the
-  user of a fact they have not supplied.
-- Once a failure is painted for a touched binding it stays painted while that failure is true,
-  even if the question of whether to paint it changes, so the sentence does not flicker around a
-  keystroke. Correcting the value (the rule passes, the requirement is satisfied) or `reset()`
-  clears it.
-- A failure on a hidden binding is never painted. `FieldProps.visibleErrors` is the list to render;
-  `FieldProps.errors` remains the engine's fact list, including reasons the policy is holding back.
-- **`'always'`** paints every decided failure as soon as the engine states it.
-- **`'submit'`** paints nothing until a submission is attempted, then everything.
+- **`'touched'` (default):** Reveals a field's errors once the user has visited the field (on blur or after changing its value) **and** every operand the rule reads has a value or has been visited. Rules that depend on unanswered fields stay quiet until the user reaches them, avoiding premature cross-field errors. Once revealed on a touched field, an error stays visible until fixed or cleared by `reset()`.
+- **`'always'`:** Shows every evaluated error immediately.
+- **`'submit'`:** Hides errors until the user attempts to submit, then reveals them.
 
-The state the policy does not paint is not lost. `FormSummary.visibleBlockingErrors`,
-`visibleBlockers` and `visibleMissingRequiredFields` are the painted reasons, and
-`visibleErrorCount` is the number of failure lines a summary states. `FormSummary.unansweredBlockers`
-holds the blocking facts that are still waiting to be answerable; state those as "not yet answered"
-rather than as failures. A refused submit still refuses: the verdict is unchanged, `onInvalid`
-receives the same blockers, and the host moves focus to the summary. Because the submit marks the
-bindings it names as visited, a required value becomes paintable at that moment; a rule still
-missing an operand stays in `unansweredBlockers` instead.
+Rejected writes (such as duplicate natural row keys) appear immediately under all policies, and errors on hidden fields never appear. Render `FieldProps.visibleErrors` on each control (`FieldProps.errors` preserves the full unfiltered list). At the form level, `FormSummary.visibleBlockingErrors`, `visibleBlockers`, `visibleMissingRequiredFields`, and `visibleErrorCount` track revealed issues, while `FormSummary.unansweredBlockers` lists blocking rules still waiting on unanswered fields. On a blocked submit, `handleSubmit` marks referenced fields as visited so missing required values become visible right away.
 
-One policy answers that question, so there is no second spelling of it to honour.
+## 2. Rows, buffered text, and async options
 
-## 2. Rows, buffered text and loaded options
-
-Three hooks cover the controls guides usually hand-roll:
+Three specialized hooks handle repeating arrays, locale-aware numeric entry, and paginated option lists:
 
 ```tsx
 import {
@@ -530,58 +398,13 @@ function RegionPicker(): ReactElement {
 }
 ```
 
-`useFieldArray(fieldId)` reports the rows (`rowKey`, `bindingKey`) and the structural operations
-the committed state permits — `append`, `insert`, `remove`, `move` — so a control the access
-answer locks cannot offer a mutation. `append` and `insert` parse their argument against the
-item declaration: `f_measures` is a natural-keyed record array, so the payload carries its row key
-(`f_measure_id`) and every member, and an empty object is refused with `IDENTITY_UNSUPPORTED`. A
-scalar array takes the element itself (`rows.append('a')`), and one keyed by
-`{ mode: 'assigned' }` refuses a payload whose id the host's factory already minted. That factory
-is the provider's `idFactory` — required when the artifact declares such an array, and the scope
-of the ids is the seed you give it, so two records that may be merged must not share one. A
-draft loaded with its saved row ids replays them as `rowManifest`. A member control binds the
-member's own `fieldId` with the row's key — `useField('f_measure', 'm_1')` — not the array's,
-which would hand the control the whole row record.
+- **Repeating arrays (`useFieldArray`):** Returns each row's `rowKey` and `bindingKey`, plus permission flags (`append`, `insert`, `remove`, `move`) under `rows.mutations`. `append` and `insert` validate payloads against the item schema: a natural-keyed record array requires its key field (passing `{}` fails with `IDENTITY_UNSUPPORTED`), a scalar array accepts raw values (`rows.append('a')`), and an `assigned` array requires `idFactory` on `FormProvider` (with unique seeds across records that might merge; restore saved row IDs via `rowManifest`). Bind each child cell with its own member `fieldId` and `rowKey` (`useField('f_measure', 'm_1')`). Note that `[]` satisfies `required`; enforce minimum row counts with `minItems`, which surfaces `countViolation` (`{ kind: "belowMin", count, limit }`) and a `cardinality` blocker. Attempting to rename a natural key to an existing key records a `row-key` error on the binding instead of throwing and keeps the previous valid key.
+- **Buffered numeric input (`useBufferedInput`):** Preserves intermediate typing (such as `12.` or locale-formatted numbers) while writing canonical decimal strings without floating-point rounding. Pass `{ locale }` to accept locale-specific separators (for example, `1.234,56` under `de` or `es`, or omit `locale` for `.` decimal and `,` grouping). Invalid or ambiguous input stays in the input box without mutating the record, setting a localized `parseError` key and `parseErrorParams` for your catalogue. Wire `onBlur` to `amount.onBlur` (which commits and marks the field touched) and Enter to `amount.commit`.
+- **Async and searchable options (`useAsyncOptions`):** Calls the loader registered in `FormProvider`'s `optionSources`. Requests are keyed by `sourceId`, `dependsOn` values, row identity, `recordDate`, and `accessVersion` so stale pages are never displayed. For `combobox` fields, call `list.search(text)` to debounce search queries (trimmed, capped at 200 code points, debounced 250 ms). Supply a `defer` timer on `FormProvider` (such as `browserDefer` from `@azx-pbc/axiom-web`) whenever your form uses searchable comboboxes.
 
-An empty array is a **present** value: a `required` rule on `f_measures` is satisfied by `[]`,
-because `required` asks whether the record holds a value, not how many rows it holds. A form that
-must have at least one row states that on the declaration with `minItems: 1`; a count outside the
-declared range is a decided, blocking fact carried as `cardinality` on the field state, with a
-`countViolation` on the binding (`{ kind: "belowMin", count, limit }`) and a `cardinality` blocker in
-the summary. The host writes the sentence — the library ships no artifact text for a count. An
-absent array is zero entries, so a declared `minItems` decides the count and a value outside it
-blocks submission. A refused natural-key rename — writing a key another row already holds —
-records a non-blocking `row-key` field error on that binding instead of throwing from `onChange`;
-the record keeps the valid key, and `showError`/`a11y.invalid` announce the attempt immediately.
+## 3. Layout, wizards, and localized messages
 
-`useBufferedInput(fieldId, format, rowKey?, { locale })` keeps partial text on screen while a
-complete entry writes straight through. `locale` is the punctuation the entry reads: under `es`
-or `de`, `125,50` and `1.234,56` are amounts, and under `en` the same entries are a fraction and a
-grouped thousand. The value written is always the canonical wire spelling, computed through the
-decimal text helpers rather than float arithmetic. An ambiguous entry (`12,3,4`) or one the locale
-cannot group is refused: nothing is written, the text stays on screen, and `parseError` names the
-reason for the control to paint. Omit the locale for the canonical `.` decimal and `,` group.
-
-`onBlur` commits the entry and then records the visit, while `commit` (Enter) writes a deliberate
-change, which is also a visit under `showErrors: 'touched'`. A refused entry carries a stable
-`parseError` reason key and the
-values it interpolates in `parseErrorParams`; the layer has no locale and never emits English, so
-the control translates the key through its own catalogue, as `translate` does above.
-`useAsyncOptions(fieldId)` pages a loader your host registered on `FormProvider` through
-`optionSources`; the engine keys each request by the source, the declared dependencies, the row
-identity, the record date and the access version, so a page is never served for inputs it was not
-loaded under. `list.search(text)` publishes the reader's search text for a `combobox` declaration:
-the request carries it as `query` (trimmed, capped at 200 code points), and the pages that
-answered the previous text are dropped at the edit. The loader is asked once the text has settled
-for 250 ms, so pass `defer` to `FormProvider` (`browserDefer` from `@azx-pbc/axiom-web` is the
-browser's timer). A search without that port is refused before the pages move or a loader is
-called; a host whose controls never search needs none.
-
-## 3. Layout, wizard and messages
-
-The artifact also carries the presentation channel. `useLayout` reports the folded node tree;
-`useWizard` walks its wizard steps; `useFormatMessage` renders declared messages through the
-artifact's own catalogue, so two devices on different ICU releases produce the same text.
+Use `useLayout` to read the evaluated presentation tree, `useWizard` to manage wizard step navigation, and `useFormatMessage` to format schema messages consistently across devices regardless of platform ICU versions:
 
 ```tsx
 import { useFormatMessage, useLayout, useWizard } from '@azx-pbc/axiom-react';
@@ -611,21 +434,11 @@ export function WizardChrome(): ReactElement {
 }
 ```
 
-`useLayout` reports what the artifact's visibility and access answers folded the authored layout
-to; a host paints the nodes, it never re-derives visibility. `useWizard`'s cursor is host state:
-`next` and `previous` move to the nearest visible step, and a step the presentation channel hides
-— an empty `hideWhenEmpty` step, or one under a hidden container — is never landed on. A step's
-`gateId` travels with its view and `useStep(stepId)` reports its gate, but a closed gate does not
-hide the step: the gate is the host's decision about whether to move there, not a visibility rule.
-`useStep(stepId)` also reports the page's own `blockers` — the summary's field-scoped blocking
-reasons whose field that step places, row and item failures included — and `ready`, true only when
-none remain and the step's declared gate, if any, is open.
+`useLayout` already accounts for visibility rules and access overlays, so render its output directly. `useWizard`'s `next` and `previous` skip hidden steps (such as empty `hideWhenEmpty` steps). `useStep(stepId)` returns that step's gate status, field-scoped `blockers` (including row and item errors), and a step-level `ready` boolean. A closed gate does not hide a step; your app decides whether to restrict navigation when a step gate is closed.
 
-### A conditional section
+### Conditional sections and records
 
-A group of fields that appears together is a layout `section` with `visibleWhen`. The section is
-presentation: its fields keep their values and their submission policy, but the page paints neither
-the heading nor the controls, and readiness leaves their blockers out of the verdict.
+To show or hide a visual group of fields together, add `visibleWhen` to a layout `section`. Hidden sections omit their controls from the UI and exclude their blockers from readiness, while leaving underlying field values intact:
 
 ```json
 {
@@ -649,14 +462,7 @@ the heading nor the controls, and readiness leaves their blockers out of the ver
 }
 ```
 
-If the hidden values must also leave the submission, declare `visibleWhen` on a `record` container
-with `onHide: "exclude"` (a data-visibility rule), or put one `visible` rule on the fields. The
-section predicate is presentation and never changes what a submission carries.
-
-The record spelling remains useful when the hidden fields are one value: the rule hides the record's
-members exactly as it hides a record array's members, and the record's `onHide` decides what a
-hidden record contributes to the submission. The author writes one rule and one placement rather
-than one `visible` rule per member plus an `is_relevant` guard on every dependent rule:
+If hidden values should also be stripped from exported submissions, group them inside a `record` field with `onHide: "exclude"` and attach a single `visible` rule to the record (or individual `visible` rules to the fields):
 
 ```json
 {
@@ -693,28 +499,14 @@ than one `visible` rule per member plus an `is_relevant` guard on every dependen
 }
 ```
 
-`renderLayout` paints that placement as one group (`kind: "record"`) whose heading is the
-record's own label, nested under the section or group title the layout already placed it in. Each
-member is a control bound by its own `fieldId` — `useField("f_vin")`, not a dotted spelling — the
-same identifier the reader resolves under the container's path (`f_vehicle.f_vin`). There is no
-row key and no add/remove: a single record has exactly one value. While the rule fails the
-placement is hidden and no member control exists; when it passes, the members paint and their
-own `required` and `validate` rules bind. A member may still carry its own `visible` rule — the
-engine folds it into that member's `visible` — but the record rule is the one rule that hides the
-group.
+`renderLayout` renders a `record` placement as a single group (`kind: "record"`) titled with the record's label. Bind each child using its own `fieldId` (`useField("f_vin")`), without a dotted path or row key. When the record's `visible` rule is false, all member controls stay hidden; when true, member rules and individual member `visible` rules apply normally.
 
 ### Wizard focus and document direction are page obligations
 
-The library holds no focus and sets no `dir`: a branching form must get both from the host.
-`useWizard` moves a host-owned cursor and `useLayout` states the step's title, but neither writes
-focus. After a step change, the page focuses the new step's heading (given a tabIndex of -1 so a
-heading can receive focus) and announces the move in a `role="status"` region; without that, a
-keyboard user's next Tab starts where the previous page left off and a screen reader never learns
-the page changed. Direction is the same split:
-`useDirection(locale)` resolves the script of the locale the form actually renders, and the host
-paints the answer as `dir` (with `lang`) on its own container. The library never mutates the
-document element, so two forms in different directions can share a page. A form that omits both
-still works; it is simply not keyboard- or RTL-ready.
+Axiom does not move DOM focus or mutate `document.documentElement`. In multi-step wizards and RTL locales, your app handles both:
+
+- **Wizard focus:** On step transitions, move focus to the new step's heading (`tabIndex={-1}`) and announce the step change in a `role="status"` region so keyboard and screen-reader users start inside the new step.
+- **Locale and direction:** Call `useDirection(locale)` to determine `'ltr'` or `'rtl'` for the rendered locale, and apply `dir` and `lang` to your form container (or `documentElement` for single-locale pages).
 
 ```tsx
 import { useEffect, useRef } from 'react';
@@ -768,34 +560,13 @@ function LocaleShell(props: {
 }
 ```
 
-A page that carries one form in one locale may put the direction on the `documentElement`
-instead, which is what the Web example does: the scrollbar, the page's own chrome and every
-logical property in the stylesheet then agree with the form. Keep `lang` on the container, not
-the root, when the host's own headings are written in another language; `dir` is a layout fact
-for the whole page, while `lang` is a property of the text in the subtree. A page that paints two
-forms in different directions must leave the root alone and rely on each container's `dir`; the
-library will not touch either.
+For single-form pages, setting `dir` on `documentElement` aligns page scrollbars and chrome with the form, while keeping `lang` on the form container when surrounding chrome uses a different language. When rendering multiple forms in different directions on one page, apply `dir` to each container individually.
 
-Three rules make a mirrored layout hold. Write spacing, borders and alignment in logical
-properties (`margin-inline-start`, `border-inline-end`, `text-align: start`); a physical
-`margin-left` or `text-align: left` stops mirroring at that rule. Isolate a value whose own
-script differs from the line — a money amount, a date, an identifier — in `<bdi>` (or
-`unicode-bidi: isolate`), or the RTL paragraph will reorder the punctuation around it. And state
-which glyphs mirror: a back arrow follows the direction, while a logo, a play triangle or a clock
-does not; CSS must not flip a symbol just because the document did.
-
-If the host truncates a value to one line, put the full text in `title` (or name it through
-`aria-describedby`). An ellipsis is a visual affordance; without the text, a screen-reader user
-hears a value that was cut and has no way to reach the rest.
+Three CSS practices keep RTL layouts clean: use CSS logical properties (`margin-inline-start`, `border-inline-end`, `text-align: start`), wrap embedded LTR values (money amounts, dates, IDs) in `<bdi>` or `unicode-bidi: isolate`, and mirror only directional icons (arrows) while keeping logos and clocks unflipped. Whenever you visually truncate text with an ellipsis, provide the full text in `title` or via `aria-describedby`.
 
 ## Confirming a staged write
 
-A write that would make the record unusable can be confirmed before it commits. `FormProvider` takes
-`onWriteProposed`, and with it present every user write is previewed: a write whose change set adds a
-blocker that carries alternatives is staged instead of committed and the callback receives it, while
-a write that adds no such blocker commits immediately, exactly as it does when the prop is absent.
-The change set comes with a delta stating what applying it would move, so a dialog can show the
-effect instead of asking a person to accept one unseen; the configurator recipe paints one.
+When an edit would introduce a blocker that offers suggested alternatives (common in product configurators), you can intercept and confirm it before committing. Pass `onWriteProposed` to `FormProvider`: qualifying writes are staged instead of immediately applied, and your callback receives the proposal along with a delta showing what would change. Non-conflicting edits continue to commit immediately.
 
 ```tsx
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -881,36 +652,21 @@ export function Confirmation(props: {
 }
 ```
 
-`form.propose(operations)` derives the same shape without writing anything, for a change set the host
-builds itself, and `toEngineOperations(suggestion.operations, 'user')` is the runtime's one projection
-of an alternative a report states onto the operations the engine applies. A session holds one pending
-proposal: a newer qualifying write replaces it and the older is then refused with
-`PROPOSAL_SUPERSEDED`, while an apply whose basis has moved is refused with `STALE_BASIS` and writes
-nothing. `useFormState().pendingProposal` states the waiting `sequence` and `binding` without carrying
-the change set, so a bar can paint "awaiting confirmation" and disable submit.
-
-The whole recipe, including the availability matrix that decides when a write is worth confirming, is
-in [Configurators and alternatives](../authoring/configurators.md).
+Use `form.propose(operations)` to preview a custom set of operations without committing, and `toEngineOperations(suggestion.operations, 'user')` to convert a rule's suggested alternative into engine operations. Only one pending proposal exists per session: a newer staged write supersedes the previous one (`PROPOSAL_SUPERSEDED`), and applying against a changed state returns `STALE_BASIS` without mutating the record. Read `useFormState().pendingProposal` to show a confirmation banner or disable submit while a confirmation is open. See [Configurators and alternatives](../authoring/configurators.md) for the full recipe.
 
 ## A record the backend only partly holds
 
-Access is not only permission to write. A server may hold a value and not send it, an overlay may
-mask one, and a `write_only` field may accept a value it never delivers. Each of those is a
-**handoff**: the record has an answer, this device does not, and the server settles it on
-submission. A control that painted an empty box would report a gap the respondent cannot close;
-a required mark on it would announce a question the page does not ask.
+Sometimes the server holds a field's value without sending it to the browser: a field might be `masked`, redacted for the current user, or a `write_only` value already saved earlier. Rendering an empty input or a required marker for such a field would mislead the user into thinking they need to fill in data they cannot see.
 
-The runtime answers the question per binding. `field.withheld` reports the runtime's withheld
-value state, and `field.withheldReason` names why. Render from those two members; never infer a
-withholding from `field.value === undefined`, which also states a genuinely empty value.
+Check `field.withheld` and `field.withheldReason` on every binding instead of inferring withheld state from `field.value === undefined` (which is also true for genuinely blank fields):
 
-| `withheldReason`                                 | What the page paints                                                                                                                              |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hidden`                                         | Nothing. No label, no mark, no placeholder and no sentence: naming a field the server did not deliver is an existence oracle (`ACCESS-1.3.3`).    |
-| `masked`                                         | The host's `maskedDisplay` text, the deferral sentence, and no required mark. Never an input: there is nothing the device may bind.               |
-| `redacted`                                       | The deferral sentence and no required mark. An access answer that still permits a write may keep an ordinary control; a `read_only` one does not. |
-| `write_only` (stored)                            | The deferral sentence, no required mark and no editable control: the page cannot show what a write would replace.                                 |
-| `write_only` (empty, or written in this session) | An editable control. It is marked required only in the empty case, because that is the only case the respondent can settle.                       |
+| `withheldReason`                               | How to render it                                                                                                                    |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `hidden`                                       | Render nothing: no label, required marker, placeholder, or note, so you never leak that the field exists (`ACCESS-1.3.3`).          |
+| `masked`                                       | Display `field.maskedText` and a withheld notice, with no required marker and no editable input.                                    |
+| `redacted`                                     | Display a deferral notice with no required marker. Keep an input only if `field.mayWrite` is `true`; otherwise render static text.  |
+| `write_only` (already stored)                  | Display a deferral notice with no required marker and no editable input, since the UI cannot show what a new write would overwrite. |
+| `write_only` (empty, or typed in this session) | Render an editable input. Show a required marker only when empty, since the user can supply it now.                                 |
 
 ```typescript
 import type { FieldProps } from '@azx-pbc/axiom-react';
@@ -936,25 +692,13 @@ export function markedRequired(field: FieldProps): boolean {
 }
 ```
 
-A projection that does not deliver a value names why in one of two lists, and the distinction is
-the host's to keep: `redacted` names a value the server holds under an overlay that otherwise
-permits a read, and `withheld` names one the overlay itself withholds (`masked` or a stored
-`write_only`). A hidden field appears in neither list. Pass both to `FormProvider` as `redacted`
-references, because the device cannot read either value, and let the overlay keep the access state
-that says how to paint it.
+When sending a partially held record from your server, keep track of `redacted` fields (values withheld by the backend even though the overlay allows reading) and `withheld` fields (`masked` or stored `write_only` values), leaving `hidden` fields out of both lists. Pass both sets to `FormProvider`'s `redacted` prop alongside the overlay so the UI knows the device does not hold those values.
 
-A check whose only undecided cause is a read this device may not perform is neither a pass nor a
-failure: `Readiness.skippedChecks` (and `FormState.skippedChecks`) names it, and a host that paints
-the report's rule results leaves it out instead of counting it as unanswered. A server-tier check
-is the other handoff: it is `DEFERRED` on the device, `hasDeferredChecks` is true, and the sealed
-report states the server's own answer after submission.
+Checks that remain undecided solely because the client cannot read a withheld field are listed in `Readiness.skippedChecks` (and `FormState.skippedChecks`) so you can exclude them from unanswered-field counts. Server-tier rules report `DEFERRED` with `hasDeferredChecks: true` until settled on your backend.
 
 ## 4. React Native
 
-The bindings are target-neutral, so the same `useField` state paints a React Native control. The
-only platform decision is which half of `field.hints` to apply: `hints.native` carries the
-`keyboardType`, `textContentType` and `autoCapitalize` a `TextInput` takes, and `a11y` carries the
-same required/invalid answer the Web control announces.
+Because `@azx-pbc/axiom-react` is platform-neutral, `useField` works the same way on React Native. Spread `field.hints.native` (`keyboardType`, `textContentType`, `autoCapitalize`) onto your TextInput, and use `field.a11y` for accessibility states:
 
 ```tsx
 import { useField } from '@azx-pbc/axiom-react';
@@ -989,25 +733,16 @@ export function NativeNoteField(props: {
 }
 ```
 
-`TextInput` is React Native's; it is passed in so this page typechecks against the packages
-rather than a platform's types, and your app imports it from `react-native` and passes it straight
-through. The access source, the session lifetime and the submit proposal are unchanged from §1.
-[`examples/mobile-rn-expo`](../../examples/mobile-rn-expo) is the same bindings exported for iOS
-and Android through Expo, with Metro reading the runtime's `react-native` export condition.
+The snippet above accepts TextInput as a prop so it typechecks cleanly in a platform-neutral test environment; in your mobile app, import TextInput directly from `react-native` (or use the reference renderer in `@azx-pbc/axiom-native`; see [React Native integration](./react-native.md)). For a complete Expo project running on iOS and Android with Metro's `react-native` export condition, see [`examples/mobile-rn-expo`](../../examples/mobile-rn-expo).
 
 ## Styling
 
-`@azx-pbc/axiom-web` is the reference renderer. It paints semantic markup with stable `.ax-*` class
-hooks and ships two stylesheet doors, both optional:
+`@azx-pbc/axiom-web` provides a reference Web renderer with semantic HTML, stable `.ax-*` class hooks, and two optional CSS entry points:
 
-- `@azx-pbc/axiom-web/tokens.css` declares the `--ax-*` custom properties (colour roles, type
-  scale, spacing, control heights, motion) and no component rules.
-- `@azx-pbc/axiom-web/styles.css` is the component sheet: it styles the `.ax-*` hooks and state
-  attributes using colour tokens rather than hard-coded hex values (some spacing and sizing
-  dimensions still use literal `px`/`rem` values).
+- `@azx-pbc/axiom-web/tokens.css`: `--ax-*` CSS custom properties (colors, typography scale, spacing, heights, motion) without component rules.
+- `@azx-pbc/axiom-web/styles.css`: Component styles targeting `.ax-*` classes and `data-*` state attributes using the color tokens (some layout dimensions remain literal `px`/`rem` values).
 
-A host with its own design system imports neither sheet and keeps the hooks. A host that wants the
-reference look imports both and calls `applyTheme`:
+If you use your own design system, skip both stylesheets and use the headless hooks directly. To use the reference theme, import both stylesheets and call `applyTheme`:
 
 ```js
 import '@azx-pbc/axiom-web/tokens.css'; // tokens only
@@ -1017,38 +752,26 @@ import { applyTheme } from '@azx-pbc/axiom-web';
 applyTheme(document.documentElement, { scheme: 'auto', density: 'comfortable' });
 ```
 
-`applyTheme(root?, options)` writes `data-ax-scheme` (`light`, `dark`, `auto`) and `data-ax-density`
-(`comfortable`, `compact`), mirrors the density onto `data-density`, and removes inline radius
-values an older build left behind. `applyTheme` has no accent axis and no radius option (the sheet
-ships one default accent and a square shape), and it leaves any brand accent written by
-`applyBrandAccent` intact. When `document` is absent during server rendering, the call is a no-op.
+`applyTheme(root?, options)` sets `data-ax-scheme` (`light`, `dark`, `auto`), sets `data-ax-density` (`comfortable`, `compact`) mirrored to `data-density`, and cleans up legacy inline radius styles. It safely no-ops during SSR when `document` is undefined, and preserves any scoped brand accent applied via `applyBrandAccent`.
 
-To rebrand the accent role, call `applyBrandAccent(element, brand)` from `@azx-pbc/axiom-web` (see
-"Example: a brand accent" below). `applyTheme` and `applyBrandAccent` are the two imperative theme
-entries; the renderer's `RenderedForm` reads the theme through those attributes and scoped tokens
-rather than through props.
+To customize the brand accent color, call `applyBrandAccent(element, brand)` from `@azx-pbc/axiom-web` (shown in "Example: a brand accent" below). `RenderedForm` reads theme settings from those DOM attributes and CSS custom properties.
 
 ### Width
 
-The reference adapter's `RenderedForm` takes a `width` prop. It maps to `data-width` on the
-`.ax-form` root, and `base.css` owns one rule per named value:
+`RenderedForm` accepts a `width` prop mapped to `data-width` on `.ax-form`:
 
-| `width`             | `data-width` | Computed inline size                       |
-| ------------------- | ------------ | ------------------------------------------ |
-| omitted / `measure` | `measure`    | `min(100%, 46rem)` — a reading column      |
-| `'fill'`            | `fill`       | `min(100%, 72rem)` — the container, capped |
-| `'narrow'`          | `narrow`     | `390px`, capped at the container           |
-| a number (rem)      | `custom`     | `min(100%, <n>rem)`                        |
+| `width`             | `data-width` | Computed inline size                         |
+| ------------------- | ------------ | -------------------------------------------- |
+| omitted / `measure` | `measure`    | `min(100%, 46rem)` (standard reading column) |
+| `'fill'`            | `fill`       | `min(100%, 72rem)` (container width, capped) |
+| `'narrow'`          | `narrow`     | `390px`, capped at the container width       |
+| a number (rem)      | `custom`     | `min(100%, <n>rem)`                          |
 
-The authored `columns` still governs the field grid. `narrow` forces one column at every width,
-which is what makes a phone preview honest rather than a wide grid squeezed into a small box.
+The schema's `columns` setting controls the multi-column grid, except under `'narrow'`, which forces a single column for accurate mobile previews.
 
-### BYO control slots
+### Override individual controls and layout containers
 
-`RenderedForm` and `LayoutTree` also take a `components` map. A slot replaces one default entry and
-receives the controlled facts the default entry has; the adapter still paints the label, the hint
-and the failure around it. Put `controlId` on the focusable element and name `errorId` and
-`descriptionId` in `aria-describedby`; the invalid state is `field.a11y.invalid`, not a prop.
+Pass `components` to `RenderedForm` or `LayoutTree` to replace specific controls while keeping the built-in label, description, and error wrapper. Attach `controlId` to your focusable element, list `descriptionId` and `errorId` in `aria-describedby`, and read validity from `field.a11y.invalid`:
 
 ```tsx
 import type { ReactElement } from 'react';
@@ -1093,45 +816,28 @@ export function FormBody(): ReactElement {
 }
 ```
 
-The keys are every `Control`, plus `signature` and `media` for the two host-domain captures. A
-missing slot falls back to the reference adapter, and a computed or masked binding always uses the
-default. `constraints` carries `minimum`, `maximum`, `step`, `units`, `accept`, `maxBytes`, `scale`
-and `currency`; `options` is the declared option domain. The same map can carry a Mantine
-`DateInput`, a Radix calendar, a `react-aria` picker or a company widget without teaching
-`@azx-pbc/axiom-web` about any of them.
+Valid keys in `components` are every built-in `Control` plus `signature` and `media`. Unspecified slots use the default renderer, and computed or masked fields always use the default static display. Each slot receives `constraints` (`minimum`, `maximum`, `step`, `units`, `accept`, `maxBytes`, `scale`, `currency`) and `options`, making it straightforward to drop in a Mantine `DateInput`, Radix calendar, or custom widget.
 
-`layout` is the container map: `section`, `group`, `wizard`, `step`, `record`, `records`, `heading`,
-`callout`, `divider`, `summary_card` and `error_summary`. A slot receives the painted `node`, the
-`translate` function, the heading `level` and the adapter's own rendering as `children`; return
-`children` to keep the default, wrap it, or ignore it and paint from `node`.
+Pass `layout` to wrap or replace structural containers (`section`, `group`, `wizard`, `step`, `record`, `records`, `heading`, `callout`, `divider`, `summary_card`, `error_summary`). Each layout slot receives `node`, `translate`, `level`, and the default rendering as `children`.
 
-The type scale is tokenised too: `--ax-text-label`, `--ax-text-hint`, `--ax-text-error`,
-`--ax-text-body`, `--ax-text-control`, `--ax-text-question`, `--ax-text-group`,
-`--ax-text-section` and `--ax-text-page` name the roles, and the weight tokens are
-`--ax-weight-regular` (400), `--ax-weight-medium` (600) and `--ax-weight-semibold` (600). A label is
-11px uppercase at 0.06em; a control's answer is 16px at weight 400, so the two are never read as the
-same kind of text.
+Typography roles use dedicated CSS tokens (`--ax-text-label`, `--ax-text-hint`, `--ax-text-error`, `--ax-text-body`, `--ax-text-control`, `--ax-text-question`, `--ax-text-group`, `--ax-text-section`, `--ax-text-page`) with weights `--ax-weight-regular` (400), `--ax-weight-medium` (600), and `--ax-weight-semibold` (600). Labels default to 11px uppercase (0.06em tracking) while control values render at 16px regular weight so labels and user input stay visually distinct.
 
-### Tokens
+### Design tokens
 
-`./tokens.css` is the contract; the full table, with both schemes' values, is in the
-[Web theme token reference](../../packages/web/src/theme/README.md). The groups:
+`./tokens.css` defines the complete token set (see the [Web theme token reference](../../packages/web/src/theme/README.md) for light and dark values):
 
-| Group            | Tokens                                                                                                             | Role                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
-| Canvas and ink   | `--ax-bg`, `--ax-surface`, `--ax-surface-2`, `--ax-surface-3`, `--ax-fg`, `--ax-fg-muted`, `--ax-fg-subtle`        | page, form area, a background step, body and secondary text |
-| Boundaries       | `--ax-border`, `--ax-border-strong`, `--ax-divider`                                                                | a control's edge (3:1), hover, hairlines                    |
-| The one accent   | `--ax-accent`, `--ax-accent-hover`, `--ax-accent-soft`, `--ax-accent-contrast`, `--ax-fg-on-accent`                | a single accent per scheme, never a hue per component       |
-| Status           | `--ax-ok`, `--ax-warn`, `--ax-danger`, `--ax-info` and their `-soft` fills                                         | success, warning, failure, information                      |
-| Focus            | `--ax-focus-ring`                                                                                                  | ≥3:1 on every surface                                       |
-| Shape and rhythm | `--ax-radius-0`/`xs`, `--ax-space-0`…`--ax-space-8`, `--ax-row-height`, `--ax-control-height`, `--ax-touch-height` | square corners, the 4px scale, 36/40/44px heights           |
-| Type             | `--ax-font-sans`, `--ax-font-mono`, `--ax-text-*`, `--ax-leading-body`, `--ax-letter-label`, `--ax-weight-*`       | one stack, two weights                                      |
-| Motion           | `--ax-duration-fast`, `--ax-duration-base`, `--ax-ease`                                                            | one easing curve                                            |
+| Group             | Tokens                                                                                                                | Role                                                    |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Canvas and ink    | `--ax-bg`, `--ax-surface`, `--ax-surface-2`, `--ax-surface-3`, `--ax-fg`, `--ax-fg-muted`, `--ax-fg-subtle`           | Page background, form surfaces, body and secondary text |
+| Boundaries        | `--ax-border`, `--ax-border-strong`, `--ax-divider`                                                                   | Control borders (3:1 contrast), hover states, dividers  |
+| Accent            | `--ax-accent`, `--ax-accent-hover`, `--ax-accent-soft`, `--ax-accent-contrast`, `--ax-fg-on-accent`                   | Single brand accent per color scheme                    |
+| Status            | `--ax-ok`, `--ax-warn`, `--ax-danger`, `--ax-info` and their `-soft` fills                                            | Success, warning, error, and info feedback              |
+| Focus             | `--ax-focus-ring`                                                                                                     | Focus outline (>=3:1 contrast on all surfaces)          |
+| Shape and spacing | `--ax-radius-0`/`xs`, `--ax-space-0` to `--ax-space-8`, `--ax-row-height`, `--ax-control-height`, `--ax-touch-height` | Square corners, 4px spacing scale, 36/40/44px heights   |
+| Typography        | `--ax-font-sans`, `--ax-font-mono`, `--ax-text-*`, `--ax-leading-body`, `--ax-letter-label`, `--ax-weight-*`          | Font stacks, sizes, line height, and weights            |
+| Motion            | `--ax-duration-fast`, `--ax-duration-base`, `--ax-ease`                                                               | Transition durations and easing curve                   |
 
-There is one accent and a square shape; there are no accent presets and no shadow tokens. A host
-that needs a different accent calls `applyBrandAccent(element, brand)` so contrast is checked
-against the 4.5:1 WCAG AA minimum before any token is written (see the example below), or restates
-the five accent tokens in its own stylesheet when owning contrast verification itself:
+Use `applyBrandAccent(element, brand)` to verify WCAG AA 4.5:1 contrast automatically before writing accent tokens, or override the five accent custom properties directly in CSS if your design system handles contrast checks separately:
 
 ```css
 [data-brand="acme"] {
@@ -1143,54 +849,49 @@ the five accent tokens in its own stylesheet when owning contrast verification i
 }
 ```
 
-### Classes and state
+### CSS classes and state attributes
 
-| Class                             | Painted on                                          | Notes                                       |
-| --------------------------------- | --------------------------------------------------- | ------------------------------------------- |
-| `.ax-form`                        | The render-tree root                                | Theming scope                               |
-| `.ax-section`                     | A layout section                                    | `aria-labelledby` when titled               |
-| `.ax-group`                       | A layout group                                      | Same element shape as a section             |
-| `.ax-grid`                        | A section or step body                              | Inline columns keep the authored count      |
-| `.ax-field`                       | One control wrapper                                 | Carries the state attributes below          |
-| `.ax-label`                       | The control's label                                 | The required marker is its only span        |
-| `.ax-hint`                        | A description, deferred note or option status       | —                                           |
-| `.ax-error`                       | A visible failure, buffer refusal or option failure | `role="alert"` where live                   |
-| `.ax-control`                     | Every input, select, textarea and output            | —                                           |
-| `.ax-control--<kind>`             | The same element; `<kind>` is the declared control  | Size one affordance at a time               |
-| `.ax-rows`                        | A repeating record's list                           | Named by the record's label                 |
-| `.ax-row`                         | One record row                                      | `data-row` is the row key                   |
-| `.ax-row-key`                     | The visible natural key in a row                    | `aria-hidden`; the group name states it     |
-| `.ax-actions`                     | Add/remove, signature capture, your submit bar      | A layout hook, not an owned control         |
-| `.ax-summary`                     | The error summary                                   | `role="alert"`, focused after a refusal     |
-| `.ax-summary-item`                | Each error-summary item                             | Holds the link to its control               |
-| `.ax-wizard`                      | The wizard root                                     | Holds the step nav                          |
-| `.ax-step`                        | The current step                                    | Heading is focusable after a change         |
-| `.ax-readout`                     | A summary card                                      | Its `dl` rows are computed evidence         |
-| `.ax-rank`                        | An ordered list control (`rank`)                    | A ranking is a list in stored order         |
-| `.ax-rank-list` / `.ax-rank-item` | The order and one entry                             | Move/remove actions live in `.ax-actions`   |
-| `.ax-rank-label`                  | The label of one ranked entry                       | —                                           |
-| `.ax-callout`                     | A callout                                           | `data-tone`: info, warning, danger, success |
-| `.ax-sop`                         | A standard-operating-procedure block                | —                                           |
-| `.ax-visually-hidden`             | Text for assistive technology only                  | Not `display: none`                         |
+| Class                             | Applied to                                      | Notes                                        |
+| --------------------------------- | ----------------------------------------------- | -------------------------------------------- |
+| `.ax-form`                        | Form root element                               | Theme scoping root                           |
+| `.ax-section`                     | Layout section                                  | Sets `aria-labelledby` when titled           |
+| `.ax-group`                       | Layout group                                    | Same structure as section                    |
+| `.ax-grid`                        | Section or step grid                            | Preserves authored column count              |
+| `.ax-field`                       | Single field wrapper                            | Holds `data-*` state attributes below        |
+| `.ax-label`                       | Field label                                     | Contains required marker span                |
+| `.ax-hint`                        | Help text, deferral note, or option status      | -                                            |
+| `.ax-error`                       | Revealed error, parse error, or loader error    | Uses `role="alert"` when live                |
+| `.ax-control`                     | Every input, select, textarea, and output       | -                                            |
+| `.ax-control--<kind>`             | Same element (`<kind>` is the schema `control`) | Style individual control types               |
+| `.ax-rows`                        | Repeating array container                       | Labelled by the array's label                |
+| `.ax-row`                         | Individual repeating row                        | `data-row` holds the row key                 |
+| `.ax-row-key`                     | Visible natural row key                         | `aria-hidden`; group label announces it      |
+| `.ax-actions`                     | Row actions, signature capture, submit bar      | Layout hook for button groups                |
+| `.ax-summary`                     | Form error summary                              | `role="alert"`, focused on blocked submit    |
+| `.ax-summary-item`                | Single error summary entry                      | Links to the corresponding control           |
+| `.ax-wizard`                      | Wizard container                                | Contains step navigation                     |
+| `.ax-step`                        | Active wizard step                              | Heading receives focus on step change        |
+| `.ax-readout`                     | Summary card                                    | Definition list (`dl`) of computed values    |
+| `.ax-rank`                        | Ordered list control (`rank`)                   | Stored in ranked order                       |
+| `.ax-rank-list` / `.ax-rank-item` | Rank list and individual item                   | Move/remove buttons sit inside `.ax-actions` |
+| `.ax-rank-label`                  | Label inside a ranked item                      | -                                            |
+| `.ax-callout`                     | Callout banner                                  | `data-tone`: info, warning, danger, success  |
+| `.ax-sop`                         | Standard operating procedure block              | -                                            |
+| `.ax-visually-hidden`             | Screen-reader-only text                         | Visually hidden without `display: none`      |
 
-`axiom-grid-item` and `axiom-visually-hidden` remain on the same elements: they are existing
-names the Web example and the package tests query, and the adapter adds rather than renames.
+Legacy classes `axiom-grid-item` and `axiom-visually-hidden` are retained alongside `.ax-*` for backwards compatibility.
 
-| State attribute | On                                     | Meaning                                                           |
-| --------------- | -------------------------------------- | ----------------------------------------------------------------- |
-| `data-invalid`  | `.ax-field`                            | A failure is revealed; the control also carries `aria-invalid`    |
-| `data-required` | `.ax-field`                            | The binding is required; the control also carries `aria-required` |
-| `data-readonly` | `.ax-field` and the read-only output   | A writer, access or `read_only` owns the value                    |
-| `data-withheld` | The hidden sentence in a masked output | The value exists and this device may not read it                  |
-| `data-density`  | The theme root                         | `comfortable` or `compact`, mirrored from `data-ax-density`       |
+| State attribute | Applied to                         | Meaning                                                      |
+| --------------- | ---------------------------------- | ------------------------------------------------------------ |
+| `data-invalid`  | `.ax-field`                        | An error is visible (`aria-invalid` is set on the control)   |
+| `data-required` | `.ax-field`                        | Field is required (`aria-required` is set on the control)    |
+| `data-readonly` | `.ax-field` and read-only output   | Field is non-writable (computed, `read_only`, or restricted) |
+| `data-withheld` | Hidden notice inside masked output | Value exists on the server and is withheld from this client  |
+| `data-density`  | Theme root                         | `comfortable` or `compact`, mirrored from `data-ax-density`  |
 
-### Example: a brand accent
+### Example: apply a brand accent
 
-The accent is not an axis on `applyTheme`, and there is no accent attribute. Instead,
-`@azx-pbc/axiom-web` exports `applyBrandAccent(element, brand)` as a separate call that writes
-scoped overrides for the accent tokens on one element and checks every text-carrying colour pair
-against the WCAG 2.1 AA 4.5:1 contrast minimum before mutating the element. If any pair measures
-below 4.5:1, `applyBrandAccent` returns `{ kind: 'refused', reason, ratio }` and writes nothing:
+`applyBrandAccent(element, brand)` writes scoped accent CSS custom properties onto a single element after verifying that every text-bearing color pair meets the WCAG 2.1 AA 4.5:1 contrast ratio. If any pair falls below 4.5:1, it returns `{ kind: 'refused', reason, ratio }` without modifying the element:
 
 ```typescript
 import { applyBrandAccent } from '@azx-pbc/axiom-web';
@@ -1209,14 +910,11 @@ export function mountBrandAccent(panel: HTMLElement): void {
 }
 ```
 
-Two forms on one page can carry different brands because the overrides are scoped to the target
-element, and a subsequent `applyTheme` call leaves them in place. Success and information tokens
-follow the same accent. The classes and state attributes above stay unchanged.
+Because overrides are scoped to the target element, multiple forms on one page can use different brand accents, and subsequent `applyTheme` calls keep them intact.
 
-### Example: compact density for a field tablet
+### Example: compact density for field tablets
 
-A tablet in a van is touched, so compact tightens the gaps and padding while keeping
-`--ax-control-height` (40px) and `--ax-touch-height` (44px) unchanged:
+Compact density tightens spacing and padding while preserving `--ax-control-height` (40px) and `--ax-touch-height` (44px) for touch usability:
 
 ```js
 applyTheme(document.documentElement, { density: 'compact', scheme: 'auto' });
@@ -1225,77 +923,37 @@ applyTheme(document.documentElement, { density: 'compact', scheme: 'auto' });
 applyTheme(document.querySelector('[data-field-tablet]'), { density: 'compact' });
 ```
 
-## Refusals and repairs
+## Troubleshooting common errors
 
-| Signal                                                       | Where it names the cause                                             | Repair                                                                          |
-| ------------------------------------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `useField` throws "`…` must be called inside a FormProvider" | the hook call, at render time                                        | mount the hook's subtree under one `FormProvider`                               |
-| `AccessSourceError` with `ACCESS_SOURCE_INVALID` on mount    | both `overlay` and `access` on one `FormProvider`                    | supply one access source; either could be the stale answer                      |
-| a control is read-only and `setValue` throws `ACCESS_DENIED` | the provider has no `overlay` or `access` entry for the field        | name every editable field in `access`, or resolve an `overlay`                  |
-| `SessionRefusedError` on open                                | an identity the artifact cannot support, such as a duplicate row key | make every natural, value and assigned key unique                               |
-| `rows.append(...)` throws                                    | the payload is not the array's element                               | carry the natural row key and every member; a scalar array takes the value      |
-| a natural-key rename is refused                              | `field.errors` carries a `row-key` entry                             | render the error; the record keeps the valid key, and `onChange` does not throw |
-| a `masked` control shows your `maskedDisplay` text           | `maskedDisplay` on the provider                                      | set host text per `fieldId`; never derive it from the value                     |
-| `useAsyncOptions` reports `error`                            | the `optionSources` loader you registered                            | the loader is host code: fetch, authorise and return only selectable options    |
-| `readOnlyDiagnostics` non-empty, `showError` false           | the field's access                                                   | display-only: the server owns the rule, the control only reports it             |
-| a message argument is missing from an undecided value        | the message's `messageKey` is rendered as the sentence               | a normal data state; the library never throws for it                            |
+| Error or behavior                                              | Likely cause                                                  | How to fix                                                                                                 |
+| -------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `useField` throws "`...` must be called inside a FormProvider" | Hook rendered outside a provider                              | Wrap the component subtree in `FormProvider`                                                               |
+| `AccessSourceError` (`ACCESS_SOURCE_INVALID`) on mount         | Both `overlay` and `access` passed to `FormProvider`          | Pass only one access source                                                                                |
+| Field is read-only and `setValue` throws `ACCESS_DENIED`       | Missing access entry for the field                            | Grant `read_write` in `access` or via an `overlay` rule                                                    |
+| `SessionRefusedError` on mount                                 | Duplicate row key in initial array data                       | Ensure every natural, value, and assigned row key is unique                                                |
+| `rows.append(...)` throws                                      | Payload shape does not match array item schema                | Include the natural key and required members for record arrays, or pass the scalar value for scalar arrays |
+| Natural-key rename fails silently in `onChange`                | Duplicate key recorded as a `row-key` error in `field.errors` | Render `field.visibleErrors`; the valid key is preserved and `onChange` does not throw                     |
+| Masked field displays placeholder text                         | `maskedDisplay` configured on `FormProvider`                  | Provide static placeholder text per `fieldId` without leaking value length or content                      |
+| `useAsyncOptions` sets `error`                                 | Host `optionSources` loader rejected                          | Handle auth, network errors, and filtering inside your loader                                              |
+| `readOnlyDiagnostics` non-empty while `showError` is false     | Field is read-only                                            | Display-only informational state; server owns the rule                                                     |
+| Message displays its `messageKey` instead of formatted text    | A rule parameter references an undecided computed value       | Expected fallback when a parameter is missing; once decided, the formatted message appears                 |
 
-A rule's `params` name record fields. When a computed field is undecided — a row was just added
-and its total has not been decided yet — that argument is absent from the message. The formatter
-renders the message key, the same fallback a structured value without a host formatter uses, and
-keeps the form on screen. A key the artifact never declared is still a strict refusal through
-`useMessage`, because that is a compiler bug rather than a record state.
+When a rule's `params` reference a computed field that is still undecided (for instance, right after adding a row), `useFormatMessage` safely falls back to rendering the `messageKey` instead of throwing. By contrast, passing an undeclared key to `useMessage` still throws, catching typos early.
 
-`renderError` on `FormProvider` is the last line of defence for a subtree that throws while
-painting. The boundary sits inside the provider, so the session keeps the record and the values
-already typed, and only the painted subtree is replaced; the host may supply its own fallback with
-`renderError={(error) => …}`. The library's own stated refusals — an AxiomError, a named binding
-error such as `AccessSourceError` — still propagate, so a wrong field id is never painted over.
+You can also pass `renderError={(error) => ...}` on `FormProvider` as an error boundary for rendering bugs inside child components. The session preserves all entered form values while showing your fallback UI. Axiom's own configuration errors (such as AxiomError or `AccessSourceError`) continue to propagate so invalid field IDs or broken setup are never hidden.
 
-## What the host owns
+## What your application owns
 
-Fetching and caching the artifact and record, signing, **storage**, option loaders, **transport**
-(submission and retries), offline durability and every write decision stay in your application —
-Axiom performs no I/O ([boundaries](../architecture/boundaries.md)). The engine state the session
-holds is UI state: persistence, workflows and transport never pass through it. Concretely, **the
-host implements** the artifact and record stores, the draft store, the submit queue, the retry and
-conflict policy, and the API that authorises the write; the library exposes no store, no queue and no
-network call.
+Axiom performs no network or storage I/O (see [Architecture: boundaries](../architecture/boundaries.md)). Your application owns fetching and caching artifacts and records, authentication and authorization, draft persistence, submission queues, retry and conflict policies, signing, file uploads, and option loaders. Treat `FormProvider`'s engine as ephemeral UI state and persist records and API results in your own store.
 
-### Capture, uploads and time zones
+### Media capture, signatures, and time zones
 
-The reference host adapter takes three capture actions on its host capabilities: a signature, a
-media reference and the device position. The signature action signs the record as shown, and its
-request carries the field's label. The media action, `captureMedia`, opens your panel and returns
-the closed `media_ref` the wire defines: the host-generated `id`, the `sha256`, the `mime`, the
-`byteSize`, a `status` and `tags`. Its request carries the declaration's `accept`, `minBytes` and
-`maxBytes`, so your panel can name the accepted types and refuse an oversize file before it uploads.
-The adapter writes that reference for a single field and appends it for a `media_ref[]` field.
-**The host implements upload and durable storage.** The library never opens a file, uploads one, or
-keeps a copy; the adapter only writes the reference you return. A `media_ref[]` field with `minItems` then
-uses the library’s own count check: the first captured reference clears the `belowMin` blocker, and
-removing the last restores it. `accept`, `minBytes` and `maxBytes` are checked on every capture the
-declaration admits — a single `media_ref`, each element of a `media_ref[]`, and each row’s
-`media_ref` member of a keyed array. A member’s violation is a `media` blocker carrying the member’s
-`fieldId`, the row’s `rowKey` and the offending `mime` or `byteSize`, so a grid paints the row
-rather than a form-level sentence with nowhere to point.
+The reference web adapter accepts three capture callbacks via host actions: signatures, media, and geolocation. `captureMedia` receives the field's `accept`, `minBytes`, and `maxBytes` constraints, lets your UI pick and upload the file, and returns the resulting `media_ref` (`id`, `sha256`, `mime`, `byteSize`, `status`, `tags`). Axiom writes that reference directly for a single `media_ref` field or appends it for `media_ref[]`, enforcing `minItems`, `accept`, `minBytes`, and `maxBytes` across single fields, arrays, and keyed array rows (row violations include `fieldId`, `rowKey`, and the offending `mime` or `byteSize`). Your application owns file upload and durable storage.
 
-`@azx-pbc/axiom-web` exports the reference panels a host may mount inside its own dialog:
-`MediaCapture` (live camera or microphone, a recorder with elapsed text, and a file picker in every
-state) and `SignatureCapture` (pointer drawing plus a typed name and an uploaded image). Both take
-a `store(blob)` callback that returns the `media_ref`; neither stores or digests anything. Camera
-and microphone permission is requested only from the reader's explicit action, every refusal states
-the browser setting to change and keeps the file picker available, and every track is stopped when
-the panel closes or unmounts. A host that supplies neither host action keeps the adapter's read-only
-display.
+`@azx-pbc/axiom-web` also exports reference dialog panels you can mount: `MediaCapture` (camera, microphone, elapsed timer, and file picker fallback) and `SignatureCapture` (drawing pad, typed name, and image upload). Both take a `store(blob)` callback returning a `media_ref`, request device permissions only on explicit user action, keep the file picker usable if permissions are denied, and release media tracks on unmount. Omitting these host actions leaves the controls in read-only mode.
 
-An `instant`/`datetime` field is a `datetime-local` input. The browser's local zone is the
-commitment your page makes; the adapter converts the entered local date-time to the wire's
-canonical UTC instant at the boundary. **The host implements** uploads, storage and the meaning of
-the local zone.
+`instant`/`datetime` fields render as `datetime-local` inputs in the browser's local time zone and convert to canonical UTC instants at the wire boundary. Your app defines any business-level time zone semantics.
 
 ---
 
-New to Axiom? [Integrate Axiom](./README.md) is the five-minute path from installing the packages to
-a form that evaluates, renders, and publishes, with the evaluation and publish-gate steps this guide
-assumes.
+New to Axiom? Start with [Integrate Axiom](./README.md) for a quick walkthrough covering installation, compilation, evaluation, rendering, and the publish gate.

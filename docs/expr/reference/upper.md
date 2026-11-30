@@ -2,7 +2,7 @@
 
 # `upper`
 
-Maps ASCII a-z to A-Z and leaves every other code point unchanged.
+Converts ASCII lowercase letters (`a`-`z`) to uppercase and leaves all other code points unchanged.
 
 - **Signature:** `upper(s: string) -> string`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ Maps ASCII a-z to A-Z and leaves every other code point unchanged.
 
 ## Examples
 
-### Example 1 — `EXPR-14.1.2`
+### Example 1 (`EXPR-14.1.2`)
 
 ```axiom
 expr: upper("abc")
 expect: "ABC"
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: upper(UNKNOWN)
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

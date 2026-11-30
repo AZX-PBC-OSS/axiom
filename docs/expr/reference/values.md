@@ -1,26 +1,14 @@
 # `values`
 
-The values a closed record states, in declaration order.
+Returns the populated field values of a closed record in schema declaration order.
 
-`values` is the companion of [`keys`](./keys.md): the record's declared members decide the order,
-and a member the record omitted contributes no value because absence is not a value
-(`EXPR-5.1.12`). A record whose members the artifact does not declare is *open*, and `values` is
-refused with the expression that produced it.
+Like [`keys`](./keys.md), `values` iterates over fields in schema declaration order. Omitted fields are skipped (`EXPR-5.1.12`). Open records without declared fields fail at compile time with `TYPE_MISMATCH`.
 
-The element type is the language's existing common type of the declared members. Members that
-share a type — two `integer`s, an `integer` and a `decimal`, two amounts of one money spelling —
-produce `list<T>`; members with no common type are refused at compile time, because a list whose
-elements are sometimes text and sometimes a number has no domain an aggregate or comparison could
-read. The rule is one rule: `integer` and `decimal` unify to `decimal`, money and quantity must
-agree on their declared currency/scale and units, and a record holding text beside an integer is a
-refusal.
+All declared fields of the record must share a common type so the returned list has a single element type `list<T>`. `integer` and `decimal` unify to `decimal`; `money` fields must match currency and scale; `quantity` fields must match units. Records mixing incompatible types (such as `string` and `integer`) fail at compile time with `TYPE_MISMATCH`.
 
 - **Signature:** `values(record) -> list<T>`
-- **When an operand is undetermined:** Propagates the sentinel unchanged. The empty value `null`
-  is undecided, never an empty list.
-- **Errors raised:** `TYPE_MISMATCH` at compile time for a non-record, an open record, or members
-  with no common type; `ENGINE_ERROR` for a hand-built artifact that reaches the runtime with an
-  open record.
+- **When an operand is undetermined:** Propagates the sentinel unchanged. An explicit `null` evaluates to `UNKNOWN`.
+- **Errors raised:** `TYPE_MISMATCH` at compile time for non-records, open records, or fields without a common type; `ENGINE_ERROR` at runtime if a hand-crafted artifact passes an open record.
 - **Normative clauses:** `EXPR-7.1.8`, `EXPR-6.1.6`, `EXPR-5.1.12`
 
 ## Examples
@@ -102,8 +90,8 @@ refusal.
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`keys`](./keys.md), the same members' names
-- [`sum`](./sum.md), the fold a numeric record's values feed
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`keys`](./keys.md) (returns the declared field names)
+- [`sum`](./sum.md) (sums numeric lists)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

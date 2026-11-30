@@ -2,11 +2,10 @@ import { AxiomError } from '../model/errors.js';
 import type { DiagnosticCode, Severity } from '../model/types.js';
 
 /**
- * The single source of truth for every diagnostic code the language defines.
+ * Single source of truth for every Expr v1 diagnostic code.
  *
- * A code carries its stage, its default severity and the message key a report uses,
- * plus the cause, a minimal example and the fix that the generated catalogue needs.
- * Nothing else in the runtime invents a code or a message key.
+ * Each entry defines its stage, default severity, message key, cause, minimal example, and fix
+ * for the generated diagnostics catalog.
  */
 export interface DiagnosticDoc {
   readonly code: DiagnosticCode;
@@ -18,207 +17,208 @@ export interface DiagnosticDoc {
   readonly fix: string;
 }
 
-/** Every code with the documentation the generated catalogue renders, keyed by code. */
+/** Diagnostic documentation keyed by code for catalog generation. */
 const DIAGNOSTIC_RECORDS: Record<DiagnosticCode, Omit<DiagnosticDoc, 'code'>> = {
   UNDETERMINED: {
     stage: 'runtime',
     severity: 'block',
     messageKey: 'runtime.undetermined',
-    cause: 'A gate item or gate rule could not be decided on this device.',
-    example: 'a gate item reading a required local measurement that is missing',
-    fix: 'Record the missing reading, or move the item to the server tier if it is a server check.',
+    cause: 'A gate item or gate rule could not be evaluated on this device.',
+    example: 'A gate item reading a required local field that is missing.',
+    fix: 'Record the missing field value, or move the rule to the server tier if it requires server data.',
   },
   ENGINE_ERROR: {
     stage: 'runtime',
     severity: 'block',
     messageKey: 'runtime.engine_error',
     cause:
-      'The engine stopped before it could decide the rule. It hit an operation it cannot perform, a result outside its budget, a stored value outside its declaration, or a construct this build does not implement.',
-    example: '`+` on two money values whose currencies differ',
-    fix: 'Correct the inputs or the expression; the report names the path the engine refused.',
+      'Evaluation stopped after encountering an invalid operation, a result outside numeric limits, an out-of-domain stored value, or an unimplemented construct.',
+    example: '`+` on two money values with different currencies.',
+    fix: 'Fix the input data or expression. The report identifies the failing path.',
   },
   STALE_DATA: {
     stage: 'runtime',
     severity: 'block',
     messageKey: 'runtime.stale_data',
     cause:
-      'A lookup table version the artifact requires is missing, or its effective range does not cover the record date.',
-    example: 'a data-bound price table resolved with no as-of date',
-    fix: 'Install the required table version on the device or supply the record date the table covers.',
+      'A required lookup table version is missing, or its effective date range does not cover the record date.',
+    example: 'A date-bounded price table resolved without an as-of date.',
+    fix: 'Install the required table version on the device or pass a record date within its effective range.',
   },
   ACCESS_DENIED: {
     stage: 'runtime',
     severity: 'warn',
     messageKey: 'runtime.access_denied',
     cause:
-      'An expression read a value it may not see: a stored write-only value, or a masked or hidden value the overlay does not list in `allowMaskedRead`.',
-    example: 'a rule reading a stored `write_only` field that was not written in this session',
-    fix: 'Read a field the overlay grants, or evaluate the rule on the server where the value is readable.',
+      'An expression attempted to read a stored write-only field, or a masked or hidden field not listed in `allowMaskedRead`.',
+    example:
+      'A rule reading a stored `write_only` field that was not written in the current session.',
+    fix: 'Read a field permitted by the access overlay, or evaluate the rule on the server where the value is readable.',
   },
   DEFERRED_SERVER_CHECK: {
     stage: 'runtime',
     severity: 'info',
     messageKey: 'runtime.deferred_server_check',
     cause:
-      'A server-tier rule was evaluated on the client and its result is deferred to the server.',
-    example: 'a server-tier history rule in a device artifact',
-    fix: 'Take no client action; the server enforces the rule when it receives the submission.',
+      'A server-tier rule ran on the client and was deferred to the server for final evaluation.',
+    example: 'A server-tier history rule in a client artifact.',
+    fix: 'Take no client action; the server evaluates and enforces this rule on submission.',
   },
   REQUIRED_UNKNOWN: {
     stage: 'runtime',
     severity: 'warn',
     messageKey: 'runtime.required_unknown',
     cause:
-      'A required rule could not read the input it requires, so the requirement is not satisfied and the device cannot say whether it should be.',
-    example: 'a required rule reading a masked field',
-    fix: 'Grant the read, or enforce the requirement on the server; do not treat the field as optional.',
+      'A `required` rule could not read its input, leaving the requirement unsatisfied and undetermined.',
+    example: 'A `required` rule reading a masked field.',
+    fix: 'Grant read access in the overlay, or enforce the requirement on the server.',
   },
   ROW_IDENTITY: {
     stage: 'runtime',
     severity: 'block',
     messageKey: 'runtime.row_identity',
     cause:
-      'A rule that answers per row met an array whose rows it cannot name: two rows share one key, a row states none, or the array has no reconciled identity.',
-    example: 'two rows of a natural-key array both state `f_key: "a"`',
-    fix: 'Give each row a unique key, or supply the assigned-row manifest the session owns; never match rows by position.',
+      'A per-row rule encountered an array without valid row identities: duplicate natural keys, a missing key, or a missing assigned-row manifest.',
+    example: 'Two rows in a natural-key array both set `f_key: "a"`.',
+    fix: 'Give every row a unique key, or supply the session assigned-row manifest.',
   },
   SIGNATURE_COVER_EXCLUDED: {
     stage: 'runtime',
     severity: 'block',
     messageKey: 'runtime.signature_cover_excluded',
     cause:
-      'The submission leaves out a value that a signature covers while still exporting the signature, so the export would carry a digest over data it does not carry.',
-    example: 'a signature covering a field a `visible` rule hides under `onHide: "exclude"`',
-    fix: 'Keep the covered value in the projection (`onHide: "preserve"`), withhold the signature too, or re-sign the values that travel.',
+      'The submission excludes a field covered by a signature while still exporting that signature, breaking digest verification.',
+    example: 'A signature covering a field hidden by a `visible` rule with `onHide: "exclude"`.',
+    fix: 'Keep the covered field in the projection (`onHide: "preserve"`), exclude the signature as well, or re-sign the exported values.',
   },
   LATE_BOUND_TYPE_MISMATCH: {
     stage: 'runtime',
     severity: 'block',
     messageKey: 'runtime.late_bound_type_mismatch',
     cause:
-      'A host supplied a value that contradicts the domain the artifact declares for the slot it is read into, such as a number for a `string` context root, text in a `decimal` dataset column, or an option code the field does not declare.',
-    example: 'a context root declared `string` supplied the number `42`',
-    fix: 'Fix the host input so the value has the declared domain, or change the declaration to admit it. This is a host bug, not a form error: the host should log it rather than ask the respondent to correct the form.',
+      'Your app supplied a runtime value whose type contradicts the schema declaration (for example, a number for a `string` context root, text in a `decimal` dataset column, or an undeclared option code).',
+    example: 'Passing the number `42` for a context root declared as `string`.',
+    fix: 'Correct your app input to match the declared type, or widen the schema declaration. Treat this as a host bug: the host should log it instead of showing it as a form validation error.',
   },
   EXPR_PARSE_ERROR: {
     stage: 'compile',
     severity: 'block',
     messageKey: 'compile.expr_parse_error',
-    cause: 'The expression source is not valid Expr v1 syntax.',
+    cause: 'The expression contains invalid Expr v1 syntax.',
     example: '`x in ys in zs`',
-    fix: 'Fix the syntax; the compiler names the token and the intended operator where one is close.',
+    fix: 'Correct the syntax using the token position and operator hint from the compiler error.',
   },
   TYPE_MISMATCH: {
     stage: 'compile',
     severity: 'block',
     messageKey: 'compile.type_mismatch',
-    cause: 'An operator received an operand outside its declared type.',
+    cause: 'An operator or function received an argument whose type does not match its signature.',
     example: '`not "text"`',
-    fix: 'Compare or convert the operand first so the operator sees the type its signature declares.',
+    fix: 'Convert or compare the operand so it matches the expected input type.',
   },
   UNKNOWN_IDENTIFIER: {
     stage: 'compile',
     severity: 'block',
     messageKey: 'compile.unknown_identifier',
-    cause: 'An identifier, operator name or rule reference is not declared.',
+    cause: 'An identifier, built-in function name, or rule reference is not declared.',
     example: '`sum1(xs)`',
-    fix: 'Use a declared name; the compiler offers the closest declared name within a bounded distance.',
+    fix: 'Use a declared identifier; check the compiler suggestion for close matches.',
   },
   MONEY_ARITHMETIC: {
     stage: 'compile',
     severity: 'block',
     messageKey: 'compile.money_arithmetic',
     cause:
-      'Unary `-` has no money form. A money is added and subtracted with `+` and `-`; a `*` with two money operands is a `TYPE_MISMATCH`, and a number beside one money operand scales it.',
-    example: '`-f_total` where `f_total` is money',
-    fix: 'Add and subtract money with `+` and `-`, scale it with a unit-less number, or convert with `money_minor` and `money_from_minor`.',
+      'Unary `-` is not supported on money values. Add and subtract money with `+` and `-`, scale money by multiplying with a plain number, and note that multiplying two money values raises `TYPE_MISMATCH`.',
+    example: '`-f_total` where `f_total` has type `money`.',
+    fix: 'Use `+` and `-` between money values, multiply by a unitless number to scale, or convert with `money_minor` and `money_from_minor`.',
   },
   PATTERN_UNSUPPORTED: {
     stage: 'compile',
     severity: 'block',
     messageKey: 'compile.pattern_unsupported',
     cause:
-      'A pattern uses a construct outside the bounded ASCII subset (`ascii_match`), uses exponential backtracking or disallowed flags in `matches`, or calls `matches` when `allowRegex: false`.',
-    example: 'a lookahead in `ascii_match`, or calling `matches` when `allowRegex: false`',
-    fix: 'Rewrite the pattern inside the supported subset (backreferences, lookaround and nested quantifiers are refused), or enable `allowRegex` or replace `matches` with `ascii_match` or literal string built-ins.',
+      'A pattern uses regex features outside the `ascii_match` subset, uses exponential backtracking or disallowed flags in `matches`, or calls `matches` when `allowRegex: false`.',
+    example: 'Using a lookahead in `ascii_match`, or calling `matches` with `allowRegex: false`.',
+    fix: 'Rewrite the pattern within the supported subset (without backreferences, lookarounds, or nested quantifiers), enable `allowRegex`, or replace `matches` with `ascii_match` or literal string functions.',
   },
   COST_BUDGET_EXCEEDED: {
     stage: 'compile',
     severity: 'block',
     messageKey: 'compile.cost_budget_exceeded',
     cause:
-      'An expression exceeds the compile-time token, node or nesting budget, or evaluation crosses the runtime `evaluationBudget` or 10,000-element comprehension cap.',
+      'An expression exceeded compile-time token, AST node, or nesting limits, or exceeded runtime `evaluationBudget` or the 10,000-element comprehension cap.',
     example:
-      'more than 4,000 tokens at compile time, or a comprehension exceeding `evaluationBudget` or 10,000 produced elements at runtime',
-    fix: 'Split the expression into named intermediate rules so each stays inside the compile budget, or reduce list sizes and comprehension fan-out to stay within `evaluationBudget` and the 10,000-element cap.',
+      'More than 4,000 tokens at compile time, or a comprehension producing more than 10,000 elements at runtime.',
+    fix: 'Split large expressions into named intermediate rules to stay within compile budgets, or reduce list sizes and comprehension fan-out to stay within runtime limits.',
   },
   CYCLE_DETECTED: {
     stage: 'compile',
     severity: 'block',
     messageKey: 'compile.cycle_detected',
-    cause: 'A computed field depends on itself, directly or transitively.',
-    example: 'a computed field whose expression reads that same field',
-    fix: 'Break the cycle by computing the value once and reading the computed field instead.',
+    cause: 'A computed field depends on itself directly or indirectly.',
+    example: 'A computed field whose expression references its own `fieldId`.',
+    fix: 'Remove the circular reference by computing the base value in a separate field and referencing it.',
   },
   DUPLICATE_WRITER: {
     stage: 'compile',
     severity: 'block',
     messageKey: 'compile.duplicate_writer',
-    cause: 'Two rules write one field.',
-    example: 'two `compute` rules targeting the same `fieldId`',
-    fix: 'Keep one writer and fold the other computation into it.',
+    cause: 'Multiple rules target the same field.',
+    example: 'Two `compute` rules targeting the same `fieldId`.',
+    fix: 'Keep a single writer rule for the field and combine the logic into it.',
   },
   TABLE_NOT_DECLARED: {
     stage: 'compile',
     severity: 'block',
     messageKey: 'compile.table_not_declared',
-    cause: 'An expression names a dataset the schema does not declare.',
+    cause: 'An expression references a dataset table not declared in the schema.',
     example: '`in_set(t_missing, code)`',
-    fix: 'Declare the table in the schema, or correct the table id.',
+    fix: 'Declare the dataset table in the schema or fix the table ID.',
   },
   RULE_REFERENCE: {
     stage: 'compile',
     severity: 'block',
     messageKey: 'compile.rule_reference',
     cause:
-      '`rule_ok`, `no_blocking`, `rule_ok_in`, `no_blocking_in` or `required_in` reads the gate fold, the pass or block outcome of other rules, outside the `gate` rule that supplies it.',
-    example: 'a `validate` rule whose expression is `rule_ok("r_total")`',
-    fix: 'Move the check into a gate item, or remove the fold from the expression that has no gate.',
+      '`rule_ok`, `no_blocking`, `rule_ok_in`, `no_blocking_in`, or `required_in` was called outside a `gate` rule.',
+    example: 'A `validate` rule with `expr: rule_ok("r_total")`.',
+    fix: 'Move the expression into a `gate` item, or remove the gate-only built-in from the rule.',
   },
   DEPRECATED_BUILTIN: {
     stage: 'compile',
     severity: 'warn',
     messageKey: 'compile.deprecated_builtin',
     cause:
-      'The expression calls a built-in that is deprecated within Expr v1. The document still compiles and the runtime still answers the call.',
+      'The expression calls a deprecated Expr v1 built-in. The document still compiles and evaluates normally.',
     example: '`member(f_record, "f_name")`',
-    fix: 'Write the source form the deprecation names, such as `f_record.f_name` or `lookup(t, [k]).col`.',
+    fix: 'Rewrite the call using the recommended syntax (for example, `f_record.f_name` or `lookup(t, [k]).col`).',
   },
   UNDECIDED_AGGREGATE: {
     stage: 'compile',
     severity: 'warn',
     messageKey: 'compile.undecided_aggregate',
     cause:
-      'An aggregate folds a list that may be empty, so the expression decides nothing when the list has no entries. The document still compiles and the runtime still evaluates the call.',
-    example: '`min(f_rows)` on an array that declares no `minItems`',
-    fix: 'Declare `minItems: 1` on the array when a form with no rows is impossible; a numeric total that should start at zero is `sum`.',
+      'An aggregate runs on a list that could be empty, returning `UNKNOWN` when there are no items. The document still compiles and evaluates normally.',
+    example: '`min(f_rows)` on an array without `minItems`.',
+    fix: 'Add `minItems: 1` if the array cannot be empty, or use `sum` if you want a numeric total that starts at zero.',
   },
   REQUIRED_ON_ARRAY: {
     stage: 'compile',
     severity: 'warn',
     messageKey: 'compile.required_on_array',
     cause:
-      'A field declares `required: true` on an `array` and no `minItems` of at least one, so the requirement admits an empty list: `required` asks whether a value is present, and `[]` is a value. The document still compiles and the runtime still evaluates it.',
-    example: '`required: true` on a photos array that states no `minItems`',
-    fix: 'Declare `minItems: 1` on the array when at least one entry is required; a count outside the declared range is a decided, blocking fact.',
+      'An array field sets `required: true` without `minItems >= 1`. Because `[]` counts as a present value, an empty array satisfies `required: true`. The document still compiles and evaluates normally.',
+    example: '`required: true` on a photos array with no `minItems`.',
+    fix: 'Add `minItems: 1` on the array to require at least one element.',
   },
   INVALID_CONSTANT_EXPRESSION: {
     stage: 'compile',
     severity: 'block',
     messageKey: 'compile.invalid_constant_expression',
     cause:
-      'An expression over literals can never produce a value: an integer result, including a `ceil` or `floor` of a decimal, leaves -(2^53 - 1)..(2^53 - 1); a divisor is the literal zero; a `between` range puts its low bound above its high bound.',
-    example: '`9007199254740991 + 1`, `f_count // 0` or `between(f_age, 65, 18)`',
+      'A constant expression can never produce a valid value: integer overflow (including `ceil` or `floor` outside `-(2^53 - 1)..(2^53 - 1)`), literal division by zero, or `between` with `low > high`.',
+    example: '`9007199254740991 + 1`, `f_count // 0`, or `between(f_age, 65, 18)`.',
     fix: 'Correct the literal operands or bounds so the expression can produce a value: keep an integer result, including a `ceil` or `floor` of a decimal literal, inside -(2^53 - 1)..(2^53 - 1), divide by a non-zero value, and write `between(x, low, high)` with `low <= high`.',
   },
   CONSTANT_COMPARISON: {
@@ -226,37 +226,37 @@ const DIAGNOSTIC_RECORDS: Record<DiagnosticCode, Omit<DiagnosticDoc, 'code'>> = 
     severity: 'warn',
     messageKey: 'compile.constant_comparison',
     cause:
-      'A comparison is always true or always false from the declared range of its operand, or a `matches` tests a literal empty pattern, so the expression decides one way on every record. The document still compiles and the runtime still evaluates it.',
-    example: '`len(f_name) < 0`, `year(f_date) > 9999` or `matches(f_name, "")`',
-    fix: 'Remove the comparison or compare against a bound the operand can reach; an empty pattern matches every string, so write the pattern the check meant or drop it.',
+      'A comparison is always true or always false given the operand bounds, or `matches` tests an empty pattern `""`. The document still compiles and evaluates normally.',
+    example: '`len(f_name) < 0`, `year(f_date) > 9999`, or `matches(f_name, "")`.',
+    fix: 'Change the comparison bound to a reachable value, or provide a non-empty regex pattern.',
   },
   UNSATISFIABLE_CONDITION: {
     stage: 'compile',
     severity: 'warn',
     messageKey: 'compile.unsatisfiable_condition',
     cause:
-      'A conjunction or disjunction over one field has literal bounds that cannot both hold, or a rule or gate item has a condition that is a literal `false` or an empty range, so it can never fire. The document still compiles and the runtime still evaluates it.',
+      'A condition has contradictory bounds on the same field, or a rule or gate item has a constant `false` expression that can never fire. The document still compiles and evaluates normally.',
     example:
-      '`f_count > 5 and f_count < 3`, a `validate` rule with `expr: false`, or a gate item with `expr: false`',
-    fix: 'Correct the bounds so the condition can hold, or remove the rule or gate item; a condition that never fires states nothing about the record.',
+      '`f_count > 5 and f_count < 3`, a `validate` rule with `expr: false`, or a gate item with `expr: false`.',
+    fix: 'Fix the bounds so the condition is satisfiable, or remove the unreachable rule or gate item.',
   },
   REDUNDANT_CONDITION: {
     stage: 'compile',
     severity: 'warn',
     messageKey: 'compile.redundant_condition',
     cause:
-      'A disjunction repeats one of its own branches, so the repeated branch states nothing the first one did not. The document still compiles and the runtime still evaluates it.',
+      'A disjunction (`or`) repeats an identical branch. The document still compiles and evaluates normally.',
     example: '`f_status == "OPEN" or f_status == "OPEN"`',
-    fix: 'Remove the repeated branch, or change it to the alternative the author meant; a disjunction of identical conditions is just that condition.',
+    fix: 'Remove the duplicate branch or replace it with the intended condition.',
   },
   REQUIRED_NEVER_VISIBLE: {
     stage: 'compile',
     severity: 'warn',
     messageKey: 'compile.required_never_visible',
     cause:
-      'A field is required but its `visibleWhen` can never hold, so the requirement is addressed to a control the form never shows. The document still compiles and the runtime still evaluates it.',
-    example: 'a required field whose `visibleWhen` is `false`, or whose bounds cannot both hold',
-    fix: 'Correct the visibility condition so the field can be shown while it is required, or remove the requirement if the field is genuinely never shown.',
+      'A required field has a `visibleWhen` condition that can never be true, so the form can never display it. The document still compiles and evaluates normally.',
+    example: 'A required field with `visibleWhen: false` or contradictory bounds.',
+    fix: 'Fix `visibleWhen` so the field can become visible when required, or remove the requirement.',
   },
 };
 

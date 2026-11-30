@@ -1,26 +1,19 @@
 # `keys`
 
-The declared member names of a closed record, in declaration order.
+Returns the declared field names of a closed record in schema declaration order.
 
-A record is *closed* when the artifact states which members it has: a `record` field, a row of
-a declared array, a row a comprehension binds, and a `lookup` or `decide_keys` result all say so.
-`keys` is the answer to "which columns did this row state its type with", not "which members did
-this value happen to carry": a declared member the record omitted is still a key.
+A record is *closed* when the schema declares its fields: a `record` field, a row in a declared array, a comprehension row variable, or a `lookup`/`decide_keys` result. `keys` always returns all declared field names, even if some fields are omitted from the input data.
 
-A record-typed context root is *open* — the artifact declares no members for it — so `keys` is
-refused at compile time and names the expression that produced the open type.
+Open record context roots (whose fields are not declared in the schema) fail at compile time with `TYPE_MISMATCH`.
 
 - **Signature:** `keys(record) -> list<string>`
-- **When an operand is undetermined:** Propagates the sentinel unchanged. The empty value `null`
-  is undecided, never an empty member list.
-- **Errors raised:** `TYPE_MISMATCH` at compile time for a value that is not a closed record,
-  naming the expression that produced an open type; `ENGINE_ERROR` for a hand-built artifact
-  that reaches the runtime with an open record.
+- **When an operand is undetermined:** Propagates the sentinel unchanged. An explicit `null` evaluates to `UNKNOWN`.
+- **Errors raised:** `TYPE_MISMATCH` at compile time for non-records or open records; `ENGINE_ERROR` at runtime if a hand-crafted artifact passes an open record.
 - **Normative clauses:** `EXPR-7.1.7`, `EXPR-5.1.12`
 
 ## Examples
 
-### Read the columns a declared record declares
+### Read declared fields of a record
 
 ```axiom-schema
 {
@@ -57,8 +50,7 @@ refused at compile time and names the expression that produced the open type.
 }
 ```
 
-The submission spells its members in the reverse of the declaration. `keys` states the
-declaration's order, so the order a host serialised the record cannot change the report.
+Even though the input JSON lists `f_b` before `f_a`, `keys` returns `["f_a", "f_b"]` in schema declaration order so serialization order cannot affect evaluation.
 
 ### Read a row's columns inside an item rule
 
@@ -101,7 +93,7 @@ declaration's order, so the order a host serialised the record cannot change the
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`values`](./values.md), the values of the same members
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`values`](./values.md) (returns the populated values in the same order)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

@@ -2,44 +2,44 @@
 
 # `sum`
 
-Sums a list exactly. An empty list of numbers is the decimal `"0"`; an empty list of money, quantities or durations names no currency or unit to total, so it is `UNKNOWN`. A missing list or a missing element is `UNKNOWN`, never a partial sum.
+Returns the exact total of all elements in a list. An empty list of numbers returns decimal `"0"`. An empty list of money, quantities, or durations returns `UNKNOWN` because it has no currency or unit.
 
 - **Signature:** `sum(xs: list<decimal | integer | money | quantity | duration>) -> decimal | money | quantity | duration; sum(x in xs: expr) -> decimal | money | quantity | duration`
-- **When an operand is undetermined:** A missing list or any missing element returns `UNKNOWN`, never a partial sum.
+- **When an operand is undetermined:** Returns `UNKNOWN` if the list or any element is undetermined, preventing partial totals.
 - **Errors raised:** `ENGINE_ERROR`, `UNDECIDED_AGGREGATE`
 - **Normative clauses:** `EXPR-6.1.9`, `EXPR-10.1.5`, `EXPR-10.2.2`, `EXPR-10.2.3`, `EXPR-10.2.4`
 
 ## Examples
 
-### Example 1 — `EXPR-10.2.2`
+### Example 1 (`EXPR-10.2.2`)
 
 ```axiom
 expr: sum([])
 expect: "0"
 ```
 
-### Example 2 — `EXPR-6.1.9`
+### Example 2 (`EXPR-6.1.9`)
 
 ```axiom
 expr: sum([decimal "10", decimal "15.5"])
 expect: "25.5"
 ```
 
-### Example 3 — `EXPR-10.1.5`
+### Example 3 (`EXPR-10.1.5`)
 
 ```axiom
 expr: sum(UNKNOWN)
 expect: UNKNOWN
 ```
 
-### Example 4 — `EXPR-10.2.3`, `EXPR-10.2.4`
+### Example 4 (`EXPR-10.2.3`, `EXPR-10.2.4`)
 
 ```axiom
 expr: sum([decimal "10", UNKNOWN])
 expect: UNKNOWN
 ```
 
-### Example 5 — `EXPR-2.1.4`, `EXPR-10.2.2`
+### Example 5 (`EXPR-2.1.4`, `EXPR-10.2.2`)
 
 ```axiom
 expr: sum([decimal "1.5", decimal "2.5"])
@@ -48,6 +48,6 @@ expect: "4"
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

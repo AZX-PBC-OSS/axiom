@@ -2,7 +2,7 @@
 
 # `ceil`
 
-The least integer not below the decimal: toward positive infinity, so a negative fraction rounds toward zero. A result outside the canonical integer range is refused.
+Returns the smallest integer greater than or equal to `x` (rounding toward positive infinity). Fails with an error if the result exceeds the safe integer range.
 
 - **Signature:** `ceil(x: decimal) -> integer`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ The least integer not below the decimal: toward positive infinity, so a negative
 
 ## Examples
 
-### Example 1 — `EXPR-11.1.12`
+### Example 1 (`EXPR-11.1.12`)
 
 ```axiom
 expr: ceil(decimal "2.1")
 expect: 3
 ```
 
-### Example 2 — `EXPR-11.1.12`
+### Example 2 (`EXPR-11.1.12`)
 
 ```axiom
 expr: ceil(decimal "-2.9")
 expect: -2
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: ceil(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

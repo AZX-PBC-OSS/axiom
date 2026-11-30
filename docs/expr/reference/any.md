@@ -1,11 +1,9 @@
 # `any`
 
-At least one element of a list satisfies a predicate. It is the disjunction over a comprehension: a
-decided `true` element wins, an undecided element leaves the answer undecided, and an empty list
-returns `false` because no element satisfies anything.
+Returns `true` if at least one element in a list satisfies a predicate. A `true` element wins over undetermined elements, an undetermined element propagates if no element is `true`, and an empty list returns `false`.
 
 - **Signature:** `any(xs: list<boolean>) -> boolean`, `any(x in xs: pred) -> boolean`
-- **When an operand is undetermined:** An `UNKNOWN` or `DEFERRED` element makes the result that sentinel unless a decided `true` already wins; an absent or `null` list answers `UNKNOWN`.
+- **When an operand is undetermined:** Propagates `UNKNOWN` or `DEFERRED` unless another element evaluates to `true`. An omitted or `null` list returns `UNKNOWN`.
 - **Errors raised:** none at runtime; an empty list returns `false`.
 - **Normative clauses:** `EXPR-10.2.1`, `EXPR-10.2.3`
 
@@ -73,11 +71,9 @@ returns `false` because no element satisfies anything.
 }
 ```
 
-### An empty list returns false
+### An empty list returns `false`
 
-`any([])` returns `false` (so a `validate` rule over an empty list decides `FAIL`): nothing in the
-list satisfies the predicate. This is the opposite identity of `all([])`, and the pair is why the
-two names exist:
+`any([])` returns `false` (so a `validate` rule over an empty list evaluates to `FAIL`) because no element satisfies the predicate:
 
 ```axiom-schema
 {
@@ -109,7 +105,7 @@ two names exist:
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`all`](./all.md), the conjunction over the same predicate
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`all`](./all.md) (logical AND across list elements)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

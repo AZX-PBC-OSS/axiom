@@ -1,43 +1,28 @@
 # `digest`
 
-Returns the lowercase hexadecimal SHA-256 binding a `signature_ref` carries: the covered values,
-their declared identities and one schema version. The sanctioned verifier compares it with the
-value's `dataHash`, so a rule recomputes the binding instead of trusting the record.
+Computes the lowercase hexadecimal SHA-256 digest binding a list of covered field values, their field IDs, and a schema version. Signature verification rules compare this result with `signature_ref.dataHash` to detect tampering.
 
 - **Signature:** `digest(coveredTargets: list, schemaVersion: integer) -> string`
-- **When an operand is undetermined:** An absent or undetermined covered value, or an absent
-  version, makes the digest undetermined; `UNKNOWN` wins over `DEFERRED`. A covered target whose
-  row identity cannot be resolved raises `ENGINE_ERROR` rather than answering a digest no verifier
-  could reproduce.
-- **Errors raised:** `ENGINE_ERROR` for an empty target list, a target that is not a declared
-  field path, or a schema version that is not a positive integer. `SIGNATURE_COVERAGE` at compile
-  time when the list differs from the signature field's `covers` list, or the version is not
-  `context.schema_version`.
+- **When an operand is undetermined:** Returns `UNKNOWN` or `DEFERRED` if any covered value or the schema version is omitted or undetermined (`UNKNOWN` takes precedence over `DEFERRED`). Raises `ENGINE_ERROR` if a covered array target has unresolved row identities.
+- **Errors raised:** `ENGINE_ERROR` for an empty target list, an undeclared field path, or a non-positive schema version. `SIGNATURE_COVERAGE` at compile time when the target list does not match the signature field's `covers` list or the version is not `context.schema_version`.
 - **Normative clauses:** `EXPR-15.1.6`, `EXPR-6.1.10`, `CANON-4.1.1`
 
-The target list is a list literal of declared fields, in the order the signature binds them. The
-identity of each target is part of the binding, so two fields holding the same value produce two
-different digests. A value, the target order or the schema version that changes produces another
-digest. `digest` covers declared fields; a context root is not one.
+Pass a list literal of declared field paths in the exact order bound by the signature. Because field IDs, target order, and schema version are included in the hash input, changing any value, target order, or schema version produces a different digest. Context roots cannot be covered.
 
 ## Arguments
 
-| Argument | Type | Meaning |
+| Argument | Type | Description |
 | --- | --- | --- |
-| `coveredTargets` | a list literal of declared field paths | the fields the signature binds, in the order it binds them |
-| `schemaVersion` | `integer` | the schema version the binding is computed at; `context.schema_version` in a verifier rule |
+| `coveredTargets` | List literal of declared field paths | Fields bound by the signature, in order |
+| `schemaVersion` | `integer` | Schema version for the binding (use `context.schema_version` in verifier rules) |
 
-Write the comparison as `digest([...], context.schema_version) == f_signature.dataHash`; the
-[signature capture page](../../authoring/signature-capture.md) gives the whole rule and the
-`signature_ref` envelope. The examples below hold the stored digest in a string field so the
-comparison is visible without that envelope.
+In a signature verification rule, write `digest([...], context.schema_version) == f_signature.dataHash`. See [Signature capture](../../authoring/signature-capture.md) for the complete `signature_ref` setup. The examples below store the expected digest in a plain string field for clarity.
 
 ## Examples
 
-### A stored digest matches the covered value
+### Stored digest matches the covered value
 
-The stored string is the digest `f_a` produces at schema version 1. The rule passes because the
-record carries the binding the value implies:
+The stored string equals the SHA-256 binding for `f_a: "Ada"` at schema version `1`:
 
 ```axiom-schema
 {
@@ -116,10 +101,9 @@ rule fails:
 }
 ```
 
-### An unread covered value leaves the digest undecided
+### Missing covered value returns `UNKNOWN`
 
-An absent `f_a` is not an empty string: the digest cannot be computed from a value the record does
-not hold, and the rule answers `UNKNOWN` rather than `FAIL`:
+When `f_a` is omitted, the digest cannot be computed, so the rule evaluates to `UNKNOWN`:
 
 ```axiom-schema
 {
@@ -154,8 +138,7 @@ not hold, and the rule answers `UNKNOWN` rather than `FAIL`:
 
 ## See also
 
-- [Every built-in](./README.md)
-- [Signature capture](../../authoring/signature-capture.md), the field, its mandatory `covers` and
-  the verifier rule
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Signature capture](../../authoring/signature-capture.md) (field setup, `covers`, and verifier rule)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

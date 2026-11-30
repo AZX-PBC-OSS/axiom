@@ -2,7 +2,7 @@
 
 # `add_months`
 
-Shifts a civil date by whole months, clamping to the last day of the target month so 2026-01-31 plus one month is 2026-02-28.
+Shifts a civil date by `n` whole months, clamping to the last valid day of the target month (for example, `2026-01-31` plus 1 month is `2026-02-28`).
 
 - **Signature:** `add_months(d: date, n: integer) -> date`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ Shifts a civil date by whole months, clamping to the last day of the target mont
 
 ## Examples
 
-### Example 1 — `EXPR-13.1.3`, `EXPR-2.1.4`
+### Example 1 (`EXPR-13.1.3`, `EXPR-2.1.4`)
 
 ```axiom
 expr: add_months(date "2026-01-31", 1)
 expect: "2026-02-28"
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: add_months(DEFERRED, 1)
@@ -27,6 +27,6 @@ expect: DEFERRED
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

@@ -2,30 +2,30 @@
 
 # `between`
 
-Inclusive range test: `low <= x <= high`. It is the same ordering `<` accepts, written once so the operand is not repeated and an off-by-one is not hidden in it.
+Checks whether `x` falls in the inclusive range `low <= x <= high`. Uses the same ordering rules as `<` without repeating the operand.
 
 - **Signature:** `between(x: T, low: T, high: T) -> boolean`
-- **When an operand is undetermined:** An undecided operand makes the range undecided, never false.
+- **When an operand is undetermined:** Returns the undetermined sentinel (`UNKNOWN` or `DEFERRED`).
 - **Errors raised:** `ENGINE_ERROR`, `INVALID_CONSTANT_EXPRESSION`
 - **Normative clauses:** `EXPR-6.1.14`
 
 ## Examples
 
-### Example 1 — `EXPR-6.1.14`
+### Example 1 (`EXPR-6.1.14`)
 
 ```axiom
 expr: between(2, 1, 3)
 expect: true
 ```
 
-### Example 2 — `EXPR-6.1.14`
+### Example 2 (`EXPR-6.1.14`)
 
 ```axiom
 expr: between(1, 2, 3)
 expect: false
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: between(UNKNOWN, 1, 3)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

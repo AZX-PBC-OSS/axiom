@@ -2,161 +2,161 @@
 
 # Expr v1 reference
 
-Every built-in function in Expr v1, grouped by domain. Select any function for its full
-behaviour on undetermined operands, errors, normative clauses, and executable examples.
+Complete list of Expr v1 built-in functions grouped by category. Select any function to view
+its behavior on undetermined operands, possible errors, normative clauses, and executable examples.
 
 ## Strings & patterns
 
 | Function | Signature | Summary |
 | --- | --- | --- |
-| [`lower`](./lower.md) | `lower(s: string) -> string` | Maps ASCII A-Z to a-z and leaves every other code point unchanged. |
-| [`upper`](./upper.md) | `upper(s: string) -> string` | Maps ASCII a-z to A-Z and leaves every other code point unchanged. |
-| [`trim`](./trim.md) | `trim(s: string) -> string` | Strips leading and trailing ASCII whitespace in one linear scan; every other code point is data, so the result never depends on a Unicode table. |
-| [`starts_with`](./starts_with.md) | `starts_with(s: string, prefix: string) -> boolean` | A literal, case-sensitive test for a prefix; the prefix is never a pattern. |
-| [`ends_with`](./ends_with.md) | `ends_with(s: string, suffix: string) -> boolean` | A literal, case-sensitive test for a suffix; the suffix is never a pattern. |
-| [`contains`](./contains.md) | `contains(s: string, part: string) -> boolean` | A literal, case-sensitive substring test over text. |
-| [`ascii_match`](./ascii_match.md) | `ascii_match(s: string, pattern: string) -> boolean` | Matches an anchored regular expression over the bounded ASCII subset; unsupported syntax is refused. |
-| [`is_email`](./is_email.md) | `is_email(s: string) -> boolean` | Answers whether text is an ASCII email address of at most 254 characters, with a dot-atom local part and a dotted domain of at least two labels. |
-| [`is_phone`](./is_phone.md) | `is_phone(s: string) -> boolean` | Answers whether text is a strict E.164 number: a leading `+`, then 1 to 15 ASCII digits with a non-zero first digit and no other character. |
-| [`is_url`](./is_url.md) | `is_url(s: string) -> boolean` | Answers whether text is an ASCII `http://` or `https://` URL of at most 2048 characters whose authority is a host name with an optional port. |
-| [`replace`](./replace.md) | `replace(s: string, find: string, with: string) -> string` | Replaces every non-overlapping occurrence of the literal text `find`, left to right. |
-| [`split`](./split.md) | `split(s: string, separator: string) -> list<string>` | Splits text at every literal occurrence of `separator`, left to right. |
-| [`join`](./join.md) | `join(xs: list<string>, separator: string) -> string` | Concatenates a list of text with `separator` between entries. |
-| [`substring`](./substring.md) | `substring(s: string, start: integer, length: integer) -> string` | The `length` code points from `start`, clamped to the text: a start at or past the end is the empty string, and a window that runs past the end stops there. |
-| [`index_of`](./index_of.md) | `index_of(s: string, find: string) -> integer` | The code-point index of the first literal occurrence of `find`, or `-1` when the text does not contain it. |
-| [`matches`](./matches.md) | `matches(s: string, pattern: string, flags?: string) -> boolean` | Searches text with an ECMAScript regular expression and the `u` flag always on, so `\p{L}`, `\p{Script=Han}`, `\p{Script=Arabic}` and astral characters are one expression each. |
-| [`concat`](./concat.md) | `concat(a: string, b: string, ...rest: string) -> string` | Joins two to 32 text operands in order. |
+| [`lower`](./lower.md) | `lower(s: string) -> string` | Converts ASCII uppercase letters (`A`-`Z`) to lowercase and leaves all other code points unchanged. |
+| [`upper`](./upper.md) | `upper(s: string) -> string` | Converts ASCII lowercase letters (`a`-`z`) to uppercase and leaves all other code points unchanged. |
+| [`trim`](./trim.md) | `trim(s: string) -> string` | Removes leading and trailing ASCII whitespace in a single linear pass. |
+| [`starts_with`](./starts_with.md) | `starts_with(s: string, prefix: string) -> boolean` | Checks whether `s` begins with the literal, case-sensitive substring `prefix`. |
+| [`ends_with`](./ends_with.md) | `ends_with(s: string, suffix: string) -> boolean` | Checks whether `s` ends with the literal, case-sensitive substring `suffix`. |
+| [`contains`](./contains.md) | `contains(s: string, part: string) -> boolean` | Checks whether `s` contains the literal, case-sensitive substring `part`. |
+| [`ascii_match`](./ascii_match.md) | `ascii_match(s: string, pattern: string) -> boolean` | Matches the entire string `s` against an anchored regular expression from the bounded ASCII subset. |
+| [`is_email`](./is_email.md) | `is_email(s: string) -> boolean` | Returns `true` if `s` is an ASCII email address of at most 254 characters with a dot-atom local part and a domain containing at least two labels. |
+| [`is_phone`](./is_phone.md) | `is_phone(s: string) -> boolean` | Returns `true` if `s` is a strict E.164 phone number: a leading `+` followed by 1 to 15 ASCII digits starting with a non-zero digit. |
+| [`is_url`](./is_url.md) | `is_url(s: string) -> boolean` | Returns `true` if `s` is an ASCII `http://` or `https://` URL of at most 2048 characters with a valid host name and optional port. |
+| [`replace`](./replace.md) | `replace(s: string, find: string, with: string) -> string` | Replaces every non-overlapping literal occurrence of `find` in `s` with `with`, scanning left to right. |
+| [`split`](./split.md) | `split(s: string, separator: string) -> list<string>` | Splits `s` at every literal occurrence of `separator`, left to right. |
+| [`join`](./join.md) | `join(xs: list<string>, separator: string) -> string` | Concatenates a list of strings with `separator` between adjacent elements. |
+| [`substring`](./substring.md) | `substring(s: string, start: integer, length: integer) -> string` | Returns up to `length` Unicode code points from `s` starting at index `start`. |
+| [`index_of`](./index_of.md) | `index_of(s: string, find: string) -> integer` | Returns the zero-based Unicode code-point index of the first literal occurrence of `find` in `s`, or `-1` if not found. |
+| [`matches`](./matches.md) | `matches(s: string, pattern: string, flags?: string) -> boolean` | Tests `s` against an ECMAScript Unicode regular expression (`u` flag always enabled), supporting properties like `\p{L}`, `\p{Script=Han}`, and astral characters. |
+| [`concat`](./concat.md) | `concat(a: string, b: string, ...rest: string) -> string` | Concatenates between 2 and 32 strings in order (for example, `concat(first, " ", last)`). |
 
 ## Numbers & rounding
 
 | Function | Signature | Summary |
 | --- | --- | --- |
-| [`between`](./between.md) | `between(x: T, low: T, high: T) -> boolean` | Inclusive range test: `low <= x <= high`. |
-| [`round`](./round.md) | `round(x: decimal, places: integer) -> decimal` | Rounds to `places` fraction digits, nearest with ties away from zero: Excel's ROUND. |
-| [`round_up`](./round_up.md) | `round_up(x: decimal, places: integer) -> decimal` | Rounds away from zero at `places` fraction digits: Excel's ROUNDUP. |
-| [`round_down`](./round_down.md) | `round_down(x: decimal, places: integer) -> decimal` | Rounds toward zero at `places` fraction digits: Excel's ROUNDDOWN. |
-| [`round_even`](./round_even.md) | `round_even(x: decimal, places: integer) -> decimal` | Rounds to the nearest even last digit at `places` fraction digits: banker's rounding. |
-| [`pow`](./pow.md) | `pow(x: integer \| decimal, y: number) -> integer \| decimal` | Raises a number to a numeric power. |
-| [`abs`](./abs.md) | `abs(x: integer \| decimal \| money) -> integer \| decimal \| money` | The magnitude of a number, unchanged in domain: an integer stays an integer, a decimal stays exact text, and money keeps the currency and scale it was written with. |
-| [`ceil`](./ceil.md) | `ceil(x: decimal) -> integer` | The least integer not below the decimal: toward positive infinity, so a negative fraction rounds toward zero. |
-| [`floor`](./floor.md) | `floor(x: decimal) -> integer` | The greatest integer not above the decimal: toward negative infinity, so a negative fraction rounds away from zero. |
+| [`between`](./between.md) | `between(x: T, low: T, high: T) -> boolean` | Checks whether `x` falls in the inclusive range `low <= x <= high`. |
+| [`round`](./round.md) | `round(x: decimal, places: integer) -> decimal` | Rounds `x` to `places` decimal places using nearest-with-ties-away-from-zero rounding (matching Excel's `ROUND`). |
+| [`round_up`](./round_up.md) | `round_up(x: decimal, places: integer) -> decimal` | Rounds `x` away from zero to `places` decimal places (matching Excel's `ROUNDUP`). |
+| [`round_down`](./round_down.md) | `round_down(x: decimal, places: integer) -> decimal` | Rounds `x` toward zero to `places` decimal places (matching Excel's `ROUNDDOWN`). |
+| [`round_even`](./round_even.md) | `round_even(x: decimal, places: integer) -> decimal` | Rounds `x` to `places` decimal places with ties rounded to the nearest even digit (banker's rounding). |
+| [`pow`](./pow.md) | `pow(x: integer \| decimal, y: number) -> integer \| decimal` | Raises `x` to the power `y`. |
+| [`abs`](./abs.md) | `abs(x: integer \| decimal \| money) -> integer \| decimal \| money` | Returns the absolute value of `x` without changing its type. |
+| [`ceil`](./ceil.md) | `ceil(x: decimal) -> integer` | Returns the smallest integer greater than or equal to `x` (rounding toward positive infinity). |
+| [`floor`](./floor.md) | `floor(x: decimal) -> integer` | Returns the largest integer less than or equal to `x` (rounding toward negative infinity). |
 
 ## Conversions & parsing
 
 | Function | Signature | Summary |
 | --- | --- | --- |
-| [`to_decimal`](./to_decimal.md) | `to_decimal(x: integer \| decimal) -> decimal` | Widens an integer or decimal operand to an exact decimal, so a count takes part in decimal arithmetic without a coercion. |
-| [`to_string`](./to_string.md) | `to_string(x: string \| integer \| decimal \| boolean \| date \| instant \| money) -> string` | Renders a scalar as its canonical text. |
-| [`parse_integer`](./parse_integer.md) | `parse_integer(s: string) -> integer \| null` | The canonical integer a text spells, or `null` when it spells none. |
-| [`parse_decimal`](./parse_decimal.md) | `parse_decimal(s: string) -> decimal \| null` | The canonical decimal a text spells, or `null` when it spells none. |
-| [`parse_date`](./parse_date.md) | `parse_date(s: string) -> date \| null` | Reads text as a civil date, or answers `null` when the text is not one. |
-| [`parse_instant`](./parse_instant.md) | `parse_instant(s: string) -> instant \| null` | Reads text as an instant — `YYYY-MM-DDTHH:mm:ss.sssZ`, one spelling and no zone — or answers `null` when the text is not one. |
+| [`to_decimal`](./to_decimal.md) | `to_decimal(x: integer \| decimal) -> decimal` | Converts an integer or decimal to an exact decimal so integer values can participate in decimal arithmetic explicitly. |
+| [`to_string`](./to_string.md) | `to_string(x: string \| integer \| decimal \| boolean \| date \| instant \| money) -> string` | Formats a scalar value as canonical text. |
+| [`parse_integer`](./parse_integer.md) | `parse_integer(s: string) -> integer \| null` | Parses a canonical integer string, returning `null` when the string does not match. |
+| [`parse_decimal`](./parse_decimal.md) | `parse_decimal(s: string) -> decimal \| null` | Parses a canonical decimal string, returning `null` when the string does not match. |
+| [`parse_date`](./parse_date.md) | `parse_date(s: string) -> date \| null` | Parses a `YYYY-MM-DD` string into a civil date, returning `null` for invalid formats or impossible calendar dates such as `"2026-02-30"`. |
+| [`parse_instant`](./parse_instant.md) | `parse_instant(s: string) -> instant \| null` | Parses a UTC timestamp in `YYYY-MM-DDTHH:mm:ss.sssZ` format into an instant, returning `null` for invalid formats or impossible dates and times. |
 
 ## Money
 
 | Function | Signature | Summary |
 | --- | --- | --- |
-| [`money_minor`](./money_minor.md) | `money_minor(m: money) -> decimal` | The minor-unit amount of a money value, as an exact decimal. |
-| [`money_from_minor`](./money_from_minor.md) | `money_from_minor(x: decimal \| integer, currency: string, scale: integer, mode: mode) -> money` | The only conversion from a decimal back to money. |
-| [`money_currency`](./money_currency.md) | `money_currency(m: money) -> string` | The three-letter currency code of a money value. |
-| [`money_scale`](./money_scale.md) | `money_scale(m: money) -> integer` | The fraction-digit scale of a money value, which two money values must share to be added. |
+| [`money_minor`](./money_minor.md) | `money_minor(m: money) -> decimal` | Extracts the minor-unit amount of a money value as an exact decimal. |
+| [`money_from_minor`](./money_from_minor.md) | `money_from_minor(x: decimal \| integer, currency: string, scale: integer, mode: mode) -> money` | Converts a decimal or integer minor-unit amount into a money value. |
+| [`money_currency`](./money_currency.md) | `money_currency(m: money) -> string` | Returns the three-letter ISO currency code of a money value. |
+| [`money_scale`](./money_scale.md) | `money_scale(m: money) -> integer` | Returns the decimal scale (number of fractional digits) of a money value. |
 
 ## Dates, instants, times & durations
 
 | Function | Signature | Summary |
 | --- | --- | --- |
-| [`add_days`](./add_days.md) | `add_days(d: date, n: integer) -> date` | Shifts a civil date by whole days, correctly across month and leap-year boundaries. |
-| [`add_months`](./add_months.md) | `add_months(d: date, n: integer) -> date` | Shifts a civil date by whole months, clamping to the last day of the target month so 2026-01-31 plus one month is 2026-02-28. |
-| [`add_minutes`](./add_minutes.md) | `add_minutes(t: instant \| time, n: integer) -> instant \| time` | Shifts a UTC instant or wall-clock time by whole minutes, exactly. |
-| [`days_between`](./days_between.md) | `days_between(a: date, b: date) -> integer` | The signed whole number of days from the first date to the second. |
-| [`months_between`](./months_between.md) | `months_between(a: date, b: date) -> integer` | The signed whole number of months from the first date to the second, truncated toward zero. |
-| [`minutes_between`](./minutes_between.md) | `minutes_between(a: instant \| time \| duration, b: instant \| time \| duration) -> integer` | The signed whole number of minutes from the first instant, wall-clock time, or duration to the second. |
-| [`duration_minutes`](./duration_minutes.md) | `duration_minutes(d: duration) -> integer` | The whole number of minutes a duration names, converting minutes, hours and seconds explicitly. |
-| [`duration_seconds`](./duration_seconds.md) | `duration_seconds(d: duration) -> integer` | The whole number of seconds a duration names, converting minutes, hours and seconds explicitly. |
-| [`add_years`](./add_years.md) | `add_years(d: date, n: integer) -> date` | Shifts a civil date by whole years, clamping 29 February to 28 February in a target year that is not a leap year. |
-| [`start_of_day`](./start_of_day.md) | `start_of_day(t: instant) -> instant` | The instant at 00:00:00.000Z of the UTC date the operand falls on. |
-| [`civil_date`](./civil_date.md) | `civil_date(t: instant) -> date` | The UTC civil date the instant falls on: the date part of its canonical spelling. |
-| [`year`](./year.md) | `year(d: date) -> integer` | The civil year of a date, `1` to `9999`, read from the date the value names rather than from the device clock. |
-| [`month`](./month.md) | `month(d: date) -> integer` | The month of a civil date, `1` for January through `12` for December. |
-| [`day`](./day.md) | `day(d: date) -> integer` | The day of the month of a civil date, `1` to `31`, checked against the month and the leap year when the date was read. |
-| [`weekday`](./weekday.md) | `weekday(d: date) -> integer` | The ISO 8601 weekday of a civil date: Monday is `1` and Sunday is `7`. |
+| [`add_days`](./add_days.md) | `add_days(d: date, n: integer) -> date` | Shifts a civil date by `n` whole days across month and leap-year boundaries. |
+| [`add_months`](./add_months.md) | `add_months(d: date, n: integer) -> date` | Shifts a civil date by `n` whole months, clamping to the last valid day of the target month (for example, `2026-01-31` plus 1 month is `2026-02-28`). |
+| [`add_minutes`](./add_minutes.md) | `add_minutes(t: instant \| time, n: integer) -> instant \| time` | Shifts a UTC instant or wall-clock time by `n` whole minutes. |
+| [`days_between`](./days_between.md) | `days_between(a: date, b: date) -> integer` | Returns the signed number of whole days from date `a` to date `b`. |
+| [`months_between`](./months_between.md) | `months_between(a: date, b: date) -> integer` | Returns the signed number of whole months from date `a` to date `b`, truncated toward zero. |
+| [`minutes_between`](./minutes_between.md) | `minutes_between(a: instant \| time \| duration, b: instant \| time \| duration) -> integer` | Returns the signed number of whole minutes from `a` to `b` for two instants, wall-clock times, or durations. |
+| [`duration_minutes`](./duration_minutes.md) | `duration_minutes(d: duration) -> integer` | Converts a duration in seconds, minutes, or hours into whole minutes. |
+| [`duration_seconds`](./duration_seconds.md) | `duration_seconds(d: duration) -> integer` | Converts a duration in seconds, minutes, or hours into whole seconds. |
+| [`add_years`](./add_years.md) | `add_years(d: date, n: integer) -> date` | Shifts a civil date by `n` whole years, clamping February 29 to February 28 when the target year is not a leap year. |
+| [`start_of_day`](./start_of_day.md) | `start_of_day(t: instant) -> instant` | Truncates a UTC instant to `00:00:00.000Z` on the same UTC date. |
+| [`civil_date`](./civil_date.md) | `civil_date(t: instant) -> date` | Extracts the UTC civil date (`YYYY-MM-DD`) from an instant. |
+| [`year`](./year.md) | `year(d: date) -> integer` | Returns the civil year (`1` to `9999`) of a date. |
+| [`month`](./month.md) | `month(d: date) -> integer` | Returns the month number of a civil date (`1` for January through `12` for December). |
+| [`day`](./day.md) | `day(d: date) -> integer` | Returns the day of the month (`1` to `31`) of a civil date. |
+| [`weekday`](./weekday.md) | `weekday(d: date) -> integer` | Returns the ISO 8601 day of the week for a civil date (`1` for Monday through `7` for Sunday). |
 
 ## Presence & relevance
 
 | Function | Signature | Summary |
 | --- | --- | --- |
-| [`present`](./present.md) | `present(path) -> boolean` | Whether a path holds a value. |
-| [`absent`](./absent.md) | `absent(path) -> boolean` | Whether a path is genuinely absent — the record has no such member at all. |
-| [`empty`](./empty.md) | `empty(x: T) -> boolean` | Answers whether its operand has no content: true for a genuinely absent path, an explicit `null`, empty text `""` and an empty list `[]`; false for `0`, `false` and every other value that is there. |
-| [`is_relevant`](./is_relevant.md) | `is_relevant(path) -> boolean` | Whether a field is in play for this record: visible, unmasked and not hidden. |
+| [`present`](./present.md) | `present(path) -> boolean` | Checks whether a path holds a non-null value. |
+| [`absent`](./absent.md) | `absent(path) -> boolean` | Checks whether a path is omitted from the record. |
+| [`empty`](./empty.md) | `empty(x: T) -> boolean` | Returns `true` if `x` has no content: an omitted path, `null`, `""`, or `[]`. |
+| [`is_relevant`](./is_relevant.md) | `is_relevant(path) -> boolean` | Checks whether a field is active for the current record (visible, unmasked, and not hidden). |
 
 ## Lists, comprehensions & aggregates
 
 | Function | Signature | Summary |
 | --- | --- | --- |
-| [`len`](./len.md) | `len(x: string \| list<T>) -> integer` | The number of Unicode code points in a string, or of elements in a list. |
-| [`is_unique`](./is_unique.md) | `is_unique(xs: list<T>) -> boolean`, `is_unique(xs: list<record>, key: path) -> boolean`, `is_unique(xs: list<record>, [k1, k2, ...]) -> boolean`, `is_unique(x in xs: key) -> boolean` | Whether a list has no duplicates. |
-| [`all`](./all.md) | `all(xs: list<boolean>) -> boolean`, `all(x in xs: pred) -> boolean` | Every element of a list satisfies a predicate. |
-| [`any`](./any.md) | `any(xs: list<boolean>) -> boolean`, `any(x in xs: pred) -> boolean` | At least one element of a list satisfies a predicate. |
-| [`sum`](./sum.md) | `sum(xs: list<decimal \| integer \| money \| quantity \| duration>) -> decimal \| money \| quantity \| duration; sum(x in xs: expr) -> decimal \| money \| quantity \| duration` | Sums a list exactly. |
-| [`count_where`](./count_where.md) | `count_where(x in xs: pred) -> integer` | How many elements satisfy a predicate. |
-| [`count_distinct`](./count_distinct.md) | `count_distinct(xs: list<T>) -> integer`, `count_distinct(x in xs: key) -> integer` | How many distinct values a list holds. |
-| [`min`](./min.md) | `min(xs: list<T>) -> T`, `min(x in xs: expr) -> T` | The smallest value in a list. |
-| [`max`](./max.md) | `max(xs: list<T>) -> T`, `max(x in xs: expr) -> T` | The largest value in a list. |
-| [`avg`](./avg.md) | `avg(xs: list<integer \| decimal>) -> decimal; avg(x in xs: expr) -> decimal` | The exact mean of a numeric list, as canonical decimal text. |
-| [`median`](./median.md) | `median(xs: list<integer \| decimal>) -> decimal; median(x in xs: expr) -> decimal` | The middle value of the canonical decimal order, or the exact midpoint of the two middle values for an even count. |
-| [`first`](./first.md) | `first(xs: list<T>) -> T \| null; first(x in xs: expr) -> T \| null` | The first element of a list, or `null` for an empty list — the empty value `$prev` states at a boundary, not `UNKNOWN`. |
-| [`last`](./last.md) | `last(xs: list<T>) -> T \| null; last(x in xs: expr) -> T \| null` | The last element of a list, or `null` for an empty list. |
-| [`map`](./map.md) | `map(x in xs: expr) -> list<T>`, `map(x in xs: expr if pred) -> list<T>` | Projects a list. |
-| [`filter`](./filter.md) | `filter(x in xs: pred) -> list<T>` | Keeps the elements a predicate accepts. |
-| [`mode`](./mode.md) | `mode(xs: list<T>) -> T \| null; mode(x in xs: expr) -> T \| null` | The most frequent value, with ties broken by the smallest value under the canonical order, so the answer is deterministic. |
-| [`sort`](./sort.md) | `sort(xs: list<T>) -> list<T>` | A copy of the list in the canonical order of its element domain: decimals numerically, text by code point, dates and instants by canonical text. |
-| [`slice`](./slice.md) | `slice(xs: list<T>, start: integer, count: integer) -> list<T>` | The `count` elements from `start`, clamped to the list: a start at or past the end is `[]`, and a window that runs past the end stops there. |
-| [`distinct`](./distinct.md) | `distinct(xs: list<T>) -> list<T>` | A copy with the first occurrence of each value kept, in input order, comparing under the equality rule: `[decimal "1", 1]` is one value, and text is never coerced to a number. |
-| [`reverse`](./reverse.md) | `reverse(xs: list<T>) -> list<T>` | A copy of the list in reverse order. |
+| [`len`](./len.md) | `len(x: string \| list<T>) -> integer` | Returns the number of Unicode code points in a string or elements in a list. |
+| [`is_unique`](./is_unique.md) | `is_unique(xs: list<T>) -> boolean`, `is_unique(xs: list<record>, key: path) -> boolean`, `is_unique(xs: list<record>, [k1, k2, ...]) -> boolean`, `is_unique(x in xs: key) -> boolean` | Checks whether a list contains no duplicate values. |
+| [`all`](./all.md) | `all(xs: list<boolean>) -> boolean`, `all(x in xs: pred) -> boolean` | Returns `true` if every element in a list satisfies a predicate. |
+| [`any`](./any.md) | `any(xs: list<boolean>) -> boolean`, `any(x in xs: pred) -> boolean` | Returns `true` if at least one element in a list satisfies a predicate. |
+| [`sum`](./sum.md) | `sum(xs: list<decimal \| integer \| money \| quantity \| duration>) -> decimal \| money \| quantity \| duration; sum(x in xs: expr) -> decimal \| money \| quantity \| duration` | Returns the exact total of all elements in a list. |
+| [`count_where`](./count_where.md) | `count_where(x in xs: pred) -> integer` | Counts how many elements in a list satisfy a predicate. |
+| [`count_distinct`](./count_distinct.md) | `count_distinct(xs: list<T>) -> integer`, `count_distinct(x in xs: key) -> integer` | Counts the number of distinct values in a list using Expr v1 value equality (for example, `["A", "A", "B"]` returns `2`). |
+| [`min`](./min.md) | `min(xs: list<T>) -> T`, `min(x in xs: expr) -> T` | Returns the smallest value in a list, preserving the element type (for example, a list of decimals returns a `decimal`, and a list of dates returns a `date`). |
+| [`max`](./max.md) | `max(xs: list<T>) -> T`, `max(x in xs: expr) -> T` | Returns the largest value in a list, preserving the element type. |
+| [`avg`](./avg.md) | `avg(xs: list<integer \| decimal>) -> decimal; avg(x in xs: expr) -> decimal` | Returns the exact arithmetic mean of a numeric list as a canonical decimal. |
+| [`median`](./median.md) | `median(xs: list<integer \| decimal>) -> decimal; median(x in xs: expr) -> decimal` | Returns the middle value of a sorted numeric list, or the exact midpoint of the two middle values when the count is even. |
+| [`first`](./first.md) | `first(xs: list<T>) -> T \| null; first(x in xs: expr) -> T \| null` | Returns the first element of a primitive list, or `null` if the list is empty. |
+| [`last`](./last.md) | `last(xs: list<T>) -> T \| null; last(x in xs: expr) -> T \| null` | Returns the last element of a primitive list, or `null` if the list is empty. |
+| [`map`](./map.md) | `map(x in xs: expr) -> list<T>`, `map(x in xs: expr if pred) -> list<T>` | Transforms each element of a list in source order, returning `list<T>` where `T` is the type of `expr`. |
+| [`filter`](./filter.md) | `filter(x in xs: pred) -> list<T>` | Returns a new list containing only the elements of `xs` for which `pred` evaluates to `true`, preserving source order and element type `list<T>`. |
+| [`mode`](./mode.md) | `mode(xs: list<T>) -> T \| null; mode(x in xs: expr) -> T \| null` | Returns the most frequent value in a list, breaking ties by picking the smallest value in canonical order. |
+| [`sort`](./sort.md) | `sort(xs: list<T>) -> list<T>` | Returns a stably sorted copy of `xs` in canonical ascending order (numeric for numbers, code-point order for strings, chronological for dates and instants). |
+| [`slice`](./slice.md) | `slice(xs: list<T>, start: integer, count: integer) -> list<T>` | Returns up to `count` elements from `xs` starting at index `start`. |
+| [`distinct`](./distinct.md) | `distinct(xs: list<T>) -> list<T>` | Returns a copy of a primitive list keeping only the first occurrence of each distinct value in input order. |
+| [`reverse`](./reverse.md) | `reverse(xs: list<T>) -> list<T>` | Returns a new list with the elements of `xs` in reverse order without mutating the input. |
 
 ## Records
 
 | Function | Signature | Summary |
 | --- | --- | --- |
-| [`member`](./member.md) *(deprecated)* | `member(record, "name") -> T` | Reads one member of a record an expression produced. |
-| [`keys`](./keys.md) | `keys(record) -> list<string>` | The declared member names of a closed record, in declaration order. |
-| [`values`](./values.md) | `values(record) -> list<T>` | The values a closed record states, in declaration order. |
+| [`member`](./member.md) *(deprecated)* | `member(record, "name") -> T` | Reads a single field from a record returned by an expression. |
+| [`keys`](./keys.md) | `keys(record) -> list<string>` | Returns the declared field names of a closed record in schema declaration order. |
+| [`values`](./values.md) | `values(record) -> list<T>` | Returns the populated field values of a closed record in schema declaration order. |
 
 ## Datasets & tables
 
 | Function | Signature | Summary |
 | --- | --- | --- |
-| [`in_set`](./in_set.md) | `in_set(table, v, asOf?: date) -> boolean` | Whether a value is a member of a set table. |
-| [`lookup`](./lookup.md) | `lookup(table, keys: list, asOf?: date) -> record \| list<record>` | Resolve a keyed table by composite key and return the matching row as a record. |
-| [`decide_keys`](./decide_keys.md) | `decide_keys(table, keys: list, asOf?: date) -> record \| list<record>` | Evaluate a decision table and return its hit-policy result: one row for `UNIQUE` and `FIRST`, a bounded list for `COLLECT`, in deterministic source-row order. |
+| [`in_set`](./in_set.md) | `in_set(table, v, asOf?: date) -> boolean` | Checks whether a scalar value exists in a declared `set` dataset table. |
+| [`lookup`](./lookup.md) | `lookup(table, keys: list, asOf?: date) -> record \| list<record>` | Queries a keyed dataset table by composite key and returns the matching row or rows. |
+| [`decide_keys`](./decide_keys.md) | `decide_keys(table, keys: list, asOf?: date) -> record \| list<record>` | Queries a decision table by composite key and returns the matching row or rows in source-row order: one `record` for `UNIQUE` or `FIRST`, or a bounded `list<record>` for `COLLECT`. |
 
 ## Gates, steps, capabilities & signatures
 
 | Function | Signature | Summary |
 | --- | --- | --- |
-| [`digest`](./digest.md) | `digest(coveredTargets: list, schemaVersion: integer) -> string` | Returns the lowercase hexadecimal SHA-256 binding a `signature_ref` carries: the covered values, their declared identities and one schema version. |
-| [`has_cap`](./has_cap.md) | `has_cap(name: string) -> boolean` | Reports whether the host advertises a named capability. |
-| [`rule_ok`](./rule_ok.md) | `rule_ok(ruleId: string) -> boolean` | Returns the outcome of another rule in the same evaluation, lifted to a boolean: `PASS` is `true`, `FAIL` is `false`, and `UNKNOWN` or `DEFERRED` stays undetermined. |
-| [`no_blocking`](./no_blocking.md) | `no_blocking(kind: string) -> boolean` | Answers whether any rule of one kind with effective severity `block` blocks the record. |
-| [`rule_ok_in`](./rule_ok_in.md) | `rule_ok_in(stepId: string) -> boolean` | Every rule a declared layout step places passes, folded as a gate would fold them. |
-| [`no_blocking_in`](./no_blocking_in.md) | `no_blocking_in(stepId: string) -> boolean` | No `block`-severity rule a declared layout step places blocks. |
-| [`required_in`](./required_in.md) | `required_in(stepId: string) -> boolean` | Every `required` rule a declared layout step places is satisfied: a fired requirement whose member holds a value. |
+| [`digest`](./digest.md) | `digest(coveredTargets: list, schemaVersion: integer) -> string` | Computes the lowercase hexadecimal SHA-256 digest binding a list of covered field values, their field IDs, and a schema version. |
+| [`has_cap`](./has_cap.md) | `has_cap(name: string) -> boolean` | Checks whether the evaluation environment advertises a capability name in `env.capabilities`. |
+| [`rule_ok`](./rule_ok.md) | `rule_ok(ruleId: string) -> boolean` | Reads the result of another rule in the same evaluation as a boolean: `PASS` becomes `true`, `FAIL` becomes `false`, and `UNKNOWN` or `DEFERRED` propagates as undetermined. |
+| [`no_blocking`](./no_blocking.md) | `no_blocking(kind: string) -> boolean` | Checks whether any `block`-severity rule of a given kind blocks the record. |
+| [`rule_ok_in`](./rule_ok_in.md) | `rule_ok_in(stepId: string) -> boolean` | Returns `true` if every rule placed on the specified layout step passes. |
+| [`no_blocking_in`](./no_blocking_in.md) | `no_blocking_in(stepId: string) -> boolean` | Returns `true` when no `block`-severity rule on the specified layout step is blocking. |
+| [`required_in`](./required_in.md) | `required_in(stepId: string) -> boolean` | Returns `true` when every active `required` rule on the specified layout step has a value present. |
 
 ## Names that begin with "min"
 
-Three names look alike and mean different things. Two are schema declarations and one is a
-function an expression calls.
+Three similar names serve different roles: two are schema field keywords and one is an
+expression function.
 
-| Name | What it is | In one sentence |
+| Name | Kind | Purpose |
 | --- | --- | --- |
-| `minItems` / `maxItems` | a field declaration | How many entries the list is allowed to hold. |
-| `minimum` / `maximum` | a field declaration | The smallest and largest value the field is allowed to hold. |
-| `min(...)` / `max(...)` | an expression built-in | The aggregate an expression calls to get the smallest or largest value in a list. |
+| `minItems` / `maxItems` | Schema field keyword | Minimum and maximum number of elements in an array field. |
+| `minimum` / `maximum` | Schema field keyword | Minimum and maximum allowed scalar value for a field. |
+| `min(...)` / `max(...)` | Expression built-in | Returns the smallest or largest value in a list. |
 
-A declared bound is checked before the form submits; an aggregate returns a value the
-expression computes. `minItems` on a field that holds one value, and `minimum` on a list,
-are refused with the member named and the other member suggested.
+Schema bounds are enforced directly as validation checks. Aggregate functions return a computed
+value inside an expression. Using `minItems` on a scalar field or `minimum` on an array fails
+at compile time with a suggestion for the matching keyword.
 
 ## Alphabetical index
 
@@ -164,6 +164,6 @@ are refused with the member named and the other member suggested.
 
 ## See also
 
-- [The language overview](../README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [Expr v1 language overview](../README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

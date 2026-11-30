@@ -2,30 +2,30 @@
 
 # `parse_date`
 
-Reads text as a civil date, or answers `null` when the text is not one. A day that does not exist, such as `2026-02-30`, is a miss rather than a normalised neighbour, so a submitted date can be validated without echoing it back. It is the date analogue of `parse_integer`.
+Parses a `YYYY-MM-DD` string into a civil date, returning `null` for invalid formats or impossible calendar dates such as `"2026-02-30"`.
 
 - **Signature:** `parse_date(s: string) -> date | null`
-- **When an operand is undetermined:** An undetermined operand propagates; the empty value stays the empty value.
+- **When an operand is undetermined:** Propagates an undetermined operand unchanged; returns `null` for an empty value.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-13.1.13`
 
 ## Examples
 
-### Example 1 — `EXPR-13.1.13`
+### Example 1 (`EXPR-13.1.13`)
 
 ```axiom
 expr: parse_date("2026-01-31")
 expect: "2026-01-31"
 ```
 
-### Example 2 — `EXPR-13.1.13`
+### Example 2 (`EXPR-13.1.13`)
 
 ```axiom
 expr: parse_date("2026-02-30")
 expect: null
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: parse_date(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

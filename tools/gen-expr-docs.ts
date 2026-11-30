@@ -1,23 +1,18 @@
 /**
- * Generates the Expr v1 reference pages and the diagnostics catalogue from the runtime's
- * own registries: `WALKING_SKELETON_BUILTINS` in
- * `packages/runtime/src/expr/builtin-docs.ts` and `DIAGNOSTICS` in
- * `packages/runtime/src/expr/diagnostics.ts`. The normative clauses each page cites come
- * from `spec/corpus/expr/clause-attribution.json`, joined to a built-in by its name and to
- * an example by its exact source. Each diagnostic's defining clause is read from §18 of
- * `spec/semantics/expr-v1.md`, the section that defines the codes.
+ * Generates the Expr v1 reference pages and diagnostics catalog from the runtime registries:
+ * `WALKING_SKELETON_BUILTINS` in `packages/runtime/src/expr/builtin-docs.ts` and
+ * `DIAGNOSTICS` in `packages/runtime/src/expr/diagnostics.ts`. Normative clause links come
+ * from `spec/corpus/expr/clause-attribution.json` (joined by built-in name and exact example
+ * expression). Diagnostic defining clauses are extracted from §18 of
+ * `spec/semantics/expr-v1.md`.
  *
- * The index lists every name in `BUILTIN_OPERATORS` — the closed set the compiler dispatches
- * on — and marks the names that have no page yet, so a documentation gap is visible instead of
- * absent. A built-in outside the runtime documentation registry may carry an authored page
- * beside the generated ones; it is accepted only when its name is in the closed set.
+ * The index lists every name in `BUILTIN_OPERATORS` and flags any missing pages so gaps
+ * remain visible. Hand-authored pages for built-ins outside the runtime registry are allowed
+ * when their names belong to `BUILTIN_OPERATORS`.
  *
- * `--check` fails when a committed page differs from the registries by one byte, when a
- * page names no built-in in the closed set, when the attribution and the registry do not
- * join totally, or when a registered built-in cannot support a reference page (no
- * signature, no doc text, fewer than two examples, no example with an undetermined input,
- * or a clause it implements that no example demonstrates). It also fails when a diagnostic
- * code has no defining clause, or when a generated entry does not name the clause it has.
+ * `--check` fails if any committed page differs from the generated output, if a page does not
+ * match a supported built-in, if clause attribution is incomplete, if a built-in is missing
+ * required docs or examples, or if a diagnostic code lacks its defining clause.
  */
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -281,8 +276,8 @@ function renderReferenceIndex(
     '',
     '# Expr v1 reference',
     '',
-    'Every built-in function in Expr v1, grouped by domain. Select any function for its full',
-    'behaviour on undetermined operands, errors, normative clauses, and executable examples.',
+    'Complete list of Expr v1 built-in functions grouped by category. Select any function to view',
+    'its behavior on undetermined operands, possible errors, normative clauses, and executable examples.',
     '',
     ...categorySections,
     ...(missing.length === 0
@@ -290,7 +285,7 @@ function renderReferenceIndex(
       : [
           '## Not yet documented',
           '',
-          `${String(missing.length)} name${missing.length === 1 ? '' : 's'} in the closed set ${
+          `${String(missing.length)} built-in${missing.length === 1 ? '' : 's'} ${
             missing.length === 1 ? 'has' : 'have'
           } no reference page yet:`,
           '',
@@ -299,25 +294,25 @@ function renderReferenceIndex(
         ]),
     '## Names that begin with "min"',
     '',
-    'Three names look alike and mean different things. Two are schema declarations and one is a',
-    'function an expression calls.',
+    'Three similar names serve different roles: two are schema field keywords and one is an',
+    'expression function.',
     '',
-    '| Name | What it is | In one sentence |',
+    '| Name | Kind | Purpose |',
     '| --- | --- | --- |',
-    '| `minItems` / `maxItems` | a field declaration | How many entries the list is allowed to hold. |',
-    '| `minimum` / `maximum` | a field declaration | The smallest and largest value the field is allowed to hold. |',
-    '| `min(...)` / `max(...)` | an expression built-in | The aggregate an expression calls to get the smallest or largest value in a list. |',
+    '| `minItems` / `maxItems` | Schema field keyword | Minimum and maximum number of elements in an array field. |',
+    '| `minimum` / `maximum` | Schema field keyword | Minimum and maximum allowed scalar value for a field. |',
+    '| `min(...)` / `max(...)` | Expression built-in | Returns the smallest or largest value in a list. |',
     '',
-    'A declared bound is checked before the form submits; an aggregate returns a value the',
-    'expression computes. `minItems` on a field that holds one value, and `minimum` on a list,',
-    'are refused with the member named and the other member suggested.',
+    'Schema bounds are enforced directly as validation checks. Aggregate functions return a computed',
+    'value inside an expression. Using `minItems` on a scalar field or `minimum` on an array fails',
+    'at compile time with a suggestion for the matching keyword.',
     '',
     ...(alphabetical === '' ? [] : ['## Alphabetical index', '', alphabetical, '']),
     '## See also',
     '',
-    '- [The language overview](../README.md)',
-    '- [The diagnostics catalogue](../diagnostics.md)',
-    `- [The normative specification](${SPEC_CLAUSE_URL})`,
+    '- [Expr v1 language overview](../README.md)',
+    '- [Diagnostics catalog](../diagnostics.md)',
+    `- [Normative specification](${SPEC_CLAUSE_URL})`,
     '',
   ];
   return lines.join('\n');
@@ -336,7 +331,7 @@ export function renderBuiltinPage(builtin: AttributedBuiltin): string {
     ...(deprecation === undefined
       ? []
       : [
-          `> **Deprecated since ${deprecation.since}** (\`EXPR-7.1.6\`, \`DEPRECATED_BUILTIN\`): ${deprecation.reason}. Write ${deprecation.replacement} instead.`,
+          `> **Deprecated since ${deprecation.since}** (\`EXPR-7.1.6\`, \`DEPRECATED_BUILTIN\`): ${deprecation.reason}. Use ${deprecation.replacement} instead.`,
           '',
         ]),
     `- **Signature:** ${code(builtin.signature)}`,
@@ -352,7 +347,7 @@ export function renderBuiltinPage(builtin: AttributedBuiltin): string {
   ];
   builtin.examples.forEach((example, index) => {
     lines.push(
-      `### Example ${String(index + 1)} — ${clauseList(example.clauses)}`,
+      `### Example ${String(index + 1)} (${clauseList(example.clauses)})`,
       '',
       '```axiom',
       `expr: ${example.expr}`,
@@ -364,15 +359,15 @@ export function renderBuiltinPage(builtin: AttributedBuiltin): string {
   lines.push(
     '## See also',
     '',
-    '- [Every built-in](./README.md)',
-    '- [The diagnostics catalogue](../diagnostics.md)',
-    `- [The normative specification](${SPEC_CLAUSE_URL})`,
+    '- [All built-in functions](./README.md)',
+    '- [Diagnostics catalog](../diagnostics.md)',
+    `- [Normative specification](${SPEC_CLAUSE_URL})`,
     '',
   );
   return lines.join('\n');
 }
 
-/** The generated diagnostics catalogue. */
+/** The generated diagnostics catalog. */
 export function renderDiagnostics(
   diagnostics: readonly DiagnosticDoc[],
   definitions: ReadonlyMap<string, readonly string[]> = new Map(),
@@ -382,13 +377,12 @@ export function renderDiagnostics(
     '',
     '# Expr v1 diagnostics',
     '',
-    'Every runtime problem code and every compile finding the language defines. Each entry names the',
-    'stage that raises it, its default severity, the message key a report carries, the specification',
-    'clause that defines it, its cause, a minimal example, and the fix to apply. A code raised at both',
-    'compile time and evaluation time lists both stages; `COST_BUDGET_EXCEEDED` is raised by the',
-    'parser and by the evaluator’s own budget.',
+    'Complete reference of Expr v1 compile-time and runtime diagnostic codes. Each entry lists its',
+    'stage, default severity, message key, defining specification clause, cause, minimal example,',
+    'and fix. Codes emitted in both stages list both (`COST_BUDGET_EXCEEDED` is raised by both the',
+    'parser and the runtime evaluator budget).',
     '',
-    'In executable documentation examples, assert an expected refusal with `error(CODE)`, for example',
+    'In executable documentation examples, assert an expected error with `error(CODE)`, such as',
     '`error(ENGINE_ERROR)`.',
     '',
     '## At a glance',
@@ -423,16 +417,14 @@ export function renderDiagnostics(
       );
     }
   }
-  // A warning never refuses a document, so the catalogue states that invariant once and lists
-  // every warning code from the same registry the tables above read.
   const warnings = diagnostics.filter((doc) => doc.stage === 'compile' && doc.severity === 'warn');
   if (warnings.length > 0) {
     lines.push(
       '## Compile warnings',
       '',
-      'A warning is advice, not a refusal: the document still compiles, `ok` stays true and the',
-      'runtime still evaluates the expression. `axiom-cli check` writes each warning to stderr',
-      'without changing its exit code, and `compile()` returns the same findings on `warnings`.',
+      'Compile warnings are advisory: the document still compiles with `ok: true` and evaluates',
+      'normally at runtime. `axiom-cli check` writes warnings to stderr without failing the exit',
+      'code, and `compile()` returns them in the `warnings` array.',
       '',
       '| Code | Message key |',
       '| --- | --- |',
@@ -444,11 +436,11 @@ export function renderDiagnostics(
     lines.push(
       '## Deprecated built-ins',
       '',
-      'A deprecated name still compiles and still evaluates in Expr v1. The compiler returns a',
-      '`DEPRECATED_BUILTIN` warning beside the artifact, and the runtime keeps answering the call',
-      'while a v1 artifact that uses it remains in retention (`EXPR-1.1.4`, `EXPR-7.1.6`).',
+      'Deprecated built-ins remain valid throughout Expr v1. The compiler emits a `DEPRECATED_BUILTIN`',
+      'warning alongside the compiled artifact, and the runtime continues evaluating them so retained',
+      'v1 artifacts keep working (`EXPR-1.1.4`, `EXPR-7.1.6`).',
       '',
-      '| Name | Since | Write instead | Why |',
+      '| Name | Since | Use instead | Reason |',
       '| --- | --- | --- | --- |',
       ...DEPRECATED_BUILTINS.map(
         (entry) =>
@@ -492,11 +484,10 @@ export interface DocGateInput {
 }
 
 /**
- * Every diagnostic whose rendered entry does not name the clause that defines it.
+ * Every diagnostic whose rendered entry omits its defining clause.
  *
- * The clause list is checked here as well as in `docGateProblems` because a stub in the
- * renderer — the shape this gate was written for — leaves the input map intact and still prints
- * an empty "Defined by". Only the rendered page can tell the difference.
+ * Checking the rendered output directly catches renderer stubs that leave the input map intact
+ * while printing an empty "Defined by" field.
  */
 export function diagnosticsCatalogueProblems(
   rendered: string,
@@ -665,9 +656,8 @@ export async function writeDocs(root: string, files: ReadonlyMap<string, string>
 }
 
 /**
- * Byte-for-byte comparison against the committed pages, plus the stale-page check: a file in
- * the reference directory that names no built-in in the closed set is drift too. An authored
- * page for a real built-in is not compared — it is the author's text, not the registry's.
+ * Byte-for-byte comparison against committed pages, plus a stale-page check for files that do
+ * not match any supported built-in. Hand-authored pages for supported built-ins are left intact.
  */
 export async function checkDocs(
   root: string,

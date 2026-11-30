@@ -1,38 +1,27 @@
 # `no_blocking`
 
-Answers whether any rule of one kind with effective severity `block` blocks the record. `false`
-means a decision is missing or failed; `true` means nothing of that kind blocks. A gate item uses
-it to ask a close-out question without listing the rules by hand.
+Checks whether any `block`-severity rule of a given kind blocks the record. Returns `true` when nothing of that kind blocks, and `false` when any matching rule fails or is undetermined. Use `no_blocking` in gate items to summarize a whole category of rules without listing each rule ID manually.
 
 - **Signature:** `no_blocking(kind: string) -> boolean`
-- **When an operand is undetermined:** An `UNKNOWN`, `DEFERRED` or blocking `FAIL` makes the answer
-  `false`, because nothing was decided or a decision failed. A `visible`, `required` or `enabled`
-  `FAIL` states a branch and leaves the answer `true`.
-- **Errors raised:** `UNKNOWN_IDENTIFIER` at compile time when the kind is not one of the eight rule
-  kinds; `RULE_REFERENCE` at compile time when the call appears outside a gate rule;
-  `ENGINE_ERROR` at runtime for a cycle, or when the compiler did not reduce the argument to a
-  quoted kind.
+- **When an operand is undetermined:** Returns `false` if any `block`-severity rule of that kind evaluates to `UNKNOWN`, `DEFERRED`, or blocking `FAIL`. Branch outcomes (`FAIL` on `visible`, `required`, or `enabled` rules) do not block and leave the result `true`.
+- **Errors raised:** `UNKNOWN_IDENTIFIER` at compile time if `kind` is not one of the eight rule kinds; `RULE_REFERENCE` at compile time if called outside a `gate` rule; `ENGINE_ERROR` at runtime for cycles or non-literal arguments.
 - **Normative clauses:** `EXPR-15.1.7`, `EXPR-6.1.10`
 
-Only a rule whose effective severity is `block` contributes; a `warn` or `info` rule never does. The
-argument is one of `validate`, `visible`, `required`, `enabled`, `compute`, `defaultCompute`, `gate`
-or `screen`, quoted.
+Only rules with effective severity `block` are checked (`warn` and `info` rules are ignored). Pass one of the eight rule kinds as a string literal: `"validate"`, `"visible"`, `"required"`, `"enabled"`, `"compute"`, `"defaultCompute"`, `"gate"`, or `"screen"`.
 
-A rule that can only be answered by reading a rule already in progress raises `ENGINE_ERROR`, so a
-query never reads itself. The rule that evaluates the query is excluded from the fold, which is why
-`no_blocking("gate")` is admissible inside a gate.
+Cyclic queries raise `ENGINE_ERROR`. The currently executing gate rule excludes itself, so `no_blocking("gate")` is valid inside a gate.
 
 ## Arguments
 
-| Argument | Type | Meaning |
+| Argument | Type | Description |
 | --- | --- | --- |
-| `kind` | a string literal | one of `validate`, `visible`, `required`, `enabled`, `compute`, `defaultCompute`, `gate`, `screen` |
+| `kind` | String literal | One of `validate`, `visible`, `required`, `enabled`, `compute`, `defaultCompute`, `gate`, or `screen` |
 
 ## Examples
 
-### Nothing blocks
+### No blocking rules fail
 
-The validation passes, so `no_blocking("validate")` answers `true` and the gate passes:
+Because `r_total` passes, `no_blocking("validate")` returns `true` and the gate passes:
 
 ```axiom-schema
 {
@@ -90,10 +79,9 @@ The validation passes, so `no_blocking("validate")` answers `true` and the gate 
 }
 ```
 
-### A blocking failure answers false
+### Blocking validation failure returns `false`
 
-The validation fails at block severity, so the fold answers `false`, the item fails and the gate
-fails:
+When `r_total` fails at `block` severity, `no_blocking("validate")` returns `false` and fails the gate:
 
 ```axiom-schema
 {
@@ -151,10 +139,9 @@ fails:
 }
 ```
 
-### An undecided rule blocks
+### Undetermined rule blocks the gate
 
-No total leaves the validation `UNKNOWN`. The fold answers `false`, because an undecided check is
-not a passed one; the gate fails while the validation itself reports `UNKNOWN`:
+When `f_total` is omitted, `r_total` evaluates to `UNKNOWN`. Because an undetermined `block`-severity rule is not proven to pass, `no_blocking("validate")` returns `false` and fails the gate:
 
 ```axiom-schema
 {
@@ -214,9 +201,9 @@ not a passed one; the gate fails while the validation itself reports `UNKNOWN`:
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`no_blocking_in`](./no_blocking_in.md), the same question over one wizard step
-- [`rule_ok`](./rule_ok.md), which returns the named rule's outcome rather than a fold
-- [Rules and validation](../../authoring/rules-and-validation.md), including the severity fold
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`no_blocking_in`](./no_blocking_in.md) (checks blocking rules in one wizard step)
+- [`rule_ok`](./rule_ok.md) (reads a single rule's outcome)
+- [Rules and validation](../../authoring/rules-and-validation.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

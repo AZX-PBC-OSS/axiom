@@ -2,7 +2,7 @@
 
 # `round_down`
 
-Rounds toward zero at `places` fraction digits: Excel's ROUNDDOWN.
+Rounds `x` toward zero to `places` decimal places (matching Excel's `ROUNDDOWN`).
 
 - **Signature:** `round_down(x: decimal, places: integer) -> decimal`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Rounds toward zero at `places` fraction digits: Excel's ROUNDDOWN.
 
 ## Examples
 
-### Example 1 — `EXPR-11.1.4`
+### Example 1 (`EXPR-11.1.4`)
 
 ```axiom
 expr: round_down(decimal "1.29", 1)
 expect: "1.2"
 ```
 
-### Example 2 — `EXPR-11.1.4`
+### Example 2 (`EXPR-11.1.4`)
 
 ```axiom
 expr: round_down(decimal "-1.29", 1)
 expect: "-1.2"
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: round_down(UNKNOWN, 1)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

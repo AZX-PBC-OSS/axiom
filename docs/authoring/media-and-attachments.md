@@ -1,9 +1,10 @@
 # Media and attachments
 
-Axiom stores a reference to a file, never the file itself. There is no blob store, camera, or
-upload logic inside the engine: the host handles capture and upload, computes the digest and byte
-size, and writes the `media_ref` value. The document declares which fields hold media, how many are
-permitted, and whether each is required.
+Axiom stores metadata references to files instead of raw binary blobs. The engine includes no blob
+storage, camera integration, or upload client. Your app handles file selection or capture, uploads
+the bytes, computes the SHA-256 digest and byte size, and writes the resulting `media_ref` object
+into the form. Your schema declares which fields hold media, allowed types and sizes, item counts,
+and requiredness.
 
 ## One photo
 
@@ -16,9 +17,10 @@ permitted, and whether each is required.
 }
 ```
 
-The value is `{ id, sha256, mime, byteSize, capturedAt?, geo?, source?, tags[], status }`. `source`
-and `status` are host-owned codes: Axiom closes their shape, not their vocabulary. `tags` here is a
-member of the media record, not the `tags` control.
+A `media_ref` value has the shape
+`{ id, sha256, mime, byteSize, capturedAt?, geo?, source?, tags[], status }`. Axiom validates the
+object structure while leaving `source` and `status` values up to your app's vocabulary. The `tags`
+array is a property of the media record itself (separate from the `tags` UI control).
 
 ## A list of attachments
 
@@ -112,29 +114,26 @@ member of the media record, not the `tags` control.
 }
 ```
 
-Four members do the work:
+How these four properties work together:
 
-- `items` declares one primitive for every element. A media array needs no wrapper record because
-  the item declaration carries the whole domain.
-- `rowKey: { "mode": "assigned" }` is mandatory here. A media value is not an option code, and
-  nothing else in it identifies a row, so the host mints an identifier per row. Row identity is
-  covered in [Arrays and row keys](./arrays-and-row-keys.md).
-- `minItems` and `maxItems` state how many entries the list may hold. A count outside the range is a
-  decided, blocking fact, and an absent array counts as zero. It blocks `submissionVerdict()` and
-  `evaluateReadiness()` and is **not** part of `report.status`: a count is a declaration, not a rule
-  result, so it carries no test-case evidence.
-- `control` names the list affordance. `tags`, `multiselect`, and `rank` are the three a scalar or
-  attachment array admits; all three hold the same value and differ only in the affordance a renderer
-  offers.
+- `items` declares the primitive for every element directly, so you do not need a wrapper record.
+- `rowKey: { "mode": "assigned" }` is required because media objects have no natural option code.
+  Your app generates one ID per item. See [Arrays and row keys](./arrays-and-row-keys.md).
+- `minItems` and `maxItems` set allowed list bounds. An omitted array counts as zero items. A count
+  outside these bounds blocks `submissionVerdict()` and `evaluateReadiness()`. Because item counts
+  are field declarations (separate from rules), they leave `report.status` unchanged and require no
+  rule test cases.
+- `control` picks the UI presentation. Scalar and attachment arrays accept `tags`, `multiselect`,
+  and `rank`. All three store the same array value and differ only in how a renderer presents them.
 
-Do not restate the count as a `validate` rule as well. The declaration is the decided check; a rule
-over `len(f_evidence)` is a second authority that can disagree with it, and it is undecided while the
-declaration is not.
+Avoid duplicating `minItems` or `maxItems` in a `validate` rule. The field declaration already
+handles omitted arrays cleanly, whereas a `validate` rule on `len(f_evidence)` returns `UNKNOWN`
+when the array is absent and can disagree with the declaration.
 
 ## Accepting only some media
 
-A `media_ref` field, or an array whose `items` are `media_ref`, may state the media types and byte
-range it accepts:
+Both a single `media_ref` field and an array of `media_ref` items can restrict allowed MIME types
+and file sizes:
 
 ```json
 {
@@ -147,23 +146,25 @@ range it accepts:
 }
 ```
 
-- `accept` is a non-empty list of media types (`image/*`, `application/pdf`, `image/png`) or
-  leading-dot extensions (`.pdf`, `.jpg`). The compiler stores the lower-case spelling and refuses an
-  empty, malformed or duplicate entry. An extension is shorthand for the media type the closed table
-  in the model clause maps it to.
-- `minBytes` and `maxBytes` are positive safe integers; `minBytes > maxBytes` is refused.
-- The constraints are a decided, blocking fact, like `minItems`. A captured record outside them
-  blocks the submission verdict and `evaluateReadiness()`, naming the field, the limit and the
-  offending `mime` or `byteSize`; it does not move `report.status`, because it is a declaration
-  rather than a rule result. An unreadable value is undetermined and exposes neither.
+- `accept` is a non-empty list of MIME types (`image/*`, `application/pdf`, `image/png`) or
+  leading-dot file extensions (`.pdf`, `.jpg`). The compiler normalises entries to lowercase and
+  rejects empty, malformed, or duplicate entries. Extensions map to MIME types using the model's
+  extension table.
+- `minBytes` and `maxBytes` must be positive safe integers, and `minBytes > maxBytes` fails
+  compilation.
+- Like `minItems`, media constraints are blocking field declarations. A file outside the allowed
+  type or size range blocks `submissionVerdict()` and `evaluateReadiness()`, reporting the field,
+  the violated limit, and the offending `mime` or `byteSize`. Because it is a field constraint, it
+  leaves `report.status` unchanged. If the field is unreadable under access control, the check stays
+  undetermined and leaks neither `mime` nor `byteSize`.
 
-The host still owns capture. Use `accept` to restrict the picker, reject an oversize file before
-uploading it, and surface the media blocker as you would a count blocker.
+Your app still enforces capture limits at the UI boundary: pass `accept` to your file picker, reject
+oversized files before uploading, and display media blockers alongside item-count blockers.
 
 ## Captions
 
-The item declaration has no caption member. To attach a caption, make the field a record array with
-a media member and a text member:
+`media_ref` does not include a built-in caption field. To pair attachments with captions, declare a
+record array with a `media_ref` field and a `string` field:
 
 ```json
 {
@@ -177,42 +178,43 @@ a media member and a text member:
 }
 ```
 
-The rows render as one media control and one text control each. Keep containers one level deep: a
-member that is itself a record or array compiles, but the reference renderer refuses to paint it.
+Each row renders one media control and one text input. Keep containers one level deep: nested
+records or nested arrays compile, while the reference renderer rejects drawing them.
 
 ## Upload is a host action
 
-The artifact carries no upload. A host that accepts media owns the whole path — pick or capture,
-upload, compute `sha256`, `byteSize` and `mime`, then write the record through the session like any
-other value. The engine checks the record's shape, never the bytes.
+Compiled artifacts include no upload logic. Your app owns the full capture pipeline: open a picker
+or camera, upload the file, compute `sha256`, `byteSize`, and `mime`, and write the `media_ref`
+object through the form session. The engine validates the reference object's structure and metadata
+without inspecting the raw file bytes.
 
-The reference host supplies that path through two host actions and two exported panels:
+The reference web package provides two action hooks and two UI panels to help wire this up:
 
-- `HostActions.captureMedia(fieldId, request)` receives the declaration's `accept`, `minBytes` and
-  `maxBytes`, and answers the closed `media_ref` the wire defines. The adapter writes it for a
-  scalar field and appends it for a `media_ref[]`.
-- `HostActions.captureSignature(fieldId, request)` receives the field's label and answers the
-  failure text, or nothing when the signer completed. The record the signer writes is still the
-  host's.
-- `MediaCapture` from `@azx-pbc/axiom-web` is the panel a host may mount inside its own dialog. It
-  offers a live camera or microphone, a recorder with a start/stop control and elapsed text, and a
-  file picker in every state; a permission refusal names the browser setting to change and keeps
-  the file path available. It produces a `Blob` and hands it to the host's `store`, which returns
-  the `media_ref`. It never stores or digests anything.
-- `SignatureCapture` is the signature pad. It draws with pointer events through
-  `signature_pad`, and offers two keyboard-reachable alternatives that produce the same PNG: type
-  a name rendered into the canvas, or upload an image. It also never stores.
+- `HostActions.captureMedia(fieldId, request)` receives the field's `accept`, `minBytes`, and
+  `maxBytes` constraints and returns a `media_ref` object. The adapter writes it directly to a
+  single field or appends it to a `media_ref[]` array.
+- `HostActions.captureSignature(fieldId, request)` receives the field label and returns either an
+  error string or `undefined` on success. Your app writes the resulting signature record.
+- `MediaCapture` (from `@azx-pbc/axiom-web`) is a ready-made panel you can mount in your own dialog.
+  It provides live camera or microphone capture, a recorder with start/stop controls and elapsed
+  time, and a file picker fallback in every state. If permissions are denied, it tells the user
+  which browser setting to update while keeping the file picker usable. It hands the captured `Blob`
+  to your `store` callback, which uploads it and returns the `media_ref`.
+- `SignatureCapture` (from `@azx-pbc/axiom-web`) wraps `signature_pad` for pointer drawing and adds
+  two keyboard-accessible alternatives that output the same PNG: typing a name rendered onto the
+  canvas, or uploading an image. Like `MediaCapture`, it hands the PNG to your `store` callback
+  without storing files itself.
 
-`@azx-pbc/axiom-web` exports both panels, their message catalogue, and the permission state machine,
-so a host with its own dialog does not have to rebuild the platform boundary. A host that supplies
-neither action keeps the read-only display the adapter already paints.
+`@azx-pbc/axiom-web` exports both panels, their message catalogue, and the permission state machine
+so you can customise the dialog chrome without rebuilding the capture logic. If you omit these
+actions, the adapter renders existing media references read-only.
 
-The demo server in `examples/web` stores the bytes under a random lower-case id, confirms the
-content type from the bytes rather than the caller's claim, and returns the reference. A production
-host stores bytes in its own object store; that is integration work, not a package responsibility.
+The demo server in `examples/web` stores uploads under random lowercase IDs, verifies the content
+type from the file bytes instead of trusting the request header, and returns the `media_ref`. In
+production, wire your `store` callback to your own object storage.
 
 ## Related
 
-- [Fields and controls](./fields-and-controls.md) — the full control matrix.
-- [Arrays and row keys](./arrays-and-row-keys.md) — natural versus assigned identity.
-- [Host a form](../integration/host-a-form.md) — writing a value through a session.
+- [Fields and controls](./fields-and-controls.md): complete primitive and control matrix.
+- [Arrays and row keys](./arrays-and-row-keys.md): natural versus assigned row identity.
+- [Host a form](../integration/host-a-form.md): writing values through a form session.

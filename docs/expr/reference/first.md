@@ -2,30 +2,30 @@
 
 # `first`
 
-The first element of a list, or `null` for an empty list — the empty value `$prev` states at a boundary, not `UNKNOWN`. The operand must be a list of primitives, because `T | null` is a value of one domain.
+Returns the first element of a primitive list, or `null` if the list is empty.
 
 - **Signature:** `first(xs: list<T>) -> T | null; first(x in xs: expr) -> T | null`
-- **When an operand is undetermined:** A missing list, or a first element that cannot be read, is undetermined.
+- **When an operand is undetermined:** Returns the undetermined sentinel if the list or its first element is undetermined.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.9`
 
 ## Examples
 
-### Example 1 — `EXPR-10.2.9`
+### Example 1 (`EXPR-10.2.9`)
 
 ```axiom
 expr: first([decimal "1", decimal "2"])
 expect: "1"
 ```
 
-### Example 2 — `EXPR-10.2.9`
+### Example 2 (`EXPR-10.2.9`)
 
 ```axiom
 expr: first([])
 expect: null
 ```
 
-### Example 3 — `EXPR-10.1.5`
+### Example 3 (`EXPR-10.1.5`)
 
 ```axiom
 expr: first(UNKNOWN)
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

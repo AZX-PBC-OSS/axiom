@@ -2,7 +2,7 @@
 
 # `replace`
 
-Replaces every non-overlapping occurrence of the literal text `find`, left to right. The needle is never a pattern. An empty needle is refused: its only reading would insert the replacement at every character boundary.
+Replaces every non-overlapping literal occurrence of `find` in `s` with `with`, scanning left to right. Rejects an empty `find` string with `ENGINE_ERROR`.
 
 - **Signature:** `replace(s: string, find: string, with: string) -> string`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ Replaces every non-overlapping occurrence of the literal text `find`, left to ri
 
 ## Examples
 
-### Example 1 — `EXPR-14.1.7`
+### Example 1 (`EXPR-14.1.7`)
 
 ```axiom
 expr: replace("a-b-a", "-", "+")
 expect: "a+b+a"
 ```
 
-### Example 2 — `EXPR-14.1.7`
+### Example 2 (`EXPR-14.1.7`)
 
 ```axiom
 expr: replace("banana", "na", "NA")
 expect: "baNANA"
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: replace(UNKNOWN, "-", "+")
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

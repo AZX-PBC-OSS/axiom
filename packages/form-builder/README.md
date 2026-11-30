@@ -1,23 +1,12 @@
 # @azx-pbc/axiom-form-builder
 
-The authoring **surfaces** for Axiom, as a package you mount in your own React 19 application. It is
-the interface half of the pair whose store half is [`@azx-pbc/axiom-builder`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/builder/README.md):
-the rule builder, the rule list, the message editor, the condition and validation editors, and the
-reference picker an expression inserts a field token from — plus the vocabulary a host's own
-selected-row pane speaks.
+Controlled React 19 authoring components for Axiom. This package is the UI companion to [`@azx-pbc/axiom-builder`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/builder/README.md): it ships the rule builder, rule list, message editor, condition editor, validation editor, and field reference picker, along with the `InspectorChange` vocabulary for wiring up your own property inspector.
 
-It is not a full editor shell. A field tray, drag-and-drop canvas, and selected-row rail belong to
-your application's design system, so this package ships no icon set, UI primitive library, or shell
-chrome. Your host components render over `@azx-pbc/axiom-builder`'s store; see the reference shell
-in [`examples/studio/src/editor`](https://github.com/AZX-PBC-OSS/axiom/tree/main/examples/studio/src/editor)
-for a complete example.
+It intentionally omits an editor shell. Your app brings its own field palette, drag-and-drop canvas, inspector sidebar, icon set, and design system, wired to `@azx-pbc/axiom-builder`'s store. See the reference studio shell in [`examples/studio/src/editor`](https://github.com/AZX-PBC-OSS/axiom/tree/main/examples/studio/src/editor) for a complete working example.
 
-The components are **controlled**. Each one reads the document (or the descriptors) it is handed
-and reports what the author asked for; none of them creates a store, persists a draft, calls the
-publish gate, or keeps a second copy of the document.
+Every component is **controlled**. Each reads the document or descriptors you pass in and fires callbacks when the user makes a change. None of the components create a store, save drafts, call the publish gate, or keep an internal copy of the document.
 
-React `^19` is a peer dependency. The manifest states Node `>=24` for the build tools; the modules
-themselves run wherever React 19 and a DOM do.
+React `^19` is a peer dependency. Tooling requires Node `>=24`, and the components run anywhere React 19 and a DOM are available.
 
 ## Install
 
@@ -25,75 +14,42 @@ themselves run wherever React 19 and a DOM do.
 pnpm add @azx-pbc/axiom-form-builder react@^19
 ```
 
-Three workspace siblings come with it: `@azx-pbc/axiom-builder` is the store the surfaces
-dispatch to and the model their descriptors are projected from, `@azx-pbc/axiom-compiler` is the
-expression parser and printer the rule editors read a source with, and `@azx-pbc/axiom-runtime`
-supplies the expression evaluation those editors use. They install as one version.
+This installs three lockstep workspace packages alongside it: `@azx-pbc/axiom-builder` (the authoring store and projection model), `@azx-pbc/axiom-compiler` (expression parsing and printing), and `@azx-pbc/axiom-runtime` (expression evaluation).
 
-The package publishes two doors: `.` (the surfaces and the vocabulary) and `./styles.css` (the
-token contract and the surfaces' rules, one file). Import the stylesheet once, near your
-application root:
+The package publishes two entry points: `.` (components and helpers) and `./styles.css` (CSS design tokens and component rules). Import the stylesheet once near your application root:
 
 ```ts
 import '@azx-pbc/axiom-form-builder/styles.css';
 ```
 
-`sideEffects` is `["*.css"]`: every JavaScript module here is free of import-time work, and the
-stylesheet is the one file a bundler must keep. The theme is a token contract — an adopter may
-replace the file or override a token in place, and the `.ax-*` and `.axb-*` class hooks and state
-attributes the surfaces render stay the same.
+`sideEffects` is set to `["*.css"]`, so all JavaScript modules are tree-shakeable while bundlers preserve the stylesheet. You can replace `styles.css` or override its CSS variables in place; the `.ax-*` and `.axb-*` class hooks and state attributes remain stable.
 
 ## What it exports
 
-| Export              | What it is                                                                                               | What it emits                         |
-| ------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `RuleBuilder`       | The when/then editor: a sentence template, the questions it reads, and the expression it builds.         | A complete `EmittedRule` on commit.   |
-| `RuleList`          | Every declared rule as one sentence, its own expression and its latest status.                           | Edit and remove callbacks by rule id. |
-| `RuleMessageEditor` | One rule message per declared locale.                                                                    | The next catalogue rows.              |
-| `ConditionEditor`   | One condition, composed with `and`, `or` and `not`, as a sentence over the document's fields and tables. | The next condition draft.             |
-| `ValidationEditor`  | One validation: operator, operands, severity and a message per locale.                                   | A `ValidationDraft`.                  |
-| `ReferencePicker`   | The searchable field list an expression inserts a `$F1`-style token from.                                | The chosen field reference.           |
+| Export              | What it does                                                                                 | What it emits                         |
+| ------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `RuleBuilder`       | When/then rule editor with sentence templates, field pickers, and live expression output.    | A complete `EmittedRule` on commit.   |
+| `RuleList`          | Displays every declared rule as a readable sentence, its expression, and its current status. | Edit and remove callbacks by rule id. |
+| `RuleMessageEditor` | Edits one rule's message text across every declared locale.                                  | The updated message catalogue rows.   |
+| `ConditionEditor`   | Builds nested `and`, `or`, and `not` conditions over fields and datasets.                    | The updated condition draft.          |
+| `ValidationEditor`  | Edits one validation rule: operator, operands, severity, and localized messages.             | A `ValidationDraft`.                  |
+| `ReferencePicker`   | Searchable field list for inserting `$F1`-style field tokens into expressions.               | The selected field reference.         |
 
-Beside the components the door carries the vocabulary a host would otherwise re-derive:
+Alongside the components, the package exports helper functions and types so you do not have to rebuild mapping logic:
 
-- **The rule catalogue**: `RULE_TEMPLATES`, `ruleTemplateNeedsMessage`, `defaultRuleTemplateDraft`,
-  `defaultValidationDraft`, `defaultOperatorFor`, `validationExpression`, `withValidationField`,
-  `withValidationOperator`.
-- **The projections a list and a message pane render**: `ruleSentence`,
-  `RuleSentenceLabels`/`DEFAULT_RULE_SENTENCE_LABELS`, `messageRows`, `missingMessageLocales`,
-  `copyMessageFromDefault`, `renameMessageKey`.
-- **The tables a decision-table template reads**: `RuleTable` and `RuleTableColumn`.
-- **The reference tokens an expression stores**: `referenceIndex`, `referenceTokenOf`,
-  `resolveReferenceField`, `resolveReferenceToken`, `insertReferenceAtCaret`,
-  `insertTokenAtCaret`, `resolveTokensInSource`.
-- **The document-bridge helpers**: `ruleContextOf`, `readableRulesOf`, `commandsForRule`,
-  `commandsForInspectorChange`, `freshRuleId`, and `capabilityRuleId`, with their option and
-  outcome types (`RuleContextOptions`, `RuleCommandOptions`, `InspectorOutcome`,
-  `InspectorCommandOptions`, `GeneratedDeclarationMessages`, `InspectorCommandNotes`). They
-  connect an `@azx-pbc/axiom-builder` store to the controlled surfaces without duplicating mapping
-  code in each host, and accept optional localisation overrides for generated declaration messages
-  and refusal notes.
-- **Controlled props and label catalogues**: every surface exports its `*Props` and `*Labels`
-  types (`RuleBuilderProps`, `RuleBuilderLabels`, `RuleListProps`, `RuleListLabels`,
-  `RuleMessageEditorProps`, `RuleMessageLabels`, `ConditionEditorProps`, `ConditionEditorLabels`,
-  `ValidationEditorProps`, `ValidationEditorLabels`, `ReferencePickerProps`,
-  `ReferencePickerLabels`, and `RuleSentenceLabels`), along with supporting draft types
-  (`ConditionDraft`, `MessageCatalogue`, `RuleProblem`, `RuleTemplateDefinition`). Pass
-  `referencePickerLabels` on `RuleBuilder`, `ConditionEditor`, or `ValidationEditor` to localise
-  every nested `ReferencePicker` without English fallback text.
-- **The selected-row vocabulary**: `InspectorChange`, along with the draft types its arms carry:
-  `PaletteValidationDraft`, `PaletteValidationOperator`, `PaletteColumnDraft`, and
-  `PaletteColumnType`.
+- **Rule templates and defaults**: `RULE_TEMPLATES`, `ruleTemplateNeedsMessage`, `defaultRuleTemplateDraft`, `defaultValidationDraft`, `defaultOperatorFor`, `validationExpression`, `withValidationField`, `withValidationOperator`.
+- **List and message projections**: `ruleSentence`, `RuleSentenceLabels`, `DEFAULT_RULE_SENTENCE_LABELS`, `messageRows`, `missingMessageLocales`, `copyMessageFromDefault`, `renameMessageKey`.
+- **Decision-table descriptors**: `RuleTable` and `RuleTableColumn`.
+- **Expression reference tokens**: `referenceIndex`, `referenceTokenOf`, `resolveReferenceField`, `resolveReferenceToken`, `insertReferenceAtCaret`, `insertTokenAtCaret`, `resolveTokensInSource`.
+- **Store bridge helpers**: `ruleContextOf`, `readableRulesOf`, `commandsForRule`, `commandsForInspectorChange`, `freshRuleId`, and `capabilityRuleId`, with types `RuleContextOptions`, `RuleCommandOptions`, `InspectorOutcome`, `InspectorCommandOptions`, `GeneratedDeclarationMessages`, and `InspectorCommandNotes`. These connect `@azx-pbc/axiom-builder` directly to the UI components and accept optional localization overrides for generated messages and notes.
+- **Props and label catalogues**: `*Props` and `*Labels` types for every component (`RuleBuilderProps`, `RuleBuilderLabels`, `RuleListProps`, `RuleListLabels`, `RuleMessageEditorProps`, `RuleMessageLabels`, `ConditionEditorProps`, `ConditionEditorLabels`, `ValidationEditorProps`, `ValidationEditorLabels`, `ReferencePickerProps`, `ReferencePickerLabels`, and `RuleSentenceLabels`), plus draft types (`ConditionDraft`, `MessageCatalogue`, `RuleProblem`, `RuleTemplateDefinition`). Pass `referencePickerLabels` to `RuleBuilder`, `ConditionEditor`, or `ValidationEditor` to localize nested `ReferencePicker` instances completely.
+- **Inspector change vocabulary**: `InspectorChange`, along with `PaletteValidationDraft`, `PaletteValidationOperator`, `PaletteColumnDraft`, and `PaletteColumnType`.
 
-Every one of them is a projection of the builder's own model rather than a second model. See
-[`docs/integration/admin-studio.md`](https://github.com/AZX-PBC-OSS/axiom/blob/main/docs/integration/admin-studio.md) for the store, the
-command contract and the publish gate these components call into.
+All of these helpers project directly from `@azx-pbc/axiom-builder`'s model. Read [`docs/integration/admin-studio.md`](https://github.com/AZX-PBC-OSS/axiom/blob/main/docs/integration/admin-studio.md) for the full store, command contract, and publish gate workflow.
 
 ## Connecting to `AuthoringStore`
 
-A host supplies the tray, the canvas and the rail, projects its `AuthoringDocument` through
-`ruleContextOf` and `readableRulesOf`, and dispatches commands returned by `commandsForRule` and
-`commandsForInspectorChange`:
+Your app provides the shell, projects the `AuthoringDocument` with `ruleContextOf` and `readableRulesOf`, and dispatches commands produced by `commandsForRule` and `commandsForInspectorChange`:
 
 ```tsx
 import { useState, useSyncExternalStore } from 'react';
@@ -195,46 +151,26 @@ export function RulesPane(props: {
 }
 ```
 
-Two vocabularies leave the surfaces, and both are named. A rule editor hands back a complete
-`EmittedRule`; a selected-row pane hands back an `InspectorChange`. `commandsForRule` and
-`commandsForInspectorChange` map both vocabularies to `AuthoringCommand` sequences using the
-store's own contract, and `capabilityRuleId` derives collision-free rule identifiers for
-section-level capability gates. When a host needs custom policy or a change has no store command
-(such as replacing table columns after creation), `outcome.note` explains why and can be
-localised through `InspectorCommandOptions`.
+Rule editors emit `EmittedRule`, and inspector panes emit `InspectorChange`. `commandsForRule` and `commandsForInspectorChange` turn both into `AuthoringCommand` lists for the store, and `capabilityRuleId` generates collision-free ids for section-level capability gates. When a change has no store command (such as replacing table columns after creation), `outcome.note` explains why and can be localized through `InspectorCommandOptions`.
 
-## What the host owns
+## What your app owns
 
-Axiom draws the surfaces; your application owns everything an editor is embedded in.
+Axiom provides the editing components; your application owns the surrounding studio:
 
-- **The shell.** The tray, the canvas and the rail, their keyboard models and their design system.
-  `examples/studio/src/editor` is a complete reference: a 200px tray, a 40px-row canvas and a
-  340px rail, with every row action expressed as a builder command.
-- **Storage and the draft.** Where the document comes from, how it is saved and who may open it.
-  `createAuthoringStore` from `@azx-pbc/axiom-builder` is the store these surfaces dispatch to;
-  persistence, autosave and revision history are the host's.
-- **Publish transport.** Compiling, verifying scenario suites, diffing against the published
-  revision and uploading are `compile`, `verifyPublishReadiness` and `diffAgainstPublished` in the
-  builder and compiler packages. This package has no network code and no publish button.
-- **Authentication and authorisation.** The surfaces render for whoever mounts them. The actor and
-  clock a dispatch records, the fields a role may change, and the route that guards the page are
-  yours.
-- **Locale selection.** The editor's language is a prop; `document.locales` is what the document
-  declares. Which one a person sees, and whether a translation service is called, is the host's
-  decision — the surfaces never read `Intl`, a browser setting or a user profile.
-- **Theme.** Import `styles.css`, replace it, or override the tokens. The class hooks and state
-  attributes are the contract.
+- **Editor shell**: The field palette, canvas, inspector sidebar, keyboard shortcuts, and design system. See `examples/studio/src/editor` for a complete reference layout (200px palette, 40px-row canvas, and 340px inspector) wired to builder commands.
+- **Draft storage**: Loading, saving, autosaving, and storing draft revision history around `createAuthoringStore` from `@azx-pbc/axiom-builder`.
+- **Publishing**: Compiling, running scenario suites, diffing revisions, and uploading artifacts using `compile`, `verifyPublishReadiness`, and `diffAgainstPublished`. This package includes no network code or publish button.
+- **Authentication and authorization**: Guarding editor routes, recording who made each edit, and restricting which roles can modify specific fields.
+- **Locale selection**: Choosing the UI language passed via props and connecting external translation tools. The components never read `Intl`, browser settings, or user profiles.
+- **Styling**: Importing `styles.css`, overriding its CSS variables, or writing your own rules against the `.ax-*` and `.axb-*` classes.
 
-## Reading the document back
+## Reading document data back
 
-The surfaces are views over `@azx-pbc/axiom-builder`'s readers rather than a second model:
-`layoutIndex` is what a rule's field descriptors are projected from, `projectRule` is what a rule
-editor shows, and `fieldCards`/`translationGaps` are what a host's own canvas and translation panes
-read.
+These components build directly on `@azx-pbc/axiom-builder`'s read helpers: `layoutIndex` feeds field descriptors, `projectRule` powers the rule editor, and `fieldCards` and `translationGaps` feed your canvas and translation panels.
 
 ## Links
 
 - [Documentation home](https://azx-pbc-oss.github.io/axiom/)
 - [Admin Studio integration guide](https://github.com/AZX-PBC-OSS/axiom/blob/main/docs/integration/admin-studio.md)
-- [`@azx-pbc/axiom-builder`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/builder/README.md) — headless authoring store and command contract
-- [Reference Admin Studio](https://github.com/AZX-PBC-OSS/axiom/tree/main/examples/studio) — full example shell over `@azx-pbc/axiom-builder` and `@azx-pbc/axiom-form-builder`
+- [`@azx-pbc/axiom-builder`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/builder/README.md): headless authoring store and command contract
+- [Reference Admin Studio](https://github.com/AZX-PBC-OSS/axiom/tree/main/examples/studio): complete studio shell built on `@azx-pbc/axiom-builder` and `@azx-pbc/axiom-form-builder`

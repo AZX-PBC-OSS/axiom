@@ -2,7 +2,7 @@
 
 # `index_of`
 
-The code-point index of the first literal occurrence of `find`, or `-1` when the text does not contain it. An empty `find` answers `0`, the position it starts at everywhere.
+Returns the zero-based Unicode code-point index of the first literal occurrence of `find` in `s`, or `-1` if not found. Returns `0` when `find` is `""`.
 
 - **Signature:** `index_of(s: string, find: string) -> integer`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ The code-point index of the first literal occurrence of `find`, or `-1` when the
 
 ## Examples
 
-### Example 1 — `EXPR-14.1.10`
+### Example 1 (`EXPR-14.1.10`)
 
 ```axiom
 expr: index_of("banana", "na")
 expect: 2
 ```
 
-### Example 2 — `EXPR-14.1.10`
+### Example 2 (`EXPR-14.1.10`)
 
 ```axiom
 expr: index_of("abc", "z")
 expect: -1
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: index_of(UNKNOWN, "a")
@@ -34,6 +34,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

@@ -2,7 +2,7 @@
 
 # `money_from_minor`
 
-The only conversion from a decimal back to money. The rounding mode is required, so no default rounds an amount quietly.
+Converts a decimal or integer minor-unit amount into a money value. Requires an explicit rounding mode so fractional minor units are rounded predictably.
 
 - **Signature:** `money_from_minor(x: decimal | integer, currency: string, scale: integer, mode: mode) -> money`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,21 +11,21 @@ The only conversion from a decimal back to money. The rounding mode is required,
 
 ## Examples
 
-### Example 1 — `EXPR-12.1.2`
+### Example 1 (`EXPR-12.1.2`)
 
 ```axiom
 expr: money_from_minor(decimal "13.5", "AUD", 2, "half_up")
 expect: {"minor": "14", "currency": "AUD", "scale": 2}
 ```
 
-### Example 2 — `EXPR-12.1.5`
+### Example 2 (`EXPR-12.1.5`)
 
 ```axiom
 expr: money_from_minor(decimal "-0.4", "AUD", 0, "half_up")
 expect: {"minor": "0", "currency": "AUD", "scale": 0}
 ```
 
-### Example 3 — `EXPR-8.1.7`
+### Example 3 (`EXPR-8.1.7`)
 
 ```axiom
 expr: money_from_minor(DEFERRED, "AUD", 2, "half_up")
@@ -34,6 +34,6 @@ expect: DEFERRED
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

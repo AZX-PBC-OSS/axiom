@@ -1,11 +1,9 @@
 # `all`
 
-Every element of a list satisfies a predicate. `all` is the aggregate for "all of the rows pass", and
-it folds the predicate's four outcomes with the lattice rather than filtering them: a missing reading
-inside the list makes the whole answer `UNKNOWN`, never `true`.
+Returns `true` if every element in a list satisfies a predicate. Uses four-valued logic so a missing value inside the list yields `UNKNOWN` unless another element evaluates to `false`.
 
 - **Signature:** `all(xs: list<boolean>) -> boolean`, `all(x in xs: pred) -> boolean`
-- **When an operand is undetermined:** An `UNKNOWN` or `DEFERRED` element makes the result that sentinel unless a decided `false` already wins; an absent or `null` list answers `UNKNOWN`.
+- **When an operand is undetermined:** Propagates `UNKNOWN` or `DEFERRED` unless another element evaluates to `false`. An omitted or `null` list returns `UNKNOWN`.
 - **Errors raised:** none at runtime; an empty list returns `true`.
 - **Normative clauses:** `EXPR-10.2.1`, `EXPR-10.2.3`
 
@@ -42,7 +40,7 @@ inside the list makes the whole answer `UNKNOWN`, never `true`.
 }
 ```
 
-### One row fails, so the fold fails
+### One failing row fails the result
 
 ```axiom-schema
 {
@@ -75,9 +73,7 @@ inside the list makes the whole answer `UNKNOWN`, never `true`.
 
 ### An empty list is vacuously true
 
-`all([])` returns `true` (so a `validate` rule over an empty list decides `PASS`): there is no
-element that fails. An author who means "no items recorded" should use a `minItems` declaration,
-not `all` over a list that may be empty.
+`all([])` returns `true` (so a `validate` rule over an empty list evaluates to `PASS`) because no element fails the predicate. Use `minItems` on the array field when you need at least one item.
 
 ```axiom-schema
 {
@@ -107,9 +103,9 @@ not `all` over a list that may be empty.
 }
 ```
 
-### A missing list is not an empty list
+### Missing lists return `UNKNOWN`
 
-An absent list answers `UNKNOWN`; the conjunction is undecided rather than vacuously true:
+An omitted list evaluates to `UNKNOWN` because the list contents are unknown:
 
 ```axiom-schema
 {
@@ -141,7 +137,7 @@ An absent list answers `UNKNOWN`; the conjunction is undecided rather than vacuo
 
 ## See also
 
-- [Every built-in](./README.md)
-- [`any`](./any.md), the disjunction over the same predicate
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [`any`](./any.md) (logical OR across list elements)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

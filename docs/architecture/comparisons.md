@@ -1,543 +1,284 @@
-# Comparisons: how the established systems are built
+# Comparisons: how established form and rule systems are built
 
-Every project in the space gets the same five questions. Each answer ends in what Axiom should
-copy, avoid or already does differently, not in a recommendation to adopt. The five questions are
-the ones that decide whether a form system is adoptable for seven years:
+This page evaluates established form, validation, expression, and UI primitive libraries against five architectural questions that determine long-term maintainability:
 
-1. **What is the artifact?** The thing an author writes, a build seals, and a runtime consumes.
-2. **Where is the engine/UI boundary?** Which package decides a value, and which only paints it.
-3. **How is extensibility offered?** A schema keyword, a registry entry, a plugin, a slot, or a
-   fork.
-4. **How does it version and seal?** What prevents a stored answer from silently changing when
-   the library is upgraded.
-5. **What fails in practice?** Where a working form turns slow, breaks on upgrade, or needs a
-   workaround. Each answer cites the filed issue or the migration note.
+1. **What is the artifact?** What gets authored, sealed at build time, and consumed at runtime.
+2. **Where is the engine/UI boundary?** Which package evaluates rules and which renders controls.
+3. **How does extensibility work?** Schema keywords, registries, plugins, component slots, or forks.
+4. **How does it handle versioning and sealing?** How stored decisions stay reproducible across library upgrades.
+5. **What fails in practice?** Known performance bottlenecks, upgrade pain points, or workarounds documented in public issues and migration guides.
 
-Every external project version and licence below was read from the npm registry on **2026-11-24**
-(Axiom's row reflects `0.0.6`); every project claim links to the page that states it, and every
-issue number was confirmed through the GitHub API before it was written here. Where a claim is an
-inference from the code Axiom ships, it names the file.
+External package versions and licenses below were checked on npm on **2026-11-24** (Axiom's row reflects `0.0.6`). Links point to primary docs and verified GitHub issues.
 
-## The snapshot
+## Snapshot
 
-| Project                                       | Version read                          | Licence                          | The artifact it owns                       |
-| --------------------------------------------- | ------------------------------------- | -------------------------------- | ------------------------------------------ |
-| JSON Forms                                    | 3.8.0                                 | MIT                              | JSON Schema + UI Schema (two documents)    |
-| react-jsonschema-form (RJSF)                  | 6.11.1                                | Apache-2.0                       | JSON Schema + `uiSchema`                   |
-| SurveyJS Form Library                         | 3.2.7                                 | MIT                              | SurveyJS survey JSON                       |
-| SurveyJS Creator                              | 3.2.7                                 | Proprietary (per-developer EULA) | the same survey JSON, authored visually    |
-| Form.io (`formiojs` 4.x; 5.x as `@formio/js`) | 4.21.7                                | MIT                              | Form.io component JSON + API resources     |
-| React Hook Form                               | 7.92.0                                | MIT                              | none — the React form is the artifact      |
-| TanStack Form                                 | 1.33.5                                | MIT                              | none — the form definition is the artifact |
-| Formik                                        | 2.4.9                                 | Apache-2.0                       | none                                       |
-| Conform                                       | 1.21.3                                | MIT                              | none; the HTML form + server action        |
-| AJV                                           | 8.20.0                                | MIT                              | a compiled validator function              |
-| Zod                                           | 4.6.7                                 | MIT                              | a TypeScript schema value                  |
-| Valibot                                       | 1.5.0                                 | MIT                              | a TypeScript schema value                  |
-| CEL (spec / cel-go)                           | spec                                  | Apache-2.0                       | a type-checked protobuf AST                |
-| JSONata                                       | 2.2.2                                 | MIT                              | an expression source string                |
-| Rego / OPA                                    | OPA 1.0.0 (2024-12-20); npm SDK 2.0.0 | Apache-2.0                       | a bundle (modules + manifest)              |
-| JSON Logic                                    | 2.0.5                                 | MIT                              | a JSON rule value                          |
-| React Aria                                    | 3.53.1                                | Apache-2.0                       | none — components and hooks                |
-| Radix Primitives                              | 1.3.1 (`react-dialog`)                | MIT                              | none — components                          |
-| Ark UI                                        | 5.40.1                                | MIT                              | none — components over Zag.js machines     |
-| Tripetto                                      | 4.5.1                                 | CC-BY-NC-ND-4.0 (npm metadata)   | Tripetto form definition                   |
-| Axiom (this tree)                             | 0.0.6                                 | MIT                              | one compiled, hashed artifact              |
+| Project                                    | Version                               | License                          | Primary artifact                         |
+| ------------------------------------------ | ------------------------------------- | -------------------------------- | ---------------------------------------- |
+| JSON Forms                                 | 3.8.0                                 | MIT                              | JSON Schema + UI Schema (two documents)  |
+| react-jsonschema-form (RJSF)               | 6.11.1                                | Apache-2.0                       | JSON Schema + `uiSchema`                 |
+| SurveyJS Form Library                      | 3.2.7                                 | MIT                              | SurveyJS survey JSON                     |
+| SurveyJS Creator                           | 3.2.7                                 | Proprietary (per-developer EULA) | Same survey JSON, authored visually      |
+| Form.io (`formiojs` 4.x; 5.x `@formio/js`) | 4.21.7                                | MIT                              | Form.io component JSON + API resources   |
+| React Hook Form                            | 7.92.0                                | MIT                              | None (React component code is the form)  |
+| TanStack Form                              | 1.33.5                                | MIT                              | None (typed code definition is the form) |
+| Formik                                     | 2.4.9                                 | Apache-2.0                       | None                                     |
+| Conform                                    | 1.21.3                                | MIT                              | None (HTML form + server action)         |
+| AJV                                        | 8.20.0                                | MIT                              | Compiled validator function              |
+| Zod                                        | 4.6.7                                 | MIT                              | TypeScript schema object                 |
+| Valibot                                    | 1.5.0                                 | MIT                              | TypeScript schema object                 |
+| CEL (spec / cel-go)                        | spec                                  | Apache-2.0                       | Type-checked protobuf AST                |
+| JSONata                                    | 2.2.2                                 | MIT                              | Expression source string                 |
+| Rego / OPA                                 | OPA 1.0.0 (2024-12-20); npm SDK 2.0.0 | Apache-2.0                       | Policy bundle (modules + manifest)       |
+| JSON Logic                                 | 2.0.5                                 | MIT                              | JSON rule object                         |
+| React Aria                                 | 3.53.1                                | Apache-2.0                       | None (components and hooks)              |
+| Radix Primitives                           | 1.3.1 (`react-dialog`)                | MIT                              | None (components)                        |
+| Ark UI                                     | 5.40.1                                | MIT                              | None (components over Zag.js machines)   |
+| Tripetto                                   | 4.5.1                                 | CC-BY-NC-ND-4.0 (npm metadata)   | Tripetto form definition                 |
+| Axiom (this repo)                          | 0.0.6                                 | MIT                              | Single compiled, hashed artifact         |
 
 ## 1. Schema-driven form renderers
 
 ### 1.1 JSON Forms
 
-- **Contract.** Two documents: a JSON Schema describing data, and a UI Schema describing layout
-  (`Control`, `Layout`, `Rule` elements). The two are joined at render time by a renderer set.
-- **Boundary.** Core (`@jsonforms/core`) computes the resolved schema, the data path and the
-  validation state; each renderer set (`@jsonforms/material-renderers`, `-vanilla`, Angular, Vue)
-  paints. The core is UI-framework-neutral and the renderer sets are separate packages.
-- **Extensibility.** A renderer **registry keyed by a tester**: each renderer registers a function
-  of `(uischema, schema, context)` that returns a rank, and the highest rank wins
-  ([custom renderers](https://jsonforms.io/docs/tutorial/custom-renderers)). That is a predicate
-  dispatch, not a name lookup. It lets a host claim "any integer whose path ends in `rating`"
-  without changing the schema, and it makes the custom-renderer path a first-class, documented,
-  testable surface.
-- **Versioning and sealing.** The packages version in lockstep (3.8.0). There is no version member
-  in either document and no hash of a compiled form. A schema edited in place is simply a
-  different form the next time the page loads.
-- **Failure modes.** Validation is AJV with `allErrors: true`, `verbose: true`, `strict: false`
-  ([validation docs](https://jsonforms.io/docs/validation)), so the error objects a host renders
-  are AJV's `ErrorObject` shape — the host's error text is coupled to AJV's message wording and
-  vendor. Its default AJV instance requires `'unsafe-eval'` in `script-src`; that has been open
-  since 2019 with 38 comments ([#1498](https://github.com/eclipsesource/jsonforms/issues/1498)).
-  The project itself warns that "there are large implementation differences between the offered
-  React, Angular and Vue renderer sets" — one conceptual model, three behavioural surfaces.
-- **For Axiom.** The tester/rank registry is more powerful than Axiom's control map and it is
-  where JSON Forms' extension quality comes from. It is also untypeable in the way Axiom needs:
-  a predicate can claim a shape the compiler never admitted. Axiom trades that for a closed
-  vocabulary the compiler can refuse at build time.
+- **Artifact:** Two documents: a JSON Schema for data and a UI Schema for layout (`Control`, `Layout`, `Rule`), joined at render time.
+- **Boundary:** `@jsonforms/core` computes resolved schemas, paths, and validation state; separate framework packages (`@jsonforms/material-renderers`, `-vanilla`, Angular, Vue) render UI.
+- **Extensibility:** Predicate-based renderer registry where each renderer registers a tester function `(uischema, schema, context) => rank`, and the highest rank wins ([custom renderers](https://jsonforms.io/docs/tutorial/custom-renderers)). This lets apps match arbitrary patterns (such as any integer field ending in `rating`) without editing schemas.
+- **Versioning and sealing:** Lockstep package versions (3.8.0), with no document version field or compiled hash. Editing a schema in place immediately changes behavior on next load.
+- **Failure modes:** Uses AJV with `allErrors: true`, `verbose: true`, `strict: false` ([validation docs](https://jsonforms.io/docs/validation)), coupling UI error text to AJV `ErrorObject` shapes. Default AJV setup requires `'unsafe-eval'` in CSP `script-src` ([#1498](https://github.com/eclipsesource/jsonforms/issues/1498)). Its docs note behavioral differences across React, Angular, and Vue renderers.
+- **Takeaway for Axiom:** Predicate-ranked registries are flexible but impossible to statically verify against a schema. Axiom trades open predicate dispatch for a closed control vocabulary checked at compile time.
 
 ### 1.2 react-jsonschema-form (RJSF)
 
-- **Contract.** JSON Schema plus a `uiSchema` of presentation hints; a `validator` prop supplies
-  the JSON Schema implementation.
-- **Boundary.** `@rjsf/core` owns traversal, state and error mapping; themes (`@rjsf/mui`,
-  `@rjsf/chakra-ui`, …) own elements; `@rjsf/utils` holds the registry types.
-- **Extensibility.** A registry of `widgets`, `fields` and `templates`, addressed by strings in
-  `uiSchema` (`"ui:widget": "date"`), plus `ui:options` passed through to the widget. It is a
-  **name-keyed registry with a global default**, not a predicate.
-- **Versioning and sealing.** No version member in the schema; the draft is whatever the chosen
-  validator accepts. v6 is stable and v7 is in beta; v7 requires React 19.2+ while v6 declares
-  React >=18 ([docs](https://rjsf-team.github.io/react-jsonschema-form/docs/)). The project's own
-  philosophy is "generate a form for any data, sight unseen" — which is the opposite of Axiom's
-  premise that the document is the decision contract.
-- **Failure modes.** Conditional schemas are the expensive path: "Terrible performance with big
-  anyOf field" ([#3692](https://github.com/rjsf-team/react-jsonschema-form/issues/3692), 23
-  comments), "Performance problems with if-then-else"
-  ([#4051](https://github.com/rjsf-team/react-jsonschema-form/issues/4051), open since 2024) and a
-  deep-equality hotspot in `lodash/isEqual`
-  ([#4291](https://github.com/rjsf-team/react-jsonschema-form/issues/4291)). The docs also state
-  that `dependencies` support is "from an earlier draft of JSON Schema (note that this is not part
-  of the latest JSON Schema spec)" — a schema-language feature that no longer exists in 2020-12
-  still shapes the renderer.
-- **For Axiom.** RJSF proves that name-keyed widget registries are easy to adopt and easy to
-  drift: two hosts can render the same schema differently and neither is wrong. Axiom's control
-  hint is closed by the compiler, so the artifact and the renderer cannot disagree about what
-  `money` means.
+- **Artifact:** JSON Schema paired with `uiSchema` hints and a pluggable `validator` prop.
+- **Boundary:** `@rjsf/core` manages traversal, state, and error mapping; theme packages (`@rjsf/mui`, `@rjsf/chakra-ui`, etc.) render elements; `@rjsf/utils` holds registry types.
+- **Extensibility:** Name-keyed registries for `widgets`, `fields`, and `templates` addressed via `uiSchema` (`"ui:widget": "date"`), plus `ui:options`.
+- **Versioning and sealing:** No schema version field; JSON Schema draft depends on the selected validator. v6 targets React >=18 while v7 beta targets React 19.2+ ([docs](https://rjsf-team.github.io/react-jsonschema-form/docs/)). Designed to generate UI for arbitrary JSON Schemas on the fly.
+- **Failure modes:** Complex conditional schemas hit performance bottlenecks: large `anyOf` ([#3692](https://github.com/rjsf-team/react-jsonschema-form/issues/3692)), `if-then-else` ([#4051](https://github.com/rjsf-team/react-jsonschema-form/issues/4051)), and `lodash/isEqual` hotspots ([#4291](https://github.com/rjsf-team/react-jsonschema-form/issues/4291)). Legacy JSON Schema keywords like `dependencies` still influence renderer behavior.
+- **Takeaway for Axiom:** Name-keyed widget maps are ergonomic but can drift between hosts. Axiom validates every control against its primitive at compile time so artifacts and renderers agree on field semantics.
 
 ### 1.3 SurveyJS Form Library
 
-- **Contract.** A survey JSON model (`survey-core`) with its own vocabulary: pages, panels,
-  questions, choices, triggers, expressions. It is **not** JSON Schema; it is a UI-and-behaviour
-  document that also carries the data shape.
-- **Boundary.** `survey-core` is a framework-free model (MIT); `survey-react-ui`, `-angular`,
-  `-vue` paint it. The Creator, Dashboard and PDF Generator are separate, **proprietary**
-  products licensed per developer
-  ([licensing](https://surveyjs.io/licensing)).
-- **Extensibility.** `ComponentCollection.Instance.add({...})` registers a custom question type
-  into a **process-global singleton**, either as a specialised type (preconfigured built-in) or a
-  composite type (nested questions)
-  ([specialized types](https://surveyjs.io/form-library/documentation/customize-question-types/create-specialized-question-types)).
-  There is no schema keyword for it: the type exists only when that module has run, so the JSON
-  alone is not the contract.
-- **Versioning and sealing.** Form Library and Creator are on the same release train today
-  (3.2.7), but the survey JSON carries no enforced document version of its own. Custom question
-  types are code, so a survey that uses one cannot be validated or rendered by a different host
-  without that registration.
-- **Failure modes.** The registry-plus-JSON split confuses even integrators: a user asking how to
-  fix a field name on a custom question was told the concept they wanted was a _toolbox item_, not
-  a component ([survey-creator#4724](https://github.com/surveyjs/survey-creator/issues/4724)).
-  Custom React content inside a custom question was not reactive when server choices arrived
-  ([survey-library#3438](https://github.com/surveyjs/survey-library/issues/3438)). The licence
-  split is the structural fact: the free part is the renderer, the product is the builder.
-- **For Axiom.** SurveyJS is the closest commercial analogue of Axiom's level 6 + 7 split, and it
-  demonstrates both halves: a free runtime with a proprietary builder is a viable business, and a
-  builder that registers types globally makes the authored JSON non-portable. Axiom's builder
-  emits a document that compiles only against the closed metaschema, so a draft is portable by
-  construction.
+- **Artifact:** Proprietary-format survey JSON (`survey-core`) combining data shape, pages, panels, questions, choices, triggers, and expressions.
+- **Boundary:** `survey-core` is framework-free (MIT) with React, Angular, and Vue UI packages. Creator, Dashboard, and PDF Generator are separate commercial products licensed per developer ([licensing](https://surveyjs.io/licensing)).
+- **Extensibility:** `ComponentCollection.Instance.add({...})` registers specialized or composite question types in a process-global singleton ([specialized types](https://surveyjs.io/form-library/documentation/customize-question-types/create-specialized-question-types)). Because custom types exist only in runtime code, survey JSON is not self-contained.
+- **Versioning and sealing:** Form Library and Creator release together (3.2.7), with no enforced document version in the JSON.
+- **Failure modes:** Global registration splits concepts across runtime components and creator toolbox items ([survey-creator#4724](https://github.com/surveyjs/survey-creator/issues/4724)), and custom React content inside custom questions can miss async choice updates ([survey-library#3438](https://github.com/surveyjs/survey-library/issues/3438)).
+- **Takeaway for Axiom:** SurveyJS validates separating runtime rendering from visual authoring, while showing how global component registries break JSON portability. Axiom's builder emits strictly closed metaschema documents that remain portable everywhere.
 
 ### 1.4 Form.io (`formiojs`)
 
-- **Contract.** Form.io component JSON — a tree of components with `input`, `validate`, `logic`,
-  `conditional` members — plus resources and submissions served by the Form.io API. The library
-  is a renderer _and an SDK_: `Formio.createForm(element, 'https://examples.form.io/example')`
-  fetches the form definition from a server
-  ([README](https://github.com/formio/formio.js)).
-- **Boundary.** Renderer, builder and SDK ship in one MIT package; the platform (submissions,
-  roles, workflows) is the commercial service. The boundary is therefore not "engine vs UI" but
-  "client vs Form.io's backend".
-- **Extensibility.** Component types registered in a global `Components` registry; custom
-  components subclass a base component and are addressed by `type` in JSON.
-- **Versioning and sealing.** No document version member. v4 is in maintenance mode ("only bug
-  fixes and security updates") and v5 moved the package to `@formio/js` — a namespace migration
-  every consumer must perform. A form's meaning is entangled with the server's component
-  definitions and the SDK's version.
-- **For Axiom.** The cautionary tale is the SDK: once the renderer can fetch its own definition,
-  offline and determinism are gone, and the form is only reproducible against one service. Axiom's
-  boundary is explicit that fetching the artifact is the host's job
-  (`docs/architecture/boundaries.md`), which is why the offline admission path exists.
+- **Artifact:** Component tree JSON (`input`, `validate`, `logic`, `conditional`) combined with API resources. Acts as both renderer and SDK (`Formio.createForm(element, url)`) ([README](https://github.com/formio/formio.js)).
+- **Boundary:** Renderer, builder, and SDK ship together (MIT); submission storage, roles, and workflows live in the commercial platform.
+- **Extensibility:** Global `Components` registry subclassing base components, referenced by `type` in JSON.
+- **Versioning and sealing:** No document version field. v4 is in maintenance mode and v5 moved to the `@formio/js` scope. Form semantics depend on server definitions and SDK versions.
+- **Takeaway for Axiom:** Letting a renderer fetch its own definitions breaks offline execution and reproducibility. Axiom keeps artifact fetching in your app and verifies offline artifacts via `admitOfflineArtifact`.
 
 ## 2. Headless state layers
 
 ### 2.1 React Hook Form
 
-- **Contract.** No artifact; the form is code. `useForm()` returns `register`, `handleSubmit`,
-  `formState` and `control`; a resolver adapts Yup, Zod, AJV, Joi or Superstruct
-  ([README](https://github.com/react-hook-form/react-hook-form)).
-- **Boundary.** The library is the state layer only. Inputs are **uncontrolled by default**
-  (`register` wires refs and events), and `useController` is the controlled escape hatch.
-  `formState` is a subscription proxy so a keystroke does not re-render every consumer.
-- **Extensibility.** A resolver is the extension seam: validation is delegated to a schema
-  library, and the library never learns the shape. UI is entirely the host's.
-- **Versioning and sealing.** Package semver only. The record is whatever the DOM holds at submit
-  time.
-- **Failure modes.** The uncontrolled-by-default model is a performance win and a correctness
-  hazard when a controlled component is mixed in: "onChange not firing on controlled input with
-  failed validation" ([#1860](https://github.com/react-hook-form/react-hook-form/issues/1860)).
-  React Compiler was a real integration problem: `watch` did not work under the compiler
-  ([#11910](https://github.com/react-hook-form/react-hook-form/issues/11910)), `useFormContext`
-  did not re-render ([#12618](https://github.com/react-hook-form/react-hook-form/issues/12618)),
-  and the maintainers had to define correct compiler behaviour
-  ([#12298](https://github.com/react-hook-form/react-hook-form/issues/12298)). All were resolved,
-  but the pattern is instructive: a library whose state lives in refs and DOM nodes has to be
-  re-proven when the compiler changes what a render means.
-- **For Axiom.** Axiom's store holds the record as values, not as DOM nodes, and every source
-  module is compiled by the React Compiler in
-  `packages/react/src/__tests__/react-compiler.test.ts`. That removes the class of bug RHF spent a
-  year on, at the cost of owning the state layer.
+- **Artifact:** Code only; `useForm()` provides `register`, `handleSubmit`, `formState`, and `control` with pluggable resolvers for Zod, Yup, AJV, and others ([README](https://github.com/react-hook-form/react-hook-form)).
+- **Boundary:** State layer only. Uncontrolled DOM inputs by default, with `useController` for controlled inputs and proxy-based subscriptions on `formState`.
+- **Extensibility:** Validation resolvers and custom controlled inputs.
+- **Versioning and sealing:** Package semver only; record state lives in the DOM until submission.
+- **Failure modes:** Mixing uncontrolled and controlled inputs can cause subtle validation/event bugs ([#1860](https://github.com/react-hook-form/react-hook-form/issues/1860)). Adopting React Compiler required significant fixes for `watch` ([#11910](https://github.com/react-hook-form/react-hook-form/issues/11910)), `useFormContext` ([#12618](https://github.com/react-hook-form/react-hook-form/issues/12618)), and compiler semantics ([#12298](https://github.com/react-hook-form/react-hook-form/issues/12298)).
+- **Takeaway for Axiom:** Axiom stores canonical record values in an immutable JS store and verifies every React source module directly against React Compiler in `packages/react/src/__tests__/react-compiler.test.ts`.
 
 ### 2.2 TanStack Form
 
-- **Contract.** No artifact; a typed form definition in code. `@tanstack/form-core` is
-  framework-agnostic; React/Solid/Vue/Svelte adapters bind it
-  ([README](https://github.com/TanStack/form)).
-- **Boundary.** Core owns field state, validation orchestration and subscriptions; adapters own
-  framework lifecycle. Field-level subscribers mean a keystroke re-renders the field, not the
-  form.
-- **Extensibility.** Validators are functions per field/form; the core is designed for
-  composition ("extensible modular architecture").
-- **Versioning and sealing.** Package semver; the form definition is code, so the artifact is the
-  deploy.
-- **Failure modes.** The RC phase carried a long list of breaking changes
-  ([#1044](https://github.com/TanStack/form/issues/1044)) and array-field staleness was still being
-  fixed at 1.x (`fix(form-core): fix fields being stale on array changes`,
-  [#1729](https://github.com/TanStack/form/pull/1729)). That is normal for a young library; it is
-  also why a document contract with a version and a hash is worth more than a good API.
-- **For Axiom.** The core/adapter split is exactly Axiom's builder (level 6) vs form-builder
-  (level 7), and `@azx-pbc/axiom-react` vs the renderers. Copy the split; do not copy "the form is
-  code" — Axiom's whole claim is that the decision is in a portable artifact.
+- **Artifact:** Typed form definition in code. `@tanstack/form-core` is framework-agnostic with adapters for React, Solid, Vue, and Svelte ([README](https://github.com/TanStack/form)).
+- **Boundary:** Core manages field state, validation, and fine-grained subscriptions; framework adapters handle lifecycle.
+- **Extensibility:** Composable field/form validators and modular adapters.
+- **Versioning and sealing:** Package semver; forms are versioned with application deploys.
+- **Failure modes:** Rapid API churn during pre-1.0 ([#1044](https://github.com/TanStack/form/issues/1044)) and array-field staleness bugs into 1.x ([#1729](https://github.com/TanStack/form/pull/1729)).
+- **Takeaway for Axiom:** Axiom mirrors the framework-free core / thin adapter split in `@azx-pbc/axiom-builder` vs. `@azx-pbc/axiom-form-builder` and `@azx-pbc/axiom-react` vs. web/native renderers, while keeping form definitions in portable compiled artifacts.
 
 ### 2.3 Formik
 
-- **Contract.** No artifact; a React context (`FormikContext`) plus `<Field>`/`useField`.
-- **Boundary.** State layer; UI is the host's.
-- **Extensibility.** `validate` functions, `FieldArray`, `FastField`; no schema contract.
-- **Versioning and sealing.** Package semver; last release 2.4.9.
-- **Failure modes.** Context-wide subscription is the known ceiling: "Bad Performance on Large
-  Forms (FastField Rerendering when it Shouldn't Be)"
-  ([#2335](https://github.com/jaredpalmer/formik/issues/2335), open since 2020) and a proposal to
-  adopt React 18 transitions to fix "its most major issue"
-  ([#3532](https://github.com/jaredpalmer/formik/issues/3532), open since 2022). A perf fix that
-  requires a React version is not a fix a library can schedule.
-- **For Axiom.** This is the failure Axiom's `render-budget` and `test/performance` React fixtures exist to
-  prevent: the property is "one keystroke re-renders the bindings its rules read, not the tree",
-  and it is asserted, not hoped for.
+- **Artifact:** Code only; React context (`FormikContext`) with `<Field>` and `useField`.
+- **Boundary:** State management only.
+- **Extensibility:** Custom `validate` callbacks, `FieldArray`, and `FastField`.
+- **Versioning and sealing:** Package semver (last release 2.4.9).
+- **Failure modes:** Context-wide updates cause re-render bottlenecks on large forms ([#2335](https://github.com/jaredpalmer/formik/issues/2335), [#3532](https://github.com/jaredpalmer/formik/issues/3532)).
+- **Takeaway for Axiom:** Axiom enforces per-binding subscriptions with render isolation tests and benchmarks (`test/performance`) so a keystroke re-renders only affected bindings.
 
 ### 2.4 Conform
 
-- **Contract.** No artifact; a `<form>` plus a `schema` (Standard Schema), progressively enhanced
-  and submitted through a server action
-  ([README](https://github.com/edmundhung/conform)).
-- **Boundary.** The library owns the form submission protocol and error plumbing; validation is
-  the schema library's; the server is the authority.
-- **Extensibility.** Standard Schema input, intent buttons, UI-library integrations.
-- **Versioning and sealing.** Package semver; the submission is the artifact, produced by the
-  server.
-- **Failure modes.** The model assumes the web platform: HTML forms and server actions. That is a
-  strength for a Next.js/Remix app and a non-starter for React Native or an offline device. Its
-  correctness claim depends on the server being in the loop.
-- **For Axiom.** Conform is the best statement of the opposite trade: put the authority on the
-  server and make the client a progressive enhancement. Axiom puts the decision in a sealed
-  artifact that both sides can evaluate, and requires the server to re-derive what it acts on
-  (`docs/architecture/boundaries.md` §"The lifecycle of one interaction").
+- **Artifact:** HTML `<form>` paired with a Standard Schema validator and server actions ([README](https://github.com/edmundhung/conform)).
+- **Boundary:** Submission protocol and error mapping; schema library validates; server acts as authority.
+- **Extensibility:** Standard Schema adapters, intent buttons, and UI integrations.
+- **Versioning and sealing:** Package semver; submissions are produced and validated server-side.
+- **Failure modes:** Tied to web HTML forms and server round-trips, making it unsuitable for React Native or offline devices.
+- **Takeaway for Axiom:** Axiom achieves the same server-authoritative safety while also running identical compiled artifacts offline on web and mobile clients.
 
 ## 3. Schema and validation
 
 ### 3.1 JSON Schema 2020-12
 
-- **Contract.** A schema is a JSON document; the dialect is named by `$schema`. 2020-12 was
-  published 2022-06-16 and split into vocabularies (core, applicator, validation, unevaluated,
-  format-annotation, format-assertion, content, meta-data)
-  ([spec page](https://json-schema.org/draft/2020-12)).
-- **Boundary.** A schema describes data. It says nothing about layout, access, deferred checks or
-  a report. Every form product in this page invents the rest.
-- **Extensibility.** Custom keywords are allowed but not interoperable: an unknown keyword is
-  ignored by a conforming validator, which means a form built on one silently loses it in another.
-  This is the deepest reason Axiom owns a closed metaschema instead of adopting JSON Schema as its
-  document language.
-- **Versioning and sealing.** `$schema` names a dialect; `$id` names a schema; neither is a hash
-  and neither pins behaviour. The `format` split is the clearest example: a schema alone does not
-  tell you whether `format: "email"` asserts or merely annotates.
-- **For Axiom.** Axiom's artifact carries `exprVersion` and the canonical digest, and the runtime
-  refuses an artifact it does not understand. That is a stronger version claim than `$schema`
-  because it is checked at the boundary rather than hoped for by the validator.
+- **Artifact:** JSON document declaring a dialect via `$schema`, organized into vocabularies ([spec page](https://json-schema.org/draft/2020-12)).
+- **Boundary:** Data validation only; layout, access control, deferred rules, and evaluation reports are left to external tools.
+- **Extensibility:** Custom keywords are permitted, and conforming validators silently ignore unknown keywords, causing silent semantic drift across implementations.
+- **Versioning and sealing:** `$schema` and `$id` carry no content digest, and keywords like `format` behave differently depending on annotation vs. assertion mode.
+- **Takeaway for Axiom:** Axiom uses a closed metaschema that rejects unknown keys at compile time and seals every artifact with `exprVersion` and a canonical digest.
 
 ### 3.2 AJV
 
-- **Contract.** Compiles a schema into a JavaScript validation function (code generation), or
-  emits standalone source ahead of time. Supports draft-04/06/07/2019-09/2020-12 and JTD
-  ([README](https://github.com/ajv-validator/ajv)).
-- **Boundary.** A validator, not a form engine. It returns `ErrorObject[]`; the host maps them.
-- **Extensibility.** `addKeyword`, `addFormat`, `addVocabulary`; powerful, and each one is a
-  semantic extension the next validator may not share.
-- **Versioning and sealing.** A compiled function is the artifact; standalone output is the only
-  seal (and the only CSP-safe path).
-- **Failure modes.** AJV's own security page is the best evidence in this document: schemas are
-  "trusted as your application code"; compilation "can cause stack overflow"; `pattern` can be
-  ReDoS; "Do NOT use allErrors in production"; and browser use requires `'unsafe-eval'` in
-  `script-src` ([security](https://ajv.js.org/security.html)). Compilation is also slower than v6
-  in the code-generation model ([#1386](https://github.com/ajv-validator/ajv/issues/1386)), and a
-  transitive `uri-js` CVE stayed open for years
-  ([#1978](https://github.com/ajv-validator/ajv/issues/1978)).
-- **For Axiom.** The compiler deliberately does **not** generate code and does **not** use
-  `eval`. It walks a closed metaschema with `@cfworker/json-schema` and reports a closed
-  diagnostic catalogue. A 100k-deep document is a `JsonIngestError`, a 200k-operator expression is
-  `COST_BUDGET_EXCEEDED` (`test/security/resource-abuse.test.ts`), and nothing in the graph needs
-  `unsafe-eval`. That is the single largest architectural divergence in this comparison.
+- **Artifact:** Compiles JSON Schema (draft-04 through 2020-12, JTD) into generated JS functions or standalone modules ([README](https://github.com/ajv-validator/ajv)).
+- **Boundary:** Validation only, returning `ErrorObject[]`.
+- **Extensibility:** `addKeyword`, `addFormat`, and `addVocabulary` extend validation locally in one process.
+- **Versioning and sealing:** Standalone precompiled output provides CSP-safe sealing.
+- **Failure modes:** AJV's security docs warn that schemas must be trusted like code, compilation can overflow the stack, `pattern` risks ReDoS, `allErrors` is unsafe in production, and browser compilation requires `'unsafe-eval'` ([security](https://ajv.js.org/security.html)). Also experienced slower compilation in v8 ([#1386](https://github.com/ajv-validator/ajv/issues/1386)) and a long-lived `uri-js` CVE ([#1978](https://github.com/ajv-validator/ajv/issues/1978)).
+- **Takeaway for Axiom:** Axiom avoids runtime codegen and `eval` completely, uses `@cfworker/json-schema` with bounded JSON depth and expression cost limits (`test/security/resource-abuse.test.ts`), and operates safely under strict CSP on untrusted schemas.
 
 ### 3.3 Zod
 
-- **Contract.** A TypeScript-first schema value; `z.infer` derives the static type; Zod 4 was a
-  major rewrite with its own breaking-change guide
-  ([release notes](https://zod.dev/v4)).
-- **Boundary.** Parsing and error shaping; no UI, no layout, no form.
-- **Extensibility.** Methods on schema objects; refinements, transforms, pipes.
-- **Versioning and sealing.** Package semver; Zod 4 is a new major with a migration path. Standard
-  Schema (`~standard.version: 1`) now gives tools a common interface
-  ([spec](https://standardschema.dev)).
-- **Failure modes.** Error shapes and message text are vendor-specific; a host that renders
-  `issue.message` has coupled its copy to Zod. A schema defined in code cannot be shipped to a
-  non-TypeScript runtime or authored by a non-developer.
-- **For Axiom.** Axiom's messages are keys in the artifact's catalogue, so the words are the
-  document's and the host's, never the validator's. The trade is that a new validation concept is
-  a language change, not a `.refine()` call.
+- **Artifact:** TypeScript-first schema value with `z.infer` type derivation (v4 major rewrite: [release notes](https://zod.dev/v4)).
+- **Boundary:** Parsing and validation only.
+- **Extensibility:** `.refine()`, `.transform()`, `.pipe()`, and Standard Schema (`~standard.version: 1`, [spec](https://standardschema.dev)).
+- **Versioning and sealing:** Package semver; schemas live in TypeScript code and cannot be authored as portable JSON or shipped to non-TS runtimes.
+- **Failure modes:** Default error strings are vendor-owned unless overridden everywhere.
+- **Takeaway for Axiom:** Axiom stores all user-facing messages as keys in the artifact's ICU message catalog so validation copy belongs to the schema and app.
 
 ### 3.4 Valibot
 
-- **Contract.** A modular schema library: each validator is a separate function so a bundler can
-  drop what the schema does not use; 1.5.0, MIT.
-- **Boundary.** Same as Zod: validation only.
-- **Extensibility.** Composable pipeline functions (`pipe`, `object`, `union`), Standard Schema
-  support.
-- **Versioning and sealing.** Package semver; schemas are code.
-- **Failure modes.** The modular design trades a smaller bundle for a larger API surface and more
-  imports; it still cannot express layout, access or a report.
-- **For Axiom.** Valibot's bundle argument is the one Axiom must answer per adoption level. Axiom
-  answers it with split doors and measured module closures (`ENTRY_BUDGETS` in
-  `tools/verify-package-size.ts`), not with tree shaking, because Metro does not tree-shake.
+- **Artifact:** Modular TypeScript schema functions designed for tree-shaking (1.5.0, MIT).
+- **Boundary:** Validation only.
+- **Extensibility:** Composable pipelines (`pipe`, `object`, `union`) with Standard Schema support.
+- **Versioning and sealing:** Package semver; schemas live in code.
+- **Failure modes:** Smaller bundles require fine-grained imports, and validation still excludes layout, access, and reporting.
+- **Takeaway for Axiom:** Because Metro does not tree-shake like web bundlers, Axiom achieves narrow client footprints through explicit subpath exports and measured bundle budgets (`ENTRY_BUDGETS` in `tools/verify-package-size.ts`).
 
 ## 4. Rule and expression languages
 
 ### 4.1 CEL
 
-- **Contract.** A textual expression, a canonical protobuf AST, a type checker, and an evaluator.
-  The spec states that in CEL "evaluation [is] in linear time, mutation free, and not
-  Turing-complete", and that the AST protobufs are "wire-compatible in perpetuity"
-  ([cel-spec](https://github.com/google/cel-spec)).
-- **Boundary.** Designed to be embedded: the host supplies variables and functions through a
-  context; the evaluator returns a value.
-- **Extensibility.** Custom functions and types through the host context — which is exactly why an
-  extended CEL forfeits conformance, as `docs/adr/0001-axiom-expr-not-cel.md` argues.
-- **Versioning and sealing.** The AST is the sealed contract; the source is not. That is the
-  closest analogue to Axiom's compiled expression graph and `exprVersion`.
-- **Failure modes.** The standard type system has `int`, `uint`, `double`, `string`, `bytes`,
-  `bool`, `list`, `map`, `null`, `timestamp` and `duration`. There is no decimal, no
-  currency-with-scale, no civil date, and no four-outcome lattice. A form language built on CEL
-  either loses exact money and civil dates or stops being CEL.
-- **For Axiom.** Copy the sealed-AST discipline and the linear-time, non-Turing-complete stance.
-  Do not copy the type system: ADR 0001 documents the three gaps that justified ownership.
+- **Artifact:** Source expression, canonical protobuf AST, static type checker, and linear-time, non-Turing-complete evaluator with perpetual AST wire compatibility ([cel-spec](https://github.com/google/cel-spec)).
+- **Boundary:** Embeddable evaluator; the host provides variables and functions.
+- **Extensibility:** Host-registered custom functions and types (which reduce cross-host conformance, as detailed in `docs/adr/0001-axiom-expr-not-cel.md`).
+- **Versioning and sealing:** Sealed protobuf AST.
+- **Failure modes:** Standard CEL types lack exact decimals, scaled money with currency, civil dates, and four-valued logic (`UNKNOWN`/`DEFERRED`).
+- **Takeaway for Axiom:** Axiom adopts CEL's sealed AST and non-Turing-complete discipline while adding exact decimals, money, civil dates, and four-valued logic natively.
 
 ### 4.2 JSONata
 
-- **Contract.** A query and transformation language over JSON; an expression string is parsed and
-  evaluated against an input document.
-- **Boundary.** A library: `jsonata(expr).evaluate(data)`; no UI.
-- **Extensibility.** User-defined functions, lambdas, closures, higher-order functions, and a
-  guardrails configuration for embedding
-  ([programming guide](https://docs.jsonata.org/programming)).
-- **Versioning and sealing.** Source strings; no compiled artifact, no version member, no hash.
-- **Failure modes.** It is explicitly **Turing complete** and supports recursion (with tail-call
-  optimisation). For a transformation language that is a feature; for a rule that must decide a
-  safety check in bounded time it is a liability. Numbers are JSON numbers, so `0.1` is a double.
-- **For Axiom.** Axiom's expression language is total: no recursion, a node budget, a per-rule
-  cost, and four outcomes. The price is a smaller language; the benefit is that "this rule cannot
-  hang" is a theorem checked by the compiler rather than a hope.
+- **Artifact:** Query and transformation expression string evaluated against JSON.
+- **Boundary:** Standalone library (`jsonata(expr).evaluate(data)`).
+- **Extensibility:** User-defined functions, lambdas, closures, and embedding guardrails ([programming guide](https://docs.jsonata.org/programming)).
+- **Versioning and sealing:** Source strings only; no compiled artifact or hash.
+- **Failure modes:** Turing-complete with recursion and IEEE 754 binary floats (`0.1` is a double), creating termination and financial precision risks.
+- **Takeaway for Axiom:** Axiom expressions are strictly total (no recursion, bounded AST/evaluation budgets) and use exact 34-digit decimal arithmetic.
 
 ### 4.3 Rego / OPA
 
-- **Contract.** Modules in a package namespace, compiled into a bundle with a manifest, evaluated
-  against `input` and `data`.
-- **Boundary.** A policy decision point; the application enforces. There is no UI at all.
-- **Extensibility.** Built-in functions, custom Go built-ins, and (in the platform) external data.
-  Extension is largely a build-time act.
-- **Versioning and sealing.** Bundles can be signed and versioned; modules can state a Rego
-  version. OPA 1.0 (2024-12-20) made `if` and `contains` mandatory and strict-mode checks the
-  default ([upgrade guide](https://www.openpolicyagent.org/docs/v0-upgrade)).
-- **Failure modes.** The v1 migration is the best-documented breaking change in this space:
-  third-party support articles exist solely to explain `rego_parse_error: if keyword is required`
-  and the pin-to-0.61 workaround
-  ([HashiCorp](https://support.hashicorp.com/hc/en-us/articles/43942069326483),
-  [IBM](https://www.ibm.com/support/pages/opa-policy-evaluations-fail-errors-if-keyword-required-rule-body-and-contains-keyword-required-partial-set-rules)).
-  A language change that reaches customers' bundles is a release-engineering event, not a
-  refactor.
-- **For Axiom.** This is why `exprVersion` and the answer lock exist: a semantic change is a new
-  version with a retained evaluator, and the sealed answers make a silent change fail a gate
-  (`tools/expr-lock.ts`). OPA's tooling (`opa check --v0-v1`) is a good model for migration
-  support; Axiom does not have an equivalent yet.
+- **Artifact:** Policy modules compiled into signed, versioned bundles evaluated against `input` and `data`.
+- **Boundary:** Policy decision point; the host application enforces results.
+- **Extensibility:** Built-in functions, custom Go built-ins, and external data.
+- **Versioning and sealing:** Versioned bundles; OPA 1.0 (2024-12-20) made `if` and `contains` mandatory ([upgrade guide](https://www.openpolicyagent.org/docs/v0-upgrade)).
+- **Failure modes:** The OPA 1.0 syntax change broke existing policies and required migration guides and pins ([HashiCorp](https://support.hashicorp.com/hc/en-us/articles/43942069326483), [IBM](https://www.ibm.com/support/pages/opa-policy-evaluations-fail-errors-if-keyword-required-rule-body-and-contains-keyword-required-partial-set-rules)).
+- **Takeaway for Axiom:** `exprVersion` and the answer lock (`tools/expr-lock.ts`) prevent silent semantic drift and keep older evaluators running for retained artifacts. OPA's `opa check --v0-v1` is a useful model for future migration tooling.
 
 ### 4.4 JSON Logic
 
-- **Contract.** A rule is a JSON value whose single key is an operator; `jsonLogic.apply(rule,
-  data)` evaluates it ([README](https://github.com/jwadhams/json-logic-js)).
-- **Boundary.** A tiny evaluator with no schema, no UI, no types.
-- **Extensibility.** `add_operation` registers an operator **globally** in the process; the README
-  itself notes that "it's not possible to include everyone's excellent ideas without the core
-  library" growing.
-- **Versioning and sealing.** The rule has no version. Semantics are whatever the JS library does
-  with JS coercion.
-- **Failure modes.** Global operator registration means two rules in one process can disagree
-  about what `==` means; numbers are doubles; there is no static check, so a typo is `undefined`
-  rather than a refusal.
-- **For Axiom.** JSON Logic is the clearest example of what a closed, compiled language buys: a
-  misspelt identifier is a compile error with a suggestion, not a silent `false`.
+- **Artifact:** JSON object encoding an operator tree (`jsonLogic.apply(rule, data)`) ([README](https://github.com/jwadhams/json-logic-js)).
+- **Boundary:** Minimal evaluator with no schema, types, or UI.
+- **Extensibility:** Global `add_operation` mutation.
+- **Versioning and sealing:** Unversioned JSON relying on JavaScript type coercion.
+- **Failure modes:** Global operator mutation causes cross-rule conflicts, numbers are binary doubles, and misspelled fields silently evaluate as falsy instead of failing at compile time.
+- **Takeaway for Axiom:** Static compilation turns typos into `UNKNOWN_IDENTIFIER` errors with suggestions before a schema ever ships.
 
 ## 5. Builders
 
 ### 5.1 SurveyJS Creator
 
-- **Contract.** A visual editor over the same survey JSON the Form Library renders.
-- **Boundary.** Creator is a React UI plus `survey-creator-core`; it mutates the survey model. The
-  Form Library remains the runtime.
-- **Extensibility.** Property-grid customisation, toolbox items, custom question types, themes.
-- **Versioning and sealing.** Proprietary, per-developer, 12-month subscription with a perpetual
-  licence to the versions received. It versions with the Form Library (3.2.7 today).
-- **For Axiom.** The commercial split validates Axiom's level 6/7 separation: a host can buy the
-  builder and own the runtime, or replace the builder and keep the store. Axiom's advantage is
-  that the headless store is MIT and the authoring commands are data (`AuthoringCommand`), so a
-  host is not locked into the UI.
+- **Artifact:** Visual editor mutating the same survey JSON consumed by SurveyJS Form Library.
+- **Boundary:** React UI plus `survey-creator-core`.
+- **Extensibility:** Property grids, toolbox items, custom question types, and themes.
+- **Versioning and sealing:** Commercial per-developer subscription releasing alongside Form Library (3.2.7).
+- **Takeaway for Axiom:** Confirms the value of separating headless authoring state (`@azx-pbc/axiom-builder`, MIT) from UI shells (`@azx-pbc/axiom-form-builder`), while using serializable `AuthoringCommand` actions so apps can swap editors cleanly.
 
 ### 5.2 Tripetto
 
-- **Contract.** A form/builder SDK for conversational forms; the builder produces a Tripetto form
-  definition consumed by a runner.
-- **Boundary.** Builder and runners are separate packages, with framework-specific runners.
-- **Extensibility.** Blocks and runner customisation.
-- **Versioning and sealing.** The decisive fact is licensing: npm metadata for `tripetto@4.5.1`
-  and `@tripetto/builder@6.2.1` declares **CC-BY-NC-ND-4.0** — non-commercial, no derivatives.
-  A commercial product cannot embed or modify it under that licence; a separate commercial
-  licence is required.
-- **For Axiom.** Axiom itself is licensed under `MIT`, and its third-party dependency policy
-  requires `MIT OR Apache-2.0` compatibility (with every dependency's licence named in `AGENTS.md`).
-  Under that policy, Tripetto is not adoptable without a commercial agreement. This is a licence
-  fact, not a quality judgement, and it belongs in any build-vs-buy comparison.
+- **Artifact:** Conversational form definition consumed by framework-specific runners.
+- **Boundary:** Separate builder and runner packages.
+- **Extensibility:** Custom blocks and runner skins.
+- **Versioning and sealing:** npm metadata for `tripetto@4.5.1` and `@tripetto/builder@6.2.1` declares **CC-BY-NC-ND-4.0** (non-commercial, no derivatives).
+- **Takeaway for Axiom:** Incompatible with Axiom's `MIT` license and `MIT OR Apache-2.0` dependency policy (`AGENTS.md`).
 
 ### 5.3 Form.io builder
 
-- **Contract.** A builder embedded in `formiojs` that emits the same component JSON the renderer
-  consumes; the form is stored and served by the Form.io platform.
-- **Boundary.** Builder and renderer are one package; the platform is the backend.
-- **Versioning and sealing.** Component JSON has no version; the 4.x line is maintenance-only and
-  5.x renamed the package to `@formio/js`.
-- **For Axiom.** The lesson is separation of the authoring store from the authoring UI. Axiom's
-  `@azx-pbc/axiom-builder` is headless and framework-free, so the undo chain, refusals, diff and
-  preview survive a host replacing the editor entirely.
+- **Artifact:** Embedded builder emitting Form.io component JSON stored on the Form.io platform.
+- **Boundary:** Bundled with the renderer; backed by the Form.io API.
+- **Versioning and sealing:** Unversioned component JSON; v4 maintenance-only, v5 renamed to `@formio/js`.
+- **Takeaway for Axiom:** Keeping `@azx-pbc/axiom-builder` headless and framework-free preserves undo history, diffing, validation, and preview across any custom editor UI.
 
 ## 6. Accessibility-first primitives
 
 ### 6.1 React Aria
 
-- **Contract.** Hooks (`react-aria`), state (`react-stately`) and components
-  (`react-aria-components`) for 50+ widgets. Components expose parts, render props, slots and
-  contexts; a host can drop to the hook layer
-  ([docs](https://react-spectrum.adobe.com/react-aria/react-aria-components.html)).
-- **Boundary.** Widget behaviour and ARIA semantics are the library's; styling and composition are
-  the host's. Apache-2.0.
-- **Extensibility.** Slots and contexts to replace individual parts; hooks to replace behaviour;
-  no form-level document.
-- **Versioning and sealing.** Package semver; no artifact.
-- **Failure modes.** It solves widget accessibility, not form accessibility. Field-to-error
-  relations, an error summary with focus management, a step announcement, a withheld-value
-  sentence and a row-key identity are the form layer's job, and React Aria does not have that
-  layer.
-- **For Axiom.** This is the model Axiom's `@azx-pbc/axiom-react` follows (hooks plus a render
-  tree), and the gap it fills: the binding owns `controlId`, `descriptionId`, `errorId`,
-  `aria-invalid`, `aria-required` and the status text, so a host that brings Radix or React Aria
-  still gets the relations from one owner (`test/a11y/field-relations.test.tsx`).
+- **Artifact:** Hooks (`react-aria`), state (`react-stately`), and unstyled components (`react-aria-components`) for 50+ widgets, Apache-2.0 ([docs](https://react-spectrum.adobe.com/react-aria/react-aria-components.html)).
+- **Boundary:** Widget behavior and ARIA attributes; styling and form orchestration belong to your app.
+- **Extensibility:** Slots, contexts, and hooks.
+- **Failure modes:** Stops at widget accessibility; form-level error summaries, step announcements, withheld-value descriptions, and row identities must be built separately.
+- **Takeaway for Axiom:** `@azx-pbc/axiom-react` fills that form-level layer (`controlId`, `descriptionId`, `errorId`, `aria-invalid`, `aria-required`, status announcements; `test/a11y/field-relations.test.tsx`), letting apps drop React Aria or Radix widgets inside control slots.
 
 ### 6.2 Radix Primitives
 
-- **Contract.** Unstyled, composable React components; MIT. The package read here is
-  `@radix-ui/react-dialog` 1.3.1; each primitive versions on its own.
-- **Boundary.** Behaviour and ARIA in the primitive; styling by the host via `className` and
-  `data-*` state, composition via `asChild`.
-- **Extensibility.** `asChild` and slots; no registry, no document.
-- **Failure modes.** `asChild` requires exactly one child and prop merging is the host's
-  responsibility; the primitives have no notion of a form record, so a host wiring ten controls
-  still writes the ids and error relations by hand.
-- **For Axiom.** Radix is the right _inside_ of a control slot and the wrong _outside_ of a form.
-  Axiom's `ControlComponentProps` deliberately hands the slot `controlId`, `descriptionId`,
-  `errorId`, `field`, `value`, `setValue`, `trySetValue`, `error`, `required`, `disabled`,
-  `readOnly`, `mayWrite`, `locale`, `options`, and `constraints` so a Radix trigger can be dropped
-  in without re-deriving relations.
+- **Artifact:** Unstyled, independently versioned React primitives (`@radix-ui/react-dialog` 1.3.1, MIT).
+- **Boundary:** Widget behavior and ARIA; styled via `className`/`data-*` and composed with `asChild`.
+- **Extensibility:** `asChild` and slots.
+- **Failure modes:** Prop merging with `asChild` and wiring form-wide IDs/errors fall on the integrating app.
+- **Takeaway for Axiom:** Radix fits inside a control slot. `ControlComponentProps` hands each slot `controlId`, `descriptionId`, `errorId`, `field`, `value`, `setValue`, `trySetValue`, `error`, `required`, `disabled`, `readOnly`, `mayWrite`, `locale`, `options`, and `constraints` so widget primitives wire in cleanly.
 
 ### 6.3 Ark UI
 
-- **Contract.** Unstyled components over Zag.js finite-state machines, with parity across React,
-  Solid, Vue and Svelte; MIT, 5.40.1.
-- **Boundary.** State machine owns interaction; the framework adapter owns rendering; the host owns
-  styles.
-- **Extensibility.** Component composition and machine customisation; no document format.
-- **Failure modes.** The state-machine model is excellent for widgets and orthogonal to the
-  problem of deciding a record: a machine cannot tell you whether a signature covers the right
-  fields.
-- **For Axiom.** The useful idea is parity by construction: one behaviour definition, several
-  renderers. Axiom's equivalent is the platform-neutral `RenderNode` walk in `axiom-react` and a
-  node-to-element switch per renderer (`@azx-pbc/axiom-web` and the shipped `@azx-pbc/axiom-native`
-  package, whose nine-locale copy catalogues are held in parity by `test/a11y/copy-parity.test.ts`).
+- **Artifact:** Unstyled components over Zag.js state machines for React, Solid, Vue, and Svelte (5.40.1, MIT).
+- **Boundary:** State machines own interaction; framework adapters render; your app styles.
+- **Extensibility:** Component composition and machine configuration.
+- **Failure modes:** Orthogonal to form records, rule evaluation, and signature verification.
+- **Takeaway for Axiom:** Mirrors Axiom's cross-platform parity pattern: one platform-neutral `RenderNode` walk in `@azx-pbc/axiom-react` driving both `@azx-pbc/axiom-web` and `@azx-pbc/axiom-native` (with 9-locale copy parity enforced by `test/a11y/copy-parity.test.ts`).
 
-## 7. Cross-cutting findings
+## 7. Cross-cutting takeaways
 
-1. **Every system invents the missing half.** JSON Schema describes data; every form product adds
-   layout, access and messages. Axiom's document owns those in one closed contract, which is why
-   its compiler can refuse an unknown member instead of ignoring it.
-2. **A registry keyed by a predicate is more expressive than one keyed by a name, and less
-   checkable.** JSON Forms ranks testers; RJSF and SurveyJS look up names; Axiom looks up a
-   `Control` the compiler emitted. Only Axiom can prove at build time that every declared control
-   has a renderer.
-3. **Code generation is the fault line.** AJV compiles to JS and needs `unsafe-eval`; Axiom walks
-   a closed schema and refuses hostile depth. The performance argument for codegen is real; the
-   CSP and untrusted-input arguments against it are stronger for a form that may be authored by an
-   agent.
-4. **Sealing is rare.** CEL seals its AST; Axiom seals the artifact, the behaviour hash and the
-   published answers. Most systems seal nothing, which is why a library upgrade can change a
-   stored decision.
-5. **The builder is where the money and the lock-in are.** SurveyJS sells it, Form.io hosts it,
-   Tripetto licenses it non-commercially. Axiom's headless store is the differentiated asset: it
-   makes the builder replaceable.
-6. **Accessibility primitives stop at the widget.** None of React Aria, Radix or Ark owns the
-   form-level relations, the error summary or the access states. Axiom's bindings do, and that is
-   the defensible part of level 3.
+1. **Unified closed contract:** JSON Schema covers data only, forcing form libraries to bolt on ad-hoc layout, access, and message layers. Axiom unifies them in one closed metaschema checked at compile time.
+2. **Static checkability vs. open predicates:** Predicate registries (JSON Forms) are flexible; closed control registries (Axiom) let the compiler guarantee every declared field has a valid renderer before shipping.
+3. **No runtime `eval`:** Avoiding JS codegen eliminates `'unsafe-eval'` CSP issues and protects against untrusted or AI-authored schemas.
+4. **Sealed artifacts and answer locks:** Sealing `exprVersion`, `behaviorHash`, and corpus answers prevents silent behavioral drift across upgrades.
+5. **Headless authoring avoids lock-in:** Shipping `@azx-pbc/axiom-builder` as an MIT headless store lets apps swap visual editors while keeping undo, diff, and validation intact.
+6. **Form-level accessibility:** Widget libraries handle single controls; `@azx-pbc/axiom-react` owns cross-field accessibility relations, error summaries, and access states.
 
-## 8. What Axiom should copy, avoid, and already does differently
+## 8. Summary matrix
 
-| System                   | Copy                                                                                                     | Avoid                                                                                         | Axiom already does differently                                                                                                                                                                                                                                                                          |
-| ------------------------ | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| JSON Forms               | The tester/rank idea as a _concept_: let a host claim a rendering for a shape, and test the claim.       | An open predicate that can claim a shape the compiler never admitted.                         | `ControlComponents` is keyed by `Control \| 'signature' \| 'media'` (`packages/web/src/controls.tsx:93`); the lookup only ever asks for a control the artifact declares, so an extra key is inert, but it cannot rank a fallback, and a computed or masked binding refuses a custom slot (`canCustom`). |
-| RJSF                     | Registry _types_ (`widgets`, `fields`, `templates`) as three distinct seams rather than one map.         | Draft-dependent behaviour (`dependencies` from an earlier draft) and a global default widget. | The control matrix is closed in the compiler (`packages/compiler/src/schema/controls.ts`); a hint the primitive does not admit is a compile error.                                                                                                                                                      |
-| SurveyJS                 | The free-runtime/proprietary-builder split as a business model.                                          | A process-global component registry that makes the JSON non-portable.                         | The builder emits a document that compiles against the closed metaschema; `ComponentCollection`-style runtime registration has no analogue.                                                                                                                                                             |
-| Form.io                  | A worked builder+renderer in one install, for demos.                                                     | An SDK that fetches its own definition.                                                       | Fetching is the host's job; `admitOfflineArtifact` verifies bytes and pins before evaluation.                                                                                                                                                                                                           |
-| React Hook Form          | Subscription-based field state (only the field re-renders).                                              | DOM-as-source-of-truth; mixing controlled and uncontrolled inputs.                            | The record is a value in `FormStore`; `render-isolation` proves which components render and `pnpm bench` reports the cost.                                                                                                                                                                              |
-| TanStack Form            | Core/adapter package split; field-level subscriptions.                                                   | A form definition that exists only as code.                                                   | `@azx-pbc/axiom-builder` (headless) vs `@azx-pbc/axiom-form-builder` (UI) is the same split, over a serialisable document.                                                                                                                                                                              |
-| Formik                   | The simple-context API for small forms.                                                                  | One context for the whole form under a keystroke.                                             | `useField` subscribes per binding; a keystroke re-renders the bindings its rules read.                                                                                                                                                                                                                  |
-| Conform                  | Progressive enhancement as a first-class stance; Standard Schema input where a host wants it.            | A correctness story that requires a server round trip.                                        | Same artifact evaluates on device and server; the server re-derives (`docs/architecture/boundaries.md`).                                                                                                                                                                                                |
-| JSON Schema 2020-12      | Vocabulary thinking: name each concern separately.                                                       | `format`'s annotation/assertion ambiguity; unknown keywords silently ignored.                 | One metaschema with closed members; an unknown member is a diagnostic at its path.                                                                                                                                                                                                                      |
-| AJV                      | Standalone precompilation as the CSP-safe path; strict-mode discipline.                                  | Runtime code generation and `unsafe-eval`; `allErrors` in production.                         | A hand-written closed walker, no `eval`, a node/depth budget, and a fixed diagnostic catalogue.                                                                                                                                                                                                         |
-| Zod / Valibot            | The "parse, don't validate" boundary and Standard Schema interop for hosts that already own a validator. | Rendering a vendor's message text as the user's copy.                                         | Messages are keys in the artifact catalogue; the runtime ships no English.                                                                                                                                                                                                                              |
-| CEL                      | Sealed AST, linear time, not Turing complete, a conformance suite as a product.                          | The standard type system's gaps (no decimal, money, civil date, four outcomes).               | Expr v1 owns those four; `spec/semantics/expr-v1.md` plus `spec/corpus` and the answer lock.                                                                                                                                                                                                            |
-| JSONata                  | Guardrails for embedding; a functional core.                                                             | Turing completeness and double-only numbers in a decision language.                           | Total expressions, 34-digit decimals, cost budget, no recursion.                                                                                                                                                                                                                                        |
-| Rego                     | Bundle/manifest thinking and a documented migration tool.                                                | A breaking language change without a version on the artifact.                                 | `exprVersion` on every artifact and a retained v1 evaluator; sealed answers refuse a silent semantic move.                                                                                                                                                                                              |
-| JSON Logic               | The smallest possible mental model for simple conditions.                                                | Global operator registration; JS coercion; no static check.                                   | Closed operator set; a misspelt name is `UNKNOWN_IDENTIFIER` with a suggestion.                                                                                                                                                                                                                         |
-| React Aria / Radix / Ark | Unstyled primitives, slots, `data-*` state, a hook escape hatch.                                         | Expecting a widget library to own form-level relations or access.                             | `field.a11y` owns the ids and booleans; `renderErrorSummary` owns the announced summary.                                                                                                                                                                                                                |
+| System                   | Patterns to adopt                                                | Pitfalls to avoid                                                    | How Axiom differs                                                                                                                                                           |
+| ------------------------ | ---------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| JSON Forms               | Conceptual rank/tester ergonomics for custom rendering           | Open predicates that bypass compile-time schema checks               | `ControlComponents` keys by `Control \| 'signature' \| 'media'` (`packages/web/src/controls.tsx:93`); computed/masked fields disallow unsafe custom overrides (`canCustom`) |
+| RJSF                     | Separate registry seams (`widgets`, `fields`, `templates`)       | Legacy draft quirks (`dependencies`) and untyped global defaults     | Compiler validates every control against `CONTROLS_BY_PRIMITIVE` (`packages/compiler/src/schema/controls.ts`)                                                               |
+| SurveyJS                 | Separating runtime library from visual builder                   | Global component registries that break JSON portability              | Builder emits strictly valid closed-metaschema documents with no runtime global registration                                                                                |
+| Form.io                  | Integrated builder + renderer demos                              | SDK fetching its own schema definitions                              | Fetching stays in your app; `admitOfflineArtifact` verifies hashes and pins offline                                                                                         |
+| React Hook Form          | Fine-grained per-field subscriptions                             | DOM as source of truth; uncontrolled/controlled mixing bugs          | Immutable values in `FormStore`; React Compiler verified; render isolation tested and benchmarked                                                                           |
+| TanStack Form            | Framework-free core + thin adapters; field subscriptions         | Code-only form definitions                                           | `@azx-pbc/axiom-builder` (headless) vs. `@azx-pbc/axiom-form-builder` (UI) over serializable schemas                                                                        |
+| Formik                   | Minimal context ergonomics for small forms                       | Whole-form re-renders on every keystroke                             | `useField` subscribes per binding so keystrokes update only affected fields                                                                                                 |
+| Conform                  | Server-authoritative validation; Standard Schema interop         | Requiring server round-trips for every evaluation                    | Same artifact evaluates offline on devices and authoritatively on servers                                                                                                   |
+| JSON Schema 2020-12      | Clear separation of schema vocabularies                          | `format` ambiguity; silently ignoring unknown keywords               | Closed metaschema rejecting every unknown property with path diagnostics                                                                                                    |
+| AJV                      | Precompilation for CSP safety; strict mode                       | Runtime codegen (`unsafe-eval`); unsafe `allErrors`                  | Pure schema walk, no `eval`, bounded depth/cost budgets, closed diagnostic catalog                                                                                          |
+| Zod / Valibot            | Parse-don't-validate boundaries; Standard Schema interop         | Coupling user-facing copy to validator error strings                 | Message keys resolved from the artifact's ICU catalog; runtime ships no hardcoded English                                                                                   |
+| CEL                      | Sealed AST, linear time, non-Turing-complete conformance suite   | Missing decimals, money, civil dates, and four-valued outcomes       | Expr v1 builds all four into `spec/semantics/expr-v1.md`, corpus vectors, and the answer lock                                                                               |
+| JSONata                  | Embedding guardrails and functional core                         | Turing completeness and IEEE 754 binary floats                       | Total expressions, 34-digit decimals, cost budgets, no recursion                                                                                                            |
+| Rego                     | Versioned bundles and migration CLI tooling                      | Breaking syntax updates without artifact versioning                  | `exprVersion` per artifact, retained v1 evaluator, sealed answer lock                                                                                                       |
+| JSON Logic               | Compact mental model for simple predicates                       | Global operator mutation, JS coercion, silent typos                  | Closed built-in set; typos fail at compile time with `UNKNOWN_IDENTIFIER` suggestions                                                                                       |
+| React Aria / Radix / Ark | Unstyled primitives, slots, `data-*` states, hook escape hatches | Expecting widget primitives to manage form-level relations or access | `field.a11y` owns IDs and ARIA flags; `renderErrorSummary` owns focusable summaries                                                                                         |
 
 ## 9. Sources
 
 All retrieved 2026-11-24.
 
-| Claim                                        | Source                                                                                                                                                                                         |
+| Topic                                        | Reference                                                                                                                                                                                      |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | JSON Forms renderer/testers, validation, CSP | <https://jsonforms.io/docs/tutorial/custom-renderers>, <https://jsonforms.io/docs/validation>, <https://github.com/eclipsesource/jsonforms/issues/1498>                                        |
 | RJSF docs, versions, JSON Schema caveats     | <https://rjsf-team.github.io/react-jsonschema-form/docs/>, <https://rjsf-team.github.io/react-jsonschema-form/docs/json-schema/>, issues 3692/4051/4291                                        |
 | SurveyJS licensing and custom types          | <https://surveyjs.io/licensing>, <https://surveyjs.io/form-library/documentation/customize-question-types/create-specialized-question-types>, issues survey-creator#4724 / survey-library#3438 |
 | Form.io renderer, SDK, v5 namespace          | <https://github.com/formio/formio.js>                                                                                                                                                          |
-| Tripetto licence                             | npm registry metadata for `tripetto@4.5.1`, `@tripetto/builder@6.2.1`                                                                                                                          |
-| RHF, TanStack, Formik, Conform               | their repositories and issues 11910/12298/12618, TanStack #1044/#1729, Formik #2335/#3532                                                                                                      |
+| Tripetto license                             | npm registry metadata for `tripetto@4.5.1`, `@tripetto/builder@6.2.1`                                                                                                                          |
+| RHF, TanStack, Formik, Conform               | Repositories and issues 11910/12298/12618, TanStack #1044/#1729, Formik #2335/#3532                                                                                                            |
 | JSON Schema 2020-12                          | <https://json-schema.org/draft/2020-12>                                                                                                                                                        |
 | AJV drafts, security, CSP                    | <https://github.com/ajv-validator/ajv>, <https://ajv.js.org/security.html>                                                                                                                     |
 | Zod 4, Valibot, Standard Schema              | <https://zod.dev/v4>, npm `valibot@1.5.0`, <https://standardschema.dev>                                                                                                                        |

@@ -1,20 +1,17 @@
 # `absent`
 
-Whether a path is genuinely absent — the record has no such member at all. It is the narrowest of the
-three tests: `absent` is `false` for an explicit `null`, for an empty string and for a redacted path,
-because each of those is a state the record or the overlay states.
+Checks whether a path is omitted from the record. Returns `false` for an explicit `null`, an empty string, or a redacted path.
 
 - **Signature:** `absent(path) -> boolean`
-- **When an operand is undetermined:** Never — a redacted or masked path answers `false`, because presence is unknown rather than confirmed absent.
+- **When an operand is undetermined:** Never undetermined. Returns `false` for a redacted or masked path because absence cannot be confirmed.
 - **Errors raised:** none at runtime.
 - **Normative clauses:** `EXPR-9.1.5`
 
-Use `present(p)` to ask "is there a value", `absent(p)` to ask "did the record never state this",
-and `empty(p)` to ask "does the value have no content".
+Use `present(p)` to check whether a value exists, `absent(p)` to check whether the key was omitted from the record, and `empty(p)` to check whether the value has no content.
 
 ## Examples
 
-### A path the record never stated is absent
+### An omitted path is absent
 
 ```axiom-schema
 {
@@ -74,9 +71,9 @@ and `empty(p)` to ask "does the value have no content".
 }
 ```
 
-### An explicit null is not absent
+### An explicit `null` is not absent
 
-`absent` is `false` for a `null` the record holds: the member is stated and holds no value:
+`absent` returns `false` when the key exists with an explicit `null` value:
 
 ```axiom-schema
 {
@@ -108,7 +105,7 @@ and `empty(p)` to ask "does the value have no content".
 
 ## See also
 
-- [Every built-in](./README.md)
+- [All built-in functions](./README.md)
 - [`present`](./present.md) and [`empty`](./empty.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)

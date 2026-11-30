@@ -1,22 +1,12 @@
 # Public anonymous consent forms
 
-Public intake and consent pages serve visitors who have not signed in, often against a compiled
-document that also holds internal triage or review fields for staff. Axiom handles that split
-without a second schema: mount the form under a fail-closed anonymous `AccessOverlay`, keep the
-consent wording inside the compiled document, capture signatures through a host signer that refuses
-missing covered targets, and verify the submission on the server with `evaluateSubmission`.
+Public intake and consent forms are often used by unauthenticated visitors against a schema that also includes internal triage or staff review fields. With Axiom, you can serve both audiences from a single schema: mount the public page with a fail-closed anonymous `AccessOverlay`, keep the consent wording inside the compiled document, capture signatures through a backend signer that verifies full coverage, and validate submissions on the server with `evaluateSubmission`.
 
-Read with [Multi-tenant RBAC and access overlays](./rbac-and-access.md) (access vocabulary and
-security boundary), [Backend evaluation, form rules, and agent loops](./backend-and-guards.md)
-(`evaluateSubmission` trust stances), and [Signature capture](../authoring/signature-capture.md)
-(the wording-binding and version-retention rule).
+See also: [Multi-tenant RBAC and access overlays](./rbac-and-access.md) for access rules and security boundaries, [Backend evaluation, form rules, and agent loops](./backend-and-guards.md) for `evaluateSubmission` trust modes, and [Signature capture](../authoring/signature-capture.md) for wording retention rules.
 
-## 1. Keep consent wording in the document and isolate internal fields
+## 1. Put consent wording in the schema and isolate staff fields
 
-Place the consent statement in the document's `messages` catalogue and render it through a layout
-`callout` rather than host-side UI chrome. Declare `covers` on the `signature_capture` field so the
-binding covers every public answer the consent relies on, and place staff-only fields in a section
-with `hideWhenEmpty: true` so nothing from that section renders for an anonymous visitor.
+Store the consent text in the schema's `messages` catalogue and render it using a layout `callout` so the exact wording is versioned with the artifact. List every public field that the consent covers in the `signature_capture` field's `covers` array, and place staff-only fields inside a section with `hideWhenEmpty: true` so the entire internal section stays hidden for anonymous visitors.
 
 ```json
 {
@@ -148,18 +138,13 @@ with `hideWhenEmpty: true` so nothing from that section renders for an anonymous
 }
 ```
 
-Whenever `consent.statement` or any other consent wording changes, bump `schemaVersion` and retain
-the previous compiled artifact in your `SchemaCatalogue`. See
-[Signature capture: wording binding and version retention](../authoring/signature-capture.md#wording-binding-and-version-retention).
+Whenever you update `consent.statement` or any other consent copy, increment `schemaVersion` and keep the previous compiled artifact in your `SchemaCatalogue`. See [Signature capture: wording binding and version retention](../authoring/signature-capture.md#wording-binding-and-version-retention).
 
-## 2. Mount under a fail-closed anonymous `AccessOverlay`
+## 2. Mount with a fail-closed anonymous `AccessOverlay`
 
-Set `defaultAccess: 'hidden'` on the anonymous `AccessOverlay` and grant `read_write` only to the
-explicit public fields. Because every unlisted field falls through to `hidden`, adding a staff field
-in a future document revision never exposes it to unauthenticated visitors.
+Configure your anonymous `AccessOverlay` with `defaultAccess: 'hidden'` and explicitly allow `read_write` only on public fields. Because unlisted fields default to `hidden`, adding new internal staff fields in future schema updates will never accidentally expose them to unauthenticated users.
 
-Never send server-held internal field values to the browser in `initialValues` (`[ACCESS-7.1.2]`).
-Keep them on the server and pass them through `authority.heldValues` at submission time.
+Never include server-held internal field values in `initialValues` sent to the browser (`[ACCESS-7.1.2]`). Keep those values on your server and pass them through `authority.heldValues` during server-side evaluation.
 
 ```typescript
 import { projectAccessEntries, resolveOverlay } from '@azx-pbc/axiom-runtime';
@@ -190,23 +175,14 @@ export function anonymousAccessEntries(
 }
 ```
 
-## 3. Capture consent with strict coverage and `origin: 'system'`
+## 3. Capture consent with full coverage and `origin: 'system'`
 
-A `signature_ref` is never a user write (`[ACCESS-1.2.4]`): the runtime refuses any `user`-origin
-write to `f_consent_signature`. Instead, the host provides `captureSignature` through
-`HostActionsContext`:
+The runtime blocks any `user`-origin write to a `signature_ref` field (`[ACCESS-1.2.4]`). Instead, wire `captureSignature` through `HostActionsContext` so your backend signer creates the signature:
 
-1. Read the current visible values and send them (along with any stored `mediaRefId` from
-   `SignatureCapture`) to the host signer endpoint.
-2. On the signer, inspect every field listed in the signature field's `covers` array in declared
-   order. If any covered target is unreadable under the anonymous overlay, hidden by a visibility
-   rule, or absent (`undefined` or `null`), refuse capture and name the missing field. Never narrow
-   `covers` around a missing target, because a narrowed signature verifies as `uncovered` forever.
-3. Compute `signatureBinding` over the full declared coverage and `compiled.schemaVersion`, record
-   the `CapturedSignature` server-side for later submission checks, and return the `signature_ref`
-   payload.
-4. Write the returned `signature_ref` into the mounted form session using `form.batch` with
-   `origin: 'system'`.
+1. Read the current form values and send them (along with any `mediaRefId` captured by `SignatureCapture`) to your signing endpoint.
+2. On the signer, validate every field in the signature field's `covers` array in declared order. If any covered field is unreadable under the anonymous overlay, hidden by a visibility rule, or empty (`undefined` or `null`), reject capture and return the missing field ID. Never drop a missing field from `covers`, because a partial signature will fail verification as `uncovered`.
+3. Compute `signatureBinding` over the full declared coverage and `compiled.schemaVersion`, store the `CapturedSignature` server-side for submission verification, and return the `signature_ref` payload to the client.
+4. Commit the returned `signature_ref` into the form session using `form.batch` with `origin: 'system'`.
 
 ```typescript
 import {
@@ -335,8 +311,7 @@ export function captureAnonymousConsent(params: {
 }
 ```
 
-Mount `FormProvider` with the fail-closed overlay, supply `HostActionsContext` to wire
-`captureSignature`, and render the document with `RenderedForm`:
+Mount `FormProvider` with the anonymous overlay, provide `captureSignature` via `HostActionsContext`, and render the page with `RenderedForm`:
 
 ```tsx
 import { useMemo, useState } from 'react';
@@ -445,16 +420,11 @@ function PublicConsentBody(props: { readonly compiled: CompiledSchema }): ReactE
 }
 ```
 
-## 4. Verify the submission on the server
+## 4. Verify the submission on your server
 
-On submit, `handleSubmit` passes only the writable projection to the host callback. The server does
-not trust that body: it resolves the anonymous `AccessOverlay` itself into `AccessEntry` items,
-attaches any server-held internal field values via `authority.heldValues`, passes the server's own
-`CapturedSignature` records in `trust`, and calls `evaluateSubmission` at `tier: 'server'`.
+When the user submits, `handleSubmit` sends only the writable projection to your callback. Your server still treats the incoming payload as untrusted: it resolves the anonymous `AccessOverlay` into `AccessEntry` items, passes any server-held internal values via `authority.heldValues`, includes the server-recorded `CapturedSignature` list in `trust`, and calls `evaluateSubmission` with `tier: 'server'`.
 
-Do not pass `authority.overlay` or `authority.access` alongside `trust: { kind: 'access', entries }`
-because the door refuses duplicate access sources. Accept and store the record only when
-`outcome === 'evaluated'`, `report.status === 'PASS'`, and `readiness.verdict === 'SUBMIT'`.
+Omit `authority.overlay` and `authority.access` when passing `trust: { kind: 'access', entries }` so you do not trigger a duplicate access source error. Store the submission only when `outcome === 'evaluated'`, `report.status === 'PASS'`, and `readiness.verdict === 'SUBMIT'`.
 
 ```typescript
 import { evaluateSubmission, projectAccessEntries, resolveOverlay } from '@azx-pbc/axiom-runtime';
@@ -524,28 +494,22 @@ export function acceptAnonymousConsent(params: {
 }
 ```
 
-When auditing a stored submission later, verify the stored signature through `verifySignature` using
-a `SchemaCatalogue` containing the retained compiled artifact at `signature.schemaVersion`, so both
-the covered values and the exact in-document consent wording remain verifiable.
+When auditing a stored record later, verify its signature with `verifySignature` against a `SchemaCatalogue` containing the retained compiled artifact for `signature.schemaVersion`. That proves both the field values and the exact in-document consent wording remain intact.
 
 ## 5. Production checklist
 
-Verify each of these invariants before shipping a public consent endpoint:
+Verify these four invariants before launching a public consent endpoint:
 
-| Area                             | What to verify                                                                                                                                                                                                                                               |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Fail-closed anonymous overlay    | `defaultAccess` is `'hidden'`, internal staff fields (`f_internal_queue`, `f_internal_notes`) and their empty section never render, direct writes to them are refused with `ACCESS_DENIED`, and the writable projection omits them.                          |
-| In-document consent wording      | The consent statement lives in the document's `messages` and `callout`, renders directly inside `RenderedForm`, and bumps `schemaVersion` whenever wording changes.                                                                                          |
-| Strict coverage refusal          | Attempting to sign while any covered target is missing refuses capture, announces the missing field in a `role="alert"`, writes no signature, and keeps the verdict `BLOCKED`.                                                                               |
-| System-origin capture and submit | Completing all covered targets computes `signatureBinding`, writes `f_consent_signature` via `origin: 'system'` (while `user` writes stay refused), rejects tampered internal-field writes on the server, and verifies against a retained `SchemaCatalogue`. |
+| Area                             | What to verify                                                                                                                                                                                                                                       |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fail-closed anonymous overlay    | `defaultAccess` is `'hidden'`, internal staff fields (`f_internal_queue`, `f_internal_notes`) and their empty section do not render, direct writes to them fail with `ACCESS_DENIED`, and the writable projection omits them.                        |
+| In-document consent wording      | The consent statement lives in the document's `messages` and `callout`, renders directly inside `RenderedForm`, and increments `schemaVersion` whenever wording changes.                                                                             |
+| Strict coverage enforcement      | Attempting to sign while any covered field is missing rejects capture, shows the missing field in a `role="alert"` region, leaves the signature empty, and keeps the verdict `BLOCKED`.                                                              |
+| System-origin capture and submit | Completing all covered fields computes `signatureBinding`, writes `f_consent_signature` with `origin: 'system'` (while `user` writes fail), rejects tampered internal-field writes on the server, and verifies against a retained `SchemaCatalogue`. |
 
-## Where to go next
+## Next steps
 
-- [Multi-tenant RBAC and access overlays](./rbac-and-access.md) — full access overlay semantics and
-  redaction rules.
-- [Backend evaluation, form rules, and agent loops](./backend-and-guards.md) — submission trust
-  stances, HTTP refusal routing, and restricted-JSON parsing.
-- [Signature capture](../authoring/signature-capture.md) — wording retention and `verifySignature`
-  audits.
-- [Offline artifacts and seven-year records](./offline-artifacts.md) — retaining compiled artifacts
-  for long-term signature verification.
+- [Multi-tenant RBAC and access overlays](./rbac-and-access.md): Full access overlay rules and server-side redaction.
+- [Backend evaluation, form rules, and agent loops](./backend-and-guards.md): Submission trust modes, HTTP error mapping, and restricted-JSON parsing.
+- [Signature capture](../authoring/signature-capture.md): Wording retention and `verifySignature` audits.
+- [Offline artifacts and seven-year records](./offline-artifacts.md): Retaining compiled artifacts for long-term signature verification.

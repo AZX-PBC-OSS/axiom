@@ -2,7 +2,7 @@
 
 # `ends_with`
 
-A literal, case-sensitive test for a suffix; the suffix is never a pattern.
+Checks whether `s` ends with the literal, case-sensitive substring `suffix`.
 
 - **Signature:** `ends_with(s: string, suffix: string) -> boolean`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
@@ -11,14 +11,14 @@ A literal, case-sensitive test for a suffix; the suffix is never a pattern.
 
 ## Examples
 
-### Example 1 — `EXPR-14.1.6`
+### Example 1 (`EXPR-14.1.6`)
 
 ```axiom
 expr: ends_with("abc", "bc")
 expect: true
 ```
 
-### Example 2 — `EXPR-8.1.7`
+### Example 2 (`EXPR-8.1.7`)
 
 ```axiom
 expr: ends_with("abc", UNKNOWN)
@@ -27,6 +27,6 @@ expect: UNKNOWN
 
 ## See also
 
-- [Every built-in](./README.md)
-- [The diagnostics catalogue](../diagnostics.md)
-- [The normative specification](../../../spec/semantics/expr-v1.md)
+- [All built-in functions](./README.md)
+- [Diagnostics catalog](../diagnostics.md)
+- [Normative specification](../../../spec/semantics/expr-v1.md)
