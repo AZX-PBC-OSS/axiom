@@ -131,6 +131,13 @@ queuing principal, and there is no honest authority value to invent for them. Mi
 blank, the host must refuse safely (for example, requiring explicit re-authentication or user
 discard) rather than sending under whoever happens to be signed in.
 
+!!! warning "Shared devices: isolate or wipe `draft` and `report` on sign-out"
+
+    Unlike `submission_queue`, the `draft` and `report` tables carry no `principal` column. On a
+    device shared between multiple users, store each user's data in a separate per-user encrypted
+    SQLite file (keyed per principal), or explicitly wipe `draft` and `report` rows on sign-out so
+    the next user cannot read a previous user's unsubmitted answers or sealed reports.
+
 ## 3. Publish: one transaction, or nothing
 
 `publish` is the only operation that may leave a version with an artifact but no datasets, or a

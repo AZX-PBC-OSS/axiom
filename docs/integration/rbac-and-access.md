@@ -5,9 +5,8 @@ owns one resolution: you resolve your RBAC into an `AccessOverlay` — a 5-state
 — and the engine, the report and every control agree with the answer you already made. The
 overlay is presentation and consistency, never authorisation.
 
-Read with [`spec/semantics/access-v1.md`](../../spec/semantics/access-v1.md) (the normative
-semantics, including the security boundary this page cites) and
-[`docs/llms.txt`](../llms.txt).
+Read with [Access semantics](../../spec/semantics/access-v1.md) (the normative semantics, including
+the security boundary this page cites) and [the authoring contract](../llms.txt).
 
 ## 1. The vocabulary
 
@@ -58,6 +57,16 @@ stored `write_only` value. The exception a host must plan for is a writer: a `co
 value is delivered on its target wherever the target's own access permits delivery. Listing a
 secret here therefore lets any writer derive and deliver it; if the derived value must not reach
 the device, withhold the writer's target too.
+
+### Deriving monotonic `accessVersion` across multi-instance backends
+
+`accessVersion` is an integer that identifies the policy revision applied to a record and keys
+option caches and mid-session revocations. Across horizontally scaled backend instances, derive
+`accessVersion` from a shared, deterministic monotonic source — such as a database revision column
+or sequence scoped to `(tenantId, recordId, principalId)` (or the max revision of the principal's
+role assignments and the record's policy state). Avoid in-process counters or unsynchronised
+wall-clock timestamps, which can go backward across instances or collide under concurrent updates
+and cause `env.accessVersion` mismatches on submission.
 
 ## 2. Resolving the overlay, and meeting rules at one level
 

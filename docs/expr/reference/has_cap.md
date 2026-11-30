@@ -4,12 +4,12 @@ Reports whether the host advertises a named capability. The host supplies the li
 `env.capabilities`; the engine reads it and nothing else. `has_cap` is a feature question, so a
 field's access is decided by the host's overlay and never by this answer.
 
-- **Signature:** `has_cap(name: string) -> boolean`.
-- **When an operand is undetermined:** an absent or `null` name answers `UNKNOWN`; an undetermined
+- **Signature:** `has_cap(name: string) -> boolean`
+- **When an operand is undetermined:** An absent or `null` name answers `UNKNOWN`; an undetermined
   name propagates its own sentinel. A name the environment omits answers `false`.
 - **Errors raised:** `ENGINE_ERROR` when the operand is not text, or when the call has other than
   one argument. A non-string operand is a `TYPE_MISMATCH` at compile time.
-- **Normative clauses:** `EXPR-7.1.4`, `EXPR-6.1.10`.
+- **Normative clauses:** `EXPR-7.1.4`, `EXPR-6.1.10`
 
 The capability names are the host's vocabulary. The engine defines no name, assigns no meaning to a
 name and infers no access from one.
@@ -127,3 +127,4 @@ reads as a missing feature:
 - [RBAC and access](../../integration/rbac-and-access.md), where the host's access overlay decides a
   field's access
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

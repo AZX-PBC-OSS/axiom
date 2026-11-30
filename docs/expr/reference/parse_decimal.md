@@ -6,14 +6,12 @@ The canonical decimal a text spells, or `null` when it spells none. A non-canoni
 
 - **Signature:** `parse_decimal(s: string) -> decimal | null`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
-- **Errors raised:** none
+- **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-7.2.1`, `EXPR-7.2.10`
 
 ## Examples
 
 ### Example 1 — `EXPR-7.2.10`
-
-Demonstrates `EXPR-7.2.10`.
 
 ```axiom
 expr: parse_decimal("1.5")
@@ -22,16 +20,12 @@ expect: "1.5"
 
 ### Example 2 — `EXPR-7.2.10`
 
-Demonstrates `EXPR-7.2.10`.
-
 ```axiom
 expr: parse_decimal("1.50")
 expect: null
 ```
 
 ### Example 3 — `EXPR-7.2.1`
-
-Demonstrates `EXPR-7.2.1`.
 
 ```axiom
 expr: parse_decimal(UNKNOWN)

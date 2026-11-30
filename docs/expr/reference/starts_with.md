@@ -13,16 +13,12 @@ A literal, case-sensitive test for a prefix; the prefix is never a pattern.
 
 ### Example 1 — `EXPR-14.1.6`
 
-Demonstrates `EXPR-14.1.6`.
-
 ```axiom
 expr: starts_with("abc", "ab")
 expect: true
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: starts_with(UNKNOWN, "ab")

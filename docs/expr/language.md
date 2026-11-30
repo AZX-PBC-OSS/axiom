@@ -6,29 +6,29 @@ network, no randomness and no side effects, so the same record and environment a
 same answer, in any process, on any device.
 
 This page is the mental model: what a value is, what the operators do, and how the pieces compose.
-The complete list of functions, one page each, is in [`reference/README.md`](./reference/README.md),
-which is generated from the implementation.
+For the complete list of built-in functions with signatures and examples, see the
+[built-in reference](./reference/README.md).
 
 ## What a value is
 
 A field declares its type, and the type decides what an operation means.
 
-| type                         | holds                                          | example                          |
-| ---------------------------- | ---------------------------------------------- | -------------------------------- |
-| `string`                     | text                                           | `"alpha"`                        |
-| `boolean`                    | `true` or `false`                              | `true`                           |
-| `integer`                    | a whole number within the safe range           | `42`                             |
-| `decimal`                    | up to 34 significant digits, exactly           | `decimal "1.05"`                 |
-| `money`                      | an amount of one currency, at a declared scale | `money "35.00" "AUD"`            |
-| `date`                       | a civil date, no zone                          | `date "2026-01-31"`              |
-| `instant`                    | a UTC point in time                            | `instant "2026-01-31T09:00:00Z"` |
-| `time`                       | a time of day                                  | `time "09:30"`                   |
-| `duration`                   | an amount of a unit, such as minutes           | a duration field                 |
-| `quantity`                   | a measured amount with a unit and a scale      | `1.5 kg`                         |
-| `media_ref`, `signature_ref` | a reference to a stored capture                | a media field                    |
-| `timeslot`                   | one option of a schedule                       | a timeslot field                 |
-| `address`, `coordinate`      | a structured location                          | an address field                 |
-| `record`, `array`            | nested structure                               | a line-item list                 |
+| type                         | holds                                          | example                                 |
+| ---------------------------- | ---------------------------------------------- | --------------------------------------- |
+| `string`                     | text                                           | `"alpha"`                               |
+| `boolean`                    | `true` or `false`                              | `true`                                  |
+| `integer`                    | a whole number within the safe range           | `42`                                    |
+| `decimal`                    | up to 34 significant digits, exactly           | `decimal "1.05"`                        |
+| `money`                      | an amount of one currency, at a declared scale | `money "35.00" "AUD"`                   |
+| `date`                       | a civil date, no zone                          | `date "2026-01-31"`                     |
+| `instant`                    | a UTC point in time (3 fractional digits)      | `instant "2026-01-31T09:00:00.000Z"`    |
+| `time`                       | a wall-clock time of day (no typed literal)    | a `time` field holding `"09:30"`        |
+| `duration`                   | an amount of a unit, such as minutes           | a `duration` field (`{ amount, unit }`) |
+| `quantity`                   | a measured amount with a unit and scale        | a `quantity` field (`{ value, unit }`)  |
+| `media_ref`, `signature_ref` | a reference to a stored capture                | a media or signature field              |
+| `timeslot`                   | one option of a schedule                       | a `timeslot` field                      |
+| `address`, `coordinate`      | a structured location                          | an `address` or `coordinate` field      |
+| `record`, `array`            | nested structure                               | a line-item list                        |
 
 ## Nothing is missing, everything is stated
 
@@ -43,8 +43,7 @@ answers `UNKNOWN`. A reading the host withheld answers `DEFERRED`. An explicit e
 | is it explicitly null?     | `f == null`                                                    |
 | is the text or list empty? | `len(f) == 0`                                                  |
 
-The full table, including what a withheld value answers, is in
-[`../authoring/absence.md`](../authoring/absence.md).
+The full table, including what a withheld value answers, is in [Absence](../authoring/absence.md).
 
 ## Operators
 
@@ -66,33 +65,39 @@ otherwise; a familiar alternative in the table further down is accepted and prin
 `not` binds tighter than a comparison, so `not f_ok == 3` is `(not f_ok) == 3` and not
 `not (f_ok == 3)`; parenthesise the comparison when that is what you mean.
 
-Parentheses group any expression. `1 < f_x < 5` is written as one chain and means
-`1 < f_x and f_x < 5`; the middle operand is evaluated once.
+Parentheses group any expression. `1 < f_x < 5` is shorthand for `1 < f_x and f_x < 5`; because
+expressions are pure, repeating `f_x` across both comparisons produces the exact same result.
 
 ## Arithmetic is decided by the type
 
 An operator preserves the type of its operands, and the type carries its own rounding. No operator
 takes a scale or a rounding mode.
 
-| expression                          | result                                        |
-| ----------------------------------- | --------------------------------------------- |
-| `7 / 2`                             | `3.5`, a decimal                              |
-| `7 // 2`                            | `3`, floored                                  |
-| `-7 // 2`                           | `-4`                                          |
-| `-7 % 2`                            | `1`, the remainder takes the divisor's sign   |
-| `2 ** 10`                           | `1024`, exact                                 |
-| `f_price * to_decimal(f_qty.value)` | money; a measured multiplier is refused       |
-| `f_price * f_qty`                   | refused: a measured value is not a multiplier |
-| `f_total / f_count`                 | money                                         |
-| `f_spent / f_budget`                | a decimal ratio                               |
-| `f_price * f_price`                 | refused: a squared currency names no unit     |
-| `f_length * f_width`                | the same unit, at its declared scale          |
+| expression                          | result                                                                      |
+| ----------------------------------- | --------------------------------------------------------------------------- |
+| `7 / 2`                             | `3.5`, a decimal                                                            |
+| `7 // 2`                            | `3`, floored                                                                |
+| `-7 // 2`                           | `-4`                                                                        |
+| `-7 % 2`                            | `1`, the remainder takes the divisor's sign                                 |
+| `2 ** 10`                           | `1024`, exact                                                               |
+| `f_price * to_decimal(f_qty.value)` | money; scales by a unitless number                                          |
+| `f_price * f_qty`                   | refused: multiplying two measured values names an unsupported compound unit |
+| `f_total / f_count`                 | money; divides by a unitless number at the declared scale                   |
+| `f_spent / f_budget`                | a decimal ratio (same currency and scale)                                   |
+| `f_price * f_price`                 | refused: a squared currency names no unit                                   |
+| `f_length * f_width`                | refused: multiplying two quantities names a squared unit, unsupported in v1 |
 
 `a == (a // b) * b + a % b` holds for every integer pair, including negatives. `//` rounds toward
 negative infinity and `%` takes the divisor's sign, so the two agree on every pair.
 
-A comparison against a bare number means that many of the field's own unit: `f_amount > 0` compares
-zero of the field's currency, and `f_wait > 30` compares thirty of its declared duration unit.
+Measured values (`money`, `quantity`, `duration`) do **not** compare against bare numbers —
+`f_amount > 0` and `f_wait > 30` are refused with `TYPE_MISMATCH`. Compare like domains explicitly:
+
+- **Money:** `f_amount > money "0.00" "AUD"` or `money_minor(f_amount) > 0`.
+- **Duration:** compare two durations of the same unit, or convert explicitly with
+  `duration_minutes(f_wait) > 30` or `duration_seconds(f_wait) > 30`.
+- **Quantity:** compare two quantities of the same unit, or extract the numeric value with
+  `to_decimal(f_qty.value) > 0`.
 
 Choosing a _different_ rounding from the type's own is a function name, never a string argument:
 `round`, `round_up`, `round_down`, `round_even`, `floor`, `ceil`.
@@ -120,25 +125,24 @@ the list in the reference, and a percentage suffix such as `10%` (`%` is the rem
 
 ## The functions you will reach for first
 
-The reference index lists every built-in with its signature. These are the ones most rules use.
+The [built-in reference](./reference/README.md) lists every built-in with its signature. These are
+the ones most rules use.
 
-| purpose         | functions                                                                                                                                                                                                 |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| text            | `len`, `trim`, `lower`, `upper`, `concat`, `contains`, `starts_with`, `ends_with`, `matches`, `replace`, `split`, `join`, `substring`, `index_of`                                                         |
-| formats         | `is_email`, `is_phone`, `is_url`                                                                                                                                                                          |
-| numbers         | `abs`, `between`, `round`, `round_up`, `round_down`, `round_even`, `floor`, `ceil`, `pow`, `parse_integer`, `parse_decimal`, `to_decimal`, `to_string`                                                    |
-| money           | `money_minor`, `money_from_minor`, `money_currency`, `money_scale`                                                                                                                                        |
-| dates and times | `add_days`, `add_months`, `add_years`, `add_minutes`, `days_between`, `months_between`, `minutes_between`, `year`, `month`, `day`, `weekday`, `start_of_day`, `civil_date`, `parse_date`, `parse_instant` |
-| lists           | `len`, `sum`, `avg`, `min`, `max`, `median`, `sort`, `distinct`, `first`, `last`, `slice`, `reverse`                                                                                                      |
-| tables          | `lookup` and the column access `lookup(...).c_rate`                                                                                                                                                       |
-| presence        | `present`, `absent`, `empty`                                                                                                                                                                              |
+| purpose         | functions                                                                                                                                                                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| text            | `len`, `trim`, `lower`, `upper`, `concat`, `contains`, `starts_with`, `ends_with`, `matches`, `replace`, `split`, `join`, `substring`, `index_of`                                                                                                 |
+| formats         | `is_email`, `is_phone`, `is_url`                                                                                                                                                                                                                  |
+| numbers         | `abs`, `between`, `round`, `round_up`, `round_down`, `round_even`, `floor`, `ceil`, `pow`, `parse_integer`, `parse_decimal`, `to_decimal`, `to_string`                                                                                            |
+| money           | `money_minor`, `money_from_minor`, `money_currency`, `money_scale`                                                                                                                                                                                |
+| dates and times | `add_days`, `add_months`, `add_years`, `add_minutes`, `days_between`, `months_between`, `minutes_between`, `duration_minutes`, `duration_seconds`, `year`, `month`, `day`, `weekday`, `start_of_day`, `civil_date`, `parse_date`, `parse_instant` |
+| lists           | `len`, `sum`, `avg`, `min`, `max`, `median`, `sort`, `distinct`, `first`, `last`, `slice`, `reverse`, `filter`, `map`, `all`, `any`, `count_where`, `count_distinct`, `is_unique`                                                                 |
+| tables          | `in_set`, `lookup` (and column access `lookup(...).c_rate`), `decide_keys`                                                                                                                                                                        |
+| presence        | `present`, `absent`, `empty`                                                                                                                                                                                                                      |
 
 ## Where to go next
 
-- [`guide.md`](./guide.md) teaches the language with worked examples, from the first rule outward.
-- [`reference/README.md`](./reference/README.md) is the generated catalogue: every built-in, its
-  signature, its clause and an example that executes in the test suite.
-- [`../authoring/rules-and-validation.md`](../authoring/rules-and-validation.md) says where a rule
-  belongs, and where a note or a description goes.
-- [`../../spec/semantics/expr-v1.md`](../../spec/semantics/expr-v1.md) is normative when this page and
-  the implementation disagree.
+- [Author guide](./guide.md) — teaches the language with worked examples, from the first rule outward.
+- [Built-in reference](./reference/README.md) — every built-in function, its signature, and examples.
+- [Rules and validation](../authoring/rules-and-validation.md) — rule kinds, scopes, and where notes
+  and descriptions belong.
+- [Expr v1 specification](../../spec/semantics/expr-v1.md) — normative specification for implementers.

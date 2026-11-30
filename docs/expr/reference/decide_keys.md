@@ -6,8 +6,8 @@ one value per key column, in declaration order — because the language has no r
 which to build an input record. It is a keyed lookup, so it reads the rows the key names and never
 evaluates a predicate against every row.
 
-- **Signature:** `decide_keys(table, keys: list, asOf?: date) -> record | list<record>`.
-- **When an operand is undetermined:** a missing key element makes the result `UNKNOWN`; a missing table version answers `UNKNOWN` with `STALE_DATA`.
+- **Signature:** `decide_keys(table, keys: list, asOf?: date) -> record | list<record>`
+- **When an operand is undetermined:** A missing key element makes the result `UNKNOWN`; a missing table version answers `UNKNOWN` with `STALE_DATA`.
 - **Errors raised:** `STALE_DATA`, `TABLE_NOT_DECLARED`, `TYPE_MISMATCH` for a key of the wrong primitive or arity.
 - **Normative clauses:** `EXPR-15.1.3`, `EXPR-15.1.4`
 
@@ -15,8 +15,8 @@ evaluates a predicate against every row.
 
 ### Fold the rows a collection policy returns
 
-A `COLLECT` table can return more than one row, so read it through a comprehension. `$it` names the
-current row and its output column is read by column id:
+A `COLLECT` table can return more than one row, so read it through a comprehension. The binder `r`
+names the current row and its output column is read by column id:
 
 ```axiom-schema
 {
@@ -69,7 +69,7 @@ current row and its output column is read by column id:
 
 ### A unique policy returns one row
 
-With `UNIQUE`, the result is a record, so a column is read with `.` or `member`:
+With `UNIQUE`, the result is a record, so a column is read with postfix `.`:
 
 ```axiom-schema
 {
@@ -122,3 +122,4 @@ With `UNIQUE`, the result is a record, so a column is read with `.` or `member`:
 - [`lookup`](./lookup.md), the keyed-table sibling
 - [`in_set`](./in_set.md), for a table that only answers membership
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

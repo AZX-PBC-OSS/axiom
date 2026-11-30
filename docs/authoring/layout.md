@@ -1,8 +1,8 @@
 # Layout
 
-Layout is presentation only. It never appears in `values`, never takes part in evaluation and never
-changes `behaviorHash` or `reportHash` (`MODEL-3.1.1`), so moving a field cannot change a decision.
-What layout decides is what the page shows and where.
+Layout is presentation only. It never appears in `values`, never takes part in rule evaluation, and
+never changes `behaviorHash` or `reportHash`, so moving a field cannot change a decision. Layout
+controls what the page shows and where.
 
 The grammar is closed and has exactly ten node kinds. A document that declares none still compiles: a
 host may paint the fields itself.
@@ -42,10 +42,11 @@ Each of these is a `LAYOUT_STRUCTURE` compile diagnostic reported at the node, n
 
 ## Showing chrome only sometimes
 
-`visibleWhen` is permitted on a `section`, a `callout`, a `sop_block`, a `summary_card`, and on a
-`step` that places no interactive field and carries no `gateId` (`MODEL-3.1.9`, the C11 rule). It is
-refused on a `group`, a wizard, a field, a heading, a divider, and on a data-bearing step: each of
-those would hide a control the respondent is judged on, or a gate the host decides.
+`visibleWhen` is permitted on a `section`, a `callout`, a `sop_block`, a `summary_card`, and on an
+instruction-only `step` (one that places no interactive field and carries no `gateId`). It is
+refused on a `group`, a `wizard`, a `field`, a `heading`, a `divider`, and on a data- or
+gate-bearing step, because layout conditions cannot hide an individual interactive control or a
+gate that the host evaluates.
 
 A conditional section is the usual way to show a group of fields together:
 
@@ -107,12 +108,13 @@ reaches it.
 The authored `columns` count is data, not a breakpoint. It states how many columns the content is
 laid out in; a renderer decides how that adapts to a viewport.
 
-The reference DOM adapter emits the count as an inline `grid-template-columns` and ships one
-breakpoint in its stylesheet: below 34rem, every `.ax-grid` becomes one column. Above it, a
-two-column section stays two columns. The adapter also writes spacing and alignment in logical
-properties, so a right-to-left page mirrors without a second sheet. That is the example's policy,
-not a package guarantee: a host with its own renderer chooses its own breakpoints, and a host
-that imports no sheet keeps the layout nodes as data and paints them itself.
+The `@azx-pbc/axiom-web` renderer emits the column count as an inline `grid-template-columns` style
+and ships one responsive breakpoint in its default stylesheet: below `34rem`, every `.ax-grid`
+collapses to one column; above `34rem`, a two-column section stays two columns. The stylesheet also
+writes spacing and alignment in logical CSS properties, so right-to-left pages mirror without a
+second sheet. That breakpoint belongs to `@azx-pbc/axiom-web`'s stylesheet policy, not the schema
+contract: a host with its own stylesheet or custom renderer chooses its own breakpoints, and a host
+that imports no stylesheet keeps the layout nodes as data and renders them directly.
 
 The native adapter has no CSS. It lays children out with flexbox: a wrapping row, where each
 child's width is a percentage derived from the same `columns` count and `colSpan`. A narrow device
@@ -130,10 +132,10 @@ A `summary_card` shows two kinds of value:
 - `readouts` — a list of `{ labelKey, value }`, where `value` is an expression computed for display.
 - `fields` — identifiers of declared fields, listed read-only without placing a control.
 
-A readout is not a rule result. It is evaluated in the presentation-only projection of
-`MODEL-3.1.11`: a withheld or write-only value reads as undetermined rather than leaking, and a readout
-that reads a new field is a new evaluation input even though layout itself is excluded from the hash.
-If a value cannot be decided, the readout is absent rather than wrong.
+A readout is not a rule result. It is evaluated in the presentation-only projection: a withheld or
+write-only value reads as undetermined rather than leaking, and a readout that reads a new field is
+a new evaluation input even though layout itself is excluded from `behaviorHash`. If a value cannot
+be decided, the readout is absent rather than wrong.
 
 `fields` is how a recap lists a value that already has a control elsewhere without placing a second
 one — a field may be placed only once, but it may be summarised as often as you like.
@@ -238,7 +240,8 @@ order.
 
 ## Where to go next
 
-- [`docs/integration/host-a-form.md`](../integration/host-a-form.md) §3 — painting the tree, the
-  wizard cursor and the message formatter.
-- [`arrays-and-row-keys.md`](./arrays-and-row-keys.md) — a `field` node over a record array.
-- [`spec/semantics/model-v1.md`](../../spec/semantics/model-v1.md) §3 — the normative grammar and C11.
+- [Host a form](../integration/host-a-form.md) §3 — rendering the layout tree, the wizard cursor,
+  and the message formatter.
+- [Arrays and row keys](./arrays-and-row-keys.md) — placing a record array with a `field` node.
+- [Model specification](../../spec/semantics/model-v1.md) §3 — the normative layout grammar and
+  conditional visibility rules.

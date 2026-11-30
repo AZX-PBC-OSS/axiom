@@ -27,10 +27,19 @@ import {
   containsSentinel,
   parseExampleExpression,
 } from '@azx-pbc/axiom-runtime/docs';
-import type { DiagnosticDoc } from '@azx-pbc/axiom-runtime';
+import type { DeprecatedBuiltin, DiagnosticDoc } from '@azx-pbc/axiom-runtime';
 import { isEntryPoint, repoRootFrom, runTool } from './cli.js';
 import type { ToolResult } from './cli.js';
-import { llmsTxtProblems, LLMS_TXT_PATH, renderLlmsTxt, stageLabel } from './llms-txt.js';
+import {
+  BUILTIN_CATEGORIES,
+  BUILTIN_CATEGORY,
+  firstSentence,
+  llmsTxtProblems,
+  LLMS_TXT_PATH,
+  renderLlmsTxt,
+  stageLabel,
+} from './llms-txt.js';
+import type { AuthoredBuiltinSummary } from './llms-txt.js';
 import {
   attributeBuiltins,
   attributionProblems,
@@ -39,6 +48,8 @@ import {
   readDefinedClauses,
 } from './extract-doc-examples.js';
 import type { AttributedBuiltin } from './extract-doc-examples.js';
+
+export type { AuthoredBuiltinSummary } from './llms-txt.js';
 
 /** Directory the per-built-in pages are written to, relative to the repository root. */
 export const REFERENCE_DIR = 'docs/expr/reference';
@@ -116,50 +127,164 @@ function definingClause(clause: string): string {
   return `[\`${clause}\`](${SPEC_CLAUSE_URL_FROM_DIAGNOSTICS})`;
 }
 
+const DEPRECATED_BY_NAME: ReadonlyMap<string, DeprecatedBuiltin> = new Map(
+  DEPRECATED_BUILTINS.map((entry) => [entry.name, entry]),
+);
+
+function escapeTableCell(value: string): string {
+  return value.replaceAll('|', '\\|');
+}
+
+/** Result of parsing an authored built-in reference page for index metadata. */
+export type ParsedAuthoredPage =
+  | { readonly ok: true; readonly entry: AuthoredBuiltinSummary }
+  | { readonly ok: false; readonly reason: string };
+
+/** Authored built-in pages read from disk, plus any structural problems found while parsing them. */
+export interface AuthoredPagesRead {
+  readonly pages: ReadonlyMap<string, AuthoredBuiltinSummary>;
+  readonly problems: readonly string[];
+}
+
+/** Reads a top-level metadata bullet (`- **Label:** ...`) including any indented continuation lines. */
+function readMetadataBullet(lines: readonly string[], prefix: string): string | undefined {
+  const index = lines.findIndex((line) => line.startsWith(prefix));
+  if (index === -1) return undefined;
+  const parts = [lines[index]?.slice(prefix.length).trim() ?? ''];
+  for (let i = index + 1; i < lines.length; i += 1) {
+    const raw = lines[i] ?? '';
+    if (!/^\s+\S/.test(raw)) break;
+    parts.push(raw.trim());
+  }
+  return parts
+    .filter((part) => part !== '')
+    .join(' ')
+    .trim();
+}
+
 /**
- * The reference index: every name in the closed built-in set, with a link where a page exists
- * and an explicit "not yet documented" line where none does. Omitting a name with no page would
- * make the gap invisible, which is how 19 built-ins went unmentioned.
- *
- * `documented` carries the names with an authored page; every page generated from the runtime
- * registry is documented by definition.
+ * Extracts and validates the opening summary paragraph and required metadata bullets from an
+ * authored built-in reference page so the reference index and `docs/llms.txt` describe every
+ * built-in uniformly.
+ */
+export function parseAuthoredBuiltinPage(markdown: string): ParsedAuthoredPage {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const titleIndex = lines.findIndex((line) => /^#\s+/.test(line.trim()));
+  if (titleIndex === -1) {
+    return { ok: false, reason: 'missing level-1 heading' };
+  }
+
+  // Opening summary: first non-empty paragraph after the `#` title, before any bullet, callout or heading.
+  const summaryLines: string[] = [];
+  let cursor = titleIndex + 1;
+  while (cursor < lines.length && (lines[cursor] ?? '').trim() === '') cursor += 1;
+  while (cursor < lines.length) {
+    const trimmed = (lines[cursor] ?? '').trim();
+    if (
+      trimmed === '' ||
+      trimmed.startsWith('- ') ||
+      trimmed.startsWith('#') ||
+      trimmed.startsWith('>')
+    ) {
+      break;
+    }
+    summaryLines.push(trimmed);
+    cursor += 1;
+  }
+  const summary = summaryLines.join(' ').trim();
+  if (summary === '') {
+    return { ok: false, reason: 'missing opening summary paragraph after heading' };
+  }
+
+  const rawSignature = readMetadataBullet(lines, '- **Signature:**');
+  if (rawSignature === undefined) {
+    return { ok: false, reason: 'missing `- **Signature:**` bullet' };
+  }
+  const signature = rawSignature.replace(/\.$/, '').trim();
+  if (signature === '' || !signature.includes('`')) {
+    return { ok: false, reason: '`- **Signature:**` bullet contains no code-formatted signature' };
+  }
+
+  const undetermined = readMetadataBullet(lines, '- **When an operand is undetermined:**');
+  if (undetermined === undefined || undetermined === '') {
+    return { ok: false, reason: 'missing `- **When an operand is undetermined:**` bullet' };
+  }
+
+  const errors = readMetadataBullet(lines, '- **Errors raised:**');
+  if (errors === undefined || errors === '') {
+    return { ok: false, reason: 'missing `- **Errors raised:**` bullet' };
+  }
+
+  const clauses = readMetadataBullet(lines, '- **Normative clauses:**');
+  if (clauses === undefined || !/`[A-Z]+-\d+\.\d+\.\d+`/.test(clauses)) {
+    return {
+      ok: false,
+      reason: 'missing `- **Normative clauses:**` bullet with at least one clause identifier',
+    };
+  }
+
+  return { ok: true, entry: { signature, summary } };
+}
+
+/**
+ * The reference index: every built-in in `BUILTIN_OPERATORS`, grouped by category into scannable
+ * tables with a compact alphabetical index at the bottom.
  */
 function renderReferenceIndex(
   builtins: readonly AttributedBuiltin[],
-  documented: ReadonlySet<string>,
+  authoredPages: ReadonlyMap<string, AuthoredBuiltinSummary>,
 ): string {
   const generated = new Map<string, AttributedBuiltin>(
     builtins.map((builtin) => [builtin.name, builtin]),
   );
-  const pages = new Set<string>([...generated.keys(), ...documented]);
-  const listed = BUILTIN_OPERATORS.filter((name) => pages.has(name));
+  const pages = new Set<string>([...generated.keys(), ...authoredPages.keys()]);
+  const documented = BUILTIN_OPERATORS.filter((name) => pages.has(name));
   const missing = BUILTIN_OPERATORS.filter((name) => !pages.has(name));
+
+  const categorySections: string[] = [];
+  for (const category of BUILTIN_CATEGORIES) {
+    const names = documented.filter((name) => BUILTIN_CATEGORY[name] === category);
+    if (names.length === 0) continue;
+    categorySections.push(
+      `## ${category}`,
+      '',
+      '| Function | Signature | Summary |',
+      '| --- | --- | --- |',
+    );
+    for (const name of names) {
+      const tag = DEPRECATED_BY_NAME.has(name) ? ' *(deprecated)*' : '';
+      const builtin = generated.get(name);
+      if (builtin !== undefined) {
+        categorySections.push(
+          `| [${code(name)}](./${name}.md)${tag} | ${escapeTableCell(code(builtin.signature))} | ${escapeTableCell(firstSentence(builtin.summary))} |`,
+        );
+        continue;
+      }
+      const authored = authoredPages.get(name);
+      if (authored === undefined) {
+        throw new Error(`reference index: listed built-in ${name} has no metadata`);
+      }
+      categorySections.push(
+        `| [${code(name)}](./${name}.md)${tag} | ${escapeTableCell(authored.signature)} | ${escapeTableCell(firstSentence(authored.summary))} |`,
+      );
+    }
+    categorySections.push('');
+  }
+
+  const alphabetical = documented
+    .toSorted((left, right) => left.localeCompare(right))
+    .map((name) => `[${code(name)}](./${name}.md)`)
+    .join(' · ');
+
   const lines = [
     GENERATED_BY,
     '',
     '# Expr v1 reference',
     '',
-    'Every name in the closed built-in set, which is the set the compiler dispatches on',
-    '(`BUILTIN_OPERATORS` in `packages/runtime/src/model/types.ts`). A generated page carries the',
-    'signature, the behaviour when an operand is undetermined, the errors a call can raise, the',
-    'normative clauses the built-in implements, and an executable example for each stated clause; an',
-    'authored page carries the same sections written by hand where the runtime registry has no record.',
+    'Every built-in function in Expr v1, grouped by domain. Select any function for its full',
+    'behaviour on undetermined operands, errors, normative clauses, and executable examples.',
     '',
-    'The generated pages come from the runtime builtin registry',
-    '(`packages/runtime/src/expr/builtin-docs.ts`), so a signature, a behaviour note or an example',
-    'cannot drift from the implementation that ships beside it. `pnpm docs:check` fails if a generated',
-    'page differs from the registry by one byte. A name with no page is listed under **Not yet',
-    'documented** rather than dropped.',
-    '',
-    '## Built-ins',
-    '',
-    ...listed.map((name) => {
-      const builtin = generated.get(name);
-      return builtin === undefined
-        ? `- [${code(name)}](./${name}.md) — authored page for a built-in the runtime registry does not describe.`
-        : `- [${code(name)}](./${name}.md) — ${code(builtin.signature)}. ${builtin.summary}`;
-    }),
-    '',
+    ...categorySections,
     ...(missing.length === 0
       ? []
       : [
@@ -167,8 +292,7 @@ function renderReferenceIndex(
           '',
           `${String(missing.length)} name${missing.length === 1 ? '' : 's'} in the closed set ${
             missing.length === 1 ? 'has' : 'have'
-          } no reference page yet. The gap is listed rather than omitted so a reader can see what the`,
-          'reference does not cover:',
+          } no reference page yet:`,
           '',
           ...missing.map((name) => `- ${code(name)}`),
           '',
@@ -188,6 +312,7 @@ function renderReferenceIndex(
     'expression computes. `minItems` on a field that holds one value, and `minimum` on a list,',
     'are refused with the member named and the other member suggested.',
     '',
+    ...(alphabetical === '' ? [] : ['## Alphabetical index', '', alphabetical, '']),
     '## See also',
     '',
     '- [The language overview](../README.md)',
@@ -200,6 +325,7 @@ function renderReferenceIndex(
 
 /** One built-in's reference page. */
 export function renderBuiltinPage(builtin: AttributedBuiltin): string {
+  const deprecation = DEPRECATED_BY_NAME.get(builtin.name);
   const lines = [
     GENERATED_BY,
     '',
@@ -207,6 +333,12 @@ export function renderBuiltinPage(builtin: AttributedBuiltin): string {
     '',
     builtin.summary,
     '',
+    ...(deprecation === undefined
+      ? []
+      : [
+          `> **Deprecated since ${deprecation.since}** (\`EXPR-7.1.6\`, \`DEPRECATED_BUILTIN\`): ${deprecation.reason}. Write ${deprecation.replacement} instead.`,
+          '',
+        ]),
     `- **Signature:** ${code(builtin.signature)}`,
     ...(builtin.spellings === undefined
       ? []
@@ -221,8 +353,6 @@ export function renderBuiltinPage(builtin: AttributedBuiltin): string {
   builtin.examples.forEach((example, index) => {
     lines.push(
       `### Example ${String(index + 1)} — ${clauseList(example.clauses)}`,
-      '',
-      `Demonstrates ${clauseList(example.clauses)}.`,
       '',
       '```axiom',
       `expr: ${example.expr}`,
@@ -253,16 +383,13 @@ export function renderDiagnostics(
     '# Expr v1 diagnostics',
     '',
     'Every runtime problem code and every compile finding the language defines. Each entry names the',
-    'stage that raises it, its default severity, the message key a report carries, the clause that',
-    'defines it, its cause, a minimal example and the fix to apply. The catalogue requires every code',
-    'to appear in the generated catalogue with its cause, a minimal example and its fix. A code a',
-    'report can also carry is staged with both stages; `COST_BUDGET_EXCEEDED` is raised by the parser',
-    'and by the evaluator’s own budget.',
+    'stage that raises it, its default severity, the message key a report carries, the specification',
+    'clause that defines it, its cause, a minimal example, and the fix to apply. A code raised at both',
+    'compile time and evaluation time lists both stages; `COST_BUDGET_EXCEEDED` is raised by the',
+    'parser and by the evaluator’s own budget.',
     '',
-    'A documentation example expects a refusal with `error(CODE)`, for example',
-    '`error(ENGINE_ERROR)`. The catalogue is generated from the runtime diagnostic registry',
-    '(`packages/runtime/src/expr/diagnostics.ts`); `pnpm docs:check` fails if this page differs from it',
-    'by one byte.',
+    'In executable documentation examples, assert an expected refusal with `error(CODE)`, for example',
+    '`error(ENGINE_ERROR)`.',
     '',
     '## At a glance',
     '',
@@ -345,7 +472,7 @@ export function generateDocs(
   builtins: readonly AttributedBuiltin[],
   diagnostics: readonly DiagnosticDoc[],
   diagnosticClauses: ReadonlyMap<string, readonly string[]> = new Map(),
-  authoredPages: ReadonlySet<string> = new Set(),
+  authoredPages: ReadonlyMap<string, AuthoredBuiltinSummary> = new Map(),
 ): ReadonlyMap<string, string> {
   const files = new Map<string, string>();
   files.set(`${REFERENCE_DIR}/README.md`, renderReferenceIndex(builtins, authoredPages));
@@ -353,7 +480,7 @@ export function generateDocs(
     files.set(`${REFERENCE_DIR}/${builtin.name}.md`, renderBuiltinPage(builtin));
   }
   files.set(DIAGNOSTICS_PATH, renderDiagnostics(diagnostics, diagnosticClauses));
-  files.set(LLMS_TXT_PATH, renderLlmsTxt(builtins, diagnostics));
+  files.set(LLMS_TXT_PATH, renderLlmsTxt(builtins, diagnostics, authoredPages));
   return files;
 }
 
@@ -471,26 +598,33 @@ function pageOperator(relative: string): string | undefined {
 }
 
 /**
- * The built-ins whose reference page is authored rather than generated: a `.md` file in the
- * reference directory that names a built-in in the closed set and that the runtime registry does
- * not describe. The 19 built-ins the runtime registry omits are exactly this case, and an authored
- * page is how the reference reaches them without a second registry to keep in step.
+ * Reads every authored built-in reference page in `docs/expr/reference/` (a `.md` file naming a
+ * built-in in the closed set that is not generated from `WALKING_SKELETON_BUILTINS`) and parses
+ * its signature and opening summary so the reference index renders them without placeholders.
  */
 export async function readAuthoredPages(
   root: string,
   generated: ReadonlySet<string>,
-): Promise<ReadonlySet<string>> {
+): Promise<AuthoredPagesRead> {
   const entries = await readdir(path.join(root, REFERENCE_DIR), { withFileTypes: true }).catch(
     () => [],
   );
-  const authored = new Set<string>();
-  for (const entry of entries) {
+  const pages = new Map<string, AuthoredBuiltinSummary>();
+  const problems: string[] = [];
+  for (const entry of entries.toSorted((left, right) => left.name.localeCompare(right.name))) {
     if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
-    const name = pageOperator(`${REFERENCE_DIR}/${entry.name}`);
+    const relative = `${REFERENCE_DIR}/${entry.name}`;
+    const name = pageOperator(relative);
     if (name === undefined || generated.has(name) || !CLOSED_BUILTIN_SET.has(name)) continue;
-    authored.add(name);
+    const text = await readFile(path.join(root, relative), 'utf8');
+    const parsed = parseAuthoredBuiltinPage(text);
+    if (!parsed.ok) {
+      problems.push(`${relative}: ${parsed.reason}`);
+      continue;
+    }
+    pages.set(name, parsed.entry);
   }
-  return authored;
+  return { pages, problems };
 }
 
 /**
@@ -567,7 +701,8 @@ export async function checkGeneratedDocs(root: string): Promise<readonly string[
   const definedClauses = await readDefinedClauses(root);
   const diagnosticClauses = await readDiagnosticClauses(root);
   const authored = await readAuthoredPages(root, new Set(builtins.map((entry) => entry.name)));
-  const files = generateDocs(builtins, DIAGNOSTICS, diagnosticClauses, authored);
+  problems.push(...authored.problems);
+  const files = generateDocs(builtins, DIAGNOSTICS, diagnosticClauses, authored.pages);
   problems.push(
     ...docGateProblems({
       builtins,
@@ -620,7 +755,8 @@ export async function regenerateDocs(
   });
   if (problems.length > 0) return { written: [], problems };
   const authored = await readAuthoredPages(root, new Set(builtins.map((entry) => entry.name)));
-  const files = generateDocs(builtins, diagnostics, diagnosticClauses, authored);
+  if (authored.problems.length > 0) return { written: [], problems: authored.problems };
+  const files = generateDocs(builtins, diagnostics, diagnosticClauses, authored.pages);
   // A page over its ceiling is a problem the registry cannot fix by rewriting the tree, so
   // regeneration refuses rather than publishing a page the check would then reject.
   const oversized = sizeProblems(files);

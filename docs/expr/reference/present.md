@@ -4,8 +4,8 @@ Whether a path holds a value. It answers from presence metadata rather than the 
 string, `0`, `false` and `[]` are all *present*: the author recorded them, and "present" is not a
 synonym for "truthy".
 
-- **Signature:** `present(path) -> boolean`.
-- **When an operand is undetermined:** never — the answer is a decided `false` where presence is merely unknown, including for a redacted or masked path.
+- **Signature:** `present(path) -> boolean`
+- **When an operand is undetermined:** Never — the answer is a decided `false` where presence is merely unknown, including for a redacted or masked path.
 - **Errors raised:** none at runtime.
 - **Normative clauses:** `EXPR-9.1.4`, `EXPR-7.2.3`
 
@@ -115,3 +115,4 @@ there, and it holds no value:
 - [`absent`](./absent.md), the genuinely-absent test
 - [`empty`](./empty.md), which answers whether the value has content
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

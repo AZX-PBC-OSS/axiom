@@ -2,9 +2,9 @@
 
 # `minutes_between`
 
-The signed whole number of minutes from the first instant to the second.
+The signed whole number of minutes from the first instant, wall-clock time, or duration to the second.
 
-- **Signature:** `minutes_between(a: instant, b: instant) -> integer`
+- **Signature:** `minutes_between(a: instant | time | duration, b: instant | time | duration) -> integer`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-13.1.5`
@@ -13,16 +13,12 @@ The signed whole number of minutes from the first instant to the second.
 
 ### Example 1 — `EXPR-13.1.5`
 
-Demonstrates `EXPR-13.1.5`.
-
 ```axiom
 expr: minutes_between(instant "2026-01-31T00:00:00.000Z", instant "2026-01-31T01:30:00.000Z")
 expect: 90
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: minutes_between(UNKNOWN, instant "2026-01-31T01:30:00.000Z")

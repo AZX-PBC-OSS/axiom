@@ -16,9 +16,7 @@ guide for the store and the command contract those components call into; read th
 when you want the surfaces rather than the store.
 
 Read it in this order: the store and its React bridge, the edits, the two preview doors, the rule
-editor, translations, scenario suites, and the publish gate. Every TypeScript block on this page is
-compiled against the packed tarballs of the published packages by the repository's own gate, so a
-name that has drifted from the shipped surface fails there rather than in your editor.
+editor, translations, scenario suites, and the publish gate.
 
 The store authors the whole lifecycle, not only creation. A rule can be edited after it is added
 (`editRule`) and removed (`removeRule`); a field can be retired so it leaves the form and keeps its
@@ -31,12 +29,15 @@ tables it needs, and every dispatch can carry the actor and clock reading the ho
 
 ```sh
 pnpm add @azx-pbc/axiom-builder @azx-pbc/axiom-compiler @azx-pbc/axiom-runtime
-pnpm add @azx-pbc/axiom-react react@^19    # only if the host is React
+pnpm add @azx-pbc/axiom-react react@^19                # if the host mounts a live React form preview
+pnpm add @azx-pbc/axiom-form-builder react@^19         # optional: shipped rule builder and inspector UI
 ```
 
-`@azx-pbc/axiom-builder` is the authoring surface and carries the compiler and the runtime as its
-own dependencies. `@azx-pbc/axiom-react` is the form runtime bindings; a preview pane that mounts a
-live form uses them, an authoring server that only stores drafts does not.
+`@azx-pbc/axiom-builder` is the headless authoring store and carries the compiler and runtime as its
+dependencies. `@azx-pbc/axiom-react` provides the form runtime bindings for a live preview pane; an
+authoring server that only stores drafts does not need it. If you use the shipped rule-editor UI
+from `@azx-pbc/axiom-form-builder`, also import its optional stylesheet
+`@azx-pbc/axiom-form-builder/styles.css`.
 
 ## 1. The store, and its whole React bridge
 
@@ -107,8 +108,6 @@ dataset pin; a context root; a `signature_ref`'s `covers`; and a rule's embedded
 `editRule` writes those members after `addRule`, keeping the rule's id, kind and scope, and
 `removeRule` removes the rule with its own texts. A field may also be declared without a placement
 and placed later, which is the draft state an author who is still designing the layout needs.
-`packages/builder/src/store/commands/coverage.ts` is the drift gate: a member the metaschema grows
-that no command writes fails the builder's suite.
 
 The lifecycle commands are the ones an administrator reaches for after the first draft:
 
@@ -583,7 +582,7 @@ With the shipped commands an administrator can:
 - copy a document under a new identity with `duplicateDocument`, which keeps every declaration and
   starts the copy at its first edition.
 
-It cannot, in 0.0.1:
+Current v1 limits:
 
 - rename a field's `fieldId`, or change a rule's `ruleId`, `kind` or `scope`; those are identities,
   and the replacement is a new declaration with a new id;
@@ -609,14 +608,17 @@ budget request, an assessment captured offline, a survey). Its test suite drives
 the whole loop, including a runtime evaluation that reproduces the report hash the capture
 recorded.
 
-It is a reference, not a dependency: copy the shape, own your UI. The studio is also the only
-browser application in this repository that imports the compiler and the builder — `examples/web`
-and `examples/mobile-rn-expo` are client bundles, and `tools/verify-client-bundle.ts` fails if
-either one carries a compiler or builder module path.
+It is a reference, not a dependency: copy the shape, own your UI. Keep `@azx-pbc/axiom-compiler`
+and `@azx-pbc/axiom-builder` inside your Admin Studio or authoring service only — client-facing
+respondent apps should ship compiled artifacts and never bundle the compiler or builder.
 
 ## Where to go next
 
-- The authoring ladder from an empty document: [`../authoring/getting-started.md`](../authoring/getting-started.md).
-- Executed publish evidence: [`../authoring/publishing.md`](../authoring/publishing.md).
-- The builder's own surface: [`../../packages/builder/README.md`](../../packages/builder/README.md).
-- Hosting a form this studio produced: [`./host-a-form.md`](./host-a-form.md).
+- [Authoring: getting started](../authoring/getting-started.md) — the authoring ladder from an empty
+  document.
+- [Publishing](../authoring/publishing.md) — executed publish evidence and scenario suites.
+- [Authoring store reference](../../packages/builder/README.md) — full command and state API for
+  `@azx-pbc/axiom-builder`.
+- [Form builder UI reference](../../packages/form-builder/README.md) — shipped rule builder and
+  inspector components for `@azx-pbc/axiom-form-builder`.
+- [Host a form](./host-a-form.md) — hosting a compiled artifact in Web and React Native.

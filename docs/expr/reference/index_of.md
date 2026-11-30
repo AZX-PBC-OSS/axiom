@@ -13,8 +13,6 @@ The code-point index of the first literal occurrence of `find`, or `-1` when the
 
 ### Example 1 — `EXPR-14.1.10`
 
-Demonstrates `EXPR-14.1.10`.
-
 ```axiom
 expr: index_of("banana", "na")
 expect: 2
@@ -22,16 +20,12 @@ expect: 2
 
 ### Example 2 — `EXPR-14.1.10`
 
-Demonstrates `EXPR-14.1.10`.
-
 ```axiom
 expr: index_of("abc", "z")
 expect: -1
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: index_of(UNKNOWN, "a")

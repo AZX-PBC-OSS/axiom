@@ -5,13 +5,8 @@ host-neutral `RenderNode` tree produced by `@azx-pbc/axiom-react` with React Nat
 built-in nine-locale host copy, runtime design tokens, typed device capture ports, and control and
 container override seams.
 
-The code fences on this page are plain because the repository's packed-consumer doc lane does not
-install `react-native`. The executable proof lives in
-[`examples/mobile-rn-expo`](../../examples/mobile-rn-expo) and its mounted React Native test suite,
-including
-[`native-extensibility.mount.tsx`](../../examples/mobile-rn-expo/src/__tests__/native-extensibility.mount.tsx)
-and
-[`device-controls.mount.tsx`](../../examples/mobile-rn-expo/src/__tests__/device-controls.mount.tsx).
+See the [Expo mobile example](../../examples/mobile-rn-expo) for a complete runnable Expo app
+wiring these APIs together.
 
 ## 1. Install and runtime constraints
 
@@ -33,18 +28,22 @@ The package targets React 19 (`^19.0.0`), React Native `>=0.78.0` (verified on 0
   compiled artifact JSON to the device.
 - **Narrow runtime imports for Metro:** Metro does not tree-shake unused exports from a barrel.
   Import evaluator and cache helpers from narrow subpaths such as `@azx-pbc/axiom-runtime/evaluate`
-  and `@azx-pbc/axiom-runtime/cache`. See [`hermes-parity.md`](./hermes-parity.md) for verifying
-  your artifacts directly on Hermes.
+  and `@azx-pbc/axiom-runtime/cache`. See [Proving your document on Hermes](./hermes-parity.md) for
+  verifying your artifacts directly on Hermes.
 
 ## 2. Mount a form screen
 
 Wrap your screen with `HostActionsContext.Provider`, `HostCopyContext.Provider`, and
 `FormProvider`, then render `ErrorSummary` and `RenderedForm` inside a `ScrollView` with
-`keyboardShouldPersistTaps="handled"` inside your `SafeAreaView` and `KeyboardAvoidingView`:
+`keyboardShouldPersistTaps="handled"` inside your `SafeAreaView` and `KeyboardAvoidingView`. In
+production React Native and Expo apps, import `SafeAreaView` from `react-native-safe-area-context`
+rather than React Native's legacy iOS-only export so insets work consistently on both iOS and
+Android:
 
-```
+```tsx no-extract
 import type { ReactElement } from 'react';
-import { KeyboardAvoidingView, Platform, SafeAreaView, ScrollView } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { FormProvider, useFormatMessage } from '@azx-pbc/axiom-react';
 import type { AccessEntry, CompiledSchema, WireRecord } from '@azx-pbc/axiom-runtime';
 import {
@@ -113,6 +112,45 @@ Access is fail-closed: any field omitted from `access` (or `overlay`) renders re
 `copy.display` to `FormProvider`'s `valueDisplay` prop so booleans, lists, dates, quantities, and
 durations render in the active locale.
 
+### Submit the form
+
+Use `useForm().handleSubmit` and `useFormState()` inside `FormProvider` to wire your submit button.
+`handleSubmit` only invokes your callback when `verdict` is `SUBMIT` and passes the writable
+projection of the record:
+
+```tsx no-extract
+import type { ReactElement } from 'react';
+import { Pressable, Text } from 'react-native';
+import { useForm, useFormState } from '@azx-pbc/axiom-react';
+import { useNativeTheme } from '@azx-pbc/axiom-native';
+
+export function SubmitButton(props: {
+  readonly onSubmit: (values: Readonly<Record<string, unknown>>) => Promise<void>;
+}): ReactElement {
+  const form = useForm();
+  const summary = useFormState();
+  const activeTheme = useNativeTheme();
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={summary.isSubmitting}
+      onPress={() => void form.handleSubmit(props.onSubmit)}
+      style={{
+        minHeight: activeTheme.size.target,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderRadius: activeTheme.radius.chip,
+        backgroundColor: activeTheme.color.accent,
+        opacity: summary.isSubmitting ? 0.6 : 1,
+      }}
+    >
+      <Text style={{ color: activeTheme.color.onAccent, fontWeight: '600' }}>Submit</Text>
+    </Pressable>
+  );
+}
+```
+
 ## 3. Customize brand and dark-mode themes
 
 `@azx-pbc/axiom-native` ships a default light `theme` object with six token groups: `color`,
@@ -123,13 +161,10 @@ Use `createNativeTheme` to construct reusable palettes without mutating `theme`,
 `NativeThemeProvider` around your app or screen. Nested `NativeThemeProvider` components compose
 partial overrides over the inherited parent theme:
 
-```
+```tsx no-extract
+import type { ReactElement, ReactNode } from 'react';
 import { useColorScheme } from 'react-native';
-import {
-  NativeThemeProvider,
-  createNativeTheme,
-  theme,
-} from '@azx-pbc/axiom-native';
+import { NativeThemeProvider, createNativeTheme, theme } from '@azx-pbc/axiom-native';
 import type { NativeTheme, NativeThemeOverrides } from '@azx-pbc/axiom-native';
 
 const darkTheme: NativeTheme = createNativeTheme({
@@ -150,7 +185,7 @@ const brandAccent: NativeThemeOverrides = {
   radius: { chip: 8, panel: 12 },
 };
 
-export function AppTheme({ children }: { readonly children: React.ReactNode }) {
+export function AppTheme({ children }: { readonly children: ReactNode }): ReactElement {
   const scheme = useColorScheme();
   const baseTheme = scheme === 'dark' ? darkTheme : theme;
   return (
@@ -184,7 +219,7 @@ Every custom control receives `ControlComponentProps`: `node`, `field`, `transla
 `accessibilityLabel`, `accessibilityHint`, `aria-describedby`, and `aria-invalid` stay aligned with
 the binding:
 
-```
+```tsx no-extract
 import type { ReactElement } from 'react';
 import { TextInput } from 'react-native';
 import type { ControlComponentProps, ControlComponents } from '@azx-pbc/axiom-native';
@@ -234,7 +269,7 @@ and `theme`. Return `children` inside your own chrome to wrap a container withou
 tree or re-implementing row bindings and wizard state, or ignore `children` to replace chrome
 nodes such as `callout` or `divider`:
 
-```
+```tsx no-extract
 import type { ReactElement } from 'react';
 import { Text, View } from 'react-native';
 import type { LayoutComponents, LayoutSlotProps } from '@azx-pbc/axiom-native';
@@ -274,14 +309,14 @@ const layout: LayoutComponents = {
 Pass overrides either through `ControlComponentsContext.Provider` /
 `LayoutComponentsContext.Provider` or directly on `<RenderedForm>` / `<LayoutTree>`:
 
-```
+```tsx no-extract
 <RenderedForm
   fields={compiled.fields}
   translate={translate}
   theme={brandAccent}
   components={components}
   layout={layout}
-/>
+/>;
 ```
 
 When `components`, `layout`, or `theme` are omitted on `<RenderedForm>` or
@@ -310,9 +345,10 @@ If any capability is omitted from `HostActions`, its control stays read-only rat
 a button that can only fail.
 
 For offline-first mobile apps using `expo-sqlite` or another device SQLite store, follow
-[`offline-sql.md`](./offline-sql.md) for artifact and dataset admission, draft persistence, sealed
-reports, and a claim-safe submission queue, and [`offline-artifacts.md`](./offline-artifacts.md)
-for lookup provenance and seven-year verification.
+[Offline SQL device store](./offline-sql.md) for artifact and dataset admission, draft persistence,
+sealed reports, and a claim-safe submission queue, and
+[Offline artifacts and seven-year records](./offline-artifacts.md) for lookup provenance and
+seven-year verification.
 
 ## 6. Subpath doors
 
@@ -326,3 +362,14 @@ for lookup provenance and seven-year verification.
 
 Use `/copy` and `/projection` in Node tests or shared libraries that need localized native copy or
 accessibility projection without pulling in `react-native`.
+
+## Where to go next
+
+- [Offline SQL device store](./offline-sql.md) — `OfflineStore` transactions, migrations, and the
+  `expo-sqlite` adapter.
+- [Offline artifacts and seven-year records](./offline-artifacts.md) — digest verification and
+  lookup provenance on device.
+- [Proving your document on Hermes](./hermes-parity.md) — verifying your own document's embedded
+  cases on the pinned Hermes V1 engine.
+- [Host a form](./host-a-form.md) — full headless hook reference (`useField`, `useFieldArray`,
+  `useBufferedInput`, `useAsyncOptions`, and `useWizard`).

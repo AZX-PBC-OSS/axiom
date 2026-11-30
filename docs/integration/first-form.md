@@ -11,16 +11,16 @@ Prerequisites:
 - `react` 19 and, for a TypeScript host, `@types/react` installed beside it.
 - A module resolver that reads an `exports` map (`bundler`, `node16` or `nodenext`).
 
-Install the three packages:
+Install the runtime and headless bindings as dependencies, and the compiler and React types as
+build-time dev dependencies:
 
 ```sh
-pnpm add @azx-pbc/axiom-compiler @azx-pbc/axiom-runtime @azx-pbc/axiom-react react@^19
-pnpm add -D @types/react
+pnpm add @azx-pbc/axiom-runtime @azx-pbc/axiom-react react@^19
+pnpm add -D @azx-pbc/axiom-compiler @types/react
 ```
 
-The registry names are not claimed at the time of writing, so these commands answer `404` until
-the first publish. From a checkout, `pnpm install` links the same packages. The compiler is a
-build-time dependency; a client ships the compiled artifact, never the compiler.
+The packages are published as ESM-only modules for Node `>=24`. Keep `@azx-pbc/axiom-compiler` in
+`devDependencies`: a client ships the compiled artifact JSON, never the compiler.
 
 ## 1. The document
 
@@ -125,9 +125,18 @@ function NoteField(): ReactNode {
       <input
         id={field.a11y.controlId}
         value={field.text}
+        disabled={field.disabled}
+        readOnly={!field.mayWrite}
+        aria-invalid={field.a11y.invalid}
+        aria-describedby={field.showError ? field.a11y.errorId : undefined}
         onChange={(event) => field.setValue(event.target.value)}
+        onBlur={field.onBlur}
       />
-      {field.showError ? <p role="alert">{`Note: ${field.errors[0]?.kind ?? 'invalid'}`}</p> : null}
+      {field.showError ? (
+        <p aria-live="polite" id={field.a11y.errorId}>
+          {`Note: ${field.errors[0]?.kind ?? 'invalid'}`}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -157,8 +166,7 @@ function SubmitButton(): ReactElement {
 ```
 
 `handleSubmit` performs the submit and returns the `Promise<void>` that settles when it finishes;
-`void` marks the fire-and-forget click. The deprecated `submitHandler` returns the same call as a
-thunk for a handler that must be bound directly.
+`void` marks the fire-and-forget click handler.
 
 Wire it up by passing the artifact from step 2 as `compiled` and the record your host loaded as
 `initialValues`, with a stable React key when either changes. Four binding facts worth knowing

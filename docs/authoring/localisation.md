@@ -38,9 +38,8 @@ declared set, and that union must hold exactly one locale. A catalogue that stat
 without declaring the pair is refused, because nothing names its default.
 
 Locale tags are BCP-47 in canonical spelling: lower-case language, title-case script, upper-case
-region. The metaschema accepts any case; the compiler refuses a non-canonical spelling and names
-the canonical form (`pt-br` → `pt-BR`, `zh-hant` → `zh-Hant`). The compiler's locale test holds the
-metaschema pattern and the compiler's own pattern to the same verdicts.
+region. The compiler refuses non-canonical spellings and suggests the canonical form (`pt-br` →
+`pt-BR`, `zh-hant` → `zh-Hant`).
 
 ### The completeness rule
 
@@ -88,14 +87,15 @@ branch. `selectordinal` and the `number`, `date`, `time` and currency formatters
 engine will not put a locale database on the device.
 
 Plural selection reads the vendored CLDR 49 cardinal registry (225 locales), never
-`Intl.PluralRules`. Two consequences a test pins:
+`Intl.PluralRules`. Two practical consequences:
 
 - **Chinese selects `other` for every count.** A `one` branch in a Chinese-only document is
-  refused, because no count can select it. When another declared locale selects `one`, the branch
-  is admitted but still unreachable for Chinese text.
-- **Arabic distinguishes all six categories.** `zero`, `one`, `two`, `few`, `many` and `other`
-  select at 0, 1, 2, 3, 11 and 100; the rule is the CLDR mod rule, not a table of sample counts,
-  so 103 is `few`, 111 is `many` and 202 is `other`.
+  refused because no count can select it. When another declared locale selects `one`, the branch
+  is admitted by the multi-locale check, but it is still unreachable in Chinese text — omit it and
+  write `{n, plural, other {# 条}}`.
+- **Arabic distinguishes all six categories.** `zero`, `one`, `two`, `few`, `many`, and `other`
+  select at 0, 1, 2, 3, 11, and 100 using the full CLDR modulo rules, so 103 is `few`, 111 is
+  `many`, and 202 is `other`.
 
 The compiler checks every plural branch against the categories the **declared** locales can
 select. A branch no declared locale selects is a compile error at its own path; a missing `other`
@@ -113,9 +113,8 @@ Direction is a property of the script, not the language: `ar` is RTL, `ar-Latn` 
 is LTR while `sd` is RTL. A four-letter script subtag immediately after the language wins over the
 language's likely script. Everything else falls back to the language's likely script, then to LTR.
 
-The map is CLDR 49, derived from the release rather than typed from memory, and a test holds it to
-the derivation over CLDR's whole inventory. `directionOf('ar')` is `rtl`; `directionOf('zh-Hant-TW')`
-is `ltr`.
+The direction table is derived from CLDR 49. `directionOf('ar')` returns `rtl`;
+`directionOf('zh-Hant-TW')` returns `ltr`.
 
 The library never paints a direction. `useDirection(locale)` is the hook a host reads, and the
 host sets `dir` and `lang` on its own container. A page with one form in one locale may put `dir`
@@ -144,7 +143,7 @@ complete in all three, and evaluates a record whose validation passes.
       "field.note": { "en": "Note", "zh": "备注", "ar": "ملاحظة" },
       "validate.counted": {
         "en": "{n, plural, one {# note} other {# notes}}",
-        "zh": "{n, plural, one {# 条} other {# 条}}",
+        "zh": "{n, plural, other {# 条}}",
         "ar": "{n, plural, zero {صفر} one {واحد} two {اثنان} few {قليل} many {كثير} other {آخر}}"
       }
     },
@@ -168,10 +167,8 @@ complete in all three, and evaluates a record whose validation passes.
 }
 ```
 
-The block proves the document compiles and the rule passes. The rendering claims are proved by
-the executable locale suite: `test/locale/chinese-and-arabic.test.ts` compiles the same shapes and
-asserts the exact bytes for every selected count, with `Intl.PluralRules` replaced by a throwing
-constructor.
+The example compiles and passes with all three locales complete and only reachable plural branches
+declared for each locale.
 
 ## 6. What stays with the host
 
@@ -185,10 +182,6 @@ constructor.
 
 ## Where to read next
 
-- [`spec/semantics/model-v1.md`](../../spec/semantics/model-v1.md) § 6 — the catalogue contract.
-- [`test/locale/chinese-and-arabic.test.ts`](../../test/locale/chinese-and-arabic.test.ts) — the
-  executed Chinese, Arabic, plural and direction proof.
-- [`test/a11y/i18n.test.ts`](../../test/a11y/i18n.test.ts) — the 225-locale CLDR registry and the
-  layer boundary.
-- [Host a form](../integration/host-a-form.md) § 3 — `dir`, `lang`, logical CSS and `<bdi>`.
-- [Fields and controls](./fields-and-controls.md) — value types whose display text the host owns.
+- [Model specification](../../spec/semantics/model-v1.md) §6 — the normative catalogue contract.
+- [Host a form](../integration/host-a-form.md) §3 — `dir`, `lang`, logical CSS, and `<bdi>`.
+- [Fields and controls](./fields-and-controls.md) — value types whose display formatting the host owns.

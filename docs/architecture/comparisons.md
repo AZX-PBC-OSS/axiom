@@ -13,10 +13,10 @@ the ones that decide whether a form system is adoptable for seven years:
 5. **What fails in practice?** Where a working form turns slow, breaks on upgrade, or needs a
    workaround. Each answer cites the filed issue or the migration note.
 
-Every version and licence below was read from the npm registry on **2026-11-24**; every project
-claim links to the page that states it, and every issue number was confirmed through the GitHub
-API before it was written here. Where a claim is an inference from the code Axiom ships, it names
-the file.
+Every external project version and licence below was read from the npm registry on **2026-11-24**
+(Axiom's row reflects `0.0.6`); every project claim links to the page that states it, and every
+issue number was confirmed through the GitHub API before it was written here. Where a claim is an
+inference from the code Axiom ships, it names the file.
 
 ## The snapshot
 
@@ -42,7 +42,7 @@ the file.
 | Radix Primitives                              | 1.3.1 (`react-dialog`)                | MIT                              | none — components                          |
 | Ark UI                                        | 5.40.1                                | MIT                              | none — components over Zag.js machines     |
 | Tripetto                                      | 4.5.1                                 | CC-BY-NC-ND-4.0 (npm metadata)   | Tripetto form definition                   |
-| Axiom (this tree)                             | 0.0.1                                 | MIT                              | one compiled, hashed artifact              |
+| Axiom (this tree)                             | 0.0.6                                 | MIT                              | one compiled, hashed artifact              |
 
 ## 1. Schema-driven form renderers
 
@@ -413,9 +413,10 @@ the file.
   and `@tripetto/builder@6.2.1` declares **CC-BY-NC-ND-4.0** — non-commercial, no derivatives.
   A commercial product cannot embed or modify it under that licence; a separate commercial
   licence is required.
-- **For Axiom.** Under Axiom's stated policy (`MIT OR Apache-2.0`, and a licence named for every
-  dependency in `AGENTS.md`), Tripetto is not adoptable without a commercial agreement. This is a
-  licence fact, not a quality judgement, and it belongs in any build-vs-buy comparison.
+- **For Axiom.** Axiom itself is licensed under `MIT`, and its third-party dependency policy
+  requires `MIT OR Apache-2.0` compatibility (with every dependency's licence named in `AGENTS.md`).
+  Under that policy, Tripetto is not adoptable without a commercial agreement. This is a licence
+  fact, not a quality judgement, and it belongs in any build-vs-buy comparison.
 
 ### 5.3 Form.io builder
 
@@ -461,8 +462,10 @@ the file.
   responsibility; the primitives have no notion of a form record, so a host wiring ten controls
   still writes the ids and error relations by hand.
 - **For Axiom.** Radix is the right _inside_ of a control slot and the wrong _outside_ of a form.
-  Axiom's `ControlSlotProps` deliberately hands the slot `ids`, `field` and `className` so a Radix
-  trigger can be dropped in without re-deriving relations.
+  Axiom's `ControlComponentProps` deliberately hands the slot `controlId`, `descriptionId`,
+  `errorId`, `field`, `value`, `setValue`, `trySetValue`, `error`, `required`, `disabled`,
+  `readOnly`, `mayWrite`, `locale`, `options`, and `constraints` so a Radix trigger can be dropped
+  in without re-deriving relations.
 
 ### 6.3 Ark UI
 
@@ -476,8 +479,8 @@ the file.
   fields.
 - **For Axiom.** The useful idea is parity by construction: one behaviour definition, several
   renderers. Axiom's equivalent is the platform-neutral `RenderNode` walk in `axiom-react` and a
-  node-to-element switch per renderer (the native example has drifted from the web copy —
-  `docs/architecture/layers.md` §2.2 — which is exactly the drift a shared walker prevents).
+  node-to-element switch per renderer (`@azx-pbc/axiom-web` and the shipped `@azx-pbc/axiom-native`
+  package, whose nine-locale copy catalogues are held in parity by `test/a11y/copy-parity.test.ts`).
 
 ## 7. Cross-cutting findings
 

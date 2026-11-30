@@ -4,7 +4,7 @@
 
 The last element of a list, or `null` for an empty list. The operand must be a list of primitives, for the same reason `first` states.
 
-- **Signature:** `last(xs: list<T>) -> T | null`
+- **Signature:** `last(xs: list<T>) -> T | null; last(x in xs: expr) -> T | null`
 - **When an operand is undetermined:** A missing list, or a last element that cannot be read, is undetermined.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.10`
@@ -13,8 +13,6 @@ The last element of a list, or `null` for an empty list. The operand must be a l
 
 ### Example 1 — `EXPR-10.2.10`
 
-Demonstrates `EXPR-10.2.10`.
-
 ```axiom
 expr: last([decimal "1", decimal "2"])
 expect: "2"
@@ -22,16 +20,12 @@ expect: "2"
 
 ### Example 2 — `EXPR-10.2.10`
 
-Demonstrates `EXPR-10.2.10`.
-
 ```axiom
 expr: last([])
 expect: null
 ```
 
 ### Example 3 — `EXPR-10.1.5`
-
-Demonstrates `EXPR-10.1.5`.
 
 ```axiom
 expr: last(UNKNOWN)

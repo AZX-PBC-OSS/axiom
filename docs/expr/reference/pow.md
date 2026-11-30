@@ -2,7 +2,7 @@
 
 # `pow`
 
-A power at the arithmetic precision: repeated multiplication under the rule `*` uses. An integer base stays an integer, and a decimal base stays exact decimal text; a negative exponent is a division, written `round(a / b, places)`.
+Raises a number to a numeric power. A non-negative integer exponent is exact — an integer base stays an integer and a decimal base stays exact decimal text; a negative or fractional exponent returns canonical decimal text rounded to 34 significant digits, half-even. Infix `**` and `^` restrict exponents to non-negative integers.
 
 - **Signature:** `pow(x: integer | decimal, y: number) -> integer | decimal`
 - **Also written:** `a ** b`, `a ^ b`
@@ -14,16 +14,12 @@ A power at the arithmetic precision: repeated multiplication under the rule `*` 
 
 ### Example 1 — `EXPR-11.1.8`
 
-Demonstrates `EXPR-11.1.8`.
-
 ```axiom
 expr: pow(2, 10)
 expect: 1024
 ```
 
 ### Example 2 — `EXPR-11.1.8`
-
-Demonstrates `EXPR-11.1.8`.
 
 ```axiom
 expr: pow(decimal "1.05", 3)
@@ -32,16 +28,12 @@ expect: "1.157625"
 
 ### Example 3 — `EXPR-11.1.8`
 
-Demonstrates `EXPR-11.1.8`.
-
 ```axiom
 expr: pow(2, 0)
 expect: 1
 ```
 
 ### Example 4 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: pow(UNKNOWN, 2)

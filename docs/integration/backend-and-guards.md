@@ -6,8 +6,8 @@ environment and the authority (the hydrated context, the access answer, the with
 the session's own writes and the table port); the body supplies only the record. The engine returns
 the canonical report and its `reportHash`.
 
-Read with [`docs/llms.txt`](../llms.txt) (the authoring contract an artifact was compiled from)
-and [`spec/semantics/context-v1.md`](../../spec/semantics/context-v1.md) (what an evaluation may
+Read with [the authoring contract](../llms.txt) (the schema and expression contract an artifact was
+compiled from) and [Context semantics](../../spec/semantics/context-v1.md) (what an evaluation may
 read).
 
 ## 1. An untrusted submission: `evaluateSubmission()` and `evaluateGate()`
@@ -36,7 +36,7 @@ Closing the body's shape does not answer three questions its claims depend on, s
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `{ kind: 'access', entries }`        | The host's resolved access projection, for the whole call: the evaluation reads through it and every value the body carries is judged by `checkWrite`. A `read_only`, `masked` or `hidden` binding is refused with the predicate's own `ACCESS_DENIED` naming the binding and the access; an `enabled` rule that does not pass is `DISABLED`. Stating `authority.overlay`/`authority.access` beside it is refused (`trust.entries`), because the two answers could disagree. |
 | `{ kind: 'verified', signatures }`   | Every `signature_ref` the body carries must be the blob the host captured, cover exactly the field's declared `covers`, name the record's `schemaVersion`, and recompute to the digest the record holds. A body signature with no stated capture is refused.                                                                                                                                                                                                                 |
-| `{ kind: 'trusted-host', reason }`   | The caller authorised the body before this call. The reason is required and travels beside the decision, so the omission is not what states the trust.                                                                                                                                                                                                                                                                                                                       |
+| `{ kind: 'trusted-host', reason }`   | The caller authorised the body before this call. The reason is required and travels beside the decision, so the omission is not what states the trust. `evaluateSubmission()` still refuses host-only members (`context`, `overlay`, `access`, `redacted`, `sessionWrites`) in `body` even under `trusted-host`; `submissionVerdict()` treats `body` as a host-constructed `EvaluationInput` under `trusted-host` (see the warning below).                                   |
 | `{ kind: 'unstated' }` (the default) | The door refuses every `signature_ref` the body carries (no capture was stated) and every table the artifact did not declare, and it does **not** claim to have checked write authority. The answer states `trust: 'unstated'`; a server that stores the record states `access` or `trusted-host`.                                                                                                                                                                           |
 
 `{ kind: 'access' }` also admits `signatures`, so a server that both authorises writes and captures
@@ -67,8 +67,27 @@ the stored projection.
 
 The same arguments serve `submissionVerdict(compiled, body, env?, authority?, trust?, options?)`, the
 stateless door that answers the folded `SUBMIT`/`BLOCKED`/`UNDETERMINED`/`REFUSED` decision instead of
-the whole report. It runs the same admission and the same write check, so a body that is refused at
-one door is refused at the other; its `REFUSED` arm is the same `{ code, path, detail, cause? }`.
+the whole report. Under every non-`trusted-host` stance (`access`, `verified`, `unstated`), both
+doors run the same body admission and write checks, so an untrusted body refused at one door is
+refused at the other with the same `{ code, path, detail, cause? }`.
+
+The two doors intentionally differ under `{ kind: 'trusted-host', reason }`:
+
+- **`evaluateSubmission()`** always refuses host-only members (`context`, `overlay`, `access`,
+  `redacted`, `sessionWrites`) in `body` at `$.<member>`, even with `trusted-host`. Pass host facts
+  through `authority` instead.
+- **`submissionVerdict()`** under `{ kind: 'trusted-host', reason }` treats `body` as a
+  host-constructed `EvaluationInput` — accepting host-only members directly inside `body` and
+  refusing them in `authority` so the two sources cannot disagree.
+
+!!! warning "Never pass raw network input (`req.body`) to `submissionVerdict()` with `trusted-host`"
+
+    Because `submissionVerdict()` under `{ kind: 'trusted-host', reason }` admits `context`,
+    `overlay`, `access`, `redacted`, and `sessionWrites` directly inside `body`, forwarding an
+    untrusted HTTP payload with `trusted-host` lets a caller supply its own access overlay or
+    server context. Reserve `trusted-host` on `submissionVerdict()` for host-constructed records
+    (stored projections, replay harnesses, test vectors). For network requests, use
+    `evaluateSubmission()` or call `submissionVerdict()` with `{ kind: 'access', entries }`.
 
 Every trust refusal is data, with the door's `{ code, path, detail }` envelope plus a tagged
 `cause` — `write` (the `WriteRefusal`), `signature` (the verifier's outcome) or `dataset` (the
@@ -102,6 +121,23 @@ The same reader refuses every other member it does not admit. A malformed author
 `trust.<member>`, and a malformed environment member at its own path (`$.accessVersion`,
 `$.recordDate`, `$.capabilities[0]`). The body cannot state an approval: `overrides` is not a member
 `toSubmissionInput` admits, so a forwarded record cannot nominate one.
+
+### HTTP status routing and restricted-JSON ingestion
+
+Do not return `400 Bad Request` blindly for every refusal — refusals distinguish client mistakes,
+authorisation failures, and server misconfiguration:
+
+| HTTP status                 | Refusal paths and codes                                                                                                                     | Handling                                                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400 Bad Request`           | Client body/input shape defects: `$`, `$.values.*`, `$.<hostOnlyMember>`                                                                    | Return a safe client validation error; never echo raw values.                                                                                        |
+| `403 Forbidden`             | Authorisation, write-guard, and signature refusals: `ACCESS_DENIED`, `WRITE_UNRECORDED`, `DISABLED`, or `cause.kind` of `write`/`signature` | Reject the write without revealing hidden field names or server-held values.                                                                         |
+| `500 Internal Server Error` | Server/host misconfiguration: `authority.*`, `trust.*`, `$.tier`, `$.accessVersion`, `$.recordDate`, `TABLE_NOT_DECLARED`                   | Log `code`, `path`, `detail`, and `cause` server-side only; return a generic error and never echo internal paths or table names to external callers. |
+
+On security-sensitive HTTP endpoints, enforce a request body byte limit at your HTTP layer and parse
+the raw request text with `parseRestrictedJson(rawText)` from `@azx-pbc/axiom-runtime` before
+calling `evaluateSubmission()`. Standard `JSON.parse` silently keeps the last duplicate key in an
+object and accepts floating-point exponents or `-0`; `parseRestrictedJson(rawText)` refuses
+duplicate keys and non-restricted numbers before any field value reaches evaluation.
 
 ```typescript
 import { evaluateGate, evaluateSubmission, exportSubmission } from '@azx-pbc/axiom-runtime';
@@ -150,7 +186,7 @@ export function judge(
 ): SubmissionOutcome {
   const outcome = evaluateSubmission(compiled, body, { ...env, tier: 'server' }, authority, trust);
   if (outcome.outcome === 'refused') {
-    // A refusal is data: log the code, path and cause, answer 400, keep the review moving.
+    // A refusal is data: log code, path, and cause, then map to 400 / 403 / 500 per the table above.
     return { ok: false, ...outcome.refusal };
   }
   // `outcome === 'evaluated'` is the parse answer; `readiness` on the envelope is the decision. A
@@ -197,10 +233,11 @@ alone decides.
 `evaluateSubmission()` returns the sealed report with `readiness` beside its rules-only `status`,
 `reportHash` included. `submissionVerdict()` is the readiness door: its `report` is
 `Omit<EvaluationReport, 'reportHash'>`, because the verdict folds readiness into one answer and does
-not re-seal. It takes exactly the same arguments and the same `trust`, and runs the same admission and
-write check, so a body that is refused at one door is refused at the other. A backend that archives a
-hash takes it from `evaluateSubmission().report` (or `evaluate()` for a typed input), never from
-`submissionVerdict().report`.
+not re-seal. Under every untrusted stance (`access`, `verified`, `unstated`), both doors run the
+same body admission and write checks; only under `{ kind: 'trusted-host', reason }` does
+`submissionVerdict()` admit host-only members directly in `body` (while `evaluateSubmission()` still
+refuses them). A backend that archives a hash takes it from `evaluateSubmission().report` (or
+`evaluate()` for a typed input), never from `submissionVerdict().report`.
 
 The door is not idempotent: a retried request is a second acceptance. Key your store row on
 `(principalId, submissionId)` and treat a duplicate as a no-op returning the first answer; the
@@ -453,8 +490,8 @@ export function replay(
 
 An agent filling a form needs a description, not a render tree. `describeFormState` evaluates
 once and derives the per-field state an agent plans over: what is visible, what is writable, what
-blocks. The artifact-side contract an agent reads is generated into
-[`docs/llms.txt`](../llms.txt).
+blocks. The artifact-side contract an agent reads is published in
+[the authoring contract](../llms.txt).
 
 ```typescript
 import { describeFormState } from '@azx-pbc/axiom-runtime';

@@ -1,11 +1,7 @@
 # Axiom Expr — author guide
 
 This guide is for people who write rules, not for people who implement the language. It assumes you
-have a schema open: a list of fields with identifiers, and the record those fields describe. Every
-`axiom` example on this page states an expression and its exact expected result, and the build
-extracts and executes it against the runtime, so a stated result that the runtime does not produce
-fails the build. Snippets shown as `text` describe a shape that needs the full parser and are not
-executed.
+have a schema open: a list of fields with identifiers and the record those fields describe.
 
 ## 1. What a rule is
 
@@ -61,10 +57,11 @@ usable: the author sees the problem while they are still at the point of work, w
 nothing.
 
 A **server** rule is not evaluated on the device. It reports `DEFERRED`, and the gate it feeds does
-not block; on the server it is enforced with the same expression and the same outcome tables.
-Anything that depends on history the device cannot hold belongs here. Do not rely on its expression
-staying server-side: `[RULES-1.1.6]` requires the compiler to strip it from the device artifact, and
-the compiler currently ships one artifact that still carries it.
+not block on the client; on the server it is enforced with the same expression and outcome tables.
+Anything that depends on history the device cannot hold belongs here. When building a bundle for
+devices, compile with `--target client` (or `compile(source, { target: 'client' })`): the compiler
+replaces every server-tier rule with a `DEFERRED` stub and strips its expression from the client
+artifact so server-only predicates never ship to untrusted devices.
 
 ## 5. Dates are civil dates
 
@@ -131,8 +128,8 @@ neither `PASS` nor `FAIL`, and never an engine error. That is what keeps a negat
 passing on a blank reading.
 
 `empty(x)` asks whether a value has no content. It is true for an absent field or an explicit `null`,
-for empty text `""` and for an empty list `[]`; it is false for `0` and `false`, which are answers an
-author wrote on purpose. `empty(x)` and `len(x) == 0` now agree on text and lists:
+for empty text `""`, and for an empty list `[]`; it is false for `0` and `false`, which are answers
+an author wrote on purpose. `empty(x)` and `len(x) == 0` agree on text and lists:
 
 ```axiom
 expr: empty(null)
@@ -231,12 +228,12 @@ f_spend / f_budget    the decimal ratio when both are money of one currency and 
 `money / number` keeps the money domain at the amount's declared scale, and `money / money` of one
 spelling is the plain decimal ratio; `number / money` is refused because it names no unit. A
 stated scale is a composition: `round(a / b, places)`, with `money_minor` and `money_from_minor`
-when the money amount is the value being rounded. A zero divisor is
-`INVALID_CONSTANT_EXPRESSION` when it is a literal and `ENGINE_ERROR` when it arrives in the
-record. An expression holds no comment: `#` and `/* … */` are refused, because an expression is
-stored as an AST and a note would disappear at the first rewrite. Put the note in the field's or
-rule's `descriptionKey`, in a message in the catalogue, or as a `#` comment in the YAML authoring
-file, where `#` is a real comment.
+when the money amount is the value being rounded. A zero divisor is `INVALID_CONSTANT_EXPRESSION` when it is a literal and `ENGINE_ERROR` when it
+arrives in the record. An expression itself holds no comments (`#` and `/* … */` are refused)
+because expressions are stored and reprinted from the AST. To explain why a rule exists, use
+`rule.note` (author-facing, excluded from `behaviorHash`); use `descriptionKey` for respondent-facing
+help text, or `#` comments in YAML authoring files for file-level notes. See
+[Rules and validation: where a note goes](../authoring/rules-and-validation.md#where-a-note-goes).
 
 Rounding is a function name, never a string argument: `round(x, places)` is nearest with ties away
 from zero, `round_up`, `round_down` and `round_even` name the other policies, and `floor`/`ceil`
@@ -408,50 +405,19 @@ rule read and the rules a gate folded.
 
 ## 11. Locales and catalogues
 
-A message is a key, and the catalogue stores one entry per declared locale. A host asks in its own
-spelling — `pt-BR`, `en-AU`, `zh-Hant-TW` — and `resolveSchemaLocale` answers with a key the catalogue
-actually has. A catalogue that holds one locale answers it whatever was asked, and says `single`:
-there is nothing to choose between, and no step below runs. Otherwise the answer comes from four
-steps and no others:
+Rule messages are declared by `messageKey` in `messages`, with one entry per declared locale. If a
+message uses placeholders or ICU plural branches, bind every parameter in the rule's `params` map.
 
-1. **An exact declared key**, compared case-insensitively because a host spells a tag its own way.
-   The answer is always the declared spelling, so a caller that forwards it cannot miss.
-2. **Truncation within the declared set.** `zh-Hant-TW` reaches the declared `zh-Hant`, then `zh`;
-   `en-AU` reaches `en`. A tag whose ancestor is not declared never picks a sibling region:
-   `en-AU` against `["en-US", "fr-FR"]` does not answer `en-US`, because the author never wrote
-   that text for that reader. It answers the document's default, which is step 4.
-3. **The likely script CLDR names.** A host often sends a region rather than a script, so the
-   engine reads the region where CLDR says it determines one: `zh-CN` and `zh-SG` reach `zh-Hans`,
-   `zh-TW`, `zh-HK` and `zh-MO` reach `zh-Hant`, and a bare `zh` reaches the one script the
-   document declares — or the script its `defaultLocale` names when the document declares both.
-   The table is closed and vendored with the runtime, and the step never invents a region or a
-   script the request did not state: `pt-BR` does not become `pt-PT`.
-4. **The document's `defaultLocale`**, when the request names nothing the set carries. A strict
-   caller passes `{ strict: true }` and gets `unsupported_tag` instead of text written for another
-   reader. `strict` refuses _this substitution_ and nothing else: a one-locale catalogue substitutes
-   nothing, so it answers `single` to a strict caller too.
+At runtime, locale selection matches an exact declared key first, then walks BCP-47 prefixes (plus
+CLDR likely script for Chinese tags such as `zh-CN` → `zh-Hans`), and finally falls back to
+`defaultLocale` (unless `strict: true` is requested). A resolved call names what it answered with
+(`exact`, `prefix`, `likely`, `default`, or `single`), and a strict or invalid lookup refuses with
+`no_catalogue`, `invalid_tag`, or `unsupported_tag`. Plural categories come from the runtime's
+vendored CLDR 49 registry (`@azx-pbc/axiom-runtime/messages`) rather than the device's
+`Intl.PluralRules`, so messages render identically on Node, browsers, and Hermes.
 
-The resolution names what it answered with, so a renderer can say so: `exact`, `prefix`, `likely`,
-`default`, or `single`. It refuses with `no_catalogue` when the artifact carries no locale at all, and with
-`invalid_tag` when the request is not a locale tag — a refusal that precedes every step, so even a
-one-locale catalogue refuses a tag no entry could ever be filed under.
-
-The resolved key reads one entry: `messages[messageKey][locale]`. The compiler refuses a document
-that declares `locales` without stating every one of them for every message, so a resolved key always
-has text behind it.
-
-Import each door rather than the whole package, so a host carries only what it needs:
-
-| Import                                       | What it carries                                                                 |
-| -------------------------------------------- | ------------------------------------------------------------------------------- |
-| `@azx-pbc/axiom-runtime`                     | the rule engine, evaluation and locale selection; no catalogue                  |
-| `@azx-pbc/axiom-runtime/messages`            | the message renderer and the plural cardinals the artifact was compiled against |
-| `@azx-pbc/axiom-runtime/messages/categories` | the CLDR cardinal categories, selected without `Intl`                           |
-| `@azx-pbc/axiom-runtime/docs`                | the built-in reference registry and doc-example parser/evaluator                |
-
-A rule-only host imports the package root and never `./messages`, so it carries no CLDR registry and
-no renderer. A device that renders text imports `./messages` and gets the same plural answer on
-every host, because the cardinals come from the vendored registry rather than the device's `Intl`.
+For the complete guide to declaring locales, plural rules, RTL direction, and translation workflows,
+see [Localisation](../authoring/localisation.md).
 
 ## 12. Computed values
 

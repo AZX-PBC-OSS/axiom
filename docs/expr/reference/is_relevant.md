@@ -4,8 +4,8 @@ Whether a field is in play for this record: visible, unmasked and not hidden. It
 metadata and never the value, so it answers a decided boolean even when the field's own value is
 unreadable.
 
-- **Signature:** `is_relevant(path) -> boolean`.
-- **When an operand is undetermined:** never — a `visible` rule that is `UNKNOWN` or `DEFERRED` leaves the field visible, so a masked or hidden field is `false` and everything else is `true`.
+- **Signature:** `is_relevant(path) -> boolean`
+- **When an operand is undetermined:** Never — a `visible` rule that is `UNKNOWN` or `DEFERRED` leaves the field visible, so a masked or hidden field is `false` and everything else is `true`.
 - **Errors raised:** none at runtime.
 - **Normative clauses:** `EXPR-9.1.6`
 
@@ -100,3 +100,4 @@ and the question is never left undecided:
 - [Every built-in](./README.md)
 - [`present`](./present.md) and [`absent`](./absent.md), the presence tests
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

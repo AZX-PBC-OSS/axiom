@@ -5,15 +5,13 @@
 The `count` elements from `start`, clamped to the list: a start at or past the end is `[]`, and a window that runs past the end stops there. A negative start or count is refused, exactly as `substring` refuses one.
 
 - **Signature:** `slice(xs: list<T>, start: integer, count: integer) -> list<T>`
-- **When an operand is undetermined:** A missing list answers UNKNOWN; the window is never guessed.
+- **When an operand is undetermined:** A missing list answers `UNKNOWN`; the window is never guessed.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.15`
 
 ## Examples
 
 ### Example 1 — `EXPR-10.2.15`
-
-Demonstrates `EXPR-10.2.15`.
 
 ```axiom
 expr: slice([1, 2, 3, 4], 1, 2)
@@ -22,16 +20,12 @@ expect: [2, 3]
 
 ### Example 2 — `EXPR-10.2.15`
 
-Demonstrates `EXPR-10.2.15`.
-
 ```axiom
 expr: slice([1, 2, 3], 5, 2)
 expect: []
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: slice(UNKNOWN, 0, 1)

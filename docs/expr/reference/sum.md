@@ -4,16 +4,14 @@
 
 Sums a list exactly. An empty list of numbers is the decimal `"0"`; an empty list of money, quantities or durations names no currency or unit to total, so it is `UNKNOWN`. A missing list or a missing element is `UNKNOWN`, never a partial sum.
 
-- **Signature:** `sum(xs: list<decimal | integer | money | quantity | duration>) -> decimal | money | quantity | duration`
-- **When an operand is undetermined:** A missing list or any missing element returns UNKNOWN, never a partial sum.
-- **Errors raised:** `ENGINE_ERROR`
+- **Signature:** `sum(xs: list<decimal | integer | money | quantity | duration>) -> decimal | money | quantity | duration; sum(x in xs: expr) -> decimal | money | quantity | duration`
+- **When an operand is undetermined:** A missing list or any missing element returns `UNKNOWN`, never a partial sum.
+- **Errors raised:** `ENGINE_ERROR`, `UNDECIDED_AGGREGATE`
 - **Normative clauses:** `EXPR-6.1.9`, `EXPR-10.1.5`, `EXPR-10.2.2`, `EXPR-10.2.3`, `EXPR-10.2.4`
 
 ## Examples
 
 ### Example 1 — `EXPR-10.2.2`
-
-Demonstrates `EXPR-10.2.2`.
 
 ```axiom
 expr: sum([])
@@ -22,16 +20,12 @@ expect: "0"
 
 ### Example 2 — `EXPR-6.1.9`
 
-Demonstrates `EXPR-6.1.9`.
-
 ```axiom
 expr: sum([decimal "10", decimal "15.5"])
 expect: "25.5"
 ```
 
 ### Example 3 — `EXPR-10.1.5`
-
-Demonstrates `EXPR-10.1.5`.
 
 ```axiom
 expr: sum(UNKNOWN)
@@ -40,16 +34,12 @@ expect: UNKNOWN
 
 ### Example 4 — `EXPR-10.2.3`, `EXPR-10.2.4`
 
-Demonstrates `EXPR-10.2.3`, `EXPR-10.2.4`.
-
 ```axiom
 expr: sum([decimal "10", UNKNOWN])
 expect: UNKNOWN
 ```
 
 ### Example 5 — `EXPR-2.1.4`, `EXPR-10.2.2`
-
-Demonstrates `EXPR-2.1.4`, `EXPR-10.2.2`.
 
 ```axiom
 expr: sum([decimal "1.5", decimal "2.5"])

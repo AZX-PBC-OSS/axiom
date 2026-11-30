@@ -17,15 +17,11 @@ pnpm add @azx-pbc/axiom-compiler
 # or: npm install @azx-pbc/axiom-compiler
 ```
 
-The manifest states Node `>=24`. The library entry is browser-safe; only the `axiom-cli` bin reads
-files. The CSV reader it depends on publishes a Node build and a browser build and declares
-`"browser": "papaparse.min.js"`, so a resolver that honours the `browser` field — Vite, esbuild,
-webpack, or Rollup's node-resolve with `browser: true` — loads the browser build and the graph
-reaches no Node built-in. Rollup's node-resolve defaults to `browser: false`; such a config
-resolves the Node build, whose Node-only streamer carries a guarded `require('stream')` that no
-string parse reaches. Set `browser: true` there, or map `stream` to an empty module.
-`packages/compiler/src/__tests__/browser-pack.test.ts` builds the three entries with the project's
-own bundler and fails if one reaches a built-in.
+The manifest states Node `>=24`. The library entry is browser-safe; only the `axiom-cli` binary
+reads files. The CSV reader (`papaparse`) publishes separate Node and browser builds via its
+`"browser"` field, so bundlers that honor `browser` (Vite, esbuild, webpack, or Rollup's
+node-resolve with `browser: true`) resolve the browser build with no Node built-ins. If you use
+Rollup with `browser: false`, set `browser: true` or alias `stream` to an empty module.
 
 ## Quickstart
 
@@ -60,10 +56,41 @@ context root; did you mean f_note?` and the suggestion `f_note`.
 diagnostics); `compile()` also builds the artifact, its dependency graph (`deps`) and the evidence
 its embedded vectors declare (`declaredEvidence`).
 
+## CLI
+
+`@azx-pbc/axiom-compiler` provides the `axiom-cli` binary for checking, compiling, testing, and
+diffing schemas in local development and CI:
+
+```sh
+# Validate a JSON or YAML schema without writing an artifact
+pnpm exec axiom-cli check schema.json
+
+# Compile a server or client artifact
+pnpm exec axiom-cli compile schema.json --out artifact.json
+pnpm exec axiom-cli compile schema.json --target client --out artifact.client.json
+
+# Run embedded test cases and optional JSON/CSV scenario suites for publish readiness
+pnpm exec axiom-cli test schema.json --suite scenarios.json --out publish-report.json
+
+# Diff two revisions to see behavior changes and required migrations
+pnpm exec axiom-cli diff published.json draft.json
+```
+
+> **Note:** Always run `pnpm exec axiom-cli` (or `npx --no-install axiom-cli`) after installing
+> `@azx-pbc/axiom-compiler`. Running bare `npx axiom-cli` without the package installed resolves an
+> unrelated third-party `axiom-cli` package from npm.
+
+The CLI ships `check`, `compile`, `compile-dataset`, `test`, `diff`, and `explain-deps`. Every
+command that reports schema diagnostics (`check`, `compile`, `test`, `diff`, and `explain-deps`)
+accepts `--max-diagnostics=N|all` (default 200); `compile-dataset` does not. Exit codes are `0` on
+success, `1` on validation, compile, test, or publish-readiness failure, and `2` on a usage error,
+an unreadable file, bytes that are not valid UTF-8, or a file that cannot be written.
+
 ## Public surface
 
-One host entry point. The `axiom-cli` bin is the only other published path and is not importable;
-`@azx-pbc/axiom-compiler/testing` is this repository's own door, not a host API.
+One host entry point (`.`), plus the `axiom-cli` binary. (The package also exposes an internal
+`@azx-pbc/axiom-compiler/testing` subpath for this repository's own drift and budget tests; it is
+not a host API and carries no compatibility guarantee.)
 
 | Purpose                | Exports                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -90,33 +117,16 @@ Revision classification also exports `revisionRequirements` and `mergeRevisionMi
 closed ten-kind layout grammar, `LAYOUT_MEMBERS` is every member a layout node may carry, and
 `LAYOUT_TONES` is the callout emphasis vocabulary.
 
-## Testing surface (not a host API)
-
-`@azx-pbc/axiom-compiler/testing` is the compiler's own door, consumed by this repository's drift
-gates and counted budget tests. It carries the message-slot walk (`MESSAGE_SLOTS`, `MessageSlot`)
-and the process-lifetime counter `metaschemaValidations`. It carries **no compatibility guarantee**,
-and nothing on it is exported from `.`.
-
-```ts
-import { MESSAGE_SLOTS } from '@azx-pbc/axiom-compiler/testing';
-```
-
-`MESSAGE_SLOTS` is the compiler's own walk of the members that name a message, compared against the
-metaschema by a drift gate; it is not a renderer's API, because a renderer reads the compiled
-catalogue and a host reads the published model contract. `metaschemaValidations` states how many
-times a dispatch validated an authored document, so a counted budget can assert one validation per
-stage rather than assert a duration.
-
 ## Layout structure
 
 `readLayout` turns a validated document's `layout` into the raw wire tree, and
-`layoutShapeErrors` is the one structural verdict over it: the ten-kind containment, C11's
-`visibleWhen` placement, interactive-field uniqueness, `colSpan` fit, wizard placement, gate and
-section-anchor resolution. It returns `LAYOUT_STRUCTURE` diagnostics — never a throw — at the
-node's `$.layout...` path, and it is exported so an authoring store gives an editor the same
-verdict a compile does. `layoutShapeContext(document)` reads the field ids, section anchors and gate
-ids that walk answers against, and each diagnostic states its rule as a `LayoutShapeReason`, so an
-editor branches on the refusal instead of reading the prose.
+`layoutShapeErrors` is the one structural verdict over it: the ten-kind containment, valid
+`visibleWhen` placement on sections and steps, interactive-field uniqueness, `colSpan` fit, wizard
+placement, gate and section-anchor resolution. It returns `LAYOUT_STRUCTURE` diagnostics — never a
+throw — at the node's `$.layout...` path, and it is exported so an authoring store gives an editor
+the same verdict a compile does. `layoutShapeContext(document)` reads the field ids, section anchors
+and gate ids that walk answers against, and each diagnostic states its rule as a
+`LayoutShapeReason`, so an editor branches on the refusal instead of reading the prose.
 
 `closedShapeErrors(document)` is the closed metaschema's verdict on its own — the stage a compile
 starts with, before any expression is read — and `missingTranslations(document)` is the
@@ -241,10 +251,9 @@ writes one value per row, and a matrix states no rows, so that assertion is JSON
 assertion.
 
 A matrix is bounded: 8 MiB of UTF-8 input, 1,000 data rows, 256 columns and 64 KiB per decoded
-cell, each refused with `CSV_BOUNDS`. The dataset CSV reader applies the same four bounds — they are
-the shared constants in `packages/compiler/src/csv/limits.ts`, not a second policy — and refuses a
-table file that passes one with `CSV_BOUNDS`, naming the row, column or byte offset. The shapes a
-grid cannot carry — a nested record, an array,
+cell, each refused with `CSV_BOUNDS`. The dataset CSV reader applies the same four bounds and
+refuses a table file that exceeds one with `CSV_BOUNDS`, naming the row, column or byte offset. The
+shapes a grid cannot carry — a nested record, an array,
 `money`, `media_ref`, `signature_ref`, `timeslot`, a redaction, a capability, an access overlay, a
 table exposure, a row-key assertion and the expectation kinds with no column — are refused with the
 JSON suite named as the alternative.
@@ -398,7 +407,7 @@ discover the transformation it must write, or the value it has to place again.
 ## Environment
 
 The library entry is safe in a browser preview and in a build step: no filesystem, clock or
-`Intl`. Node built-ins appear only in the CLI (`src/cli.ts` and `src/cli/`), which requires Node `>=24`. The
+`Intl`. Node built-ins appear only in the `axiom-cli` binary, which requires Node `>=24`. The
 package carries the same vendored CLDR registry as the runtime, so a plural branch is checked
 against the categories that will actually select it.
 

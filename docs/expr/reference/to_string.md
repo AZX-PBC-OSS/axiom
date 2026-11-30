@@ -13,16 +13,12 @@ Renders a scalar as its canonical text. Money is its amount at its declared scal
 
 ### Example 1 — `EXPR-7.2.8`
 
-Demonstrates `EXPR-7.2.8`.
-
 ```axiom
 expr: to_string(42)
 expect: "42"
 ```
 
 ### Example 2 — `EXPR-7.2.8`
-
-Demonstrates `EXPR-7.2.8`.
 
 ```axiom
 expr: to_string(true)
@@ -31,16 +27,12 @@ expect: "true"
 
 ### Example 3 — `EXPR-7.2.8`
 
-Demonstrates `EXPR-7.2.8`.
-
 ```axiom
 expr: to_string(money { "minor": "1050", "currency": "AUD", "scale": 2 })
 expect: "10.50"
 ```
 
 ### Example 4 — `EXPR-7.2.1`
-
-Demonstrates `EXPR-7.2.1`.
 
 ```axiom
 expr: to_string(UNKNOWN)

@@ -124,14 +124,13 @@ so an absent value passes:
 absent(f_note) or len(f_note) > 0
 ```
 
-`absent` lets the never-captured case pass; `len` refuses `''`. `empty` does not separate the two
-any more: `""` has no content, so `empty(f_note) or len(f_note) > 0` would accept blank text.
-Reading `len(p) > 0` alone is not equivalent either, because an absent path makes `len`
-undetermined. Both recipes state one rule: the declaration refuses blank text the record holds, and
-the `validate` adds the absent case. The five
-record states — a value, `""`, an explicit `null`, a reading never captured and a value the host
-withheld — and what each presence test answers on them are in
-[`absence.md`](./absence.md).
+`absent` lets the never-captured case pass; `len` refuses `""`. Because `empty` treats both `""`
+and absent values as empty, `empty(f_note) or len(f_note) > 0` would accept blank text. Reading
+`len(p) > 0` alone is not equivalent either, because an absent path makes `len` undetermined. Both
+recipes follow the same distinction: `minLength: 1` refuses blank text on a captured value, while
+the `validate` rule explicitly admits the absent case. The five record states — a value, `""`, an
+explicit `null`, a never-captured reading, and a value withheld by the host — and what each test
+returns on them are detailed in [Absence](./absence.md).
 
 An empty or whitespace-only `requiredWhen` or `visibleWhen` is refused at the member as
 `SCHEMA_INVALID`: it names no condition, so the generated rule would never state the requirement or
@@ -152,8 +151,8 @@ second one. `suggests` is refused on every kind other than `validate`, because t
 a branch rather than a verdict. A declared option states its own alternatives, and they travel on
 the readiness blocker instead of a rule result.
 
-The operations, the access filtering and the compile refusals are in
-[`configurators.md`](./configurators.md).
+The operations, access filtering, and compile refusals are detailed in
+[Configurators](./configurators.md).
 
 ## Gates and screens
 
@@ -250,15 +249,21 @@ validation fails, the gate item fails, and the report folds to `FAIL`.
 
 ## Tiers
 
-`evaluateOn: 'client'` ships the rule to the device; `evaluateOn: 'server'` does not evaluate it
-there. On a device the rule reports `DEFERRED` with a `DEFERRED_SERVER_CHECK` diagnostic, so a form
-can be completed offline and the server still enforces it. A clean record with a deferred server
-check has submission verdict `SUBMIT`, because nothing this device can see blocks; the server
-settles the check when the submission arrives.
+`evaluateOn: "client"` ships the rule to the device; `evaluateOn: "server"` defers it to the
+server. On a device, a server-tier rule reports `DEFERRED` with a `DEFERRED_SERVER_CHECK`
+diagnostic, so a form can be completed offline and the server still enforces the rule when the
+submission arrives. A clean record with a deferred server check has submission verdict `SUBMIT`,
+because nothing the device can evaluate blocks; the server settles the deferred check on receipt.
 
-Do not rely on a server predicate staying server-side. The compiler currently emits one artifact
-that still carries the expression; `RULES-1.1.6` requires a future compiler to strip it from the
-device artifact, and authors may rely on the enforcement boundary either way.
+Compile two artifacts from the same document when shipping to untrusted clients:
+
+- **Server artifact** (the default: `compile(source)` or `axiom-cli compile schema.json --target server`):
+  retains every server-tier expression and embedded test cases for backend evaluation and
+  `verifyPublishReadiness`.
+- **Client artifact** (`compile(source, { target: 'client' })` or
+  `axiom-cli compile schema.json --target client`): replaces every `evaluateOn: "server"` rule with
+  a `DEFERRED` stub and strips its expression, alternatives, and embedded test cases so server-only
+  logic never ships to devices.
 
 ## What a compile refuses
 
@@ -274,12 +279,13 @@ device artifact, and authors may rely on the enforcement boundary either way.
 
 ## Reference
 
-- [`spec/semantics/rules-v1.md`](../../spec/semantics/rules-v1.md) — the normative clauses.
-- [`docs/expr/guide.md`](../expr/guide.md) — the language, by task.
-- [`docs/expr/reference/README.md`](../expr/reference/README.md) — `rule_ok` has no page yet; the
-  generated index lists it with the other three names in the closed set.
-- [`no_blocking_in.md`](../expr/reference/no_blocking_in.md),
-  [`required_in.md`](../expr/reference/required_in.md) and
-  [`rule_ok_in.md`](../expr/reference/rule_ok_in.md) — the fold queries.
-- [`docs/authoring/publishing.md`](./publishing.md) — the evidence a rule needs before it ships.
-- [`docs/expr/diagnostics.md`](../expr/diagnostics.md) — every code a compile or runtime raises.
+- [Rules specification](../../spec/semantics/rules-v1.md) — the normative rule clauses.
+- [Expression author guide](../expr/guide.md) — the expression language, by task.
+- [Built-in reference index](../expr/reference/README.md) — every Expr v1 built-in function.
+- Gate and step fold queries: [`rule_ok`](../expr/reference/rule_ok.md),
+  [`no_blocking`](../expr/reference/no_blocking.md),
+  [`rule_ok_in`](../expr/reference/rule_ok_in.md),
+  [`no_blocking_in`](../expr/reference/no_blocking_in.md), and
+  [`required_in`](../expr/reference/required_in.md).
+- [Publishing](./publishing.md) — the evidence a rule needs before it ships.
+- [Diagnostics catalogue](../expr/diagnostics.md) — every compile and runtime diagnostic code.

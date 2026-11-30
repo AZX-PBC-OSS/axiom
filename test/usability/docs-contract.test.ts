@@ -4,14 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /**
- * The five-minute page behaves like documentation and not like a second copy of the API.
+ * Contract checks for `docs/integration/README.md`.
  *
- * `pnpm docs:check` owns the TypeScript fences in `docs/integration/*.md`: every one is extracted
- * into a corpus and typechecked against the packed tarballs. This page's examples are therefore
- * plain fences whose executable copies live in the usability suite, and this test pins that —
- * a `ts` fence added here would change the generated corpus and fail `docs:check` for a reason
- * the author would not see from the page. The links are resolved for the same reason the root
- * README's are: a path that moved is a page a newcomer cannot follow.
+ * The integration index uses abbreviated call-shape illustrations (`ts no-extract` / `tsx no-extract`)
+ * so readers get syntax highlighting without duplicating the full standalone snippets that live in
+ * the task guides. This test verifies that every illustrative TypeScript fence opts out of snippet
+ * extraction explicitly, no untagged code fences remain, every relative link resolves, and all six
+ * onboarding steps and core public entry points stay documented.
  */
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -20,19 +19,46 @@ const GUIDE = join(REPOSITORY_ROOT, 'docs', 'integration', 'README.md');
 
 const PAGE = readFileSync(GUIDE, 'utf8');
 
+/** Opening code fences outside nested content, in document order. */
+function openingFences(markdown: string): readonly string[] {
+  const fences: string[] = [];
+  let inFence = false;
+  for (const line of markdown.split('\n')) {
+    const trimmed = line.trim();
+    if (!inFence) {
+      if (trimmed.startsWith('```')) {
+        fences.push(trimmed.slice(3).trim());
+        inFence = true;
+      }
+      continue;
+    }
+    if (trimmed === '```') {
+      inFence = false;
+    }
+  }
+  return fences;
+}
+
 describe('docs/integration/README.md', () => {
-  it('keeps its examples prose-only so the integration corpus does not change', () => {
-    const owned = /^```(?:typescript|tsx|ts|axiom|axiom-schema)(\s|$)/m;
-    expect(PAGE).not.toMatch(owned);
-    // It does use plain fences: the guide is not a wall of runnable-looking text with no code.
-    expect(PAGE).toMatch(/^```(?:json|sh)?$/m);
+  it('tags illustrative TypeScript fences with no-extract and leaves no bare code fences', () => {
+    const fences = openingFences(PAGE);
+    expect(fences.length).toBeGreaterThan(0);
+
+    // Every code fence must name a language for syntax highlighting.
+    expect(fences.filter((info) => info === '')).toEqual([]);
+
+    // Abbreviated TypeScript illustrations must carry `no-extract` so the snippet extractor does
+    // not compile incomplete call shapes as standalone modules.
+    const tsFences = fences.filter((info) => /^(?:typescript|tsx|ts)(?:\s|$)/.test(info));
+    expect(tsFences.length).toBeGreaterThanOrEqual(5);
+    expect(tsFences.filter((info) => !/\bno-extract\b/.test(info))).toEqual([]);
   });
 
   it('resolves every relative link it states', () => {
     const links = [...PAGE.matchAll(/\]\((\.{1,2}\/[^)\s#]+)/g)].flatMap((match) =>
       match[1] === undefined ? [] : [match[1]],
     );
-    expect(links.length).toBeGreaterThan(0);
+    expect(links.length).toBeGreaterThan(15);
     const unresolved = links.filter((link) => !existsSync(resolve(dirname(GUIDE), link)));
     expect(unresolved).toEqual([]);
   });
@@ -60,19 +86,6 @@ describe('docs/integration/README.md', () => {
       'useField',
     ]) {
       expect(PAGE).toContain(entry);
-    }
-  });
-
-  it('names the test that executes each example, and those files exist', () => {
-    for (const file of [
-      'first-integration.test.ts',
-      'extension-points.test.ts',
-      'diagnostics-usability.test.ts',
-      'naming-and-typing.test.ts',
-      'docs-contract.test.ts',
-    ]) {
-      expect(PAGE).toContain(file);
-      expect(existsSync(join(HERE, file))).toBe(true);
     }
   });
 });

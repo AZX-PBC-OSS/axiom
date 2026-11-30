@@ -50,7 +50,7 @@ function guide(file: string): string {
 /** The fenced TypeScript blocks of one guide, verbatim: the code a host copies. */
 function snippets(file: string): readonly string[] {
   const text = readFileSync(join(GUIDES, file), 'utf8');
-  return [...text.matchAll(/```typescript\n([\s\S]*?)```/g)].flatMap((match) =>
+  return [...text.matchAll(/```(?:typescript|tsx|ts)\n([\s\S]*?)```/g)].flatMap((match) =>
     match[1] === undefined ? [] : [match[1]],
   );
 }
@@ -150,7 +150,8 @@ describe('the adoption guides state what the engine does', () => {
     // Measure 10 names the markup the host copies: a semantic heading, a control associated
     // with a label, and one announced region for blocking failures. The snippet compiles in
     // `test/integration-docs.test.ts`; this pins what compiling does not.
-    const example = /```typescript([\s\S]*?)```/.exec(guide('host-a-form.md'))?.[1] ?? '';
+    const example =
+      /```(?:typescript|tsx|ts)([\s\S]*?)```/.exec(guide('host-a-form.md'))?.[1] ?? '';
     expect(example).not.toBe('');
     expect(example).toMatch(/<h[1-6][\s>]/);
     // Associated by `htmlFor`/`id` on the element id the binding states — never `bindingKey`,

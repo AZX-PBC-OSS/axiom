@@ -1,11 +1,12 @@
 # `is_unique`
 
 Whether a list has no duplicates. One argument compares the elements themselves; two arguments
-compare one declared member of each record row, which is the form for "no two lines may share a
-code".
+compare a single declared member (`is_unique(xs, key)`) or a composite key of declared members
+(`is_unique(xs, [k1, k2])`) of each record row; a comprehension (`is_unique(x in xs: key)`) compares
+a projected expression per element.
 
-- **Signature:** `is_unique(xs: list<T>) -> boolean`, and `is_unique(xs: list<record>, key: T) -> boolean`.
-- **When an operand is undetermined:** the fold answers `UNKNOWN` if any compared value is undetermined; absence beats `DEFERRED`, and a decided duplicate still answers `false`.
+- **Signature:** `is_unique(xs: list<T>) -> boolean`, `is_unique(xs: list<record>, key: path) -> boolean`, `is_unique(xs: list<record>, [k1, k2, ...]) -> boolean`, `is_unique(x in xs: key) -> boolean`
+- **When an operand is undetermined:** The fold resolves with precedence `UNKNOWN` > `DEFERRED` > `false` > `true` — an undecided element beats a duplicate (never the reverse), matching `EXPR-10.2.5`. An absent or `null` list answers `UNKNOWN`.
 - **Errors raised:** none at runtime.
 - **Normative clauses:** `EXPR-6.1.5`, `EXPR-10.2.5`
 
@@ -73,7 +74,7 @@ code".
 
 ### One member of every row is the key
 
-The two-argument form names the array itself, not a one-element list of it:
+Pass the array field directly (`is_unique(f_rows, f_code)`), not wrapped in brackets (`[f_rows]`):
 
 ```axiom-schema
 {
@@ -116,3 +117,4 @@ The two-argument form names the array itself, not a one-element list of it:
 - [Every built-in](./README.md)
 - [`count_distinct`](./count_distinct.md), which counts the classes instead of testing them
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

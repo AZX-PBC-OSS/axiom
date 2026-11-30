@@ -1,10 +1,8 @@
 # Expr for spreadsheet authors
 
-You already know the shape of the rules you write most. This page takes the five of them, shows the
-spreadsheet spelling you reach for first, shows the expression that means the same thing, and quotes
-the compiler's own words when the reflex is wrong. Every fenced `axiom-schema` block below is compiled
-and evaluated by `pnpm docs:check`; the quoted diagnostics were produced by the compiler on the
-expression shown and are reproduced verbatim.
+You already know the shape of the rules you write most. This page takes the five most common ones,
+shows the spreadsheet formula you reach for first, shows the Expr v1 equivalent, and lists the
+compiler diagnostics raised by common spreadsheet habits.
 
 Two habits explain most of the friction:
 
@@ -184,10 +182,11 @@ The same record with a repair of "no" is not required to hold a cost, so the gat
 The last one is the important one: **money is its own domain**. "An amount was entered" is
 `f_cost > money "0.00" "AUD"` or `money_minor(f_cost) > 0`, never `f_cost > 0`.
 
-Writing `not empty(f_cost)` as the `required` expression now means what it looks like: the field
-must hold content, so `""` and `[]` fail it while `0` and `false` pass. That is a content requirement,
-not the same as `required: true`, which accepts any present value including `""`; write the one you
-mean.
+To require non-empty content on a string or list (rejecting `""` and `[]` while still allowing `0`
+and `false`), write `not empty(f_note)` in a **`validate`** rule — not a `required` rule, since a
+`required` rule states _when_ a field is required rather than testing its content. For a field that
+is always required and must be non-blank, pair `required: true` with `minLength: 1` (or `minItems: 1`
+on an array).
 
 ## 2. A percentage uplift with rounding
 
@@ -236,8 +235,10 @@ A computed uplift of 100.01 rounds to 115.01:
 }
 ```
 
-On a **money** field, multiplication is not defined. Convert to minor units, do the arithmetic, and
-convert back with the rounding mode the conversion must state:
+On a **money** field, scaling by a unitless number is defined directly — `f_fee * 1.15` produces
+money in the same currency at its declared scale, rounded half-up. When you need an explicit
+rounding mode (such as `half_even`) or want to defer rounding across multiple steps, convert to
+minor units, do the arithmetic, and convert back with `money_from_minor`:
 
 ```text
 money_from_minor(money_minor(f_fee) * decimal "1.15", "AUD", 2, "half_up")
@@ -477,7 +478,7 @@ The rule fails when the end date is before the start date:
 | You wrote                            | The compiler says                                                                                                                    |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `=IF(f_end>=f_start, "OK", "Error")` | `EXPR_PARSE_ERROR` — a leading `=` is a spreadsheet formula marker, not Expr v1; delete it, because Expr takes the expression itself |
-| `f_end = f_start`                    | `EXPR_PARSE_ERROR` — `=` is not an Expr v1 operator; equality is written `==`; did you mean ==?                                      |
+| `f_first & " Ltd"`                   | `EXPR_PARSE_ERROR` — `` `&` is not an Expr v1 operator; write `concat(f_first, " Ltd")` ``                                           |
 | `IF(f_end >= f_start, true, false)`  | `UNKNOWN_IDENTIFIER` — `IF` is not a built-in of Expr v1; did you mean if?                                                           |
 
 Writing the comparison backwards (`f_start > f_end`) compiles and fails for every well-ordered

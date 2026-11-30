@@ -5,8 +5,8 @@ version and resolved by the host's store; `in_set` answers membership and nothin
 one boolean for one value, so a caller that needs a matched row or a column uses `lookup` or
 `decide_keys`.
 
-- **Signature:** `in_set(table, v, asOf?) -> boolean`.
-- **When an operand is undetermined:** an absent or `null` value lifts to `UNKNOWN`; a `data`-bound set with no usable as-of date answers `UNKNOWN` with `STALE_DATA`.
+- **Signature:** `in_set(table, v, asOf?: date) -> boolean`
+- **When an operand is undetermined:** An absent or `null` value lifts to `UNKNOWN`; a `data`-bound set with no usable as-of date answers `UNKNOWN` with `STALE_DATA`.
 - **Errors raised:** `STALE_DATA` when the required table version is missing or its range does not cover the date; `TABLE_NOT_DECLARED` when the document names no such table; `TYPE_MISMATCH` for a record or list value.
 - **Normative clauses:** `EXPR-15.1.1`, `EXPR-15.1.4`
 
@@ -82,9 +82,9 @@ record date and an explicit one. A `data`-bound set needs the date: pass one, or
 }
 ```
 
-### A missing value is undecided, not absent
+### A missing value is undecided, not false
 
-An empty (`null`) value lifts to `UNKNOWN`; it is not tested against the set and never answers
+An absent or `null` value lifts to `UNKNOWN`; it is not tested against the set and never answers
 `false` on a reading the record does not hold:
 
 ```axiom-schema
@@ -123,3 +123,4 @@ An empty (`null`) value lifts to `UNKNOWN`; it is not tested against the set and
 - [Every built-in](./README.md)
 - [`lookup`](./lookup.md) and [`decide_keys`](./decide_keys.md), which return rows
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

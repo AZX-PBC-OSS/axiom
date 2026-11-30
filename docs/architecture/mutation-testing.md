@@ -32,11 +32,9 @@ ordinary suite, and a static-only pass is the honest way to spend that cost when
 
 Deferred, with the reason:
 
-- The wider `packages/runtime/src/expr/**` and `eval/**` scope — 24,672 mutants. Its dry run
-  currently stops on a pre-existing suite failure (`canonicalizeRestricted` refuses the
-  non-enumerable `readiness` accessor on a sealed report), so a score over it is not reproducible
-  here and a threshold over it would be fiction. Repair that failure, complete the dry run, and
-  widen the scope together with the measured score.
+- The wider `packages/runtime/src/expr/**` and `eval/**` scope — 24,672 mutants. Because that wider
+  scope has not yet had a clean full dry run and survivor attribution pass, no threshold is set over
+  it; widening the configured scope requires a clean dry run and a newly measured score.
 - `packages/compiler/src/compile/**` — its suites drive the compiler through process boundaries,
   so a mutant costs seconds rather than milliseconds. It is the next area once this one has a
   baseline.
@@ -88,7 +86,7 @@ The first triage found these equivalent, and they are recorded here rather than 
 - `assertCivilDate`'s month guard: `daysInMonth(year, month)` is `0` for an invalid month, so the
   day guard on the next line refuses exactly the same inputs; only the wording differs.
 
-## Known blocker in this environment
+## Known baseline caveats
 
 `@stryker-mutator/vitest-runner` 10.1.1 under Vitest 5.1.1 has been reported to attribute a
 survivor to code a test kills. The form observed in this tree was checked against the bounded
@@ -107,15 +105,9 @@ So the bounded survivors are not the covered-but-killed form: `direction.ts`'s i
 the survivors in `logic.ts` and `decimal-precision.ts` name real untested branches (the retained
 cache eviction, the undetermined guard, a default path). That is why the measured score is the
 gate for this scope rather than a number published without attribution. The wider expression run's
-663 survivors were never re-checked against this runner version and remain unmeasured. The smoke
-test above catches the total form (zero kills); a partial misattribution would need the same hand
-application on a widened scope.
-
-The wider dry run also stops before scoring: the working tree is red on the `readiness` accessor
-(`canonicalizeRestricted` refuses the non-enumerable getter a sealed report carries), and the HEAD
-checkout fails the eval dry run on a `fast-check` counterexample in the `Temporal.PlainDate`
-property (`[-13364,-13242]`, seed `-2008572793`). A bounded score is reproducible; the full one is
-not until those are repaired.
+663 survivors have not been re-checked against this runner version and remain unmeasured; when the
+bounded scope is widened, a full dry run and spot attribution pass are required before raising or
+extending `thresholds.break`. The sentinel self-check catches total misattribution (zero kills).
 
 ## Dependency
 

@@ -5,13 +5,8 @@ mount one `FormProvider` per open form, bind each field with `useField`, and pai
 reports with your own components. The same code runs on React 19 Web and React Native — the
 package has no DOM, no CSS and no compiler dependency.
 
-Read with [`docs/llms.txt`](../llms.txt) (the whole authoring contract) and
-[`spec/semantics/model-v1.md`](../../spec/semantics/model-v1.md) (the artifact wire contract).
-
-The fastest way to see what this layer renders is the preview in this repository, before you write
-any controls yourself: `pnpm preview <document.json>` compiles one document and serves it through
-the example DOM adapter, with every field writable and a submit that prints the canonical report.
-It is a development aid, not a host — no persistence, no authentication, loopback only.
+Read with [the authoring contract](../llms.txt) and
+[Model semantics](../../spec/semantics/model-v1.md) (the artifact wire contract).
 
 Prerequisites:
 
@@ -23,12 +18,9 @@ Prerequisites:
   to be editable must name its editable fields;
 - `@azx-pbc/axiom-runtime` and `@azx-pbc/axiom-react` installed, and `react` 19 present;
 - for a TypeScript host, `@types/react` installed beside `react` (React ships no declarations) and a
-  `moduleResolution` of `node16`, `nodenext` or `bundler`. The packages are exports-only, so the
+  `moduleResolution` of `node16`, `nodenext`, or `bundler`. The packages are exports-only, so the
   legacy `node` (`node10`) resolver sees no door and reports TS2307; see
-  [`adoption-limits.md`](./adoption-limits.md#1-supported-matrix).
-
-Every snippet below is extracted into `spec/corpus/integration/snippets.json` and typechecked
-against the packed tarballs by `pnpm test`; it is code, not illustration.
+  [Adoption limits: supported matrix](./adoption-limits.md#1-supported-matrix).
 
 ## 1. Mount one session
 
@@ -45,7 +37,7 @@ artifact throws rather than evaluating against the old session, and a new starti
 ignored — the values entered so far belong to the open form. Key the provider on both so a switch
 starts a new session, or rebaseline the open one with `reset(values)` from `useForm`.
 
-```typescript
+```tsx
 import { FormProvider, useField, useForm, useFormState } from '@azx-pbc/axiom-react';
 import type { ValueDisplay } from '@azx-pbc/axiom-react';
 import type { AccessEntry, CompiledSchema, FormBlocker, WireValue } from '@azx-pbc/axiom-runtime';
@@ -84,14 +76,16 @@ function TextField(props: { readonly fieldId: string }): ReactNode {
   if (!field.visible) return null;
   // One labelled wrapper in every branch: a static value keeps the same visible and accessible
   // name an editable one has. A value painted as `<output>` is still labelled by this element.
-  const label = <label htmlFor={field.a11y.controlId}>Note</label>;
+  const labelText = 'Note';
+  const label = <label htmlFor={field.a11y.controlId}>{labelText}</label>;
   const describedBy = field.showError ? field.a11y.errorId : field.a11y.descriptionId;
   // Every id `describedBy` can name is rendered in every branch. The description id exists only
   // when the declaration states a description; the failure id is an element whenever `showError`
   // is true. A description that is computed but never painted is a dangling IDREF a screen reader
   // cannot follow, which is the bug this shape exists to prevent.
   const help =
-    field.a11y.descriptionId === undefined || field.descriptor.descriptionKey === undefined ? null : (
+    field.a11y.descriptionId === undefined ||
+    field.descriptor.descriptionKey === undefined ? null : (
       <p id={field.a11y.descriptionId}>{translate(field.descriptor.descriptionKey)}</p>
     );
   const failure = field.showError ? (
@@ -99,7 +93,7 @@ function TextField(props: { readonly fieldId: string }): ReactNode {
       {/* A sentence from your catalogue, never the code. `kind` and `messageKey` are
           machine vocabulary, and a `required` or `invalid-value` error carries no artifact
           text at all, so every one of these strings is yours to write per locale. */}
-      {`${label}: <your sentence for ${field.errors[0]?.kind ?? 'no failure'}>`}
+      {`${labelText}: <your sentence for ${field.errors[0]?.kind ?? 'no failure'}>`}
     </p>
   ) : null;
   // A masked field holds a value this device may not read. `maskedText` is the host's visible
@@ -182,14 +176,18 @@ function SubmitRow(): ReactElement {
       await submitToHostApi(values);
     });
   return (
-    <section role="alert">
-      {summary.blockers.map((blocker) => (
-        <p key={blockerKey(blocker)}>{blockerText(blocker)}</p>
-      ))}
+    <div>
+      {summary.visibleBlockers.length > 0 ? (
+        <section role="alert">
+          {summary.visibleBlockers.map((blocker) => (
+            <p key={blockerKey(blocker)}>{blockerText(blocker)}</p>
+          ))}
+        </section>
+      ) : null}
       <button type="button" onClick={() => void submit()} disabled={summary.isSubmitting}>
         Submit
       </button>
-    </section>
+    </div>
   );
 }
 
@@ -263,10 +261,9 @@ and the stable setters. It subscribes only to that binding, so an edit to one fi
 re-render a control bound to another. `valueDisplay` on the provider is the host's text for a value
 no control edits: a boolean and a list have no locale-neutral spelling, so without the port they
 render as empty text. `useForm` returns the imperative handle (`handleSubmit`, whose call performs
-the submit and returns its promise; the deprecated `submitHandler` returns the same call as a thunk;
-`reset`, `exportSubmission`, the atomic session operations) and never subscribes; `useFormState`
-returns the form-level summary (`isValid`, `isSubmitting`, `errors`, `blockers`, `ready`, `verdict`,
-`undeterminedChecks`).
+the submit and returns its promise; `reset`, `exportSubmission`, the atomic session operations) and
+never subscribes; `useFormState` returns the form-level summary (`isValid`, `isSubmitting`, `errors`,
+`blockers`, `ready`, `verdict`, `undeterminedChecks`).
 
 **Gate a submission on `summary.verdict`, not on `ready`.** `verdict` is `SUBMIT`, `BLOCKED` or
 `UNDETERMINED`, and it folds every gate’s verdict and local readiness into one answer. `SUBMIT` means
@@ -288,9 +285,6 @@ admission answer — `verdict` (`SUBMIT`/`BLOCKED`/`UNDETERMINED`), `blockers` a
 did not construct. A declared `minItems`, a media constraint, a `rowsFrom` count or a field inside a
 hidden section can leave `status` `PASS` while `readiness.verdict` is `BLOCKED`; gate a server
 handler on `readiness.verdict` or `submissionVerdict().outcome`, never on `report.status`.
-`report.status` is the rules fold and is never readiness: a declared count, a media constraint or a
-hidden section can leave it `PASS` while `evaluateReadiness()` answers `BLOCKED`; gate on that answer,
-never on `status`.
 
 **A submission body carries the principal's answers only.** `handleSubmit` hands your callback
 `exportSubmission({ writableOnly: true })`: exactly the values the session's access permits the
@@ -302,14 +296,16 @@ does not travel. Your API authorises each value itself: the body is a proposal, 
 which is the record a server stores; the writable projection is the body a client posts.
 
 A stateless backend that needs the folded answer calls
-`submissionVerdict(compiled, body, env, authority, trust, options)` — the same door as
-`evaluateSubmission` with the same arguments, the same `SubmissionTrust` and the same refusal
-vocabulary. A body may not state `context`, `overlay`, `access`, `redacted` or `sessionWrites`:
-those are the host's facts, and a request that states one is refused at `$.<member>`. The one
-exception is explicit: `trust: { kind: 'trusted-host', reason }` says the caller constructed the
-document (a stored record, a vector, a test) rather than forwarding a request, so its host-only
-members are the caller's own. The safe default is `{ kind: 'unstated' }`: it admits no
-body-supplied host fact and claims no write check.
+`submissionVerdict(compiled, body, env, authority, trust, options)` — sharing the same arguments,
+`SubmissionTrust`, and refusal vocabulary as `evaluateSubmission`. Under non-`trusted-host` stances,
+a body may not state `context`, `overlay`, `access`, `redacted`, or `sessionWrites`: those are the
+host's facts, and a request stating one is refused at `$.<member>`. Under
+`trust: { kind: 'trusted-host', reason }`, `submissionVerdict` treats `body` as a host-constructed
+`EvaluationInput` (stored record, vector, test) and accepts host-only members directly in `body`,
+whereas `evaluateSubmission` always refuses host-only members in `body` even under `trusted-host`
+(see [Backend evaluation, form rules, and agent loops](./backend-and-guards.md#1-an-untrusted-submission-evaluatesubmission-and-evaluategate)).
+The safe default is `{ kind: 'unstated' }`: it admits no body-supplied host fact and claims no write
+check.
 
 `authority.heldValues` is the server's record for the bindings the principal may not write. The
 door merges it beneath the body's answers, so a rule that reads a `read_only` binding reads the
@@ -427,23 +423,15 @@ One policy answers that question, so there is no second spelling of it to honour
 
 Three hooks cover the controls guides usually hand-roll:
 
-```typescript
+```tsx
 import {
   useAsyncOptions,
   useBufferedInput,
   useField,
   useFieldArray,
+  useFormatMessage,
 } from '@azx-pbc/axiom-react';
 import type { ReactElement, ReactNode } from 'react';
-
-/**
- * The host's catalogue. A buffered refusal is a stable reason key plus the values it
- * interpolates; the words belong to the host, so they are translated before rendering.
- */
-declare function translate(
-  key: string,
-  params?: Readonly<Record<string, string | number>>,
-): string;
 
 /** One row of `f_measures`: its natural row key (`f_measure_id`) and the value. */
 function emptyMeasure(position: number): Record<string, string | null> {
@@ -479,7 +467,10 @@ function MeasureRows(): ReactNode {
   );
 }
 
-function TextField(props: { readonly fieldId: string; readonly rowKey?: string | number }): ReactNode {
+function TextField(props: {
+  readonly fieldId: string;
+  readonly rowKey?: string | number;
+}): ReactNode {
   const field = useField(props.fieldId, props.rowKey);
   return (
     <label>
@@ -492,6 +483,7 @@ function TextField(props: { readonly fieldId: string; readonly rowKey?: string |
 function AmountField(): ReactElement {
   // The buffer holds the keystroke; a complete entry writes, a partial one waits.
   const amount = useBufferedInput('f_amount', { kind: 'decimal' });
+  const translate = useFormatMessage('en');
   return (
     <label>
       Amount
@@ -508,18 +500,31 @@ function AmountField(): ReactElement {
 }
 
 function RegionPicker(): ReactElement {
+  const field = useField('f_region');
   const options = useAsyncOptions('f_region');
+  const translate = useFormatMessage('en');
   return (
-    <label>
+    <label htmlFor={field.a11y.controlId}>
       Region
-      <select>
+      <select
+        id={field.a11y.controlId}
+        value={typeof field.value === 'string' ? field.value : ''}
+        disabled={!field.mayWrite}
+        onChange={(event) => field.setValue(event.target.value === '' ? null : event.target.value)}
+        onBlur={field.onBlur}
+      >
+        <option value="">Select a region</option>
         {options.items.map((item) => (
           <option key={String(item.value)} value={String(item.value)}>
-            {item.labelKey}
+            {translate(item.labelKey)}
           </option>
         ))}
       </select>
-      {options.hasMore ? <button type="button" onClick={options.loadMore}>Load more</button> : null}
+      {options.hasMore ? (
+        <button type="button" onClick={options.loadMore}>
+          Load more
+        </button>
+      ) : null}
     </label>
   );
 }
@@ -578,7 +583,7 @@ The artifact also carries the presentation channel. `useLayout` reports the fold
 `useWizard` walks its wizard steps; `useFormatMessage` renders declared messages through the
 artifact's own catalogue, so two devices on different ICU releases produce the same text.
 
-```typescript
+```tsx
 import { useFormatMessage, useLayout, useWizard } from '@azx-pbc/axiom-react';
 import type { ReactElement } from 'react';
 
@@ -595,8 +600,12 @@ export function WizardChrome(): ReactElement {
           <p key={node.nodeId}>{node.kind}</p>
         ))}
       <p>{format('validate.note', { limit: 200 })}</p>
-      <button type="button" onClick={wizard.next}>Next</button>
-      <button type="button" onClick={wizard.previous}>Back</button>
+      <button type="button" onClick={wizard.next}>
+        Next
+      </button>
+      <button type="button" onClick={wizard.previous}>
+        Back
+      </button>
     </section>
   );
 }
@@ -788,7 +797,7 @@ a write that adds no such blocker commits immediately, exactly as it does when t
 The change set comes with a delta stating what applying it would move, so a dialog can show the
 effect instead of asking a person to accept one unseen; the configurator recipe paints one.
 
-```typescript
+```tsx
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useForm, useFormState } from '@azx-pbc/axiom-react';
@@ -854,7 +863,9 @@ export function Confirmation(props: {
   // Apply, decline, reset and a newer write all retire the pending sequence. A refusal remains
   // visible as an alert, and a newer proposal does not inherit it.
   if (!current) {
-    return refusalCode === undefined ? null : <p role="alert">{props.refusalSentence(refusalCode)}</p>;
+    return refusalCode === undefined ? null : (
+      <p role="alert">{props.refusalSentence(refusalCode)}</p>
+    );
   }
   return (
     <section ref={dialog} role="dialog" aria-label={props.wording('title')} tabIndex={-1}>
@@ -879,7 +890,7 @@ nothing. `useFormState().pendingProposal` states the waiting `sequence` and `bin
 the change set, so a bar can paint "awaiting confirmation" and disable submit.
 
 The whole recipe, including the availability matrix that decides when a write is worth confirming, is
-in [`docs/authoring/configurators.md`](../authoring/configurators.md).
+in [Configurators and alternatives](../authoring/configurators.md).
 
 ## A record the backend only partly holds
 
@@ -938,13 +949,6 @@ the report's rule results leaves it out instead of counting it as unanswered. A 
 is the other handoff: it is `DEFERRED` on the device, `hasDeferredChecks` is true, and the sealed
 report states the server's own answer after submission.
 
-The demo serves one such record for two principals:
-`/?fixture=access-handover&principal=referrer` withholds a client name, masks a case reference,
-stores a write-only triage note, hides a capability-gated staff section and leaves the summary
-empty, which is the one gap the page can fix; `&principal=supervisor` adds the staff capability.
-Submit the referrer's record after filling the summary and the receipt states what the server
-settled, with no rule id, field id or verdict token.
-
 ## 4. React Native
 
 The bindings are target-neutral, so the same `useField` state paints a React Native control. The
@@ -952,7 +956,7 @@ only platform decision is which half of `field.hints` to apply: `hints.native` c
 `keyboardType`, `textContentType` and `autoCapitalize` a `TextInput` takes, and `a11y` carries the
 same required/invalid answer the Web control announces.
 
-```typescript
+```tsx
 import { useField } from '@azx-pbc/axiom-react';
 import type { ReactElement } from 'react';
 
@@ -999,8 +1003,8 @@ hooks and ships two stylesheet doors, both optional:
 - `@azx-pbc/axiom-web/tokens.css` declares the `--ax-*` custom properties (colour roles, type
   scale, spacing, control heights, motion) and no component rules.
 - `@azx-pbc/axiom-web/styles.css` is the component sheet: it styles the `.ax-*` hooks and state
-  attributes and carries no literal colour (`theme-contract.test.ts` rejects a hex colour). It still
-  has literal `px`/`rem` dimensions, so not every size is a token yet (`quality-plan.md` §6).
+  attributes using colour tokens rather than hard-coded hex values (some spacing and sizing
+  dimensions still use literal `px`/`rem` values).
 
 A host with its own design system imports neither sheet and keeps the hooks. A host that wants the
 reference look imports both and calls `applyTheme`:
@@ -1017,8 +1021,7 @@ applyTheme(document.documentElement, { scheme: 'auto', density: 'comfortable' })
 (`comfortable`, `compact`), mirrors the density onto `data-density`, and removes inline radius
 values an older build left behind. `applyTheme` has no accent axis and no radius option (the sheet
 ships one default accent and a square shape), and it leaves any brand accent written by
-`applyBrandAccent` intact. With no document the call is a no-op, so a server render may call
-it (`packages/web/src/__tests__/theme-ssr.test.ts`).
+`applyBrandAccent` intact. When `document` is absent during server rendering, the call is a no-op.
 
 To rebrand the accent role, call `applyBrandAccent(element, brand)` from `@azx-pbc/axiom-web` (see
 "Example: a brand accent" below). `applyTheme` and `applyBrandAccent` are the two imperative theme
@@ -1111,8 +1114,8 @@ same kind of text.
 
 ### Tokens
 
-`./tokens.css` is the contract; the full table, with both schemes' values, is
-[`packages/web/src/theme/README.md`](../../packages/web/src/theme/README.md). The groups:
+`./tokens.css` is the contract; the full table, with both schemes' values, is in the
+[Web theme token reference](../../packages/web/src/theme/README.md). The groups:
 
 | Group            | Tokens                                                                                                             | Role                                                        |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
@@ -1293,6 +1296,6 @@ the local zone.
 
 ---
 
-New to Axiom? [`README.md`](./README.md) is the five-minute path from installing the packages to a
-form that evaluates, renders and publishes, with the evaluation and publish-gate steps this guide
+New to Axiom? [Integrate Axiom](./README.md) is the five-minute path from installing the packages to
+a form that evaluates, renders, and publishes, with the evaluation and publish-gate steps this guide
 assumes.

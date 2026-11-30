@@ -17,8 +17,178 @@ import type { ExprDiagnosticCode, SchemaDiagnosticCode } from '@azx-pbc/axiom-co
 // The embedded copy, not the authored file: the page states the patterns the compiler
 // actually validates against, and the sync gate proves the two are the same bytes.
 import { SCHEMA_V1 } from '../packages/compiler/src/schema/schema-v1.generated.js';
-import type { DiagnosticDoc } from '@azx-pbc/axiom-runtime';
+import {
+  ARITHMETIC_OPERATORS,
+  BUILTIN_OPERATORS,
+  DEPRECATED_BUILTINS,
+} from '@azx-pbc/axiom-runtime';
+import type { BuiltinOperator, DiagnosticDoc } from '@azx-pbc/axiom-runtime';
 import type { BuiltinDoc } from '@azx-pbc/axiom-runtime/docs';
+
+/** Index metadata parsed from an authored built-in reference page. */
+export interface AuthoredBuiltinSummary {
+  /** Formatted signature text from the page's `- **Signature:**` bullet (without trailing period). */
+  readonly signature: string;
+  /** Single-line summary from the page's opening paragraph. */
+  readonly summary: string;
+}
+
+/** The ten categories used to group every built-in in the reference index and `docs/llms.txt`. */
+export const BUILTIN_CATEGORIES = [
+  'Strings & patterns',
+  'Numbers & rounding',
+  'Conversions & parsing',
+  'Money',
+  'Dates, instants, times & durations',
+  'Presence & relevance',
+  'Lists, comprehensions & aggregates',
+  'Records',
+  'Datasets & tables',
+  'Gates, steps, capabilities & signatures',
+] as const;
+
+export type BuiltinCategory = (typeof BUILTIN_CATEGORIES)[number];
+
+/**
+ * Exhaustive category assignment for every operator in `BUILTIN_OPERATORS`.
+ * Adding a built-in to the language without categorizing it fails `tsc`.
+ */
+export const BUILTIN_CATEGORY: Readonly<Record<BuiltinOperator, BuiltinCategory>> = {
+  // Strings & patterns
+  lower: 'Strings & patterns',
+  upper: 'Strings & patterns',
+  trim: 'Strings & patterns',
+  starts_with: 'Strings & patterns',
+  ends_with: 'Strings & patterns',
+  contains: 'Strings & patterns',
+  ascii_match: 'Strings & patterns',
+  matches: 'Strings & patterns',
+  is_email: 'Strings & patterns',
+  is_phone: 'Strings & patterns',
+  is_url: 'Strings & patterns',
+  replace: 'Strings & patterns',
+  split: 'Strings & patterns',
+  join: 'Strings & patterns',
+  substring: 'Strings & patterns',
+  index_of: 'Strings & patterns',
+  concat: 'Strings & patterns',
+
+  // Numbers & rounding
+  between: 'Numbers & rounding',
+  abs: 'Numbers & rounding',
+  round: 'Numbers & rounding',
+  round_up: 'Numbers & rounding',
+  round_down: 'Numbers & rounding',
+  round_even: 'Numbers & rounding',
+  ceil: 'Numbers & rounding',
+  floor: 'Numbers & rounding',
+  pow: 'Numbers & rounding',
+
+  // Conversions & parsing
+  to_decimal: 'Conversions & parsing',
+  to_string: 'Conversions & parsing',
+  parse_integer: 'Conversions & parsing',
+  parse_decimal: 'Conversions & parsing',
+  parse_date: 'Conversions & parsing',
+  parse_instant: 'Conversions & parsing',
+
+  // Money
+  money_minor: 'Money',
+  money_from_minor: 'Money',
+  money_currency: 'Money',
+  money_scale: 'Money',
+
+  // Dates, instants, times & durations
+  add_days: 'Dates, instants, times & durations',
+  add_months: 'Dates, instants, times & durations',
+  add_years: 'Dates, instants, times & durations',
+  add_minutes: 'Dates, instants, times & durations',
+  days_between: 'Dates, instants, times & durations',
+  months_between: 'Dates, instants, times & durations',
+  minutes_between: 'Dates, instants, times & durations',
+  duration_minutes: 'Dates, instants, times & durations',
+  duration_seconds: 'Dates, instants, times & durations',
+  start_of_day: 'Dates, instants, times & durations',
+  civil_date: 'Dates, instants, times & durations',
+  year: 'Dates, instants, times & durations',
+  month: 'Dates, instants, times & durations',
+  day: 'Dates, instants, times & durations',
+  weekday: 'Dates, instants, times & durations',
+
+  // Presence & relevance
+  present: 'Presence & relevance',
+  absent: 'Presence & relevance',
+  empty: 'Presence & relevance',
+  is_relevant: 'Presence & relevance',
+
+  // Lists, comprehensions & aggregates
+  len: 'Lists, comprehensions & aggregates',
+  all: 'Lists, comprehensions & aggregates',
+  any: 'Lists, comprehensions & aggregates',
+  map: 'Lists, comprehensions & aggregates',
+  filter: 'Lists, comprehensions & aggregates',
+  sum: 'Lists, comprehensions & aggregates',
+  avg: 'Lists, comprehensions & aggregates',
+  median: 'Lists, comprehensions & aggregates',
+  mode: 'Lists, comprehensions & aggregates',
+  min: 'Lists, comprehensions & aggregates',
+  max: 'Lists, comprehensions & aggregates',
+  count_where: 'Lists, comprehensions & aggregates',
+  count_distinct: 'Lists, comprehensions & aggregates',
+  is_unique: 'Lists, comprehensions & aggregates',
+  first: 'Lists, comprehensions & aggregates',
+  last: 'Lists, comprehensions & aggregates',
+  sort: 'Lists, comprehensions & aggregates',
+  slice: 'Lists, comprehensions & aggregates',
+  distinct: 'Lists, comprehensions & aggregates',
+  reverse: 'Lists, comprehensions & aggregates',
+
+  // Records
+  keys: 'Records',
+  values: 'Records',
+  member: 'Records',
+
+  // Datasets & tables
+  in_set: 'Datasets & tables',
+  lookup: 'Datasets & tables',
+  decide_keys: 'Datasets & tables',
+
+  // Gates, steps, capabilities & signatures
+  rule_ok: 'Gates, steps, capabilities & signatures',
+  no_blocking: 'Gates, steps, capabilities & signatures',
+  rule_ok_in: 'Gates, steps, capabilities & signatures',
+  no_blocking_in: 'Gates, steps, capabilities & signatures',
+  required_in: 'Gates, steps, capabilities & signatures',
+  has_cap: 'Gates, steps, capabilities & signatures',
+  digest: 'Gates, steps, capabilities & signatures',
+};
+
+const DEPRECATED_NAMES: ReadonlySet<string> = new Set(
+  DEPRECATED_BUILTINS.map((entry) => entry.name),
+);
+
+/**
+ * Extracts the first sentence of a summary for compact index tables and `docs/llms.txt`.
+ * Ignores periods inside backticked code spans and non-terminating periods such as `E.164`.
+ */
+export function firstSentence(text: string): string {
+  const trimmed = text.trim();
+  let inCode = false;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (ch === '`') {
+      inCode = !inCode;
+      continue;
+    }
+    if (!inCode && ch === '.') {
+      const next = trimmed[i + 1];
+      if (next === undefined || /\s/.test(next)) {
+        return trimmed.slice(0, i + 1);
+      }
+    }
+  }
+  return trimmed;
+}
 
 /** The generated page, relative to the repository root. */
 export const LLMS_TXT_PATH = 'docs/llms.txt';
@@ -94,7 +264,8 @@ export const EXPR_PRECEDENCE: readonly ExprPrecedenceRung[] = [
     production: 'comparison',
     operators: ['==', '!=', '<>', '=', '===', '!==', '<', '<=', '>', '>=', 'in'],
     associates: 'chain',
-    label: 'comparison (`==`/`=`/`===`, `!=`/`<>`/`!==`, `<`, `<=`, `>`, `>=`, `in`); a chain',
+    label:
+      'comparison (`==`/`=`/`===`, `!=`/`<>`/`!==`, `<`, `<=`, `>`, `>=`, `in`) (chains except `in`)',
   },
   {
     production: 'conjunction',
@@ -364,7 +535,7 @@ const DOCUMENT_REFUSALS: { readonly [Code in DocumentRefusalCode]: DocumentRefus
   },
   LAYOUT_STRUCTURE: {
     cause:
-      'The layout grammar refuses a node: illegal containment, a member the kind does not admit, a duplicated interactive field, a `colSpan` wider than its parent, a missing section anchor or step gate, a second wizard, or C11’s `visibleWhen` on a node that cannot be hidden (a group, wizard, field, heading, divider or data-bearing step; a section is admitted).',
+      'The layout grammar refuses a node: illegal containment, a member the kind does not admit, a duplicated interactive field, a `colSpan` wider than its parent, a missing section anchor or step gate, a second wizard, or `visibleWhen` on a node that cannot be hidden (a group, wizard, field, heading, divider or data-bearing step; a section is admitted).',
     repair:
       'Read `layoutReason` (the closed `LayoutShapeReason`) and repair the node at its path; the same walk is what an editor underlines.',
   },
@@ -559,7 +730,17 @@ function primitivesAndControls(): readonly string[] {
 }
 
 /** The "Expressions and built-ins" section. */
-function expressionsAndBuiltins(builtins: readonly BuiltinDoc[]): readonly string[] {
+function expressionsAndBuiltins(
+  builtins: readonly BuiltinDoc[],
+  authoredPages: ReadonlyMap<string, AuthoredBuiltinSummary>,
+): readonly string[] {
+  const callOperators = namesAt(['$defs', 'callOperator', 'enum'], 'the call-operator vocabulary');
+  assertSameVocabulary(
+    callOperators,
+    [...ARITHMETIC_OPERATORS, ...BUILTIN_OPERATORS],
+    'the call-operator vocabulary and runtime operators',
+  );
+  const generated = new Map<string, BuiltinDoc>(builtins.map((builtin) => [builtin.name, builtin]));
   const lines = [
     `Precedence, tightest first: ${EXPR_PRECEDENCE.map((rung) => rung.label).join('; ')}.`,
     '',
@@ -585,9 +766,6 @@ function expressionsAndBuiltins(builtins: readonly BuiltinDoc[]): readonly strin
     'An expression has no comment: put a note in `descriptionKey`, in the message catalogue, or in',
     'the YAML file.',
     '',
-    'A reading the record never captured is `UNKNOWN`, so test for empty text with `len(x) == 0`,',
-    'not `x == null`, which compiles and means something else.',
-    '',
     'An expression is authored as source text in its slot; the compiler replaces it with the closed',
     'tree the runtime evaluates. The tree has these node kinds:',
     '',
@@ -596,19 +774,32 @@ function expressionsAndBuiltins(builtins: readonly BuiltinDoc[]): readonly strin
     'A literal declares its domain, so `"1.5"` and `decimal "1.5"` are different values. The domains',
     `are ${codeList(namesAt(['$defs', 'literalDomain', 'enum'], 'the literal domains'))}.`,
     '',
-    'A reading the record never captured is absent, not `0`, `false` or an empty string, and an',
-    'operation on it is `UNKNOWN`; a reading the host redacted is `DEFERRED`. `??` replaces an',
-    'explicit `null` or an absent reading and nothing else, so `UNKNOWN ?? x` is `UNKNOWN`.',
+    'A reading the record never captured is absent — not `0`, `false` or `""` — and an operation on',
+    'it is `UNKNOWN` (test for empty text with `empty(x)` or `len(x) == 0`, not `x == null`); a',
+    'reading the host redacted is `DEFERRED`. `??` replaces an explicit `null` or an absent reading',
+    'and nothing else, so `UNKNOWN ?? x` is `UNKNOWN`.',
     '',
-    'These call operators are admitted by the metaschema:',
+    `Arithmetic call operators: ${codeList(ARITHMETIC_OPERATORS)}.`,
     '',
-    `${codeList(namesAt(['$defs', 'callOperator', 'enum'], 'the call-operator vocabulary'))}.`,
-    '',
-    'The documented built-ins and their signatures:',
-    '',
+    'Built-in functions by category:',
   ];
-  for (const builtin of builtins) {
-    lines.push(`- ${code(builtin.signature)} — ${builtin.summary}`);
+  for (const category of BUILTIN_CATEGORIES) {
+    const items: string[] = [];
+    for (const name of BUILTIN_OPERATORS) {
+      if (BUILTIN_CATEGORY[name] !== category) continue;
+      const tag = DEPRECATED_NAMES.has(name) ? ' *(deprecated)*' : '';
+      const builtin = generated.get(name);
+      if (builtin !== undefined) {
+        items.push(`- ${code(builtin.signature)}${tag} — ${firstSentence(builtin.summary)}`);
+        continue;
+      }
+      const authored = authoredPages.get(name);
+      if (authored !== undefined) {
+        items.push(`- ${authored.signature}${tag} — ${firstSentence(authored.summary)}`);
+      }
+    }
+    if (items.length === 0) continue;
+    lines.push('', `### ${category}`, '', ...items);
   }
   return lines;
 }
@@ -745,12 +936,13 @@ function compileLoop(): readonly string[] {
 function sections(
   builtins: readonly BuiltinDoc[],
   diagnostics: readonly DiagnosticDoc[],
+  authoredPages: ReadonlyMap<string, AuthoredBuiltinSummary>,
 ): Readonly<Record<LlmsSection, readonly string[]>> {
   return {
     'Minimal document': minimalDocument(),
     'Authoring identifiers': authoringIdentifiers(),
     'Primitives and controls': primitivesAndControls(),
-    'Expressions and built-ins': expressionsAndBuiltins(builtins),
+    'Expressions and built-ins': expressionsAndBuiltins(builtins, authoredPages),
     'Diagnostics and repair': diagnosticsAndRepair(diagnostics),
     'Publish contract': publishContract(),
     'Compile loop': compileLoop(),
@@ -761,8 +953,9 @@ function sections(
 export function renderLlmsTxt(
   builtins: readonly BuiltinDoc[],
   diagnostics: readonly DiagnosticDoc[],
+  authoredPages: ReadonlyMap<string, AuthoredBuiltinSummary> = new Map(),
 ): string {
-  const bodies = sections(builtins, diagnostics);
+  const bodies = sections(builtins, diagnostics, authoredPages);
   const lines = [
     GENERATED_BY,
     '',
@@ -772,9 +965,7 @@ export function renderLlmsTxt(
     'a server, and produces the same report on both. This page is the whole contract an author',
     'needs: the smallest document that compiles, the identifier grammar, the control matrix, the',
     'expression vocabulary and built-in signatures, the language and document problem codes, the',
-    'publish contract and the loop that turns a refusal into a document that compiles. It is',
-    'generated from the same registries the compiler reads; `pnpm docs:check` fails if it drifts by',
-    'one byte.',
+    'publish contract and the loop that turns a refusal into a document that compiles.',
     '',
   ];
   for (const heading of LLMS_SECTIONS) {

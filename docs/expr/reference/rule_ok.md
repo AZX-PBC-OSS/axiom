@@ -4,13 +4,13 @@ Returns the outcome of another rule in the same evaluation, lifted to a boolean:
 `FAIL` is `false`, and `UNKNOWN` or `DEFERRED` stays undetermined. A gate item uses it to fold one
 named rule instead of repeating the rule's expression.
 
-- **Signature:** `rule_ok(ruleId: string) -> boolean`.
-- **When an operand is undetermined:** the named rule's `UNKNOWN` or `DEFERRED` propagates, so an
+- **Signature:** `rule_ok(ruleId: string) -> boolean`
+- **When an operand is undetermined:** The named rule's `UNKNOWN` or `DEFERRED` propagates, so an
   undecided rule never reads as `false`.
 - **Errors raised:** `UNKNOWN_IDENTIFIER` at compile time when the id names no declared rule;
   `RULE_REFERENCE` at compile time when the call appears outside a gate rule; `ENGINE_ERROR` at
-  run time for a cycle, or when the compiler did not reduce the argument to a quoted rule id.
-- **Normative clauses:** `EXPR-15.1.7`, `EXPR-6.1.10`.
+  runtime for a cycle, or when the compiler did not reduce the argument to a quoted rule id.
+- **Normative clauses:** `EXPR-15.1.7`, `EXPR-6.1.10`
 
 The argument is a quoted rule id, because a rule id is artifact data rather than a value. A rule
 that a `visible` rule hides answers `PASS`, so the fold asks about the form the respondent can see.
@@ -205,3 +205,5 @@ gate item and the gate are `UNKNOWN` rather than `FAIL`:
 - [`no_blocking`](./no_blocking.md), the blocking question over one rule kind
 - [Rules and validation](../../authoring/rules-and-validation.md), including where a gate may use
   these folds
+- [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

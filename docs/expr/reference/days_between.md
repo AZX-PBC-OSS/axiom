@@ -13,16 +13,12 @@ The signed whole number of days from the first date to the second.
 
 ### Example 1 — `EXPR-13.1.4`
 
-Demonstrates `EXPR-13.1.4`.
-
 ```axiom
 expr: days_between(date "2026-01-31", date "2026-03-01")
 expect: 29
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: days_between(UNKNOWN, date "2026-03-01")

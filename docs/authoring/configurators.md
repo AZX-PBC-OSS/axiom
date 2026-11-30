@@ -1,33 +1,31 @@
 # Configurators: conditional options and authored alternatives
 
 A configurator is a form whose offers and prices depend on other answers: memory that needs a
-bigger processor, a carrier that cannot reach one state, a tax rate read from the ZIP code. Two
-document members cover it without a solver. An option states when it may be chosen, and a failing
-rule or an unavailable option states the alternatives that would clear it. The engine evaluates
-both, states both, and applies neither.
+bigger processor, a carrier that cannot reach one state, or a tax rate read from a ZIP code. Two
+document members cover it without a solver: an option states when it may be chosen (`availableWhen`),
+and a failing rule or unavailable option states alternatives (`suggests`) that would clear the
+blocker. The engine evaluates both, reports both, and applies neither automatically.
 
-The worked example on this page is the laptop document committed at
-[`spec/corpus/business-process/laptop/`](../../spec/corpus/business-process/laptop/), with its
-compiled artifact, its tax table and its sealed report vectors. Its five vectors are the California,
-Texas, Oregon, unknown-ZIP and Hawaii cases, and the corpus gates compare the artifact and those
-reports byte for byte. Every `axiom-schema` block below is executed by `pnpm docs:check`, and every
-TypeScript block is extracted and typechecked against the packed packages by `pnpm test`.
+> **Looking for the React hosting code?** Skip ahead to [Hosting the confirmation](#hosting-the-confirmation)
+> for `onWriteProposed`, staged write previews, and applying or declining alternatives.
+
+The worked examples on this page follow the [laptop configurator example](../../spec/corpus/business-process/laptop/).
 
 ## The engine never rewrites a choice
 
-Four facts decide how a configurator behaves, and every other section on this page follows from them.
+Four rules govern how a configurator behaves:
 
-- A chosen value is retained when its option becomes unavailable. Readiness says that the code may
-  not be used and states why; the record, the draft, the submission projection and any recorded
-  approval keep the value that was chosen (`[ENGINE-7.1.7]`).
-- The engine applies no alternative. It reports each alternative's operations as wire values, and
-  the host applies exactly the operations a person accepted, as one batch (`[RULES-6.1.1]`).
-- An accepted alternative is not chained into a second alternative. Applying it is one evaluation of
-  the new record, and whatever that evaluation decides is reported as it is.
+- A chosen value is retained when its option becomes unavailable. Readiness reports that the code may
+  not be used and states why; the record, draft, submission projection, and any recorded approval
+  keep the value that was chosen.
+- The engine applies no alternative automatically. It reports each alternative's operations as wire
+  values, and the host applies the exact operations the user accepts as one batch.
+- An accepted alternative is not chained into a second alternative. Applying it runs one evaluation
+  of the new record and reports the result as-is.
 - Declining a change set writes nothing.
 
-So a configurator's story is always the same. A person chooses, the engine states what the choice
-costs and what it refuses, and the host asks before anything moves.
+In short: a user chooses, the engine reports what the choice costs and what it refuses, and the host
+asks before changing anything.
 
 ## An option that is only sometimes available
 
@@ -60,8 +58,8 @@ The laptop's memory field declares three codes, and the largest one asks for the
 
 The condition is a boolean read in the scope of the field that declares it, through the same reader a
 rule on that field uses. It names fields the way a rule does, and the compiler refuses an undeclared
-field, a non-boolean expression and an unresolved message key. It is also refused on a field whose
-domain comes from `optionSource` (`[RULES-7.1.3]`).
+field, a non-boolean expression, and an unresolved message key. It is also refused on a field whose
+domain comes from `optionSource`.
 
 Availability has three states, and the difference between the second and the third is the point:
 
@@ -72,12 +70,12 @@ Availability has three states, and the difference between the second and the thi
 | undetermined | The condition decides `UNKNOWN` or `DEFERRED` | The code with its cause; never offered as available |
 
 An undetermined option is never silently blocked and never quietly allowed. The answer is held on
-the form snapshot rather than in the sealed report, because it states what a control may offer now,
-while the report carries the decisions the record was judged by (`[RULES-7.1.2]`). A field's answer
-travels on `FieldProps.unavailableOptions`, one entry per refused or undecided code, each with its
-`state`, its `messageKey` and `params` where the declaration stated them, and its `cause` when it is
-undetermined. `@azx-pbc/axiom-web` paints supported choice fields as a choice list whose refused
-entries stay focusable and state their reason; a host with its own control reads the same list.
+the form snapshot rather than in the sealed report, because it describes what a control may offer
+now, while the report records the decisions the record was judged by. A field's answer travels on
+`FieldProps.unavailableOptions`, one entry per refused or undecided code, each with its `state`, its
+`messageKey` and `params` where declared, and its `cause` when undetermined. `@azx-pbc/axiom-web`
+paints supported choice fields as a choice list whose refused entries stay focusable and state their
+reason; a host with its own control reads the same list.
 
 When the record holds a code that decided unavailable, readiness states a blocker of kind
 `unavailableOption` naming the field, the row when there is one, the code and the reason. The
@@ -130,11 +128,11 @@ both carriers available. The rule reads `absent` and `null` first, so an empty c
 field's `required` rule instead of being reported as a carrier that does not serve it.
 
 Alternatives are evaluated only when the rule decides `FAIL`, against the record as it is, and only
-for the code the record holds on an option (`[RULES-6.1.3]`, `[RULES-7.1.4]`). Evaluation produces
-concrete wire values, so a report carries data a host applies rather than source text. The rule
-blocker readiness states for the same failure carries the same alternatives, so the report and the
-readiness view cannot offer two different ways to clear one failure. An option suggestion is not a
-rule result: it travels on the `unavailableOption` blocker, and that is the whole of its contract.
+for the code the record holds on an option. Evaluation produces concrete wire values, so a report
+carries data a host applies rather than source text. The rule blocker readiness states for the same
+failure carries the same alternatives, so the report and the readiness view cannot offer two
+different ways to clear one failure. An option suggestion is not a rule result: it travels on the
+`unavailableOption` blocker, and that is the whole of its contract.
 
 The compiler refuses these, each naming the member, the cause and the repair: a target the document
 does not declare; a value expression whose type does not match the target's declaration; a target a
@@ -337,8 +335,8 @@ in one committed change, and the shipping cost recomputes in the same evaluation
 
 ## What access does to an alternative
 
-The access answer filters alternatives at report assembly, because an alternative is data about
-values a reader may not see (`[RULES-6.1.3]`).
+The access answer filters alternatives at report assembly, because an alternative carries data about
+values a reader may not see:
 
 - An alternative whose operation targets a `hidden`, `masked` or `redacted` binding is omitted whole.
   A disabled stub would still be an answer about a value across the access boundary.
@@ -365,16 +363,16 @@ that would offer them.
 
 A field whose domain comes from `optionSource` takes its codes from outside its own declaration: a
 host loader, or another field. The compiler refuses `availableWhen` and `suggests` on either, because
-availability is a declaration about codes the document declares and a dynamically sourced code has
-none to evaluate (`[RULES-7.1.3]`). A domain taken from another field inherits no availability
-answer of its own; the codes it offers are the values in that field's delivered recorded array.
+availability applies to codes the document declares and a dynamically sourced code has none to
+evaluate. A domain taken from another field inherits no availability answer of its own; the codes it
+offers are the values in that field's delivered recorded array.
 
 A host loader's page answers availability itself: an item may state `available: false` with
-`unavailableMessageKey` and optional `unavailableParams`, and the engine takes that answer as given
-(`[RULES-7.1.5]`). It evaluates no declaration for a code it does not know, and the merged answer
-reaches `unavailableOptions` and the `unavailableOption` blocker exactly as a declared one does. A
-page's availability is never re-decided client-side, and a page item that states no reason produces a
-blocker with no `messageKey` so the host writes the sentence.
+`unavailableMessageKey` and optional `unavailableParams`, and the engine takes that answer as given.
+It evaluates no declaration for a code it does not know, and the merged answer reaches
+`unavailableOptions` and the `unavailableOption` blocker just like a declared one. A page's
+availability is never re-decided client-side, and a page item that states no reason produces a
+blocker with no `messageKey` so the host supplies the wording.
 
 Three limits belong to this cut and are deliberate:
 
@@ -665,36 +663,34 @@ function operationTarget(operation: EngineOperation): string {
 Pass the staged write that offered the alternative as `from`. The merge keeps the reader's chosen
 code while replacing any binding the alternative decides. The callback shows the derived proposal
 without committing it. When the reader accepts that proposal, construct a `WriteProposal` carrying
-the derived proposal's `outcome`, `operations`, `candidate` and `addedBlockers`, `delta` kept as a getter over
-`proposal.delta`, and `sequence` and `binding` taken from `from`; then call `applyProposal` with it.
-Keeping `delta` a getter is part of the contract: `[ENGINE-8.2.1]` builds the delta, sealing both
-reports, on the first read of that member, so spreading the proposal charges a host that confirmed
-from `addedBlockers` alone for a member it never showed. Carrying the staged
-sequence and binding lets that one apply retire the original pending write and commit the combined
-candidate with one publish; a separate discard would publish before the commit. Declining the
-derived proposal needs no engine call, so the original staged write remains pending for its own
-answer.
+the derived proposal's `outcome`, `operations`, `candidate`, and `addedBlockers`, keeping `delta` as
+a getter over `proposal.delta`, and taking `sequence` and `binding` from `from`; then call
+`applyProposal` with it. Keeping `delta` lazy is part of the contract: the delta seals both reports
+on first read, so spreading the proposal charges a host that confirmed from `addedBlockers` alone
+for work it never displayed. Carrying the staged sequence and binding lets that one apply retire the
+original pending write and commit the combined candidate in a single publish. Declining the derived
+proposal needs no engine call, leaving the original staged write pending.
 
-The delta is what makes the confirmation honest, because every member is a fact read from the two
-derived states rather than a second evaluation:
+The delta is derived directly from the committed and candidate states rather than a second
+evaluation:
 
-| Member                | What it states                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `baseReportHash`      | The sealed report the committed state decided                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `candidateReportHash` | The sealed report the change set would decide                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `addedBlockers`       | Blockers the candidate states that committed state does not                                                                                                                                                                                                                                                                                                                                                                                    |
-| `clearedBlockers`     | Blockers committed state states that the candidate does not                                                                                                                                                                                                                                                                                                                                                                                    |
-| `changedComputations` | Every moved computed value; `withheld` replaces both sides when either is withheld                                                                                                                                                                                                                                                                                                                                                             |
-| `pendingChecks`       | A candidate `DEFERRED` or `UNKNOWN` status committed state did not already state                                                                                                                                                                                                                                                                                                                                                               |
-| `overwrittenValues`   | Every value, `null` or `remove` target whose committed value the change set replaces                                                                                                                                                                                                                                                                                                                                                           |
-| `structuralChanges`   | Every row the change set appends (`append`) or removes (`removeRow`), with the key the array addresses it by. Per `[ENGINE-8.2.1]`, `insert` is excluded from `structuralChanges` in v1 (and `move` only reorders rows); a host that must inspect inserted or moved rows reads the proposal's `operations` array directly (`kind: 'insert'` carries `fieldId`, `index` and `value`; `kind: 'move'` carries `fieldId`, `rowKey` and `toIndex`). |
-| `staleDomains`        | Every host option source whose `dependsOn` names a written field                                                                                                                                                                                                                                                                                                                                                                               |
+| Member                | What it states                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `baseReportHash`      | The sealed report the committed state decided                                                                                                                                                                                                                                                                                                                                                                              |
+| `candidateReportHash` | The sealed report the change set would decide                                                                                                                                                                                                                                                                                                                                                                              |
+| `addedBlockers`       | Blockers the candidate states that committed state does not                                                                                                                                                                                                                                                                                                                                                                |
+| `clearedBlockers`     | Blockers committed state states that the candidate does not                                                                                                                                                                                                                                                                                                                                                                |
+| `changedComputations` | Every moved computed value; `withheld` replaces both sides when either is withheld                                                                                                                                                                                                                                                                                                                                         |
+| `pendingChecks`       | A candidate `DEFERRED` or `UNKNOWN` status committed state did not already state                                                                                                                                                                                                                                                                                                                                           |
+| `overwrittenValues`   | Every value, `null` or `remove` target whose committed value the change set replaces                                                                                                                                                                                                                                                                                                                                       |
+| `structuralChanges`   | Every row the change set appends (`append`) or removes (`removeRow`), with the key the array addresses it by. `insert` is excluded from `structuralChanges` in v1 (and `move` only reorders rows); a host that must inspect inserted or moved rows reads the proposal's `operations` array directly (`kind: 'insert'` carries `fieldId`, `index`, and `value`; `kind: 'move'` carries `fieldId`, `rowKey`, and `toIndex`). |
+| `staleDomains`        | Every host option source whose `dependsOn` names a written field                                                                                                                                                                                                                                                                                                                                                           |
 
-The comparison rests on blocker identity, and the held code is part of it (`[ENGINE-8.2.2]`):
-replacing unavailable code A with unavailable code B on one binding is one cleared blocker and one
-added blocker, even when the reason is identical or absent. A failure that survives the change set is
-neither added nor cleared, and a new blocker the change set does not clear is reported in
-`addedBlockers` rather than hidden.
+The comparison rests on blocker identity, and the held code is part of it: replacing unavailable
+code A with unavailable code B on one binding is one cleared blocker and one added blocker, even
+when the reason is identical or absent. A failure that survives the change set is neither added nor
+cleared, and a new blocker the change set does not clear is reported in `addedBlockers` rather than
+hidden.
 
 One proposal is pending at a time. A newer qualifying write replaces the staged one and the older is
 then refused with `PROPOSAL_SUPERSEDED`, which is the store's own code; `STALE_BASIS` keeps meaning
@@ -712,13 +708,12 @@ reader was told they may not use.
 
 ## Where to go next
 
-- [`fields-and-controls.md`](./fields-and-controls.md): which control a primitive admits.
-- [`rules-and-validation.md`](./rules-and-validation.md): every rule kind, scope and severity.
-- [`../integration/host-a-form.md`](../integration/host-a-form.md): the bindings, the blocker
-  vocabulary and the renderer.
-- [`spec/corpus/business-process/laptop/`](../../spec/corpus/business-process/laptop/): the
-  committed document, artifact, table and reports behind this page.
-- [`spec/semantics/rules-v1.md`](../../spec/semantics/rules-v1.md) §6 and §7: the normative clauses
-  for alternatives and availability.
-- [`spec/semantics/engine-v1.md`](../../spec/semantics/engine-v1.md) §8: the candidate, the delta
-  and the commit.
+- [Fields and controls](./fields-and-controls.md) — which controls each primitive admits.
+- [Rules and validation](./rules-and-validation.md) — every rule kind, scope, and severity.
+- [Host a form](../integration/host-a-form.md) — bindings, blocker vocabulary, and rendering.
+- [Laptop configurator example](../../spec/corpus/business-process/laptop/) — complete document,
+  artifact, tax table, and report vectors.
+- [Rules specification](../../spec/semantics/rules-v1.md) §6–7 — normative clauses for alternatives
+  and option availability.
+- [Engine specification](../../spec/semantics/engine-v1.md) §8 — candidate proposals, deltas, and
+  commits.

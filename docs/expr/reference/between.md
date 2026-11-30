@@ -6,14 +6,12 @@ Inclusive range test: `low <= x <= high`. It is the same ordering `<` accepts, w
 
 - **Signature:** `between(x: T, low: T, high: T) -> boolean`
 - **When an operand is undetermined:** An undecided operand makes the range undecided, never false.
-- **Errors raised:** `ENGINE_ERROR`
+- **Errors raised:** `ENGINE_ERROR`, `INVALID_CONSTANT_EXPRESSION`
 - **Normative clauses:** `EXPR-6.1.14`
 
 ## Examples
 
 ### Example 1 — `EXPR-6.1.14`
-
-Demonstrates `EXPR-6.1.14`.
 
 ```axiom
 expr: between(2, 1, 3)
@@ -22,16 +20,12 @@ expect: true
 
 ### Example 2 — `EXPR-6.1.14`
 
-Demonstrates `EXPR-6.1.14`.
-
 ```axiom
 expr: between(1, 2, 3)
 expect: false
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: between(UNKNOWN, 1, 3)

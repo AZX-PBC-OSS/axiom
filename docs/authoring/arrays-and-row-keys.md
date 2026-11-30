@@ -1,16 +1,16 @@
 # Arrays and row keys
 
-An array is a list of rows. Two shapes exist and they are mutually exclusive (`MODEL-2.1.11`):
+An array is a list of rows. Two shapes exist and they are mutually exclusive:
 
 - `fields` — a record array, where every row is an object of declared members.
-- `items` — a scalar or attachment array, where every row is one value: a string, an integer, a
-  decimal, money, a date, or a media reference.
+- `items` — a scalar or attachment array, where every row is one value: a `string`, `integer`,
+  `decimal`, `money`, `date`, `media_ref`, `quantity`, or `duration`.
 
 A row key is what names a row. It is not the row's business identity and it is not its position.
 
 ## Identity follows the domain
 
-`MODEL-4.1.1` states the whole rule:
+The `rowKey` requirement depends on the array shape:
 
 | Array                                                       | `rowKey`                                         |
 | ----------------------------------------------------------- | ------------------------------------------------ |
@@ -29,13 +29,11 @@ A record array names either a declared member as its natural key, or the host as
 ```
 
 A natural key must be a `string` or `integer` member of the item declaration and must not itself be
-computed (`MODEL-4.1.2`). An assigned array asks the host for one identifier per row when the session
-opens; a host that supplies no identifier factory is refused with `ID_FACTORY_REQUIRED`
-(`IDENT-2.1.7`).
+computed. An assigned array asks the host for one identifier per row when the session opens; a host
+that supplies no identifier factory is refused with `ID_FACTORY_REQUIRED`.
 
-A row key is an answer about identity, not about the record's data: values stay plain, and no
-`_rowId` or other runtime member is written into `values` (`MODEL-4.1.3`). The submitted rows are
-exactly the rows, in order.
+A row key is session identity, not record data: values stay plain, and no `_rowId` or other runtime
+member is written into `values`. The submitted rows are exactly the rows, in order.
 
 ## The fragment
 
@@ -97,15 +95,15 @@ exactly the rows, in order.
 Three things to notice:
 
 - The rule's `scope` is `array` and its `fieldId` is the array. `is_unique(f_lines, f_line_code)` takes
-  a member path, not an expression (`EXPR-10.2.5`); where the key you need is computed, materialise it
-  as a member first.
+  a member path, not an arbitrary expression; where the key you need is computed, materialise it as
+  a member first.
 - The identity is `assigned`, so two rows may hold the same `f_line_code` while the array still
-  addresses each row. The rule, not the identity, is what states that the code must be unique.
+  addresses each row. The rule, not the identity, enforces that the code must be unique.
 - The submission carries both rows unchanged and no identifiers.
 
 A per-row cell is an `item` rule: `scope: "item"`, `fieldId` naming the array, and `targetFieldId`
 naming the member the writer fills. A rule whose `fieldId` names an array declared inside another
-array is refused (`RULES-1.1.11`).
+array is refused.
 
 ## Row identity is not business uniqueness
 
@@ -120,11 +118,10 @@ The two mechanisms interact, and that is the trap:
 
 - A duplicate that arrives as **stored data** is not refused. A natural-key duplicate is data the
   record carries: the session opens it, and an item-scoped rule answers once per offending row with a
-  `ROW_IDENTITY` diagnostic naming the array and the key (`IDENT-2.1.9`). Your `is_unique` rule fails
-  as well.
+  `ROW_IDENTITY` diagnostic naming the array and the key. Your `is_unique` rule fails as well.
 - A **structural change** that would create one — appending, inserting, or moving a row onto an
-  existing key — is refused as `ROW_KEY_DUPLICATE` (`IDENT-2.1.8`). The write does not land, and your
-  rule's sentence is never the thing the person sees.
+  existing key — is refused as `ROW_KEY_DUPLICATE`. The write does not land, and your rule's
+  sentence is never shown.
 
 So if the same member is both the row's identity and its business key, an interactive form refuses the
 duplicate before the rule can explain it. When the rule's message is what the person must read, give
@@ -137,8 +134,7 @@ judged by the rules alone. That is why the rule still matters: it is the answer 
 
 ## Repeating a declared count
 
-An array may state `rowsFrom`, an integer expression whose value is the expected number of rows
-(`MODEL-2.1.22`):
+An array may state `rowsFrom`, an integer expression whose value is the expected number of rows:
 
 ```json
 {
@@ -154,7 +150,7 @@ An array may state `rowsFrom`, an integer expression whose value is the expected
 arithmetic count (`f_adults + f_children`), or a count aggregate
 (`count_where(r in f_rooms: r.occupied)`). It is a decided fact, not a rule: a difference between
 the expression's value and the array's length blocks the submission verdict and folds into
-`evaluateReadiness()`, naming the array, the source and both numbers. It does not move
+`evaluateReadiness()`, naming the array, the source, and both numbers. It does not move
 `report.status`, which folds rule results only. An absent source is undetermined; a negative or
 over-1000 count is a named refusal. The engine never creates or removes a row — the host renders a
 stepper or an add/remove control from the same fact and reconciles the list to the expected count.
@@ -172,7 +168,8 @@ or array compiles and evaluates, but the reference renderer refuses to paint it.
 
 ## Related
 
-- [`media-and-attachments.md`](./media-and-attachments.md) — the canonical assigned array.
-- [`layout.md`](./layout.md) — placing the array with one `field` node.
-- [`docs/integration/host-a-form.md`](../integration/host-a-form.md) §2 — rows, buffers and loaded
-  options in a host.
+- [Media and attachments](./media-and-attachments.md) — an assigned attachment array example.
+- [Layout](./layout.md) — placing an array with one `field` node.
+- [Host a form](../integration/host-a-form.md) §2 — rows, buffers, and loaded options in a host.
+- [Identity specification](../../spec/semantics/identity-v1.md) — normative row identity clauses
+  (`IDENT-2.1.7`–`IDENT-2.1.9`).

@@ -13,8 +13,6 @@ Rounds to `places` fraction digits, nearest with ties away from zero: Excel's RO
 
 ### Example 1 — `EXPR-11.1.4`
 
-Demonstrates `EXPR-11.1.4`.
-
 ```axiom
 expr: round(decimal "2.5", 0)
 expect: "3"
@@ -22,16 +20,12 @@ expect: "3"
 
 ### Example 2 — `EXPR-11.1.4`
 
-Demonstrates `EXPR-11.1.4`.
-
 ```axiom
 expr: round(decimal "1.25", 1)
 expect: "1.3"
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: round(UNKNOWN, 2)

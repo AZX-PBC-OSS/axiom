@@ -13,8 +13,6 @@ Strips leading and trailing ASCII whitespace in one linear scan; every other cod
 
 ### Example 1 — `EXPR-7.2.2`
 
-Demonstrates `EXPR-7.2.2`.
-
 ```axiom
 expr: trim("  padded  ")
 expect: "padded"
@@ -22,16 +20,12 @@ expect: "padded"
 
 ### Example 2 — `EXPR-7.2.2`
 
-Demonstrates `EXPR-7.2.2`.
-
 ```axiom
 expr: trim("\t x \n")
 expect: "x"
 ```
 
 ### Example 3 — `EXPR-7.2.1`
-
-Demonstrates `EXPR-7.2.1`.
 
 ```axiom
 expr: trim(UNKNOWN)

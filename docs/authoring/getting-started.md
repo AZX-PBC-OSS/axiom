@@ -24,52 +24,47 @@ Three sentences cover the whole job. You write one document; `axiom-cli compile`
 artifact the application ships; `axiom-cli test` proves each rule has been seen both ways before you
 call the form published. You write no JavaScript, and none of it needs a server.
 
-Underneath, Axiom is a data contract plus an engine: the document is written as restricted JSON or,
-when a person maintains it, as YAML with comments, the compiler turns it into an artifact, and a host
-evaluates and renders that artifact. Nothing in the artifact needs a locale database, a clock or a
-network.
+Underneath, Axiom is a data contract plus a pure evaluation engine: you author a schema as
+restricted JSON or YAML with comments, compile it into an artifact, and let the host evaluate and
+render that artifact. The artifact is self-contained and needs no locale database, clock, or network.
 
-Every document this page links to is under [`examples/schemas/`](../../examples/schemas/) and is
-compiled by `examples/schemas/examples.test.ts`, so an example cannot drift into something the
-compiler refuses — and the smallest one is compared byte for byte with the block below. The rung-1
-document is written out in full here because it is the one the publish commands below run on.
+The ladder examples linked below live in [the schema examples directory](../../examples/schemas/).
 
 ## What you need
 
-Node 24 or newer runs the packages. This repository pins Node `26.13.1` and pnpm `12.22.0` for
-its own build, so use those when you run the gates below, and one checkout of the repository:
+Node 24 or newer runs the compiler and CLI. Install `@azx-pbc/axiom-compiler` as a devDependency in
+your project:
 
 ```sh
-pnpm install
-pnpm typecheck                  # builds the packages once, on a clean checkout
-pnpm exec axiom-cli --help      # the six commands, before you need them
+pnpm add -D @azx-pbc/axiom-compiler
+# or: npm install -D @azx-pbc/axiom-compiler
 ```
 
-`axiom-cli` is the binary `@azx-pbc/axiom-compiler` provides. Install that package in the project
-that uses it and run its binary through the package manager — `pnpm exec axiom-cli`,
-`npm exec axiom-cli`, `yarn axiom-cli` — so the copy the project resolved is the one that runs,
-and a missing install fails instead of downloading anything. The compiler is **not on the public
-registry yet** — `pnpm add @azx-pbc/axiom-compiler` answers `404` today — so every command on this
-page is one that runs inside a checkout, where `pnpm install` links the binary.
+Invoke the `axiom-cli` binary through your package manager (`pnpm exec axiom-cli`,
+`npm exec axiom-cli`, or `yarn axiom-cli`) so you always run the project-installed copy:
 
-Never run `npx axiom-cli`, and never run `npx axiom`. Neither name is a package this project
-publishes: both are unscoped packages on the public registry, and `axiom-cli@0.1.24` — published
-from an unrelated repository — installs a binary named `axiom`. `npx axiom-cli` would fetch and
-execute that third-party code under a name that looks like this compiler's. Install the
-scoped package and invoke `axiom-cli` through the package manager that installed it.
+```sh
+pnpm exec axiom-cli --help
+```
+
+!!! danger "Do not run `npx axiom-cli` or `npx axiom`"
+Neither unscoped name is published by this project. On npm, `axiom-cli@0.1.24` belongs to an
+unrelated repository and installs a binary named `axiom`. Always install
+`@azx-pbc/axiom-compiler` and run `axiom-cli` through your package manager (`pnpm exec`,
+`npm exec`, or `yarn`).
 
 ## The ladder
 
 Start at the rung that matches what you are doing. Each rung adds members to the one before it; none
-of them is a prerequisite for a later one, and a document that never adds `messages`, `locales` or
+of them is a prerequisite for a later one, and a document that never adds `messages`, `locales`, or
 `datasets` gains no obligation from them.
 
-| Rung | What it adds                                                     | Document                                                        |
+| Rung | What it adds                                                     | Example file                                                    |
 | ---- | ---------------------------------------------------------------- | --------------------------------------------------------------- |
-| 0    | an id, a version and one field                                   | [`smallest.json`](../../examples/schemas/smallest.json)         |
-| 1    | a title, a label and a rule message                              | [`minimal.json`](../../examples/schemas/minimal.json)           |
-| 2    | a declared locale set, complete for every message, with a plural | [`multi-locale.json`](../../examples/schemas/multi-locale.json) |
-| 3    | a reference table the rules read                                 | [`dataset.json`](../../examples/schemas/dataset.json)           |
+| 0    | An id, a version, and one field                                  | [Smallest schema](../../examples/schemas/smallest.json)         |
+| 1    | A title, labels, a validation rule, and message text             | [Minimal schema](../../examples/schemas/minimal.json)           |
+| 2    | A declared locale set, complete for every message, with a plural | [Multi-locale schema](../../examples/schemas/multi-locale.json) |
+| 3    | A reference table the rules read                                 | [Dataset schema](../../examples/schemas/dataset.json)           |
 
 ### Rung 0 — the smallest document that compiles
 
@@ -121,40 +116,36 @@ the draft:
 pnpm preview examples/schemas/smallest.json
 ```
 
-`pnpm preview` is a script in this repository ([`examples/preview`](../../examples/preview)), not
-part of the compiler package, so it exists in a checkout and not in the project that installs the
-compiler. It compiles one document, serves the form it renders on a loopback port with live
-validation and the error summary, and prints the canonical report when you submit. It is a
-development aid, not a host: every field is writable, nothing is saved, nobody is authenticated,
-and it binds only the loopback interface.
+`pnpm preview` is a development helper in this repository ([preview app](../../examples/preview)),
+not part of the compiler package. It compiles one document, serves the form rendered with
+`@azx-pbc/axiom-web` on a local port with live validation and an error summary, and prints the
+canonical report when you submit. It is for local authoring only: every field is writable, nothing
+is saved, and nobody is authenticated.
 
-While the record is blocked, the reference host does not offer **Submit**: a submission the
-engine would refuse is not offered. The summary above the form lists every reason and each reason
-links to its control, and the verdict chip moves focus to the first reason. The host sends
-nothing until the verdict is `SUBMIT`; there is no submit-and-jump-to-the-first-invalid path
-because there is no submit.
+The form offers **Submit** even before every field is valid. If the record is still blocked when
+you submit, the host refuses the submission, reveals any remaining validation errors, and moves
+focus to the first invalid control. The error summary above the form lists every blocking reason
+and links each one directly to its control.
 
-Three members are always required: `schemaId`, `schemaVersion` and `exprVersion`; a document also
-needs `fields`. Everything else is a decision you make when you need it. A document with no rules
-passes `axiom-cli test` having proved nothing (`0 cases`); evidence is demanded as soon as a rule
-exists — including the rules a field declaration implies, which is what
-[Publishing](./publishing.md) is about.
+Three members are always required: `schemaId`, `schemaVersion`, and `exprVersion`; a document also
+needs `fields`. Everything else is optional until you need it. A document with no rules passes
+`axiom-cli test` with `0 cases`; test evidence is required as soon as a rule exists — including the
+rules that field declarations such as `required` or `minLength` compile to, covered in
+[Publishing](./publishing.md).
 
-### Rung 1 — a title, a label and a rule message
+### Rung 1 — a title, labels, and a validation rule
 
 Visible text is a message key, not inline text: `titleKey`, `labelKey`, `descriptionKey`,
-`placeholderKey`, `textKey` and a rule's `messageKey` all resolve against `messages`. A key you
-state with no entry is a compile error naming the key, so a form cannot ship with a label that
-points at nothing. (A member you leave out is a different case: `required: true` with no
-`requiredMessageKey` compiles a rule with no message, and the host writes that sentence — see
-below.)
+`placeholderKey`, `textKey`, and a rule's `messageKey` all resolve against `messages`. A key you
+state with no entry is a compile error naming the key, so a form cannot ship with a broken label.
+(Omitting an optional key is different: `required: true` with no `requiredMessageKey` compiles a
+rule with no message key, and the host supplies its default required wording.)
 
-If you want literal text on a field today, that is the pattern: one key, one entry, one field. A
-`label` member that compiles into a default-locale entry is an open product decision, not a supported
-member.
-
-The whole rung, as one file — a title, two columns with labels, one declared requirement, one rule
-and the sample rows each rule's evidence needs:
+[Minimal schema](../../examples/schemas/minimal.json) (`example_minimal`) shows the smallest
+single-field version with a title, one `f_amount` field, and one `f_amount > 0` validation rule.
+The worked `expense_claim.json` document below builds on that pattern by adding a second field,
+field declarations (`required` and `minLength`), and embedded test cases so you can run the
+publishing commands later on this page:
 
 ```json
 {
@@ -273,11 +264,10 @@ Plural text is resolved from CLDR data the runtime carries, so `{count, plural, 
 {# items}}` renders the same bytes on Node, in a browser and on a device, whatever the host's ICU
 version. Plural branches are validated against the categories the declared locales can actually
 select (`two` is refused where no declared locale selects it, and the refusal lists the categories
-they do select). A message that interpolates a parameter states where the value comes from: the rule
-that carries it binds every placeholder in `params`, as
-[`multi-locale.json`](../../examples/schemas/multi-locale.json) does with
-`"params": { "count": "f_count" }`. A plural message on a rule that binds nothing is refused at the
-rule's `messageKey`, naming the parameter.
+they do select). A message that interpolates a parameter states where the value comes from: the rule that carries it
+binds every placeholder in `params`, as the [multi-locale example](../../examples/schemas/multi-locale.json)
+does with `"params": { "count": "f_count" }`. A plural message on a rule that binds nothing is
+refused at the rule's `messageKey`, naming the parameter.
 
 ### Rung 3 — a reference table
 
@@ -288,20 +278,30 @@ declaration is printed to standard output):
 pnpm exec axiom-cli compile-dataset examples/schemas/categories.set.json
 ```
 
-The schema pins it in its own `datasets` member, by id and version:
-`"datasets": [{ "tableId": "t_categories", "tableVersion": 1 }]`. A store serving any other version
-of that table is refused rather than answering from data the artifact was never checked with.
-`lookup(t_categories, [f_category])` returns the matching rows; a rule decides what an empty result
-means.
+The schema pins the table in its `datasets` member by id and version:
+`"datasets": [{ "tableId": "t_categories", "tableVersion": 1 }]`. At runtime, a store serving any
+other version is refused rather than answering from data the artifact was never checked with.
 
-A schema that reads a table also needs the table's compiled declaration at compile time, on every
-command — the pin alone is not enough:
+Because `categories.set.json` has `"kind": "set"`, the rule checks membership with
+`in_set(t_categories, f_category)`. Axiom supports three table built-ins matching the three table
+kinds:
+
+- `in_set(table, value)` — tests membership in a `set` table.
+- `lookup(table, [keys...])` — returns the matching row from a keyed `lookup` table.
+- `decide_keys(table, [keys...])` — returns the matching rows from a `decision_table`.
+
+A schema that reads a table also needs the table's declaration at compile time on every command —
+the pin in `datasets` alone is not enough:
 
 ```sh
 pnpm exec axiom-cli check examples/schemas/dataset.json --dataset examples/schemas/categories.set.json
 pnpm exec axiom-cli compile examples/schemas/dataset.json --dataset examples/schemas/categories.set.json --out dataset.artifact.json
-pnpm exec axiom-cli test examples/schemas/dataset.json --dataset examples/schemas/categories.set.json
+pnpm exec axiom-cli test examples/schemas/dataset.json --dataset examples/schemas/categories.set.json --coverage=report
 ```
+
+`examples/schemas/dataset.json` has no embedded `testCases`, so the `test` command passes
+`--coverage=report`: it prints the uncovered rule branches without failing the command. The default
+mode (`--coverage=require`) exits `1` until every rule branch has passing test evidence.
 
 Omit `--dataset` and the refusal names both the document member that pins the table and the
 flag that supplies it:
@@ -344,9 +344,9 @@ id. A declaration whose evidence is missing a branch is refused naming the field
 expense_claim.json: $.fields[1].minLengthTestCases: not ready to publish: field `f_note` declares `minLength`, which compiles to rule `r_f_note_min_length`, and that rule has no embedded vector and no scenario assertion; requires one firing and one non-firing case to publish (a validate rule fires FAIL) — write it in `minLengthTestCases` beside `minLength`
 ```
 
-`minItems` and `maxItems` are the exception: they state a decided fact about the list rather than a
-rule (`MODEL-2.1.17`), so they carry no evidence member. `minItems: 1` on the note's list would
-block a form with no rows without a case ever running.
+`minItems` and `maxItems` are the exception: they declare cardinality constraints on an array
+rather than compiling to rules, so they carry no evidence member. `minItems: 1` on a list blocks a
+form with no rows directly during readiness evaluation.
 
 A **suite** is still the shape for evidence about whole records — several rules and a screen
 asserted on one sample row — and the gate unions it with the declared cases:
@@ -397,11 +397,10 @@ A rule you hand-write carries its own cases in `testCases`; a rule a declaration
 the cases beside the declaration. Either way one file can publish the form, and a suite is additive
 rather than required: `r_amount_positive` publishes from the rung document alone, and so do the two
 rules its declarations compiled. A suite supplies the same branches for the rules it asserts, and a
-branch covered twice is still one branch — the gate counts evidence, not sources. Two files leave
-your hand — the artifact from `compile`, the report from `test` — and a report whose `ready` member
-is `true` is the release gate. The report is an unauthenticated proposal: it records what one run
-decided, and the server re-derives the answer over the artifact it will serve
-([`publishing.md` §5](./publishing.md#5-what-the-server-re-derives)).
+branch covered twice is still one branch — the gate counts evidence, not sources. Two files leave your hand — the artifact from `compile` and the report from `test` — and a report
+whose `ready` member is `true` is the release gate. The report is an unauthenticated proposal: it
+records what one run decided, and the server re-derives the answer over the artifact it will serve
+([Publishing: what the server re-derives](./publishing.md#5-what-the-server-re-derives)).
 
 ## From artifact to screen
 
@@ -428,32 +427,29 @@ as its canonical text and is rendered **as written**, because the engine will no
 off as display prose. A host that wants a currency symbol or a spelled date formats that argument
 itself (the bindings' `useFormatMessage` display port does exactly that).
 
-The two client examples (`examples/web`, `examples/mobile-rn-expo`) ship compiler-produced artifacts
-and a `messageText` that renders them; each example's test asserts its committed artifact equals what
-`compile()` emits.
+The two client examples (`examples/web` and `examples/mobile-rn-expo`) ship compiled artifacts and
+a message helper that renders them.
 
 ## Before you deploy
 
 The document decides what the form _asks_. The API decides what the user _may see and change_ — in
 spreadsheet terms, the document is the sheet and its checks, and the API is who may open the sheet
-and which cells they may edit. That split is not optional: the client is untrusted code, so an
-overlay only keeps the controls and the rules consistent with a decision the server made. Redact or
-omit a value on read before it reaches the device, and validate and authorise every write on the
-server — a client `reportHash`, `accessVersion`, projection or gate verdict is a proposal the server
-re-derives, never evidence (`[ACCESS-7.1.1]`–`[ACCESS-7.1.6]`).
+and which cells they may edit. Because the client is untrusted, an access overlay on the device
+only keeps controls and rules aligned with the server's decision. Always redact or omit withheld
+values before they reach the device, and validate and authorise every write on the server — a client
+`reportHash`, `accessVersion`, projection, or gate verdict is a proposal the server re-derives,
+never trusted evidence.
 
 ## Where to read next
 
-- [`docs/authoring/README.md`](./README.md) — every authoring page, and when to read it.
-- [`docs/authoring/fields-and-controls.md`](./fields-and-controls.md) — which control a field kind
-  admits, and which kinds have no control yet.
-- [`docs/authoring/layout.md`](./layout.md) — sections, steps, headings, callouts and summary cards.
-- [`docs/authoring/arrays-and-row-keys.md`](./arrays-and-row-keys.md) — row identity and business
-  uniqueness.
+- [Authoring guides index](./README.md) — every authoring page and when to read it.
+- [Fields and controls](./fields-and-controls.md) — which controls each field primitive admits.
+- [Layout](./layout.md) — sections, steps, headings, callouts, and summary cards.
+- [Arrays and row keys](./arrays-and-row-keys.md) — row identity and business uniqueness.
 - `pnpm exec axiom-cli --help` — the six commands and every option, including `diff` (what a change
-  would alter) and `explain-deps` (what each rule reads).
-- [`docs/authoring/publishing.md`](./publishing.md) — the evidence a rule needs, scenario suites, the
-  report a release keeps, and what the server re-derives.
-- [`spec/semantics/model-v1.md`](../../spec/semantics/model-v1.md) — the normative model contract.
-- [`docs/expr/guide.md`](../expr/guide.md) — the expression language, by task.
-- [`docs/adr/`](../adr/) — why the engine is built the way it is.
+  alters) and `explain-deps` (what each rule reads).
+- [Publishing](./publishing.md) — the evidence a rule needs, scenario suites, the publish report,
+  and what the server re-derives.
+- [Model specification](../../spec/semantics/model-v1.md) — the normative model contract.
+- [Expression author guide](../expr/guide.md) — the expression language, by task.
+- [Architecture decision records](../adr/) — why the engine is built the way it is.

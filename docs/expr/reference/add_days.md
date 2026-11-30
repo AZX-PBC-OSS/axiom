@@ -13,16 +13,12 @@ Shifts a civil date by whole days, correctly across month and leap-year boundari
 
 ### Example 1 — `EXPR-13.1.2`, `EXPR-2.1.4`
 
-Demonstrates `EXPR-13.1.2`, `EXPR-2.1.4`.
-
 ```axiom
 expr: add_days(date "2026-01-31", 1)
 expect: "2026-02-01"
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: add_days(UNKNOWN, 1)

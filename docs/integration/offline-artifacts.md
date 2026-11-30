@@ -6,10 +6,9 @@ written for, and that the data tables the evaluation needs are installed and cur
 nothing, signs nothing and reads no clock. The same page covers reading a stored record years
 later: schema evolution, signatures and lookup provenance.
 
-Read with [`spec/semantics/canonical-v1.md`](../../spec/semantics/canonical-v1.md) (hashing,
-readiness and signatures), [`spec/semantics/datasets-v1.md`](../../spec/semantics/datasets-v1.md)
-(lookup provenance) and [`spec/semantics/evolution-v1.md`](../../spec/semantics/evolution-v1.md)
-(upcasting).
+Read with [Canonical and hashing semantics](../../spec/semantics/canonical-v1.md) (hashing,
+readiness, and signatures), [Dataset semantics](../../spec/semantics/datasets-v1.md) (lookup
+provenance), and [Evolution semantics](../../spec/semantics/evolution-v1.md) (upcasting).
 
 ## The split, in one table
 
@@ -272,4 +271,12 @@ not record the artifact's own canonical digest. `report.v1.json` is a closed wir
 (`unevaluatedProperties: false`), so adding that member is a schema change that also moves every
 committed `reportHash`, not a provenance field a host can add locally. Keep the `expectedSha256`
 you admitted beside the `reportHash` you store: together with `behaviorHash` and the lookup
-digests, that is what answers “which artifact and table bytes decided this”.
+digests, that is what answers "which artifact and table bytes decided this".
+
+For regulated or long-retention compliance archives, store and cryptographically sign a
+host-owned archive envelope with your KMS or Ed25519 signing key over this tuple:
+
+`{ artifactSha256, schemaVersion, exprVersion, packageVersion, input, reportHash, timestamp, principalId }`
+
+Axiom proves deterministic reproduction of `reportHash` from the retained artifact, tables, and
+`input`; your host signature over that tuple proves who recorded the decision and when.

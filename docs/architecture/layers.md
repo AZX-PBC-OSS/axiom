@@ -15,8 +15,12 @@ _part_ of Axiom you install and what you can replace.
 
 **Every level is a door; only some are packages.** `@azx-pbc/axiom-runtime` publishes eight doors,
 and the value/wire level and the evaluation level are two of them. Five tarballs (runtime,
-compiler, bindings, web, native) cover rungs 0 through 5; the builder and form-builder add rungs
+compiler, bindings, web, native) cover levels 0 through 5; the builder and form-builder add levels
 6 and 7; and `@azx-pbc/axiom` composes the runtime and React bindings at the same lockstep version.
+These 0–8 package levels describe the full workspace architecture (including authoring); for the
+five consumer-facing adoption rungs (`L0`–`L4`) and their assembled bundle costs, see
+[`adoption-ladder.md`](./adoption-ladder.md) (`L0` spans levels 0 & 2, `L1` is level 1, `L2` is
+level 3, `L3` spans levels 4 & 5, and `L4` is `@azx-pbc/axiom`).
 
 ## 1. The ladder as it ships today
 
@@ -29,8 +33,8 @@ compiler, bindings, web, native) cover rungs 0 through 5; the builder and form-b
 | 1   | **Compiler**                                                      | `@azx-pbc/axiom-compiler` (root); the `axiom-cli` bin is the Node front door                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `compile`, `compileYaml`, `compileDocument`, `checkSchema`, `inspectSchemaDocument`, `inspectYamlDocument`, `compileInspected`, `readLayout`, `layoutShapeErrors`, `publishReport`, `verifyPublishReadiness`, `runEmbeddedVectors`, `classifyArtifactDiff`, `revisionRequirements`, `SCHEMA_DIAGNOSTIC_CODES`                                                                                                                                              | A document as JSON or YAML text (or an inspected tree); optional dataset and scenario text. The compiler is browser-safe and does no I/O; reading files is the CLI's job, not the package's.                                                                                                                                   | shipped |
 | 2   | **Evaluation, verdicts and access**                               | Root: `evaluate`, `evaluateSubmission`, `evaluateGate`, `exportSubmission`, `submissionVerdict`, `createEngine`, `deriveFormState`, `describeFormState`, `createAccessWindow`, `resolveOverlay`, `createAccessResolver`, `checkWrite`, `sealReport`. `/evaluate`: `evaluate`, `evaluateGate`, `evaluateSubmission`, `exportSubmission`, `explain`, `evaluationBudget`, `artifactBehaviour`. `/lookup`: `MemoryLookupStore`. `/cache`: `admitOfflineArtifact`, `verifyArtifactHash`, `checkReadiness`. `/messages`: `formatMessage`, `formatCatalogueMessage`, `cardinalCategory`; `/messages/categories`: `cardinalCategories` | A sealed report with `reportHash`, the per-rule results and diagnostics, a gate outcome, and the submission projection (`exportSubmission`) — every one derived from the artifact, the record and those facts.                                                                                                                                                                                                                                             | The compiled artifact; the record; the declared context; the host's access answer (overlay or projection); `EvaluationEnv` (`tier`, `recordDate`, `capabilities`, `lookup`). A `lookup` port if the artifact pins tables.                                                                                                      | shipped |
 | 3   | **Headless React bindings**                                       | `@azx-pbc/axiom-react` (root only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `FormProvider`, `useField`, `useFieldValue`, `useFieldArray`, `useBufferedInput`, `useAsyncOptions`, `useForm`, `useFormState`, `useWatch`, `useGate`, `useLayout`, `useSection`, `useWizard`, `useMessage`, `useFormatMessage`, `useDirection`, `renderLayout`, `renderErrorSummary`, `renderFieldText`, `renderValueText`, `getInputHints`, `seededIdFactory`                                                                                            | React 19 (peer). One `FormProvider` per open form; the starting record; the access answer; `valueDisplay` for text the library must not invent; a `translate` function (the artifact's catalogue plus the host's message formatter); `optionSources` when the artifact names a host loader; `idFactory` for `assigned` arrays. | shipped |
-| 4   | **Rendered web form**                                             | `@azx-pbc/axiom-web` (root, `./styles.css`, `./tokens.css`) — a published workspace package; `examples/shared` only holds the demos' committed fixtures and re-exports this door                                                                                                                                                                                                                                                                                                                                                                                                                                               | A DOM renderer for every layout node and every control in `CONTROLS` (31 in this checkout, from `text` and `select` through `quantity`, `time`, `duration`, `slider`, `address`, `map` and the two capture hints), the error summary with focus management, a token sheet, `.ax-*` class hooks and state attributes                                                                                                                                        | Everything in level 3, plus a `FormCopy` catalogue, the host's `captureSignature`/`captureMedia`/`capturePosition` actions, the locale for number punctuation, and the theme root. A host with its own design system imports neither stylesheet and keeps the hooks.                                                           | shipped |
-| 5   | **Rendered React Native form**                                    | `@azx-pbc/axiom-native` (root, `./copy`, `./projection`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | The same render tree and all 31 controls painted with `View`/`Text`/`TextInput`/`Pressable`/`Switch`, the accessibility projection (`toNativeProps`, `controlA11yProps`, `columnStyle`), nine-locale copy (`hostCopy`, `HostCopyContext`), `NativeConfigurator`, runtime theming (`theme`, `createNativeTheme`, `NativeThemeProvider`, `useNativeTheme`), override seams (`ControlComponentsContext`, `LayoutComponentsContext`), and host action contexts | Everything in level 3, plus React Native 0.88 (and optional Expo 58) peers, the copy catalogue, and the host capture actions. No CSS; tokens are a host theme object.                                                                                                                                                          | shipped |
+| 4   | **Rendered web form**                                             | `@azx-pbc/axiom-web` (root, `./format`, `./styles.css`, `./tokens.css`) — a published workspace package; `examples/shared` only holds the demos' committed fixtures and re-exports this door                                                                                                                                                                                                                                                                                                                                                                                                                                   | A DOM renderer for every layout node and every control in `CONTROLS` (31 in this checkout, from `text` and `select` through `quantity`, `time`, `duration`, `slider`, `address`, `map` and the two capture hints), the error summary with focus management, a token sheet, `.ax-*` class hooks and state attributes                                                                                                                                        | Everything in level 3, plus a `FormCopy` catalogue, the host's `captureSignature`/`captureMedia`/`capturePosition` actions, the locale for number punctuation, and the theme root. A host with its own design system imports neither stylesheet and keeps the hooks.                                                           | shipped |
+| 5   | **Rendered React Native form**                                    | `@azx-pbc/axiom-native` (root, `./copy`, `./projection`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | The same render tree and all 31 controls painted with `View`/`Text`/`TextInput`/`Pressable`/`Switch`, the accessibility projection (`toNativeProps`, `controlA11yProps`, `columnStyle`), nine-locale copy (`hostCopy`, `HostCopyContext`), `NativeConfigurator`, runtime theming (`theme`, `createNativeTheme`, `NativeThemeProvider`, `useNativeTheme`), override seams (`ControlComponentsContext`, `LayoutComponentsContext`), and host action contexts | Everything in level 3, plus `react-native >=0.78.0` (verified on `0.88.1`) and optional `expo >=53.0.0` (verified on `58`) peers, the copy catalogue, and the host capture actions. No CSS; tokens are a host theme object.                                                                                                    | shipped |
 | 6   | **Headless authoring store**                                      | `@azx-pbc/axiom-builder` (root only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `createAuthoringStore`, `createEmptySchema`, `defineDocument`, `readDocument`, `FIELD_PALETTE`, `parseCommand`, `parseDatasetCommand`, `documentIndex`, `layoutIndex`, `compilePreview`, `buildDocument`, `diffAgainstPublished`, `reviewDocument`, `createDatasetStore`, the `AuthoringCommand`/`AuthoringRefusal` vocabulary                                                                                                                             | The starting document; a command dispatcher; the host's attribution for history (there is no clock); the published baseline for a diff; the tables the draft pins.                                                                                                                                                             | shipped |
 | 7   | **Authoring surfaces (rules, references, the change vocabulary)** | `@azx-pbc/axiom-form-builder` (root) and `@azx-pbc/axiom-form-builder/styles.css`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `RuleBuilder`, `RuleList`, `RuleMessageEditor`, `ConditionEditor`, `ValidationEditor`, `ReferencePicker`, the rule templates and their projections, and the `InspectorChange` vocabulary a selected-row pane speaks. The editor _shell_ — tray, canvas, rail — is not here: it is the host's own components, as in `examples/studio/src/editor`                                                                                                            | Everything in level 6, plus the host's own shell and design system: the tray, the canvas, the selected-row rail and every pixel of them. The host maps `InspectorChange` to its commands. **The package creates no store for you** — it is controlled, and it ships no skin.                                                   | shipped |
 | 8   | **Demo**                                                          | `examples/web`, `examples/studio`, `examples/mobile-rn-expo`, `examples/preview`, `examples/engine-node`, `examples/mantine`, `examples/schemas` (private workspace packages / documents)                                                                                                                                                                                                                                                                                                                                                                                                                                      | A worked application: routing, fixtures, compile-at-build-time, e2e journeys, a bench harness, and one host that renders the headless bindings with Mantine and no Axiom renderer. This is a demonstration, not a level a consumer can depend on.                                                                                                                                                                                                          | Nothing — it is the repository's own proof.                                                                                                                                                                                                                                                                                    | example |
@@ -77,19 +81,22 @@ renderer.
 ### 2.1 The rendered web form ships as `@azx-pbc/axiom-web`
 
 `packages/web` is the level-4 renderer. Its manifest is public (`publishConfig.access: "public"`,
-`files: ["dist", "LICENSE"]`), its `exports` map names `"."`, `./styles.css` and `./tokens.css`, and
-it declares `react`/`react-dom` as peers rather than bundling a second reconciler. It depends on
-`@azx-pbc/axiom-react`, `@azx-pbc/axiom-runtime` and `react-day-picker`.
+`files: ["dist", "LICENSE"]`), its `exports` map names `"."`, `./format`, `./styles.css`,
+`./tokens.css` and `./package.json`, and it declares `react`/`react-dom` as peers rather than
+bundling a second reconciler. It depends on `@azx-pbc/axiom-react`, `@azx-pbc/axiom-runtime`,
+`date-fns`, `react-day-picker` and `signature_pad`.
 
 - The control matrix lives in `src/controls.tsx` (`Control`, `ControlComponentProps`,
   `ControlComponents`), the layout walk and containers in `src/render/`, the copy catalogue in
-  `src/copy.ts`, and the theme in `src/theme/` (`tokens.css`, `base.css`, `presets.ts`).
+  `src/copy.ts`, the locale-aware non-`Intl` formatting tables in `src/format/` (also published on
+  `./format`), and the theme in `src/theme/` (`tokens.css`, `base.css`, `presets.ts`).
 - `examples/web` renders through it (`RenderedForm`, `FormCopyContext`) and `examples/preview`
   serves the same doors; `examples/shared` keeps the demos' committed fixtures and re-exports the
   package.
-- `test/packaging/theme-tokens.test.ts` still compares the renderer's token sheet with the
-  builder's copy byte for byte, and `packages/web/src/__tests__/` owns the control, layout, theme,
-  SSR and host-guide tests.
+- `test/packaging/theme-tokens.test.ts` proves `@azx-pbc/axiom-web` is the sole owner of
+  `tokens.css`, asserts no duplicate copy exists under `packages/form-builder`, and verifies that
+  `packages/form-builder/dist/styles.css` inlines the canonical token contract;
+  `packages/web/src/__tests__/` owns the control, layout, theme, SSR and host-guide tests.
 
 ### 2.2 The rendered native form ships as `@azx-pbc/axiom-native`
 
@@ -166,7 +173,7 @@ export function CopyProvider(props: {
 }
 ```
 
-`formCopy('de')` is not an error: an unshipped locale falls back to English, so a host that adds a
+`formCopy('ja')` is not an error: an unshipped locale falls back to English, so a host that adds a
 locale must supply the full `FormCopy` itself. `useFormCopy()` reads whatever the nearest provider
 holds; `display` is the port the provider passes to `valueDisplay`, because a boolean and a list
 have no locale-neutral spelling.
@@ -195,21 +202,22 @@ are different trees, so the same trick does not apply.
 
 `packages/web` is one package over the bindings. The modules, as they exist in `src/`:
 
-| Module                                          | What it is                                                                                                                              |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `index.ts`                                      | the door: `RenderedForm`, `LayoutTree`, `ErrorSummary`, `Control`, the copy/host/theme contexts and the pickers                         |
-| `controls.tsx`                                  | `Control`, `ControlComponentProps`, `ControlComponents`; one plan per declared control, with `address`, `coordinate`, `media` alongside |
-| `render/dom.tsx`, `render/layout.ts`            | the DOM adapter (`LayoutTree`, `RenderedForm`, `ErrorSummary`, `useIssueList`) and the container slot map (`LayoutComponents`)          |
-| `copy.ts`                                       | `FormCopy`, `formCopy`, `FORM_COPY_LOCALES`, `FormCopyContext`, `useFormCopy`; the nine catalogues                                      |
-| `host.ts`                                       | `HostActions`, `HostActionsContext`, `LocaleContext`                                                                                    |
-| `theme/tokens.css`, `theme/base.css`            | the token contract and the component sheet, exported as `./tokens.css` and `./styles.css`                                               |
-| `theme/index.ts`, `theme/presets.ts`            | `applyTheme`, `THEME_SCHEMES`, `THEME_DENSITIES`, `THEME_ATTRIBUTES`                                                                    |
-| `pickers/`, `schedule/`, `media.ts`             | the date picker, the time segments, the timeslot scheduler and the media display helpers                                                |
-| `countries.ts`, `address.tsx`, `coordinate.tsx` | the address and coordinate editors and their localised country names                                                                    |
+| Module                                          | What it is                                                                                                                                      |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.ts`                                      | the door: `RenderedForm`, `LayoutTree`, `ErrorSummary`, `Control`, the copy/host/theme contexts and the pickers                                 |
+| `controls.tsx`                                  | `Control`, `ControlComponentProps`, `ControlComponents`; one plan per declared control, with `address`, `coordinate`, `media` alongside         |
+| `render/dom.tsx`, `render/layout.ts`            | the DOM adapter (`LayoutTree`, `RenderedForm`, `ErrorSummary`, `useIssueList`) and the container slot map (`LayoutComponents`)                  |
+| `copy.ts`                                       | `FormCopy`, `formCopy`, `FORM_COPY_LOCALES`, `FormCopyContext`, `useFormCopy`; the nine catalogues                                              |
+| `host.ts`                                       | `HostActions`, `HostActionsContext`, `LocaleContext`                                                                                            |
+| `theme/tokens.css`, `theme/base.css`            | the token contract and the component sheet, exported as `./tokens.css` and `./styles.css`                                                       |
+| `theme/index.ts`, `theme/presets.ts`            | `applyTheme`, `THEME_SCHEMES`, `THEME_DENSITIES`, `THEME_ATTRIBUTES`                                                                            |
+| `pickers/`, `schedule/`, `media.ts`             | the date picker (`react-day-picker` + `date-fns`), signature pad (`signature_pad`), time segments, timeslot scheduler and media display helpers |
+| `format/`                                       | nine-locale date, number and money formatting tables (no `Intl`), also published on `./format`                                                  |
+| `countries.ts`, `address.tsx`, `coordinate.tsx` | the address and coordinate editors and their localised country names                                                                            |
 
-The manifest publishes `"."`, `./styles.css`, `./tokens.css` and `./package.json`; there is no
-`./radix` door and no `./locales/*` door in this release. `examples/shared` keeps `fixtures/` and
-re-exports the package root, so the demos read the published bytes.
+The manifest publishes `"."`, `./format`, `./styles.css`, `./tokens.css` and `./package.json`; there
+is no `./radix` door and no `./locales/*` door in this release. `examples/shared` keeps `fixtures/`
+and re-exports the package root, so the demos read the published bytes.
 
 #### The native package, as shipped
 
@@ -239,8 +247,8 @@ harness, and mounted-device tests (`native/*.test.tsx`).
 @azx-pbc/axiom-runtime            (level 0, 2)   no workspace dependency
 @azx-pbc/axiom-compiler           (level 1)      -> runtime
 @azx-pbc/axiom-react              (level 3)      -> runtime                    peer: react
-@azx-pbc/axiom-web                (level 4)      -> runtime, react             peer: react, react-dom; dep react-day-picker
-@azx-pbc/axiom-native             (level 5)      -> runtime, react             peer: react, react-native (optional: expo)
+@azx-pbc/axiom-web                (level 4)      -> runtime, react             peer: react, react-dom; dep date-fns, react-day-picker, signature_pad
+@azx-pbc/axiom-native             (level 5)      -> runtime, react             peer: react, react-native >=0.78.0 (optional: expo >=53.0.0)
 @azx-pbc/axiom-builder            (level 6)      -> runtime, compiler
 @azx-pbc/axiom-form-builder       (level 7)      -> runtime, compiler, builder  peer: react
 @azx-pbc/axiom                    (composition)  -> runtime, react
@@ -257,15 +265,7 @@ examples/engine-node                             -> runtime, compiler
 authoring UI renders no compiled form. If a preview pane later reuses the renderer, that is a
 downward edge (level 7 to 4) and an addition to the manifest, not a change to the contract.
 
-#### Remaining cost
-
-| Work                                                                                              | Estimate (one engineer, including tests and docs) |
-| ------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `axiom-react`: add the type-only `FormCopy`/`HostActions` contract and a compile-time parity test | 1–2 days                                          |
-| `runtime/wire`: add the door, move no code, pin the door in `runtime-entry-split`                 | 2–3 days                                          |
-| **Total**                                                                                         | **3–5 days**                                      |
-
-Both `@azx-pbc/axiom-web` and `@azx-pbc/axiom-native` are already registered across
+Both `@azx-pbc/axiom-web` and `@azx-pbc/axiom-native` are registered across
 `test/packaging/package-surface.test.ts`, `test/packaging/side-effects.test.ts`,
 `test/packaging/release-lane.test.ts`, `test/packaging/size-budget.test.ts`, `.size-limit.ts`,
 `tsconfig.json`, `tsconfig.tools.json`, the root `README.md`, and `release-please-config.json`.
@@ -467,7 +467,18 @@ export interface LookupPort {
   decideKeys(tableId: string, keys: readonly ScalarWireValue[], asOf?: string): LookupResolution;
   columns?(tableId: string): readonly DatasetColumn[] | undefined;
 }
+
+export interface DigestBearingPort {
+  tableDigest(tableId: string, tableVersion: number): string | undefined;
+}
 ```
+
+> **Security note (`DigestBearingPort`).** `MemoryLookupStore` implements `DigestBearingPort`
+> (`tableDigest`), so every evaluation verifies that each pinned dataset's canonical SHA-256 matches
+> the artifact pin before a rule reads a row. A custom `LookupPort` that omits `tableDigest`
+> bypasses evaluation-time pin digest checks, leaving offline admission (`admitOfflineArtifact`) or
+> the host's own store integrity check as the only digest gate. Implement `tableDigest` on every
+> custom store that serves pinned datasets.
 
 - **`lookup`** is the one storage port. The host installs tables (`MemoryLookupStore` is the
   reference on `.../lookup`); the engine resolves set membership, keys and decision rows and records
@@ -763,8 +774,8 @@ Leaks:
 
 ### 4.7 Host-owned inspection utilities: rule prose and expression spelling
 
-Browser-side rule prose and expression spelling are host-owned reference utilities for `0.0.1`,
-not a missing runtime door.
+Browser-side rule prose and expression spelling are host-owned reference utilities for v1, not a
+missing runtime door.
 
 - `examples/web/src/rule-sentence.ts` (`describeRule`) renders compiled rule expressions into
   readable sentences for the demo's Rules tab.
@@ -776,7 +787,7 @@ The verified round-trip printer (`printExpr` in `packages/compiler/src/expr/prin
 exports built-in reference metadata, not a natural-language rule formatter. Publishing a
 browser-safe expression printer and nine-locale rule prose door from `@azx-pbc/axiom-runtime`
 would add a dedicated size budget and translation surface that most form hosts do not need, so
-both stay host-owned in `0.0.1` with `examples/web` as the reference implementation. A host that
+both stay host-owned in v1 with `examples/web` as the reference implementation. A host that
 displays prefix expression text from `inspect.ts` must treat it as an inspection aid rather than
 canonical Expr v1 source to store or re-compile.
 
@@ -1116,12 +1127,12 @@ None of that decides this repository, because **the renderer is a published libr
 **Recommendation.**
 
 - `@azx-pbc/axiom-web` **core** (`.`) has **no Radix or Base UI dependency**: native HTML controls,
-  `react-day-picker` for the date grid, the two slot maps and the token/class contract. A host with
-  its own design system takes only this. `examples/mantine` is the proof at level 3: a host binds the
-  headless `useField` to Mantine and takes no renderer at all. The `components` map extends that
-  same idea one level up — a host that takes the renderer can replace one control without abandoning
-  the rest.
-- a `radix` door is a **proposal, not shipped**: this release's `exports` map has `"."`,
+  `react-day-picker` + `date-fns` for the date grid and nine-locale formatting, `signature_pad` for
+  signature capture, the two slot maps and the token/class contract. A host with its own design
+  system takes only this. `examples/mantine` is the proof at level 3: a host binds the headless
+  `useField` to Mantine and takes no renderer at all. The `components` map extends that same idea
+  one level up — a host that takes the renderer can replace one control without abandoning the rest.
+- a `radix` door is a **proposal, not shipped**: this release's `exports` map has `"."`, `./format`,
   `./styles.css`, `./tokens.css` and `./package.json`, and no primitive library is a dependency. If
   the preset lands it is a door, not a separate level.
 - Do **not** add `@base-ui/react` to the core. One primitive layer in the preset is enough; two in
@@ -1153,8 +1164,8 @@ that never imported the preset is untouched.
 
 ## 8. What to change, in order
 
-Done in this release: **`@azx-pbc/axiom-web`** (public manifest, `dist`, `./styles.css` and
-`./tokens.css`, control/layout/theme contracts, and its test lane) and **`@azx-pbc/axiom-native`**
+Done in this release: **`@azx-pbc/axiom-web`** (public manifest, `dist`, `./format`, `./styles.css`
+and `./tokens.css`, control/layout/theme contracts, and its test lane) and **`@azx-pbc/axiom-native`**
 (public manifest, `dist`, root, `./copy`, and `./projection`, React Native controls, accessibility
 projection, nine-locale copy, and mounted device coverage lane) both shipped, and the host guides
 in `docs/integration/host-a-form.md` document them. Still open:

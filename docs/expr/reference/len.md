@@ -13,8 +13,6 @@ The number of Unicode code points in a string, or of elements in a list.
 
 ### Example 1 — `EXPR-14.1.1`
 
-Demonstrates `EXPR-14.1.1`.
-
 ```axiom
 expr: len("café")
 expect: 4
@@ -22,16 +20,12 @@ expect: 4
 
 ### Example 2 — `EXPR-14.1.1`
 
-Demonstrates `EXPR-14.1.1`.
-
 ```axiom
 expr: len(["a", "b"])
 expect: 2
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: len(UNKNOWN)

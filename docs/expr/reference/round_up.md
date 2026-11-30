@@ -13,8 +13,6 @@ Rounds away from zero at `places` fraction digits: Excel's ROUNDUP.
 
 ### Example 1 — `EXPR-11.1.4`
 
-Demonstrates `EXPR-11.1.4`.
-
 ```axiom
 expr: round_up(decimal "1.21", 1)
 expect: "1.3"
@@ -22,16 +20,12 @@ expect: "1.3"
 
 ### Example 2 — `EXPR-11.1.4`
 
-Demonstrates `EXPR-11.1.4`.
-
 ```axiom
 expr: round_up(decimal "-1.21", 1)
 expect: "-1.3"
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: round_up(UNKNOWN, 1)

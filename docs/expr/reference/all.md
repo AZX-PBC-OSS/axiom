@@ -4,9 +4,9 @@ Every element of a list satisfies a predicate. `all` is the aggregate for "all o
 it folds the predicate's four outcomes with the lattice rather than filtering them: a missing reading
 inside the list makes the whole answer `UNKNOWN`, never `true`.
 
-- **Signature:** `all(xs: list<boolean>) -> boolean`, and `all(x in xs: pred) -> boolean`.
-- **When an operand is undetermined:** an `UNKNOWN` or `DEFERRED` element makes the result that sentinel; an absent or `null` list answers `UNKNOWN`.
-- **Errors raised:** none at runtime; an empty list is a decided `PASS`.
+- **Signature:** `all(xs: list<boolean>) -> boolean`, `all(x in xs: pred) -> boolean`
+- **When an operand is undetermined:** An `UNKNOWN` or `DEFERRED` element makes the result that sentinel unless a decided `false` already wins; an absent or `null` list answers `UNKNOWN`.
+- **Errors raised:** none at runtime; an empty list returns `true`.
 - **Normative clauses:** `EXPR-10.2.1`, `EXPR-10.2.3`
 
 ## Examples
@@ -73,10 +73,11 @@ inside the list makes the whole answer `UNKNOWN`, never `true`.
 }
 ```
 
-### An empty list passes vacuously
+### An empty list is vacuously true
 
-`all([])` is `PASS`: there is no element that fails. An author who means "no items recorded" should
-use a `minItems` declaration, not `all` over a list that may be empty.
+`all([])` returns `true` (so a `validate` rule over an empty list decides `PASS`): there is no
+element that fails. An author who means "no items recorded" should use a `minItems` declaration,
+not `all` over a list that may be empty.
 
 ```axiom-schema
 {
@@ -143,3 +144,4 @@ An absent list answers `UNKNOWN`; the conjunction is undecided rather than vacuo
 - [Every built-in](./README.md)
 - [`any`](./any.md), the disjunction over the same predicate
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

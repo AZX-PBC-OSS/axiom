@@ -3,8 +3,8 @@
 How many distinct values a list holds. It compares whole list elements under the language's equality
 rule, so a list of `"A"`, `"A"`, `"B"` answers `2`.
 
-- **Signature:** `count_distinct(xs: list<T>) -> integer`, and `count_distinct(x in xs: key) -> integer`.
-- **When an operand is undetermined:** an `UNKNOWN` or `DEFERRED` element makes the result that sentinel; an absent or `null` list answers `UNKNOWN`.
+- **Signature:** `count_distinct(xs: list<T>) -> integer`, `count_distinct(x in xs: key) -> integer`
+- **When an operand is undetermined:** An `UNKNOWN` or `DEFERRED` element makes the result that sentinel; an absent or `null` list answers `UNKNOWN`.
 - **Errors raised:** none at runtime.
 - **Normative clauses:** `EXPR-3.1.2`, `EXPR-10.2.5`
 
@@ -161,3 +161,4 @@ gives.
 - [Every built-in](./README.md)
 - [`is_unique`](./is_unique.md) and [`count_where`](./count_where.md)
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

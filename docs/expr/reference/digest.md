@@ -4,8 +4,8 @@ Returns the lowercase hexadecimal SHA-256 binding a `signature_ref` carries: the
 their declared identities and one schema version. The sanctioned verifier compares it with the
 value's `dataHash`, so a rule recomputes the binding instead of trusting the record.
 
-- **Signature:** `digest(coveredTargets: list, schemaVersion: integer) -> string`.
-- **When an operand is undetermined:** an absent or undetermined covered value, or an absent
+- **Signature:** `digest(coveredTargets: list, schemaVersion: integer) -> string`
+- **When an operand is undetermined:** An absent or undetermined covered value, or an absent
   version, makes the digest undetermined; `UNKNOWN` wins over `DEFERRED`. A covered target whose
   row identity cannot be resolved raises `ENGINE_ERROR` rather than answering a digest no verifier
   could reproduce.
@@ -13,7 +13,7 @@ value's `dataHash`, so a rule recomputes the binding instead of trusting the rec
   field path, or a schema version that is not a positive integer. `SIGNATURE_COVERAGE` at compile
   time when the list differs from the signature field's `covers` list, or the version is not
   `context.schema_version`.
-- **Normative clauses:** `EXPR-15.1.6`, `EXPR-6.1.10`, `CANON-4.1.1`.
+- **Normative clauses:** `EXPR-15.1.6`, `EXPR-6.1.10`, `CANON-4.1.1`
 
 The target list is a list literal of declared fields, in the order the signature binds them. The
 identity of each target is part of the binding, so two fields holding the same value produce two
@@ -158,3 +158,4 @@ not hold, and the rule answers `UNKNOWN` rather than `FAIL`:
 - [Signature capture](../../authoring/signature-capture.md), the field, its mandatory `covers` and
   the verifier rule
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

@@ -5,15 +5,13 @@
 Every rule a declared layout step places passes, folded as a gate would fold them. The step id is a literal; a step the artifact does not declare is an engine error naming it.
 
 - **Signature:** `rule_ok_in(stepId: string) -> boolean`
-- **When an operand is undetermined:** A step with an undecided rule answers UNKNOWN.
-- **Errors raised:** `ENGINE_ERROR`
+- **When an operand is undetermined:** A step with an undecided rule answers `UNKNOWN`.
+- **Errors raised:** `ENGINE_ERROR`, `RULE_REFERENCE`, `UNKNOWN_IDENTIFIER`
 - **Normative clauses:** `EXPR-15.1.8`
 
 ## Examples
 
 ### Example 1 — `EXPR-15.1.8`
-
-Demonstrates `EXPR-15.1.8`.
 
 ```axiom
 expr: rule_ok_in("s_details")
@@ -21,8 +19,6 @@ expect: UNKNOWN
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: rule_ok_in(UNKNOWN)

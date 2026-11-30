@@ -2,18 +2,16 @@
 
 # `median`
 
-The middle value of the canonical decimal order, or the exact midpoint of the two middle values for an even count. Ordering never passes through a binary float, and halving always terminates, so the answer is always exact. An empty list is UNKNOWN.
+The middle value of the canonical decimal order, or the exact midpoint of the two middle values for an even count. Ordering never passes through a binary float, and halving always terminates, so the answer is always exact. An empty list is `UNKNOWN`.
 
-- **Signature:** `median(xs: list<integer | decimal>) -> decimal`
-- **When an operand is undetermined:** A missing list or any missing element returns UNKNOWN, never the middle of the values it could read.
+- **Signature:** `median(xs: list<integer | decimal>) -> decimal; median(x in xs: expr) -> decimal`
+- **When an operand is undetermined:** A missing list or any missing element returns `UNKNOWN`, never the middle of the values it could read.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.8`
 
 ## Examples
 
 ### Example 1 — `EXPR-10.2.8`
-
-Demonstrates `EXPR-10.2.8`.
 
 ```axiom
 expr: median([decimal "1", decimal "2"])
@@ -22,8 +20,6 @@ expect: "1.5"
 
 ### Example 2 — `EXPR-10.2.8`
 
-Demonstrates `EXPR-10.2.8`.
-
 ```axiom
 expr: median([decimal "3", decimal "1", decimal "2"])
 expect: "2"
@@ -31,16 +27,12 @@ expect: "2"
 
 ### Example 3 — `EXPR-10.2.8`
 
-Demonstrates `EXPR-10.2.8`.
-
 ```axiom
 expr: median([])
 expect: UNKNOWN
 ```
 
 ### Example 4 — `EXPR-10.1.5`
-
-Demonstrates `EXPR-10.1.5`.
 
 ```axiom
 expr: median(UNKNOWN)

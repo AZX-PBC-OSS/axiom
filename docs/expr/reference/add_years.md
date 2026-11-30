@@ -13,8 +13,6 @@ Shifts a civil date by whole years, clamping 29 February to 28 February in a tar
 
 ### Example 1 — `EXPR-13.1.9`
 
-Demonstrates `EXPR-13.1.9`.
-
 ```axiom
 expr: add_years(date "2024-02-29", 1)
 expect: "2025-02-28"
@@ -22,16 +20,12 @@ expect: "2025-02-28"
 
 ### Example 2 — `EXPR-13.1.9`
 
-Demonstrates `EXPR-13.1.9`.
-
 ```axiom
 expr: add_years(date "2024-02-29", 4)
 expect: "2028-02-29"
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: add_years(UNKNOWN, 1)

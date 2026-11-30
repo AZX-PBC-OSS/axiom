@@ -13,6 +13,7 @@ import {
   diagnosticClausesIn,
   docGateProblems,
   generateDocs,
+  parseAuthoredBuiltinPage,
   readAuthoredPages,
   readDiagnosticClauses,
   REFERENCE_DIR,
@@ -21,6 +22,7 @@ import {
   regenerateDocs,
   writeDocs,
 } from '../tools/gen-expr-docs.js';
+import type { AuthoredBuiltinSummary } from '../tools/gen-expr-docs.js';
 import {
   llmsTxtProblems,
   LLMS_SECTIONS,
@@ -52,14 +54,15 @@ const attributionRead = await readClauseAttribution(repoRoot);
 const attribution = attributionRead.attribution;
 const attributedBuiltins = attributeBuiltins(WALKING_SKELETON_BUILTINS, attribution);
 const diagnosticClauses = await readDiagnosticClauses(repoRoot);
-const authoredPages = await readAuthoredPages(
+const authoredRead = await readAuthoredPages(
   repoRoot,
   new Set(attributedBuiltins.map((entry) => entry.name)),
 );
+const authoredPages = authoredRead.pages;
 
 /** Every generated page, as the tool renders it from this tree's registries. */
 function generatedPages(
-  authored: ReadonlySet<string> = authoredPages,
+  authored: ReadonlyMap<string, AuthoredBuiltinSummary> = authoredPages,
 ): ReadonlyMap<string, string> {
   return generateDocs(attributedBuiltins, DIAGNOSTICS, diagnosticClauses, authored);
 }
@@ -147,10 +150,13 @@ describe('generated Expr reference', () => {
   });
 
   it('keeps an authored page for a built-in in the closed set', async () => {
-    // The runtime registry describes 36 of the 55 names; the rest are documented by authored
-    // pages. Regeneration must not treat one as stale, and the index must list it as documented.
     const root = await scratch();
-    const files = generatedPages(new Set([...authoredPages, 'digest']));
+    const withDigest = new Map(authoredPages);
+    withDigest.set('digest', {
+      signature: '`digest(coveredTargets: list, schemaVersion: integer) -> string`',
+      summary: 'Returns the lowercase hexadecimal SHA-256 binding a signature carries.',
+    });
+    const files = generatedPages(withDigest);
     await writeDocs(root, files);
     await writeFile(path.join(root, REFERENCE_DIR, 'digest.md'), '# digest\n', 'utf8');
 
@@ -202,9 +208,11 @@ describe('generated Expr reference', () => {
     );
   });
 
-  it('renders every registered example as an extractable axiom block', () => {
+  it('renders every registered example as an extractable axiom block without boilerplate', () => {
     for (const entry of attributedBuiltins) {
-      const blocks = extractExamples(`${entry.name}.md`, renderBuiltinPage(entry));
+      const rendered = renderBuiltinPage(entry);
+      expect(rendered, entry.name).not.toContain('Demonstrates `EXPR-');
+      const blocks = extractExamples(`${entry.name}.md`, rendered);
       expect(
         blocks.map((block) => [block.expr, block.expected]),
         entry.name,
@@ -212,26 +220,133 @@ describe('generated Expr reference', () => {
     }
   });
 
-  it('lists every name in the closed built-in set, linking the pages that exist', () => {
+  it('lists every name in the closed built-in set with real signatures and no placeholders', () => {
+    expect(authoredRead.problems).toEqual([]);
     const files = generatedPages();
     const index = files.get(`${REFERENCE_DIR}/README.md`);
     if (index === undefined) throw new Error('the reference index was not generated');
+    expect(index).not.toContain('authored page for a built-in');
+
     const documented = new Set([
       ...attributedBuiltins.map((entry) => entry.name),
-      ...authoredPages,
+      ...authoredPages.keys(),
     ]);
+    expect(documented.size).toBe(BUILTIN_OPERATORS.length);
     for (const name of BUILTIN_OPERATORS) {
       expect(index, name).toContain(`\`${name}\``);
-      if (documented.has(name)) {
-        expect(index, name).toContain(`[\`${name}\`](./${name}.md)`);
-      }
+      expect(index, name).toContain(`[\`${name}\`](./${name}.md)`);
     }
     for (const entry of attributedBuiltins) {
       expect(files.has(`${REFERENCE_DIR}/${entry.name}.md`), entry.name).toBe(true);
+      expect(index, entry.name).toContain(entry.signature.replaceAll('|', '\\|'));
     }
-    // A name with no page is listed as a gap, not dropped: the index names the count.
-    const missing = BUILTIN_OPERATORS.filter((name) => !documented.has(name));
-    for (const name of missing) expect(index, name).toContain(`- \`${name}\``);
+    for (const [name, entry] of authoredPages) {
+      expect(index, name).toContain(entry.signature.replaceAll('|', '\\|'));
+    }
+  });
+
+  it('lists an undocumented built-in under Not yet documented when absent from authoredPages', () => {
+    const withoutDigest = new Map(authoredPages);
+    withoutDigest.delete('digest');
+    const files = generatedPages(withoutDigest);
+    const index = files.get(`${REFERENCE_DIR}/README.md`) ?? '';
+    expect(index).toContain('## Not yet documented');
+    expect(index).toContain('- `digest`');
+  });
+});
+
+describe('parseAuthoredBuiltinPage', () => {
+  it('parses a valid single-line authored reference page', () => {
+    const markdown = [
+      '# `present`',
+      '',
+      'Whether a path holds a value.',
+      '',
+      '- **Signature:** `present(path) -> boolean`',
+      '- **When an operand is undetermined:** Never — answers `false`.',
+      '- **Errors raised:** none at runtime.',
+      '- **Normative clauses:** `EXPR-9.1.4`',
+      '',
+    ].join('\n');
+
+    expect(parseAuthoredBuiltinPage(markdown)).toEqual({
+      ok: true,
+      entry: {
+        signature: '`present(path) -> boolean`',
+        summary: 'Whether a path holds a value.',
+      },
+    });
+  });
+
+  it('parses a valid multi-line authored page with wrapped paragraphs and callouts', () => {
+    const markdown = [
+      '# `member`',
+      '',
+      'Reads one member of a record an expression produced.',
+      'This direct call form is deprecated.',
+      '',
+      '> **Deprecated since 0.0.1** (`EXPR-7.1.6`, `DEPRECATED_BUILTIN`): use postfix `.col`.',
+      '',
+      '- **Signature:** `member(record, "name") -> T`',
+      '- **When an operand is undetermined:** Propagates an undetermined',
+      '  record unchanged.',
+      '- **Errors raised:** `DEPRECATED_BUILTIN` (compile warning);',
+      '  `UNKNOWN_IDENTIFIER` at compile time.',
+      '- **Normative clauses:** `EXPR-7.1.5`,',
+      '  `EXPR-7.1.6`',
+      '',
+    ].join('\n');
+
+    expect(parseAuthoredBuiltinPage(markdown)).toEqual({
+      ok: true,
+      entry: {
+        signature: '`member(record, "name") -> T`',
+        summary:
+          'Reads one member of a record an expression produced. This direct call form is deprecated.',
+      },
+    });
+  });
+
+  it.each([
+    [
+      'missing level-1 heading',
+      'Summary.\n\n- **Signature:** `f() -> boolean`\n- **When an operand is undetermined:** Never.\n- **Errors raised:** none.\n- **Normative clauses:** `EXPR-1.1.1`\n',
+      /level-1 heading/,
+    ],
+    [
+      'missing summary paragraph',
+      '# `f`\n\n- **Signature:** `f() -> boolean`\n- **When an operand is undetermined:** Never.\n- **Errors raised:** none.\n- **Normative clauses:** `EXPR-1.1.1`\n',
+      /opening summary paragraph/,
+    ],
+    [
+      'missing signature bullet',
+      '# `f`\n\nSummary.\n\n- **When an operand is undetermined:** Never.\n- **Errors raised:** none.\n- **Normative clauses:** `EXPR-1.1.1`\n',
+      /Signature/,
+    ],
+    [
+      'signature without code span',
+      '# `f`\n\nSummary.\n\n- **Signature:** plain text only\n- **When an operand is undetermined:** Never.\n- **Errors raised:** none.\n- **Normative clauses:** `EXPR-1.1.1`\n',
+      /code-formatted signature/,
+    ],
+    [
+      'missing undetermined bullet',
+      '# `f`\n\nSummary.\n\n- **Signature:** `f() -> boolean`\n- **Errors raised:** none.\n- **Normative clauses:** `EXPR-1.1.1`\n',
+      /When an operand is undetermined/,
+    ],
+    [
+      'missing errors bullet',
+      '# `f`\n\nSummary.\n\n- **Signature:** `f() -> boolean`\n- **When an operand is undetermined:** Never.\n- **Normative clauses:** `EXPR-1.1.1`\n',
+      /Errors raised/,
+    ],
+    [
+      'missing normative clauses bullet',
+      '# `f`\n\nSummary.\n\n- **Signature:** `f() -> boolean`\n- **When an operand is undetermined:** Never.\n- **Errors raised:** none.\n',
+      /Normative clauses/,
+    ],
+  ])('rejects a page with %s', (_label, markdown, pattern) => {
+    const parsed = parseAuthoredBuiltinPage(markdown);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.reason).toMatch(pattern);
   });
 });
 
@@ -568,9 +683,12 @@ describe('the generated authoring page', () => {
     ]);
   });
 
-  it('carries every documented built-in signature and every diagnostic code', () => {
-    for (const entry of attributedBuiltins) expect(page(), entry.name).toContain(entry.signature);
-    for (const doc of DIAGNOSTICS) expect(page(), doc.code).toContain(`\`${doc.code}\``);
+  it('carries signatures for all 88 built-ins and every diagnostic code', () => {
+    const content = page();
+    for (const entry of attributedBuiltins) expect(content, entry.name).toContain(entry.signature);
+    for (const [name, entry] of authoredPages) expect(content, name).toContain(entry.signature);
+    for (const name of BUILTIN_OPERATORS) expect(content, name).toContain(`${name}(`);
+    for (const doc of DIAGNOSTICS) expect(content, doc.code).toContain(`\`${doc.code}\``);
   });
 
   it('fails when the committed page drifts by one byte or goes missing', async () => {

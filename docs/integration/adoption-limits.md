@@ -3,27 +3,21 @@
 The toolchains and platforms the published packages support, the configuration a host must set,
 and the responsibilities that stay with the host.
 
-At a glance: TypeScript 5.0 and newer, Node 24 and newer, React 19, ESM-only, with @types/react
+At a glance: TypeScript 5.0 and newer, Node 24 and newer, React 19, ESM-only, with `@types/react`
 supplied by a TypeScript React host.
-
-The consumer cases here are executable where they name a test. The declaration, resolver,
-manifest and runtime behaviours are pinned by
-[`test/usability/adoption-limits.test.ts`](../../test/usability/adoption-limits.test.ts), which
-runs as part of `npx vitest run test/usability`; the support floor and the toolchain versions are
-statements about the environment this audit ran in, and the table says which ones a lane runs.
 
 ## 1. Supported matrix
 
-| Area                    | Supported                                                                                                                                                                                                                                                                                                                                                                                                                      | Not supported, or supported only with the stated change                                                                                                                                                                                                                                                                      |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TypeScript              | 5.0 and newer, with modern module resolution. The declared floor is 5.0, and `pnpm test` runs the declaration consumer under the TypeScript 7 release the root manifest resolves and the youngest TypeScript 5.x the lockfile installs (5.6.1-rc in this checkout); no other 5.x patch is executed here. A consumer on 5.0 or 5.1 cannot set an ES2023 target and should use an ES2022 target and lib.                         | TypeScript with moduleResolution set to the legacy node setting (node10). The packages publish no top-level types or main field, and an exports map is not read by that resolver. Change the resolver to node16, nodenext or bundler.                                                                                        |
-| Module system           | ESM. Every package sets type to module and publishes an exports map whose doors carry a types condition and a default condition.                                                                                                                                                                                                                                                                                               | A CommonJS build. TypeScript 5.x reports TS1479 for a static import of an ESM package from a CommonJS module. Use a dynamic import, compile the consumer as ESM, or use TypeScript 7, which models Node's require-of-ESM support. Node 24 and newer can require the package at runtime, but that is not a CommonJS artifact. |
-| Node                    | 24 and newer. The packages declare node >=24; CI runs the build graph and the suite on 24.22.2, and the repository develops on 26.13.1. The emitted JavaScript uses no ES2024-only runtime API (no Object.groupBy, Promise.withResolvers or Array.fromAsync).                                                                                                                                                                  | Node 20 and 22. They are outside the declared range and no CI lane proves them.                                                                                                                                                                                                                                              |
-| React                   | 19 only. The react package declares a peer dependency of ^19.0.0 and is tested on 19.3.1. React 18 and earlier are refused by the package manager (ERESOLVE) and are not a supported target.                                                                                                                                                                                                                                   | A React 18 host, unless the maintainers widen and test the peer range. Do not force the install: the bindings are built and validated against 19.                                                                                                                                                                            |
-| React types             | A TypeScript React host must install @types/react itself.                                                                                                                                                                                                                                                                                                                                                                      | Installing only react and the bindings. The declarations import ReactElement, ReactNode and Context from react, and React ships no declarations, so the host gets TS2307 until @types/react is installed.                                                                                                                    |
-| Browser                 | The runtime and react entries publish `browser` and `react-native` conditions on every code door, each naming the same file as `default`. The builder publishes `browser` only and states no `react-native` condition. None of the three reaches a Node built-in, and the runtime and react entries require no DOM. The compiler library entry is browser-safe but publishes no browser condition; it is reached by `default`. | The compiler's command-line entry. The compiler library entry is browser-safe; the axiom binary is Node-only and is a separate file, not part of the library door.                                                                                                                                                           |
-| React Native and Hermes | The runtime and react packages publish a react-native condition, keep types empty and compile against the ES2023 library, the floor of the Hermes build the mobile example targets. The mobile example runs Expo 58 / React Native 0.88.1 and is part of the normal test command.                                                                                                                                              | A Hermes build that relies on an ES2024-only API. The library does not use one, and the lib setting would refuse it in the package sources.                                                                                                                                                                                  |
-| Bundlers                | Any bundler that reads the exports map and honours the types condition. This includes Vite and Metro with package exports enabled.                                                                                                                                                                                                                                                                                             | A resolver that ignores exports and looks for main or an index file at the package root. The doors are exports-only by design, and deep imports into dist are refused.                                                                                                                                                       |
+| Area                    | Supported                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Not supported, or supported only with the stated change                                                                                                                                                                                                                                                                      |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TypeScript              | 5.0 and newer, with modern module resolution. A consumer on 5.0 or 5.1 cannot set an ES2023 target and should use an ES2022 target and lib.                                                                                                                                                                                                                                                                                                                                      | TypeScript with `moduleResolution` set to the legacy `node` (`node10`) setting. The packages publish no top-level `types` or `main` field, and an `exports` map is not read by that resolver. Change the resolver to `node16`, `nodenext`, or `bundler`.                                                                     |
+| Module system           | ESM. Every package sets `type` to `module` and publishes an `exports` map whose doors carry a `types` condition and a `default` condition.                                                                                                                                                                                                                                                                                                                                       | A CommonJS build. TypeScript 5.x reports TS1479 for a static import of an ESM package from a CommonJS module. Use a dynamic import, compile the consumer as ESM, or use TypeScript 7, which models Node's require-of-ESM support. Node 24 and newer can require the package at runtime, but that is not a CommonJS artifact. |
+| Node                    | 24 and newer. All eight packages declare `engines.node >=24` and emit JavaScript with no ES2024-only runtime API (no `Object.groupBy`, `Promise.withResolvers`, or `Array.fromAsync`).                                                                                                                                                                                                                                                                                           | Node 20 and 22. They are outside the declared range and are not tested.                                                                                                                                                                                                                                                      |
+| React                   | 19 only. The React packages declare a peer dependency of `^19.0.0` (and `@azx-pbc/axiom-web` additionally peers on `react-dom@^19.0.0`). React 18 and earlier are refused by the package manager (`ERESOLVE`) and are not supported.                                                                                                                                                                                                                                             | A React 18 host. Do not force the install: the bindings and renderers are built and validated against React 19.                                                                                                                                                                                                              |
+| React types             | A TypeScript React host must install `@types/react` itself.                                                                                                                                                                                                                                                                                                                                                                                                                      | Installing only `react` and the bindings. The declarations import types from `react`, and React ships no declarations, so the host gets TS2307 until `@types/react` is installed.                                                                                                                                            |
+| Browser                 | `@azx-pbc/axiom`, `@azx-pbc/axiom-runtime`, `@azx-pbc/axiom-react`, `@azx-pbc/axiom-web`, `@azx-pbc/axiom-builder`, and `@azx-pbc/axiom-form-builder` all publish a `browser` condition on their code doors (and `runtime`, `react`, and `axiom` also publish `react-native`). None reaches a Node built-in, and `@azx-pbc/axiom-runtime`, `@azx-pbc/axiom-react`, and `@azx-pbc/axiom` require no DOM. `@azx-pbc/axiom-compiler`'s library entry is browser-safe via `default`. | The compiler's `axiom-cli` command-line binary, which is Node-only and separate from the library door.                                                                                                                                                                                                                       |
+| React Native and Hermes | `@azx-pbc/axiom`, `@azx-pbc/axiom-runtime`, `@azx-pbc/axiom-react`, and `@azx-pbc/axiom-native` publish a `react-native` condition and compile to ES2023 for Hermes. `@azx-pbc/axiom-native` peers on `react@^19.0.0`, `react-native>=0.78.0`, and optional `expo>=53.0.0`.                                                                                                                                                                                                      | A Hermes build that relies on an ES2024-only API. The packages avoid ES2024-only globals and string methods so they run cleanly on Hermes V1.                                                                                                                                                                                |
+| Bundlers                | Any bundler that reads the `exports` map and honours the `types` condition, including Vite and Metro with package exports enabled.                                                                                                                                                                                                                                                                                                                                               | A resolver that ignores `exports` and looks for `main` or an index file at the package root. The doors are exports-only by design, and deep imports into `dist` are refused.                                                                                                                                                 |
 
 Node 24 is a floor for hosts. The repository itself needs Node 26.13.1 because its toolchain and
 lockfile are pinned there; that is a contributor requirement, not a host requirement.
@@ -63,6 +57,13 @@ lockfile are pinned there; that is a contributor requirement, not a host require
   the list is not redaction, and a required rule can then report a value the host never sent. Every
   host-supplied `redacted`, `sessionWrites` and `access` reference must name a declaration: a typo
   is refused at `authority.<member>[<index>].fieldId` rather than silently protecting nothing.
+- Submission doors and `trusted-host`. `evaluateSubmission()` always refuses host-only members
+  (`context`, `overlay`, `access`, `redacted`, `sessionWrites`) in `body` at `$.<member>`, even
+  under `{ kind: 'trusted-host', reason }`. `submissionVerdict()` under
+  `{ kind: 'trusted-host', reason }` treats `body` as a host-constructed `EvaluationInput` (accepting
+  host-only members in `body` and refusing them in `authority`), so never pass raw network input to
+  `submissionVerdict()` with `trusted-host`. See
+  [Backend evaluation, form rules, and agent loops](./backend-and-guards.md#1-an-untrusted-submission-evaluatesubmission-and-evaluategate).
 - Submission logging. A successful `evaluateSubmission()` outcome carries the parsed `input` and
   `env` beside the report, which is what lets a host export the exact record the report describes:
   the server's `heldValues` merged beneath the body's writable answers. `outcome: 'evaluated'` is
@@ -119,72 +120,38 @@ the packages:
 | `checkWrite()`         | Undefined, meaning the write is admitted.                                                                                                                                                        | A `WriteRefusal` with a closed code: access denied, disabled, row unaddressable or invalid value.                                                | Not applicable.                                                                                                                                                                       |
 | React bindings         | `FieldError` values are a closed union of validate, deferred, required, invalid-value, access, gate and screen members.                                                                          | Each member states its own code and the field it names; a refused natural-key rename records a non-blocking `row-key` error instead of throwing. | A binding reference the artifact cannot resolve, or calling `field.setValue` / `useFieldArray` structural mutations on a non-writable or refused target (throws `WriteRefusedError`). |
 
-## What 0.0.1 cannot express
+## What v1 cannot express
 
-These are gaps in the artifact language, not defects; each names the workaround that exists
-today.
+These are deliberate boundaries of the v1 artifact language, not defects; each names the workaround
+available today.
 
 1. **Two approvals required by one gate.** A gate has one folded verdict, and an accepted override
    names the gate rather than an item, so one approval satisfies the whole gate; the artifact
    carries no role, and `GateOverride.actor` is only text. The submission verdict weighs **both**
-   approvals a gate has — its own folded item verdict and any host override — but “manager AND
-   compliance” as two _distinct_ human approvals is still two gates the host must both check, and
-   “only a manager may approve” is host authorisation the artifact cannot state.
+   approvals a gate has — its own folded item verdict and any host override — but "manager AND
+   compliance" as two _distinct_ human approvals is still two gates the host must both check, and
+   "only a manager may approve" is host authorisation the artifact cannot state.
 
-2. **“Rules in this step.”** _Resolved for the fold case._ `rule_ok_in(stepId)` and
-   `no_blocking_in(stepId)` derive the step’s rules from its field placements, so a step gate no
-   longer lists `rule_ok("r_…")` items by hand and a rule added to the step is weighed without
-   editing the gate. What remains unavailable is per-rule reporting _within_ a step gate: an item
-   that folds `rule_ok_in` reports one item verdict, not one per rule.
-
-3. **A gate item that requires presence.** _Resolved._ `required_in(stepId)` folds the `required`
-   rules a step places into presence: a rule whose condition fired requires its target, and a target
-   that is absent or `null` makes the item fail. `rule_ok` still reads only a rule’s status, so a
-   single-field presence check outside a step still needs a `validate` rule using `present(f_x)`.
-
-4. **Whole-form scenario evidence.** A passing assertion about `ready`, a gate status/outcome, a
-   screen or an export is `not_causal`: it proves what happened but earns no rule branch. Only a
+2. **Whole-form scenario evidence.** A passing assertion about `ready`, a gate status/outcome, a
+   screen, or an export is `not_causal`: it proves what happened but earns no rule branch. Only a
    rule- or gate-item assertion credits a branch, and `coverage`/`observedOnly` report per target
-   rather than “your suite asserts these rules but not those” in one place. Add explicit
+   rather than "your suite asserts these rules but not those" in one place. Add explicit
    `expect.rule` assertions for every rule whose branch the publish gate must see.
 
-5. **Submission verdict.** _Resolved._ `FormState.verdict` / `FormSummary.verdict` is the one
-   answer a host gates on: `SUBMIT` when nothing this device can see blocks or leaves undecided,
-   `BLOCKED` when a decided cause does, with `blockers` naming it, and `UNDETERMINED` when nothing
-   decided is wrong but a block check could not be decided, with `undeterminedChecks` naming every
-   open question. It folds every gate’s verdict and local readiness; it is not `report.status` — a
-   rule that fails on a hidden field folds there while nothing on screen needs repair, and
-   `RULES-2.1.10` keeps a hidden field out of the admission fold. `ready` remains as the local half
-   and is not permission: a clean record with a deferred server check is `ready: true`,
-   `hasDeferredChecks: true` and `verdict: SUBMIT`, and the server settles the deferred check.
-   `runtime.submissionVerdict()` is the stateless form of the same answer and takes the same
-   `(compiled, body, env, authority, trust, options)` arguments as `evaluateSubmission`: the body
-   carries the principal's answers only, host-only members are refused at `$.<member>` unless
-   `trust: { kind: 'trusted-host' }` says the caller constructed the document, and a stated
-   `{ kind: 'access' }` judges every body value with `checkWrite` before the rule runs. It adds
-   `REFUSED` for a bad wire value or an unauthorised write — the same `{ code, path, detail,
-   cause? }` refusal `evaluateSubmission` states, so one branch handles both. Both stateless
-   admission doors take the same optional `FormStateOptions`: pass the host's assigned-row
-   `identity` and `optionDomains` to both, so their declared-fact folds read one set of host
-   facts. A door called without them states only the facts the artifact alone decides. A gate item
-   the engine could not decide is `{ kind: 'gate', gateId, itemId? }` in `undeterminedChecks`,
-   never a blocker: the gate surface still presents `BLOCKED` (`evaluateGate` has no undecided
-   arm), and readiness is where the difference between "wrong" and "not decided" is stated.
-
-6. **Currency conversion.** `+` and `-` on money, and `sum` over a money list, refuse operands with a
+3. **Currency conversion.** `+` and `-` on money, and `sum` over a money list, refuse operands with a
    different currency or scale, and the language has no exchange-rate operator. A reporting-currency
    total over mixed-currency rows is therefore impossible in one expression. The host converts
    before evaluation, or supplies a converted reporting-currency member, and the rule sums that.
 
-7. **Month windows.** `months_between` returns signed whole months truncated toward zero, so a date
-   one day short of a full month counts as the lower number. Express “within N months” as a date
+4. **Month windows.** `months_between` returns signed whole months truncated toward zero, so a date
+   one day short of a full month counts as the lower number. Express "within N months" as a date
    comparison — `f_due <= add_months(f_start, N)` — rather than a month count.
 
-8. **Null tests for absent values.** An absent member compared with `== null` is `UNKNOWN`, not
+5. **Null tests for absent values.** An absent member compared with `== null` is `UNKNOWN`, not
    `false`; only an explicit `null` compares true. Use `present(x)` or `absent(x)` for presence, and
    do not treat a negated null comparison as a presence check.
 
-9. **A natural key with a business uniqueness rule.** A natural `rowKey` is the row’s identity, so two
+6. **A natural key with a business uniqueness rule.** A natural `rowKey` is the row's identity, so two
    rows that share one value are data the record carries rather than a refusal: the session opens and
    hydrates it, and every item-scoped rule answers once per offending row with a `ROW_IDENTITY`
    diagnostic naming the array and the key (`IDENT-2.1.9`). A structural write that would create the
@@ -193,15 +160,15 @@ today.
    stays stable and the business rule is reported as an ordinary validation failure rather than an
    identity diagnostic.
 
-10. **An expression key for `is_unique`.** The keyed form `is_unique(xs, key)` takes a member path,
-    but the comprehension form `is_unique(x in xs: <expression>)` compares whatever that expression
-    evaluates to, so a concatenated, normalised or derived key is expressible without materialising
-    it as a member; the keyed form is only shorthand for a member path.
+7. **An expression key for `is_unique`.** The keyed form `is_unique(xs, key)` takes a member path,
+   but the comprehension form `is_unique(x in xs: <expression>)` compares whatever that expression
+   evaluates to, so a concatenated, normalised, or derived key is expressible without materialising
+   it as a member; the keyed form is only shorthand for a member path.
 
-11. **Nested context objects.** Context roots are flat dotted paths: a nested member is declared as
-    its own root (`subject.region`) and the context value is keyed by that full path. The reader
-    looks up `Object.hasOwn(context, rootPath)`, so a `{ subject: { region } }` object does not
-    satisfy `subject.region`; flatten it before evaluation and declare each path.
+8. **Nested context objects.** Context roots are flat dotted paths: a nested member is declared as
+   its own root (`subject.region`) and the context value is keyed by that full path. The reader
+   looks up `Object.hasOwn(context, rootPath)`, so a `{ subject: { region } }` object does not
+   satisfy `subject.region`; flatten it before evaluation and declare each path.
 
 ## Where the integration boundary sits
 
@@ -249,19 +216,17 @@ These are deliberate or accepted limitations, not undocumented behaviour:
 - The packages are pre-1.0 and publish in lockstep. There is no package-level compatibility or
   deprecation policy yet; only the expression language has a written deprecation rule. Pin exact
   versions and read the changelog before upgrading.
-- The names are unclaimed on the public registry at the time of this audit. Publishing requires
-  ownership of the scope; the release lane documents the provenance and token requirements.
-- The compiler installs a binary named `axiom-cli`. The bare name `axiom` belongs to an unrelated
-  package on the public registry, so install the compiler and invoke `axiom-cli` through the package
-  manager (for example, `pnpm exec axiom-cli`); never run `npx axiom`.
-- The exports maps publish `./package.json`, so tooling that reads manifests resolves it through
-  the package specifier.
+- All eight `@azx-pbc/axiom*` packages publish to npm with Sigstore provenance attestations. Verify
+  installed packages in CI with `npm audit signatures`.
+- The compiler installs a binary named `axiom-cli`. The bare names `axiom` and `axiom-cli` on npm
+  belong to unrelated packages, so install `@azx-pbc/axiom-compiler` and invoke `axiom-cli` through
+  your package manager (for example, `pnpm exec axiom-cli`); never run `npx axiom` or `npx axiom-cli`.
 - `useField(fieldId, rowKey)` accepts a row key for a scalar field at the type level. The runtime
   refuses it inside the provider with a runtime error. The typed door closes this for an authored
   literal: `defineDocument` carries the document's declared shape, and `useField(definition, fieldId)`
   refuses an undeclared id, requires a row key on an array member and rejects one on a scalar, at
   compile time and at the runtime boundary alike. The untyped signature remains for a host holding
-  a runtime artifact that names no types; see [`docs/authoring/typed-bindings.md`](../authoring/typed-bindings.md).
+  a runtime artifact that names no types; see [Typed bindings](../authoring/typed-bindings.md).
 - React 19 is the only supported React major. There is no React 18 build or test lane.
 - There is no CommonJS build and no node10 resolver support, so a host on either must change its
   build configuration rather than expect a compatibility shim.

@@ -5,15 +5,13 @@
 The day of the month of a civil date, `1` to `31`, checked against the month and the leap year when the date was read. It is the day number, not a day of the week.
 
 - **Signature:** `day(d: date) -> integer`
-- **When an operand is undetermined:** An undetermined or empty operand answers UNKNOWN.
+- **When an operand is undetermined:** An undetermined or empty operand answers `UNKNOWN`.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-13.1.12`
 
 ## Examples
 
 ### Example 1 — `EXPR-13.1.12`
-
-Demonstrates `EXPR-13.1.12`.
 
 ```axiom
 expr: day(date "2026-01-31")
@@ -22,16 +20,12 @@ expect: 31
 
 ### Example 2 — `EXPR-13.1.12`
 
-Demonstrates `EXPR-13.1.12`.
-
 ```axiom
 expr: day(date "2024-02-29")
 expect: 29
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: day(UNKNOWN)

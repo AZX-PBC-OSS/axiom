@@ -5,15 +5,13 @@
 The ISO 8601 weekday of a civil date: Monday is `1` and Sunday is `7`. The numbering is fixed by the language, not by a locale, so `weekday(d) >= 6` is the weekend rule on every device.
 
 - **Signature:** `weekday(d: date) -> integer`
-- **When an operand is undetermined:** An undetermined or empty operand answers UNKNOWN.
+- **When an operand is undetermined:** An undetermined or empty operand answers `UNKNOWN`.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-13.1.12`
 
 ## Examples
 
 ### Example 1 — `EXPR-13.1.12`
-
-Demonstrates `EXPR-13.1.12`.
 
 ```axiom
 expr: weekday(date "2026-01-01")
@@ -22,16 +20,12 @@ expect: 4
 
 ### Example 2 — `EXPR-13.1.12`
 
-Demonstrates `EXPR-13.1.12`.
-
 ```axiom
 expr: weekday(date "2026-01-04")
 expect: 7
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: weekday(UNKNOWN)

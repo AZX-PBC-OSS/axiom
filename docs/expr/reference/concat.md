@@ -5,15 +5,13 @@
 Joins two to 32 text operands in order. It is the direct spelling of adjacent text — `concat(first, " ", last)` — where `join` is the list form. Variadic is a property of this operator's signature, not a general escape hatch: every other built-in keeps its fixed arity, and the upper bound keeps one call from becoming a document of unbounded width.
 
 - **Signature:** `concat(a: string, b: string, ...rest: string) -> string`
-- **When an operand is undetermined:** Propagates an undetermined operand unchanged, with UNKNOWN winning over DEFERRED.
+- **When an operand is undetermined:** Propagates an undetermined operand unchanged, with `UNKNOWN` winning over `DEFERRED`.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-14.1.15`
 
 ## Examples
 
 ### Example 1 — `EXPR-14.1.15`
-
-Demonstrates `EXPR-14.1.15`.
 
 ```axiom
 expr: concat("a", "b")
@@ -22,8 +20,6 @@ expect: "ab"
 
 ### Example 2 — `EXPR-14.1.15`
 
-Demonstrates `EXPR-14.1.15`.
-
 ```axiom
 expr: concat("a", " ", "b")
 expect: "a b"
@@ -31,16 +27,12 @@ expect: "a b"
 
 ### Example 3 — `EXPR-14.1.15`
 
-Demonstrates `EXPR-14.1.15`.
-
 ```axiom
 expr: concat("a", "-", "b", "-", "c")
 expect: "a-b-c"
 ```
 
 ### Example 4 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: concat(UNKNOWN, "b")

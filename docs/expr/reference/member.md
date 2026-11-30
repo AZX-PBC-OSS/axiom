@@ -1,15 +1,21 @@
 # `member`
 
-Read one member of a record an expression produced. `record.name` is sugar for the same read
-(`EXPR-7.1.5`), so `member` is the spelling to use when the record is the result of a call and the
-member name reads better as text. It reads records only: a money value's intrinsic members are read
-with `money_minor`, `money_currency` and `money_scale` when the value was computed, or by path
-(`f_fee.currency`) when it is a declared field.
+Reads one member of a record an expression produced. This direct call form is deprecated; write
+a postfix member read (`lookup(t, [k]).col`) or a member path (`f_record.f_name`) instead.
 
-- **Signature:** `member(record, "name") -> T`, where `T` is the member's declared domain.
-- **When an operand is undetermined:** propagates an undetermined record unchanged.
-- **Errors raised:** `UNKNOWN_IDENTIFIER` at compile time for a member the record does not declare; `TYPE_MISMATCH` when the operand is not a record.
-- **Normative clauses:** `EXPR-7.1.5`
+> **Deprecated since 0.0.1** (`EXPR-7.1.6`, `DEPRECATED_BUILTIN`): the direct `member(record, "name")`
+> call is the lowered AST form, not the authoring surface. Calls to `member` still compile with a
+> `DEPRECATED_BUILTIN` warning and continue to evaluate in Expr v1, but new expressions should use
+> postfix `.col` or a path (`f_record.f_name`).
+
+- **Signature:** `member(record, "name") -> T`
+- **When an operand is undetermined:** Propagates an undetermined record unchanged.
+- **Errors raised:** `DEPRECATED_BUILTIN` (compile warning); `UNKNOWN_IDENTIFIER` at compile time for a member the record does not declare; `TYPE_MISMATCH` when the operand is not a record.
+- **Normative clauses:** `EXPR-7.1.5`, `EXPR-7.1.6`
+
+`T` is the member's declared domain. `member` reads records only: a money value's intrinsic members
+are read with `money_minor`, `money_currency` and `money_scale` when the value was computed, or by
+path (`f_fee.currency`) when it is a declared field.
 
 ## Examples
 
@@ -114,3 +120,4 @@ A `UNIQUE` decision table returns one row, and a column is read by column id:
 - [Every built-in](./README.md)
 - [`lookup`](./lookup.md), which produces the record this reads
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

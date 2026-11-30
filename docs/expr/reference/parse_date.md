@@ -13,8 +13,6 @@ Reads text as a civil date, or answers `null` when the text is not one. A day th
 
 ### Example 1 — `EXPR-13.1.13`
 
-Demonstrates `EXPR-13.1.13`.
-
 ```axiom
 expr: parse_date("2026-01-31")
 expect: "2026-01-31"
@@ -22,16 +20,12 @@ expect: "2026-01-31"
 
 ### Example 2 — `EXPR-13.1.13`
 
-Demonstrates `EXPR-13.1.13`.
-
 ```axiom
 expr: parse_date("2026-02-30")
 expect: null
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: parse_date(UNKNOWN)

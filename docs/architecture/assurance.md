@@ -262,9 +262,9 @@ second engine, an Expo export or a browser:
 
 - `bash tools/hermes-ci.sh` and `bash tools/hermes-ci.sh dist/client-e2e.js` — the Hermes V1 lane,
   diffing its stdout against Node's byte for byte;
-- `pnpm --dir examples/web build && pnpm --dir examples/web run verify-bundle` — the web bundle and
+- `AXIOM_SOURCEMAP=1 pnpm --dir examples/web build && pnpm --dir examples/web run verify-bundle` — the web bundle and
   the compiler's absence from it;
-- `pnpm --dir examples/mobile-rn-expo run export && … run verify-bundle` — both platform bundles;
+- `pnpm --dir examples/mobile-rn-expo run export:verify && pnpm --dir examples/mobile-rn-expo run verify-bundle` — both platform bundles;
 - `pnpm e2e` — the served browser journeys and the server boundary;
 - `npx vitest run test/runtime-entry-split.test.ts test/client-e2e-bundle.test.ts test/verify-client-bundle.test.ts` —
   the entry split, the device replay's committed vectors, and the marker lists the bundle gates carry.

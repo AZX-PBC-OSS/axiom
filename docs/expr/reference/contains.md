@@ -13,16 +13,12 @@ A literal, case-sensitive substring test over text.
 
 ### Example 1 — `EXPR-14.1.6`
 
-Demonstrates `EXPR-14.1.6`.
-
 ```axiom
 expr: contains("abc", "b")
 expect: true
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: contains("abc", UNKNOWN)

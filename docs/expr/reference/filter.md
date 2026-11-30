@@ -6,8 +6,8 @@ list of records, so it composes with `len` and with a later `map`, and it does n
 list of some projected value. To project the kept elements, write
 `map(x in xs: expr if pred)` — the two-role comprehension form, which is one pass rather than two.
 
-- **Signature:** `filter(x in xs: pred) -> list<T>` (the operand's list type)
-- **When an operand is undetermined:** a missing source list, or a predicate that cannot be decided, answers `UNKNOWN`; the list is never silently shorter.
+- **Signature:** `filter(x in xs: pred) -> list<T>`
+- **When an operand is undetermined:** A missing source list, or a predicate that cannot be decided, answers `UNKNOWN`; the list is never silently shorter.
 - **Errors raised:** `ENGINE_ERROR` for a comprehension with no predicate, and `COST_BUDGET_EXCEEDED` when the kept list exceeds the pass's element budget (10,000 elements by default).
 - **Normative clauses:** `EXPR-10.1.2`, `EXPR-10.1.4`, `EXPR-10.2.12`, `EXPR-17.1.1`
 
@@ -94,3 +94,5 @@ shape to reach for when a later consumer needs text rather than rows:
 - [Every built-in](./README.md)
 - [`map`](./map.md), including the one-pass `map(x in xs: expr if pred)` form
 - [`count_where`](./count_where.md), which counts matches without building a list
+- [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

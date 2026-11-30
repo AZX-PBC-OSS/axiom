@@ -1,6 +1,9 @@
 # ADR 0003 — The authoring store is a fourth leaf package, and the preview is opaque
 
 - **Status:** Accepted (2026-11-22)
+- **Workspace note:** The workspace has since expanded from 4 to 8 lockstep packages (`web`,
+  `native`, `form-builder`, and `axiom` joined alongside `runtime`, `compiler`, `react`, and
+  `builder`); the one-way dependency and preview-opacity decisions below remain in force.
 - **Authors:** whoever adopts Axiom inside a form or process builder; implementers read on.
 - **Applies to:** `@azx-pbc/axiom-builder`, the package graph, and every client bundle the examples
   gate.

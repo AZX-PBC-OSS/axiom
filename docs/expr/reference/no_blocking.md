@@ -4,15 +4,15 @@ Answers whether any rule of one kind with effective severity `block` blocks the 
 means a decision is missing or failed; `true` means nothing of that kind blocks. A gate item uses
 it to ask a close-out question without listing the rules by hand.
 
-- **Signature:** `no_blocking(kind: string) -> boolean`.
-- **When an operand is undetermined:** an `UNKNOWN`, `DEFERRED` or blocking `FAIL` makes the answer
+- **Signature:** `no_blocking(kind: string) -> boolean`
+- **When an operand is undetermined:** An `UNKNOWN`, `DEFERRED` or blocking `FAIL` makes the answer
   `false`, because nothing was decided or a decision failed. A `visible`, `required` or `enabled`
   `FAIL` states a branch and leaves the answer `true`.
 - **Errors raised:** `UNKNOWN_IDENTIFIER` at compile time when the kind is not one of the eight rule
   kinds; `RULE_REFERENCE` at compile time when the call appears outside a gate rule;
-  `ENGINE_ERROR` at run time for a cycle, or when the compiler did not reduce the argument to a
+  `ENGINE_ERROR` at runtime for a cycle, or when the compiler did not reduce the argument to a
   quoted kind.
-- **Normative clauses:** `EXPR-15.1.7`, `EXPR-6.1.10`.
+- **Normative clauses:** `EXPR-15.1.7`, `EXPR-6.1.10`
 
 Only a rule whose effective severity is `block` contributes; a `warn` or `info` rule never does. The
 argument is one of `validate`, `visible`, `required`, `enabled`, `compute`, `defaultCompute`, `gate`
@@ -219,3 +219,4 @@ not a passed one; the gate fails while the validation itself reports `UNKNOWN`:
 - [`rule_ok`](./rule_ok.md), which returns the named rule's outcome rather than a fold
 - [Rules and validation](../../authoring/rules-and-validation.md), including the severity fold
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

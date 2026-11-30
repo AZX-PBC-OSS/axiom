@@ -37,11 +37,11 @@ none of them shares a backend or a process model.
 | **State**                                               | The application owns the lifecycle; Axiom's session holds UI state only                                                                         | committed values, patches and subscriptions — never persistence or orchestration                      |
 | **Transport, storage, workflow, queues, notifications** | The application                                                                                                                                 | nothing: Axiom has no client for any of them                                                          |
 
-Authoring is a host-side capability, not a device one. The builder is a fourth lockstep package
-that depends on the compiler and the runtime, is banned from the runtime, the compiler, the React
-bindings and every example client by `pnpm lint`'s one-way graph, and is checked for absence in the
-emitted client bundles by `tools/verify-client-bundle.ts`. The document it produces is compiled at
-build time or on the server; a device receives the artifact.
+Authoring is a host-side capability, not a device one. The builder is part of the eight-package
+lockstep release: it depends on the compiler and the runtime, is banned from the runtime, the
+compiler, the React bindings and every example client by `pnpm lint`'s one-way graph, and is checked
+for absence in the emitted client bundles by `tools/verify-client-bundle.ts`. The document it
+produces is compiled at build time or on the server; a device receives the artifact.
 
 The four middle layers meet in one pure evaluation. Configuration is immutable and hashed; data and
 access are inputs to one call; rules are the function. Two evaluations of the same artifact, record,
@@ -174,25 +174,22 @@ directive unused, exactly as widening a member would. The guard reads those memb
 
 ## Deferred structural splits
 
-The module-shape review found several modules that own more than one mechanism. They are recorded
-here, not performed in this pass: each is a multi-module refactor whose seam is a design decision, and
-moving one mid-initiative would make an unrelated change harder to review. The follow-up starts from
-this list.
+Several internal modules currently group more than one mechanism behind a single file boundary. They
+are tracked here as candidate structural refactors rather than public-surface changes:
 
 - `packages/react/src/form-store.ts`: extract `store/submit.ts` (submit lifecycle, in-flight call,
-  failing bindings) and `store/chrome.ts` (layout and gate views with their identity memos). The
-  session shell keeps the engine, candidate, commit and publish core.
+  failing bindings) and `store/chrome.ts` (layout and gate views with their identity memos), leaving
+  the session shell to own the engine, candidate, commit and publish core.
 - `packages/runtime/src/eval/engine/ops.ts`: extract `engine/declarations.ts` (the declaration index
-  and record path read/write) and `engine/session-writes.ts` (the unlock bookkeeping).
-- `packages/builder/src/store/apply.ts`: extract `store/layout-edit.ts` (one path-rebuild recursion
-  instead of the two in `appendLayoutChild` and `setGroupColumnsIn`) and `i18n/mint.ts` (key
-  derivation, collision and catalogue write).
-- Diagnostic location: make `SchemaDiagnostic.instancePath` total. The semantic walkers only state a
-  rendered `path`, and the builder reads that back through the compiler's `parseDocumentPath` — the
-  builder's second reading of the notation is deleted — but the diagnostic still carries one
-  location in two spellings.
-- Preview handle: construct it from an allow-list of the runtime members the preview states, instead
-  of `...engine` plus an `Omit` list, so a member the runtime adds is absent until it is classified.
+  and record path read/write) and `engine/session-writes.ts` (unlock bookkeeping).
+- `packages/builder/src/store/apply.ts`: extract `store/layout-edit.ts` (unifying the path-rebuild
+  recursion shared by `appendLayoutChild` and `setGroupColumnsIn`) and `i18n/mint.ts` (key
+  derivation, collision handling and catalogue writes).
+- Diagnostic location: make `SchemaDiagnostic.instancePath` total so semantic walkers emit one
+  canonical location representation instead of pairing a rendered `path` with `parseDocumentPath`.
+- Preview handle: construct the `compilePreview` engine wrapper from an explicit allow-list of
+  runtime members rather than spreading `...engine` with an `Omit` list, so newly added runtime
+  members stay hidden from previews by default.
 
 ## Deliberately absent
 

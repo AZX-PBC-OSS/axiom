@@ -5,15 +5,13 @@
 A copy with the first occurrence of each value kept, in input order, comparing under the equality rule: `[decimal "1", 1]` is one value, and text is never coerced to a number. The element type must be primitive.
 
 - **Signature:** `distinct(xs: list<T>) -> list<T>`
-- **When an operand is undetermined:** A missing list, or any element the device cannot read, answers UNKNOWN rather than a shorter list.
+- **When an operand is undetermined:** A missing list, or any element the device cannot read, answers `UNKNOWN` rather than a shorter list.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.16`
 
 ## Examples
 
 ### Example 1 — `EXPR-10.2.16`
-
-Demonstrates `EXPR-10.2.16`.
 
 ```axiom
 expr: distinct([decimal "1", 1, decimal "2"])
@@ -22,16 +20,12 @@ expect: ["1", "2"]
 
 ### Example 2 — `EXPR-10.2.16`
 
-Demonstrates `EXPR-10.2.16`.
-
 ```axiom
 expr: distinct(["a", "b", "a"])
 expect: ["a", "b"]
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: distinct(UNKNOWN)

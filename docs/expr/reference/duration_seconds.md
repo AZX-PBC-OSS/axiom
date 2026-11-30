@@ -13,16 +13,12 @@ The whole number of seconds a duration names, converting minutes, hours and seco
 
 ### Example 1 — `EXPR-13.1.11`, `EXPR-8.1.7`
 
-Demonstrates `EXPR-13.1.11`, `EXPR-8.1.7`.
-
 ```axiom
 expr: duration_seconds(UNKNOWN)
 expect: UNKNOWN
 ```
 
 ### Example 2 — `EXPR-13.1.11`, `EXPR-8.1.7`
-
-Demonstrates `EXPR-13.1.11`, `EXPR-8.1.7`.
 
 ```axiom
 expr: duration_seconds(DEFERRED)

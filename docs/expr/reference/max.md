@@ -3,10 +3,13 @@
 The largest value in a list. It is the mirror of `min`: the same orderable domains, the same
 `UNKNOWN` for an empty list, and the element's own domain as its result.
 
-- **Signature:** `max(xs: list<T>) -> T` for an orderable `T` (number, money, text, date or instant).
-- **When an operand is undetermined:** any undetermined element answers `UNKNOWN`, and so does an empty list.
+- **Signature:** `max(xs: list<T>) -> T`, `max(x in xs: expr) -> T`
+- **When an operand is undetermined:** Any undetermined element answers `UNKNOWN`, and so does an empty list.
 - **Errors raised:** `UNDECIDED_AGGREGATE` is a compile warning when the declaration cannot prove the list non-empty; it does not refuse the document.
 - **Normative clauses:** `EXPR-6.1.9`, `EXPR-10.2.2`
+
+`T` must be an orderable type: `integer`, `decimal`, `string`, `date`, `instant`, `time`, `money`,
+`quantity`, or `duration`.
 
 ## Examples
 
@@ -110,3 +113,4 @@ The largest value in a list. It is the mirror of `min`: the same orderable domai
 - [Every built-in](./README.md)
 - [`min`](./min.md), the other extremum
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

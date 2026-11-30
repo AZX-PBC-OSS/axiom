@@ -13,8 +13,6 @@ Replaces every non-overlapping occurrence of the literal text `find`, left to ri
 
 ### Example 1 — `EXPR-14.1.7`
 
-Demonstrates `EXPR-14.1.7`.
-
 ```axiom
 expr: replace("a-b-a", "-", "+")
 expect: "a+b+a"
@@ -22,16 +20,12 @@ expect: "a+b+a"
 
 ### Example 2 — `EXPR-14.1.7`
 
-Demonstrates `EXPR-14.1.7`.
-
 ```axiom
 expr: replace("banana", "na", "NA")
 expect: "baNANA"
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: replace(UNKNOWN, "-", "+")

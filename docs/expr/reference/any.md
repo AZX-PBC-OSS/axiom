@@ -1,12 +1,12 @@
 # `any`
 
 At least one element of a list satisfies a predicate. It is the disjunction over a comprehension: a
-decided `PASS` element wins, an undecided element leaves the answer undecided, and an empty list is
-`FAIL` because no element satisfies anything.
+decided `true` element wins, an undecided element leaves the answer undecided, and an empty list
+returns `false` because no element satisfies anything.
 
-- **Signature:** `any(xs: list<boolean>) -> boolean`, and `any(x in xs: pred) -> boolean`.
-- **When an operand is undetermined:** an `UNKNOWN` or `DEFERRED` element makes the result that sentinel unless a decided `PASS` already wins; an absent or `null` list answers `UNKNOWN`.
-- **Errors raised:** none at runtime; an empty list is a decided `FAIL`.
+- **Signature:** `any(xs: list<boolean>) -> boolean`, `any(x in xs: pred) -> boolean`
+- **When an operand is undetermined:** An `UNKNOWN` or `DEFERRED` element makes the result that sentinel unless a decided `true` already wins; an absent or `null` list answers `UNKNOWN`.
+- **Errors raised:** none at runtime; an empty list returns `false`.
 - **Normative clauses:** `EXPR-10.2.1`, `EXPR-10.2.3`
 
 ## Examples
@@ -73,10 +73,11 @@ decided `PASS` element wins, an undecided element leaves the answer undecided, a
 }
 ```
 
-### An empty list fails
+### An empty list returns false
 
-`any([])` is `FAIL`: nothing in the list satisfies the predicate. This is the opposite identity of
-`all([])`, and the pair is why the two names exist:
+`any([])` returns `false` (so a `validate` rule over an empty list decides `FAIL`): nothing in the
+list satisfies the predicate. This is the opposite identity of `all([])`, and the pair is why the
+two names exist:
 
 ```axiom-schema
 {
@@ -111,3 +112,4 @@ decided `PASS` element wins, an undecided element leaves the answer undecided, a
 - [Every built-in](./README.md)
 - [`all`](./all.md), the conjunction over the same predicate
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

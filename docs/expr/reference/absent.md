@@ -4,8 +4,8 @@ Whether a path is genuinely absent — the record has no such member at all. It 
 three tests: `absent` is `false` for an explicit `null`, for an empty string and for a redacted path,
 because each of those is a state the record or the overlay states.
 
-- **Signature:** `absent(path) -> boolean`.
-- **When an operand is undetermined:** never — a redacted or masked path answers `false`, because presence is unknown rather than confirmed absent.
+- **Signature:** `absent(path) -> boolean`
+- **When an operand is undetermined:** Never — a redacted or masked path answers `false`, because presence is unknown rather than confirmed absent.
 - **Errors raised:** none at runtime.
 - **Normative clauses:** `EXPR-9.1.5`
 
@@ -111,3 +111,4 @@ and `empty(p)` to ask "does the value have no content".
 - [Every built-in](./README.md)
 - [`present`](./present.md) and [`empty`](./empty.md)
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

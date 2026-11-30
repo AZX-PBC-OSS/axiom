@@ -13,8 +13,6 @@ Rounds toward zero at `places` fraction digits: Excel's ROUNDDOWN.
 
 ### Example 1 — `EXPR-11.1.4`
 
-Demonstrates `EXPR-11.1.4`.
-
 ```axiom
 expr: round_down(decimal "1.29", 1)
 expect: "1.2"
@@ -22,16 +20,12 @@ expect: "1.2"
 
 ### Example 2 — `EXPR-11.1.4`
 
-Demonstrates `EXPR-11.1.4`.
-
 ```axiom
 expr: round_down(decimal "-1.29", 1)
 expect: "-1.2"
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: round_down(UNKNOWN, 1)

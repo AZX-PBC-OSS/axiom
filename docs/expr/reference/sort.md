@@ -5,15 +5,13 @@
 A copy of the list in the canonical order of its element domain: decimals numerically, text by code point, dates and instants by canonical text. The sort is stable, so elements the order calls equal keep their input order, and the result states the operand's own element type.
 
 - **Signature:** `sort(xs: list<T>) -> list<T>`
-- **When an operand is undetermined:** A missing list, or any element the device cannot read, answers UNKNOWN rather than a list with a hole.
+- **When an operand is undetermined:** A missing list, or any element the device cannot read, answers `UNKNOWN` rather than a list with a hole.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.14`
 
 ## Examples
 
 ### Example 1 — `EXPR-10.2.14`
-
-Demonstrates `EXPR-10.2.14`.
 
 ```axiom
 expr: sort([decimal "10", decimal "9"])
@@ -22,8 +20,6 @@ expect: ["9", "10"]
 
 ### Example 2 — `EXPR-10.2.14`
 
-Demonstrates `EXPR-10.2.14`.
-
 ```axiom
 expr: sort(["b", "a", "c"])
 expect: ["a", "b", "c"]
@@ -31,16 +27,12 @@ expect: ["a", "b", "c"]
 
 ### Example 3 — `EXPR-10.2.14`
 
-Demonstrates `EXPR-10.2.14`.
-
 ```axiom
 expr: sort([3, 1, 2])
 expect: [1, 2, 3]
 ```
 
 ### Example 4 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: sort(UNKNOWN)

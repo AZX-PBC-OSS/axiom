@@ -3,73 +3,205 @@ site_description: Deterministic, target-neutral form, rules, and expression engi
 site_url: https://azx-pbc-oss.github.io/axiom/
 repo_url: https://github.com/AZX-PBC-OSS/axiom
 repo_name: AZX-PBC-OSS/axiom
+edit_uri: edit/main/docs/
 
 theme:
   name: material
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
+      primary: indigo
+      accent: indigo
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
+      primary: indigo
+      accent: indigo
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
   features:
     - navigation.instant
+    - navigation.instant.prefetch
+    - navigation.instant.progress
     - navigation.tabs
+    - navigation.tabs.sticky
     - navigation.sections
+    - navigation.indexes
+    - navigation.path
+    - navigation.top
+    - navigation.footer
+    - navigation.tracking
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - search.share
     - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/AZX-PBC-OSS/axiom
+      name: Axiom on GitHub
 
 nav:
-  - Home: README.md
-  - Capabilities: capabilities.md
-  - Integration:
-      - Overview: integration/README.md
-      - First form in ten minutes: integration/first-form.md
-      - Host a form: integration/host-a-form.md
-      - React Native: integration/react-native.md
-      - Custom components: integration/custom-components.md
-      - Public forms: integration/public-forms.md
-      - Scheduling & availability: integration/scheduling-availability.md
-      - Host a workflow: integration/host-a-workflow.md
-      - Admin studio: integration/admin-studio.md
-      - Backend & guards: integration/backend-and-guards.md
-      - RBAC & access: integration/rbac-and-access.md
-      - Offline artifacts: integration/offline-artifacts.md
-      - Offline SQL: integration/offline-sql.md
-      - Hermes parity: integration/hermes-parity.md
-      - Output safety: integration/output-safety.md
-      - Adoption limits: integration/adoption-limits.md
-      - Versioning: integration/versioning.md
+  - Overview:
+      - README.md
+      - Capabilities: capabilities.md
   - Authoring:
-      - Overview: authoring/README.md
-      - Getting started: authoring/getting-started.md
-      - Fields & controls: authoring/fields-and-controls.md
-      - Layout: authoring/layout.md
-      - Rules & validation: authoring/rules-and-validation.md
-      - Computed fields: authoring/computed-fields.md
-      - Configurators: authoring/configurators.md
-      - Arrays & row keys: authoring/arrays-and-row-keys.md
-      - Absence & nullability: authoring/absence.md
-      - Dates & times: authoring/dates-and-times.md
-      - Localisation: authoring/localisation.md
-      - Media & attachments: authoring/media-and-attachments.md
-      - Signature capture: authoring/signature-capture.md
-      - Typed bindings: authoring/typed-bindings.md
-      - Publishing: authoring/publishing.md
+      - authoring/README.md
+      - Foundations:
+          - Getting started: authoring/getting-started.md
+          - Fields & controls: authoring/fields-and-controls.md
+          - Layout: authoring/layout.md
+          - Absence & nullability: authoring/absence.md
+          - Dates & times: authoring/dates-and-times.md
+      - Rules & Data:
+          - Rules & validation: authoring/rules-and-validation.md
+          - Computed fields: authoring/computed-fields.md
+          - Configurators: authoring/configurators.md
+          - Arrays & row keys: authoring/arrays-and-row-keys.md
+      - Delivery & Tooling:
+          - Localisation: authoring/localisation.md
+          - Media & attachments: authoring/media-and-attachments.md
+          - Signature capture: authoring/signature-capture.md
+          - Typed bindings: authoring/typed-bindings.md
+          - Publishing: authoring/publishing.md
+  - Integration:
+      - integration/README.md
+      - Getting Started & UI:
+          - First form in ten minutes: integration/first-form.md
+          - Host a form: integration/host-a-form.md
+          - React Native: integration/react-native.md
+          - Custom components: integration/custom-components.md
+          - Public forms: integration/public-forms.md
+          - Scheduling & availability: integration/scheduling-availability.md
+      - Workflows & Authoring:
+          - Host a workflow: integration/host-a-workflow.md
+          - Admin studio: integration/admin-studio.md
+      - Backend, Security & Offline:
+          - Backend & guards: integration/backend-and-guards.md
+          - RBAC & access: integration/rbac-and-access.md
+          - Output safety: integration/output-safety.md
+          - Offline artifacts: integration/offline-artifacts.md
+          - Offline SQL: integration/offline-sql.md
+          - Hermes parity: integration/hermes-parity.md
+          - Versioning: integration/versioning.md
+          - Adoption limits: integration/adoption-limits.md
   - Expr v1:
-      - Overview: expr/README.md
-      - Guide: expr/guide.md
+      - expr/README.md
       - Language reference: expr/language.md
-      - Builtin reference: expr/reference/README.md
+      - Guide: expr/guide.md
       - Cookbook: expr/cookbook.md
       - From spreadsheets: expr/from-spreadsheets.md
       - Diagnostics: expr/diagnostics.md
       - Changelog: expr/CHANGELOG.md
+      - Built-in reference:
+          - expr/reference/README.md
+          - Strings & patterns:
+              - len: expr/reference/len.md
+              - lower: expr/reference/lower.md
+              - upper: expr/reference/upper.md
+              - trim: expr/reference/trim.md
+              - concat: expr/reference/concat.md
+              - join: expr/reference/join.md
+              - split: expr/reference/split.md
+              - replace: expr/reference/replace.md
+              - substring: expr/reference/substring.md
+              - index_of: expr/reference/index_of.md
+              - starts_with: expr/reference/starts_with.md
+              - ends_with: expr/reference/ends_with.md
+              - contains: expr/reference/contains.md
+              - ascii_match: expr/reference/ascii_match.md
+              - matches: expr/reference/matches.md
+              - is_email: expr/reference/is_email.md
+              - is_phone: expr/reference/is_phone.md
+              - is_url: expr/reference/is_url.md
+          - Numbers & rounding:
+              - abs: expr/reference/abs.md
+              - between: expr/reference/between.md
+              - ceil: expr/reference/ceil.md
+              - floor: expr/reference/floor.md
+              - pow: expr/reference/pow.md
+              - round: expr/reference/round.md
+              - round_down: expr/reference/round_down.md
+              - round_even: expr/reference/round_even.md
+              - round_up: expr/reference/round_up.md
+          - Conversions & parsing:
+              - parse_date: expr/reference/parse_date.md
+              - parse_decimal: expr/reference/parse_decimal.md
+              - parse_instant: expr/reference/parse_instant.md
+              - parse_integer: expr/reference/parse_integer.md
+              - to_decimal: expr/reference/to_decimal.md
+              - to_string: expr/reference/to_string.md
+          - Money:
+              - money_currency: expr/reference/money_currency.md
+              - money_from_minor: expr/reference/money_from_minor.md
+              - money_minor: expr/reference/money_minor.md
+              - money_scale: expr/reference/money_scale.md
+          - Dates, instants & durations:
+              - add_days: expr/reference/add_days.md
+              - add_minutes: expr/reference/add_minutes.md
+              - add_months: expr/reference/add_months.md
+              - add_years: expr/reference/add_years.md
+              - civil_date: expr/reference/civil_date.md
+              - day: expr/reference/day.md
+              - days_between: expr/reference/days_between.md
+              - duration_minutes: expr/reference/duration_minutes.md
+              - duration_seconds: expr/reference/duration_seconds.md
+              - minutes_between: expr/reference/minutes_between.md
+              - month: expr/reference/month.md
+              - months_between: expr/reference/months_between.md
+              - start_of_day: expr/reference/start_of_day.md
+              - weekday: expr/reference/weekday.md
+              - year: expr/reference/year.md
+          - Presence & relevance:
+              - absent: expr/reference/absent.md
+              - empty: expr/reference/empty.md
+              - is_relevant: expr/reference/is_relevant.md
+              - present: expr/reference/present.md
+          - Lists & aggregates:
+              - all: expr/reference/all.md
+              - any: expr/reference/any.md
+              - avg: expr/reference/avg.md
+              - count_distinct: expr/reference/count_distinct.md
+              - count_where: expr/reference/count_where.md
+              - distinct: expr/reference/distinct.md
+              - filter: expr/reference/filter.md
+              - first: expr/reference/first.md
+              - is_unique: expr/reference/is_unique.md
+              - last: expr/reference/last.md
+              - map: expr/reference/map.md
+              - max: expr/reference/max.md
+              - median: expr/reference/median.md
+              - min: expr/reference/min.md
+              - mode: expr/reference/mode.md
+              - reverse: expr/reference/reverse.md
+              - slice: expr/reference/slice.md
+              - sort: expr/reference/sort.md
+              - sum: expr/reference/sum.md
+          - Records:
+              - keys: expr/reference/keys.md
+              - values: expr/reference/values.md
+              - member: expr/reference/member.md
+          - Datasets & tables:
+              - decide_keys: expr/reference/decide_keys.md
+              - in_set: expr/reference/in_set.md
+              - lookup: expr/reference/lookup.md
+          - Gates, steps & security:
+              - digest: expr/reference/digest.md
+              - has_cap: expr/reference/has_cap.md
+              - no_blocking: expr/reference/no_blocking.md
+              - no_blocking_in: expr/reference/no_blocking_in.md
+              - required_in: expr/reference/required_in.md
+              - rule_ok: expr/reference/rule_ok.md
+              - rule_ok_in: expr/reference/rule_ok_in.md
   - Architecture:
+      - architecture/README.md
       - Boundaries: architecture/boundaries.md
       - Layers: architecture/layers.md
       - Adoption ladder: architecture/adoption-ladder.md
@@ -82,10 +214,23 @@ nav:
           - 0001 Expr v1 (not CEL): adr/0001-axiom-expr-not-cel.md
           - 0002 Plural selection: adr/0002-plural-selection.md
           - 0003 Axiom builder package: adr/0003-axiom-builder-package.md
-  - Release: release.md
+      - Release: release.md
 
 markdown_extensions:
-  - pymdownx.highlight
+  - toc:
+      permalink: true
+      permalink_title: Anchor link to this section
+  - admonition
+  - pymdownx.details
+  - pymdownx.tabbed:
+      alternate_style: true
+  - attr_list
+  - md_in_html
+  - def_list
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
   - pymdownx.superfences
   - tables
 

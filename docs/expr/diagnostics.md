@@ -3,16 +3,13 @@
 # Expr v1 diagnostics
 
 Every runtime problem code and every compile finding the language defines. Each entry names the
-stage that raises it, its default severity, the message key a report carries, the clause that
-defines it, its cause, a minimal example and the fix to apply. The catalogue requires every code
-to appear in the generated catalogue with its cause, a minimal example and its fix. A code a
-report can also carry is staged with both stages; `COST_BUDGET_EXCEEDED` is raised by the parser
-and by the evaluator’s own budget.
+stage that raises it, its default severity, the message key a report carries, the specification
+clause that defines it, its cause, a minimal example, and the fix to apply. A code raised at both
+compile time and evaluation time lists both stages; `COST_BUDGET_EXCEEDED` is raised by the
+parser and by the evaluator’s own budget.
 
-A documentation example expects a refusal with `error(CODE)`, for example
-`error(ENGINE_ERROR)`. The catalogue is generated from the runtime diagnostic registry
-(`packages/runtime/src/expr/diagnostics.ts`); `pnpm docs:check` fails if this page differs from it
-by one byte.
+In executable documentation examples, assert an expected refusal with `error(CODE)`, for example
+`error(ENGINE_ERROR)`.
 
 ## At a glance
 
@@ -85,7 +82,7 @@ by one byte.
 - **Message key:** `runtime.access_denied`
 - **Defined by:** [`EXPR-18.1.1`](../../spec/semantics/expr-v1.md)
 - **Cause:** An expression read a value it may not see: a stored write-only value, or a masked or hidden value the overlay does not list in `allowMaskedRead`.
-- **Minimal example:** a rule reading a stored write_only field that was not written in this session
+- **Minimal example:** a rule reading a stored `write_only` field that was not written in this session
 - **Fix:** Read a field the overlay grants, or evaluate the rule on the server where the value is readable.
 
 ### `DEFERRED_SERVER_CHECK`
@@ -147,7 +144,7 @@ by one byte.
 - **Message key:** `compile.expr_parse_error`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
 - **Cause:** The expression source is not valid Expr v1 syntax.
-- **Minimal example:** x in ys in zs
+- **Minimal example:** `x in ys in zs`
 - **Fix:** Fix the syntax; the compiler names the token and the intended operator where one is close.
 
 ### `TYPE_MISMATCH`
@@ -157,7 +154,7 @@ by one byte.
 - **Message key:** `compile.type_mismatch`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
 - **Cause:** An operator received an operand outside its declared type.
-- **Minimal example:** not "text"
+- **Minimal example:** `not "text"`
 - **Fix:** Compare or convert the operand first so the operator sees the type its signature declares.
 
 ### `UNKNOWN_IDENTIFIER`
@@ -167,7 +164,7 @@ by one byte.
 - **Message key:** `compile.unknown_identifier`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
 - **Cause:** An identifier, operator name or rule reference is not declared.
-- **Minimal example:** sum1(xs)
+- **Minimal example:** `sum1(xs)`
 - **Fix:** Use a declared name; the compiler offers the closest declared name within a bounded distance.
 
 ### `MONEY_ARITHMETIC`
@@ -177,8 +174,8 @@ by one byte.
 - **Message key:** `compile.money_arithmetic`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
 - **Cause:** Unary `-` has no money form. A money is added and subtracted with `+` and `-`; a `*` with two money operands is a `TYPE_MISMATCH`, and a number beside one money operand scales it.
-- **Minimal example:** -f_total where f_total is money
-- **Fix:** Add and subtract money with `+` and `-`, scale it with a unit-less number, or convert with money_minor and money_from_minor.
+- **Minimal example:** `-f_total` where `f_total` is money
+- **Fix:** Add and subtract money with `+` and `-`, scale it with a unit-less number, or convert with `money_minor` and `money_from_minor`.
 
 ### `PATTERN_UNSUPPORTED`
 
@@ -186,9 +183,9 @@ by one byte.
 - **Default severity:** block
 - **Message key:** `compile.pattern_unsupported`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** A pattern uses a construct outside the bounded ASCII subset.
-- **Minimal example:** a lookahead in ascii_match
-- **Fix:** Rewrite the pattern inside the supported subset; backreferences, lookaround and nested quantifiers are refused.
+- **Cause:** A pattern uses a construct outside the bounded ASCII subset (`ascii_match`), uses exponential backtracking or disallowed flags in `matches`, or calls `matches` when `allowRegex: false`.
+- **Minimal example:** a lookahead in `ascii_match`, or calling `matches` when `allowRegex: false`
+- **Fix:** Rewrite the pattern inside the supported subset (backreferences, lookaround and nested quantifiers are refused), or enable `allowRegex` or replace `matches` with `ascii_match` or literal string built-ins.
 
 ### `COST_BUDGET_EXCEEDED`
 
@@ -196,9 +193,9 @@ by one byte.
 - **Default severity:** block
 - **Message key:** `compile.cost_budget_exceeded`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
-- **Cause:** An expression exceeds the token, node or nesting budget.
-- **Minimal example:** more than 4000 tokens
-- **Fix:** Split the expression into named intermediate rules so each stays inside the budget.
+- **Cause:** An expression exceeds the compile-time token, node or nesting budget, or evaluation crosses the runtime `evaluationBudget` or 10,000-element comprehension cap.
+- **Minimal example:** more than 4,000 tokens at compile time, or a comprehension exceeding `evaluationBudget` or 10,000 produced elements at runtime
+- **Fix:** Split the expression into named intermediate rules so each stays inside the compile budget, or reduce list sizes and comprehension fan-out to stay within `evaluationBudget` and the 10,000-element cap.
 
 ### `CYCLE_DETECTED`
 
@@ -217,7 +214,7 @@ by one byte.
 - **Message key:** `compile.duplicate_writer`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
 - **Cause:** Two rules write one field.
-- **Minimal example:** two compute rules targeting the same fieldId
+- **Minimal example:** two `compute` rules targeting the same `fieldId`
 - **Fix:** Keep one writer and fold the other computation into it.
 
 ### `TABLE_NOT_DECLARED`
@@ -227,7 +224,7 @@ by one byte.
 - **Message key:** `compile.table_not_declared`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
 - **Cause:** An expression names a dataset the schema does not declare.
-- **Minimal example:** in_set(t_missing, code)
+- **Minimal example:** `in_set(t_missing, code)`
 - **Fix:** Declare the table in the schema, or correct the table id.
 
 ### `RULE_REFERENCE`
@@ -247,7 +244,7 @@ by one byte.
 - **Message key:** `compile.deprecated_builtin`
 - **Defined by:** [`EXPR-18.1.2`](../../spec/semantics/expr-v1.md)
 - **Cause:** The expression calls a built-in that is deprecated within Expr v1. The document still compiles and the runtime still answers the call.
-- **Minimal example:** member(f_record, "f_name")
+- **Minimal example:** `member(f_record, "f_name")`
 - **Fix:** Write the source form the deprecation names, such as `f_record.f_name` or `lookup(t, [k]).col`.
 
 ### `UNDECIDED_AGGREGATE`

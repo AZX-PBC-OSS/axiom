@@ -13,8 +13,6 @@ Reads text as an instant — `YYYY-MM-DDTHH:mm:ss.sssZ`, one spelling and no zon
 
 ### Example 1 — `EXPR-13.1.14`
 
-Demonstrates `EXPR-13.1.14`.
-
 ```axiom
 expr: parse_instant("2026-01-31T00:00:00.000Z")
 expect: "2026-01-31T00:00:00.000Z"
@@ -22,16 +20,12 @@ expect: "2026-01-31T00:00:00.000Z"
 
 ### Example 2 — `EXPR-13.1.14`
 
-Demonstrates `EXPR-13.1.14`.
-
 ```axiom
 expr: parse_instant("2026-02-30T00:00:00.000Z")
 expect: null
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: parse_instant(UNKNOWN)

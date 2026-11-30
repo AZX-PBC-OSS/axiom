@@ -6,9 +6,7 @@ Axiom compiles one JSON document into the artifact that evaluates a record on a 
 a server, and produces the same report on both. This page is the whole contract an author
 needs: the smallest document that compiles, the identifier grammar, the control matrix, the
 expression vocabulary and built-in signatures, the language and document problem codes, the
-publish contract and the loop that turns a refusal into a document that compiles. It is
-generated from the same registries the compiler reads; `pnpm docs:check` fails if it drifts by
-one byte.
+publish contract and the loop that turns a refusal into a document that compiles.
 
 ## Minimal document
 
@@ -186,7 +184,7 @@ declaration and never from host-supplied format configuration.
 
 ## Expressions and built-ins
 
-Precedence, tightest first: `not` (also `!`) and unary `-`; `**` (also `^`), right-associative integer power (`pow`); `*`, `/`, `%` (floor remainder) and `//` (floor division); `+` and `-`; comparison (`==`/`=`/`===`, `!=`/`<>`/`!==`, `<`, `<=`, `>`, `>=`, `in`); a chain; `and` (also `&&`); `or` (also `||`); `??`; ternary `? :` (right-associative; prints as `if`).
+Precedence, tightest first: `not` (also `!`) and unary `-`; `**` (also `^`), right-associative integer power (`pow`); `*`, `/`, `%` (floor remainder) and `//` (floor division); `+` and `-`; comparison (`==`/`=`/`===`, `!=`/`<>`/`!==`, `<`, `<=`, `>`, `>=`, `in`) (chains except `in`); `and` (also `&&`); `or` (also `||`); `??`; ternary `? :` (right-associative; prints as `if`).
 
 `and`, `or` and `??` are left-associative. A comparison chain means the conjunction of its
 adjacent pairs: `1 < x < 5` is `1 < x and x < 5`. `in` does not chain. Parentheses group any
@@ -227,9 +225,6 @@ method outside the closed set and `\` are refused with the Expr spelling to writ
 An expression has no comment: put a note in `descriptionKey`, in the message catalogue, or in
 the YAML file.
 
-A reading the record never captured is `UNKNOWN`, so test for empty text with `len(x) == 0`,
-not `x == null`, which compiles and means something else.
-
 An expression is authored as source text in its slot; the compiler replaces it with the closed
 tree the runtime evaluates. The tree has these node kinds:
 
@@ -238,82 +233,132 @@ tree the runtime evaluates. The tree has these node kinds:
 A literal declares its domain, so `"1.5"` and `decimal "1.5"` are different values. The domains
 are `string`, `boolean`, `integer`, `decimal`, `money`, `date`, `instant`, `time`, `media_ref`, `signature_ref`, `timeslot`, `quantity`, `duration`, `address`, `coordinate`, `record`, `array`, `null`.
 
-A reading the record never captured is absent, not `0`, `false` or an empty string, and an
-operation on it is `UNKNOWN`; a reading the host redacted is `DEFERRED`. `??` replaces an
-explicit `null` or an absent reading and nothing else, so `UNKNOWN ?? x` is `UNKNOWN`.
+A reading the record never captured is absent — not `0`, `false` or `""` — and an operation on
+it is `UNKNOWN` (test for empty text with `empty(x)` or `len(x) == 0`, not `x == null`); a
+reading the host redacted is `DEFERRED`. `??` replaces an explicit `null` or an absent reading
+and nothing else, so `UNKNOWN ?? x` is `UNKNOWN`.
 
-These call operators are admitted by the metaschema:
+Arithmetic call operators: `+`, `-`, `*`, `/`, `%`, `//`.
 
-`+`, `-`, `*`, `/`, `%`, `//`, `len`, `lower`, `upper`, `trim`, `starts_with`, `ends_with`, `contains`, `between`, `ascii_match`, `is_email`, `is_phone`, `is_url`, `is_unique`, `all`, `any`, `present`, `absent`, `empty`, `is_relevant`, `sum`, `count_where`, `count_distinct`, `min`, `max`, `to_decimal`, `to_string`, `parse_integer`, `parse_decimal`, `round`, `round_up`, `round_down`, `round_even`, `pow`, `money_minor`, `money_from_minor`, `money_currency`, `money_scale`, `add_days`, `add_months`, `add_minutes`, `days_between`, `months_between`, `minutes_between`, `duration_minutes`, `duration_seconds`, `in_set`, `lookup`, `decide_keys`, `digest`, `member`, `keys`, `values`, `has_cap`, `rule_ok`, `no_blocking`, `rule_ok_in`, `no_blocking_in`, `required_in`, `abs`, `ceil`, `floor`, `avg`, `median`, `first`, `last`, `replace`, `split`, `join`, `substring`, `index_of`, `add_years`, `start_of_day`, `civil_date`, `matches`, `map`, `filter`, `mode`, `concat`, `year`, `month`, `day`, `weekday`, `parse_date`, `parse_instant`, `sort`, `slice`, `distinct`, `reverse`.
+Built-in functions by category:
 
-The documented built-ins and their signatures:
+### Strings & patterns
 
-- `between(x: T, low: T, high: T) -> boolean` — Inclusive range test: `low <= x <= high`. It is the same ordering `<` accepts, written once so the operand is not repeated and an off-by-one is not hidden in it.
-- `rule_ok_in(stepId: string) -> boolean` — Every rule a declared layout step places passes, folded as a gate would fold them. The step id is a literal; a step the artifact does not declare is an engine error naming it.
-- `no_blocking_in(stepId: string) -> boolean` — No `block`-severity rule a declared layout step places blocks. An undecided rule makes it false, because nothing was decided.
-- `required_in(stepId: string) -> boolean` — Every `required` rule a declared layout step places is satisfied: a fired requirement whose member holds a value. A gate can ask this once for a whole step.
-- `sum(xs: list<decimal | integer | money | quantity | duration>) -> decimal | money | quantity | duration` — Sums a list exactly. An empty list of numbers is the decimal `"0"`; an empty list of money, quantities or durations names no currency or unit to total, so it is `UNKNOWN`. A missing list or a missing element is `UNKNOWN`, never a partial sum.
-- `money_minor(m: money) -> decimal` — The minor-unit amount of a money value, as an exact decimal. A money value an expression computed has no member access, so this is the spelling of `m.minor` for anything but a path; `money_currency` and `money_scale` read the other two members.
-- `money_from_minor(x: decimal | integer, currency: string, scale: integer, mode: mode) -> money` — The only conversion from a decimal back to money. The rounding mode is required, so no default rounds an amount quietly.
-- `money_currency(m: money) -> string` — The three-letter currency code of a money value.
-- `money_scale(m: money) -> integer` — The fraction-digit scale of a money value, which two money values must share to be added.
-- `add_days(d: date, n: integer) -> date` — Shifts a civil date by whole days, correctly across month and leap-year boundaries.
-- `add_months(d: date, n: integer) -> date` — Shifts a civil date by whole months, clamping to the last day of the target month so 2026-01-31 plus one month is 2026-02-28.
-- `add_minutes(t: instant, n: integer) -> instant` — Shifts a UTC instant by whole minutes, exactly. A result past the four-digit year range is an engine error, the same ceiling the date shifts enforce.
-- `days_between(a: date, b: date) -> integer` — The signed whole number of days from the first date to the second.
-- `months_between(a: date, b: date) -> integer` — The signed whole number of months from the first date to the second, truncated toward zero.
-- `trim(s: string) -> string` — Strips leading and trailing ASCII whitespace in one linear scan; every other code point is data, so the result never depends on a Unicode table.
-- `is_email(s: string) -> boolean` — Answers whether text is an ASCII email address of at most 254 characters, with a dot-atom local part and a dotted domain of at least two labels.
-- `is_phone(s: string) -> boolean` — Answers whether text is a strict E.164 number: a leading `+`, then 1 to 15 ASCII digits with a non-zero first digit and no other character.
-- `is_url(s: string) -> boolean` — Answers whether text is an ASCII `http://` or `https://` URL of at most 2048 characters whose authority is a host name with an optional port.
-- `empty(x: T) -> boolean` — Answers whether its operand has no content: true for a genuinely absent path, an explicit `null`, empty text `""` and an empty list `[]`; false for `0`, `false` and every other value that is there. A zero and a false are values an author recorded, so `empty` does not erase them. `empty` and `len(x) == 0` agree on text and lists, while `present` answers the different question of whether a value exists. A path answers absence from presence metadata, which is the only place absence is observable; content is read from the value the path holds.
-- `to_decimal(x: integer | decimal) -> decimal` — Widens an integer or decimal operand to an exact decimal, so a count takes part in decimal arithmetic without a coercion.
-- `to_string(x: string | integer | decimal | boolean | date | instant | money) -> string` — Renders a scalar as its canonical text. Money is its amount at its declared scale with no currency symbol or grouping — read `money_currency` when the text needs the code — and a record or a list is refused.
-- `parse_integer(s: string) -> integer | null` — The canonical integer a text spells, or `null` when it spells none. Leading zeros, `+`, `-0`, a fraction, surrounding space and an unsafe value are all misses, never errors.
-- `parse_decimal(s: string) -> decimal | null` — The canonical decimal a text spells, or `null` when it spells none. A non-canonical spelling such as `1.50`, an exponent and a value beyond the numeric budget are misses, never errors.
-- `len(x: string | list<T>) -> integer` — The number of Unicode code points in a string, or of elements in a list.
 - `lower(s: string) -> string` — Maps ASCII A-Z to a-z and leaves every other code point unchanged.
 - `upper(s: string) -> string` — Maps ASCII a-z to A-Z and leaves every other code point unchanged.
+- `trim(s: string) -> string` — Strips leading and trailing ASCII whitespace in one linear scan; every other code point is data, so the result never depends on a Unicode table.
 - `starts_with(s: string, prefix: string) -> boolean` — A literal, case-sensitive test for a prefix; the prefix is never a pattern.
 - `ends_with(s: string, suffix: string) -> boolean` — A literal, case-sensitive test for a suffix; the suffix is never a pattern.
 - `contains(s: string, part: string) -> boolean` — A literal, case-sensitive substring test over text.
 - `ascii_match(s: string, pattern: string) -> boolean` — Matches an anchored regular expression over the bounded ASCII subset; unsupported syntax is refused.
+- `is_email(s: string) -> boolean` — Answers whether text is an ASCII email address of at most 254 characters, with a dot-atom local part and a dotted domain of at least two labels.
+- `is_phone(s: string) -> boolean` — Answers whether text is a strict E.164 number: a leading `+`, then 1 to 15 ASCII digits with a non-zero first digit and no other character.
+- `is_url(s: string) -> boolean` — Answers whether text is an ASCII `http://` or `https://` URL of at most 2048 characters whose authority is a host name with an optional port.
+- `replace(s: string, find: string, with: string) -> string` — Replaces every non-overlapping occurrence of the literal text `find`, left to right.
+- `split(s: string, separator: string) -> list<string>` — Splits text at every literal occurrence of `separator`, left to right.
+- `join(xs: list<string>, separator: string) -> string` — Concatenates a list of text with `separator` between entries.
+- `substring(s: string, start: integer, length: integer) -> string` — The `length` code points from `start`, clamped to the text: a start at or past the end is the empty string, and a window that runs past the end stops there.
+- `index_of(s: string, find: string) -> integer` — The code-point index of the first literal occurrence of `find`, or `-1` when the text does not contain it.
+- `matches(s: string, pattern: string, flags?: string) -> boolean` — Searches text with an ECMAScript regular expression and the `u` flag always on, so `\p{L}`, `\p{Script=Han}`, `\p{Script=Arabic}` and astral characters are one expression each.
+- `concat(a: string, b: string, ...rest: string) -> string` — Joins two to 32 text operands in order.
+
+### Numbers & rounding
+
+- `between(x: T, low: T, high: T) -> boolean` — Inclusive range test: `low <= x <= high`.
 - `round(x: decimal, places: integer) -> decimal` — Rounds to `places` fraction digits, nearest with ties away from zero: Excel's ROUND.
 - `round_up(x: decimal, places: integer) -> decimal` — Rounds away from zero at `places` fraction digits: Excel's ROUNDUP.
 - `round_down(x: decimal, places: integer) -> decimal` — Rounds toward zero at `places` fraction digits: Excel's ROUNDDOWN.
 - `round_even(x: decimal, places: integer) -> decimal` — Rounds to the nearest even last digit at `places` fraction digits: banker's rounding.
-- `pow(x: integer | decimal, y: number) -> integer | decimal` — A power at the arithmetic precision: repeated multiplication under the rule `*` uses. An integer base stays an integer, and a decimal base stays exact decimal text; a negative exponent is a division, written `round(a / b, places)`.
-- `minutes_between(a: instant, b: instant) -> integer` — The signed whole number of minutes from the first instant to the second.
-- `duration_minutes(d: duration) -> integer` — The whole number of minutes a duration names, converting minutes, hours and seconds explicitly. A conversion that would lose a part is an error rather than a truncation, because v1 performs no implicit unit conversion.
-- `duration_seconds(d: duration) -> integer` — The whole number of seconds a duration names, converting minutes, hours and seconds explicitly. A conversion that would lose a part is an error rather than a truncation, because v1 performs no implicit unit conversion.
-- `abs(x: integer | decimal | money) -> integer | decimal | money` — The magnitude of a number, unchanged in domain: an integer stays an integer, a decimal stays exact text, and money keeps the currency and scale it was written with. Negation is a sign flip, so no digit is rounded.
-- `ceil(x: decimal) -> integer` — The least integer not below the decimal: toward positive infinity, so a negative fraction rounds toward zero. A result outside the canonical integer range is refused.
-- `floor(x: decimal) -> integer` — The greatest integer not above the decimal: toward negative infinity, so a negative fraction rounds away from zero. A result outside the canonical integer range is refused.
-- `avg(xs: list<integer | decimal>) -> decimal` — The exact mean of a numeric list, as canonical decimal text. A mean with no finite decimal spelling is UNKNOWN rather than rounded; write `round(sum(xs) / count(xs), places)` when a stated precision is what you want. An empty list is UNKNOWN, and money is refused because a currency amount divided by a count need not land on a minor unit.
-- `median(xs: list<integer | decimal>) -> decimal` — The middle value of the canonical decimal order, or the exact midpoint of the two middle values for an even count. Ordering never passes through a binary float, and halving always terminates, so the answer is always exact. An empty list is UNKNOWN.
-- `first(xs: list<T>) -> T | null` — The first element of a list, or `null` for an empty list — the empty value `$prev` states at a boundary, not `UNKNOWN`. The operand must be a list of primitives, because `T | null` is a value of one domain.
-- `last(xs: list<T>) -> T | null` — The last element of a list, or `null` for an empty list. The operand must be a list of primitives, for the same reason `first` states.
-- `replace(s: string, find: string, with: string) -> string` — Replaces every non-overlapping occurrence of the literal text `find`, left to right. The needle is never a pattern. An empty needle is refused: its only reading would insert the replacement at every character boundary.
-- `split(s: string, separator: string) -> list<string>` — Splits text at every literal occurrence of `separator`, left to right. An empty separator is refused, and an empty subject is one empty segment rather than no segments.
-- `join(xs: list<string>, separator: string) -> string` — Concatenates a list of text with `separator` between entries. An empty list is the empty string, so a separator is never emitted on its own.
-- `substring(s: string, start: integer, length: integer) -> string` — The `length` code points from `start`, clamped to the text: a start at or past the end is the empty string, and a window that runs past the end stops there. A negative start or length is refused.
-- `index_of(s: string, find: string) -> integer` — The code-point index of the first literal occurrence of `find`, or `-1` when the text does not contain it. An empty `find` answers `0`, the position it starts at everywhere.
+- `pow(x: integer | decimal, y: number) -> integer | decimal` — Raises a number to a numeric power.
+- `abs(x: integer | decimal | money) -> integer | decimal | money` — The magnitude of a number, unchanged in domain: an integer stays an integer, a decimal stays exact text, and money keeps the currency and scale it was written with.
+- `ceil(x: decimal) -> integer` — The least integer not below the decimal: toward positive infinity, so a negative fraction rounds toward zero.
+- `floor(x: decimal) -> integer` — The greatest integer not above the decimal: toward negative infinity, so a negative fraction rounds away from zero.
+
+### Conversions & parsing
+
+- `to_decimal(x: integer | decimal) -> decimal` — Widens an integer or decimal operand to an exact decimal, so a count takes part in decimal arithmetic without a coercion.
+- `to_string(x: string | integer | decimal | boolean | date | instant | money) -> string` — Renders a scalar as its canonical text.
+- `parse_integer(s: string) -> integer | null` — The canonical integer a text spells, or `null` when it spells none.
+- `parse_decimal(s: string) -> decimal | null` — The canonical decimal a text spells, or `null` when it spells none.
+- `parse_date(s: string) -> date | null` — Reads text as a civil date, or answers `null` when the text is not one.
+- `parse_instant(s: string) -> instant | null` — Reads text as an instant — `YYYY-MM-DDTHH:mm:ss.sssZ`, one spelling and no zone — or answers `null` when the text is not one.
+
+### Money
+
+- `money_minor(m: money) -> decimal` — The minor-unit amount of a money value, as an exact decimal.
+- `money_from_minor(x: decimal | integer, currency: string, scale: integer, mode: mode) -> money` — The only conversion from a decimal back to money.
+- `money_currency(m: money) -> string` — The three-letter currency code of a money value.
+- `money_scale(m: money) -> integer` — The fraction-digit scale of a money value, which two money values must share to be added.
+
+### Dates, instants, times & durations
+
+- `add_days(d: date, n: integer) -> date` — Shifts a civil date by whole days, correctly across month and leap-year boundaries.
+- `add_months(d: date, n: integer) -> date` — Shifts a civil date by whole months, clamping to the last day of the target month so 2026-01-31 plus one month is 2026-02-28.
+- `add_minutes(t: instant | time, n: integer) -> instant | time` — Shifts a UTC instant or wall-clock time by whole minutes, exactly.
+- `days_between(a: date, b: date) -> integer` — The signed whole number of days from the first date to the second.
+- `months_between(a: date, b: date) -> integer` — The signed whole number of months from the first date to the second, truncated toward zero.
+- `minutes_between(a: instant | time | duration, b: instant | time | duration) -> integer` — The signed whole number of minutes from the first instant, wall-clock time, or duration to the second.
+- `duration_minutes(d: duration) -> integer` — The whole number of minutes a duration names, converting minutes, hours and seconds explicitly.
+- `duration_seconds(d: duration) -> integer` — The whole number of seconds a duration names, converting minutes, hours and seconds explicitly.
 - `add_years(d: date, n: integer) -> date` — Shifts a civil date by whole years, clamping 29 February to 28 February in a target year that is not a leap year.
-- `start_of_day(t: instant) -> instant` — The instant at 00:00:00.000Z of the UTC date the operand falls on. An instant carries no zone, and a civil day begins at different instants in different zones, so UTC midnight is the only boundary the language can state without reading a locale database. `start_of_day(d: date)` would be the identity and is deliberately not a built-in.
-- `civil_date(t: instant) -> date` — The UTC civil date the instant falls on: the date part of its canonical spelling. An instant carries no zone, so UTC is the only calendar the language can read without a locale database. This is the explicit conversion a date window needs; `start_of_day` keeps the instant at that day's midnight.
-- `matches(s: string, pattern: string, flags?: string) -> boolean` — Searches text with an ECMAScript regular expression and the `u` flag always on, so `\p{L}`, `\p{Script=Han}`, `\p{Script=Arabic}` and astral characters are one expression each. The search is unanchored, like `RegExp.prototype.test`: anchor with `^` and `$` when the whole text must match. `flags` is an optional literal drawn from `i`, `m` and `s`; `g`, `y` and `d` are not available. A subject longer than 4,096 code points is refused, and a repeated group that backtracks exponentially is refused — a literal pattern at compile time, a computed one at evaluation. `ascii_match` remains the bounded ASCII subset; `matches` is the Unicode operator.
-- `mode(xs: list<T>) -> T | null` — The most frequent value, with ties broken by the smallest value under the canonical order, so the answer is deterministic. An empty list is `null`. Money is refused because a currency amount has no single canonical order for the tie-break.
-- `concat(a: string, b: string, ...rest: string) -> string` — Joins two to 32 text operands in order. It is the direct spelling of adjacent text — `concat(first, " ", last)` — where `join` is the list form. Variadic is a property of this operator's signature, not a general escape hatch: every other built-in keeps its fixed arity, and the upper bound keeps one call from becoming a document of unbounded width.
-- `year(d: date) -> integer` — The civil year of a date, `1` to `9999`, read from the date the value names rather than from the device clock. A `date` is a civil day with no zone, so the year is a fact about the value; an instant's civil date is read with `civil_date` first.
-- `month(d: date) -> integer` — The month of a civil date, `1` for January through `12` for December. It is total on a valid date: every date names one month, so a month bucket needs no host calendar.
-- `day(d: date) -> integer` — The day of the month of a civil date, `1` to `31`, checked against the month and the leap year when the date was read. It is the day number, not a day of the week.
-- `weekday(d: date) -> integer` — The ISO 8601 weekday of a civil date: Monday is `1` and Sunday is `7`. The numbering is fixed by the language, not by a locale, so `weekday(d) >= 6` is the weekend rule on every device.
-- `parse_date(s: string) -> date | null` — Reads text as a civil date, or answers `null` when the text is not one. A day that does not exist, such as `2026-02-30`, is a miss rather than a normalised neighbour, so a submitted date can be validated without echoing it back. It is the date analogue of `parse_integer`.
-- `parse_instant(s: string) -> instant | null` — Reads text as an instant — `YYYY-MM-DDTHH:mm:ss.sssZ`, one spelling and no zone — or answers `null` when the text is not one. The calendar and the clock are checked, so an impossible date part is a miss rather than a normalised instant.
-- `sort(xs: list<T>) -> list<T>` — A copy of the list in the canonical order of its element domain: decimals numerically, text by code point, dates and instants by canonical text. The sort is stable, so elements the order calls equal keep their input order, and the result states the operand's own element type.
-- `slice(xs: list<T>, start: integer, count: integer) -> list<T>` — The `count` elements from `start`, clamped to the list: a start at or past the end is `[]`, and a window that runs past the end stops there. A negative start or count is refused, exactly as `substring` refuses one.
-- `distinct(xs: list<T>) -> list<T>` — A copy with the first occurrence of each value kept, in input order, comparing under the equality rule: `[decimal "1", 1]` is one value, and text is never coerced to a number. The element type must be primitive.
-- `reverse(xs: list<T>) -> list<T>` — A copy of the list in reverse order. It copies rather than edits, because an expression has no identity and a list a path read must not change under a later rule.
+- `start_of_day(t: instant) -> instant` — The instant at 00:00:00.000Z of the UTC date the operand falls on.
+- `civil_date(t: instant) -> date` — The UTC civil date the instant falls on: the date part of its canonical spelling.
+- `year(d: date) -> integer` — The civil year of a date, `1` to `9999`, read from the date the value names rather than from the device clock.
+- `month(d: date) -> integer` — The month of a civil date, `1` for January through `12` for December.
+- `day(d: date) -> integer` — The day of the month of a civil date, `1` to `31`, checked against the month and the leap year when the date was read.
+- `weekday(d: date) -> integer` — The ISO 8601 weekday of a civil date: Monday is `1` and Sunday is `7`.
+
+### Presence & relevance
+
+- `present(path) -> boolean` — Whether a path holds a value.
+- `absent(path) -> boolean` — Whether a path is genuinely absent — the record has no such member at all.
+- `empty(x: T) -> boolean` — Answers whether its operand has no content: true for a genuinely absent path, an explicit `null`, empty text `""` and an empty list `[]`; false for `0`, `false` and every other value that is there.
+- `is_relevant(path) -> boolean` — Whether a field is in play for this record: visible, unmasked and not hidden.
+
+### Lists, comprehensions & aggregates
+
+- `len(x: string | list<T>) -> integer` — The number of Unicode code points in a string, or of elements in a list.
+- `is_unique(xs: list<T>) -> boolean`, `is_unique(xs: list<record>, key: path) -> boolean`, `is_unique(xs: list<record>, [k1, k2, ...]) -> boolean`, `is_unique(x in xs: key) -> boolean` — Whether a list has no duplicates.
+- `all(xs: list<boolean>) -> boolean`, `all(x in xs: pred) -> boolean` — Every element of a list satisfies a predicate.
+- `any(xs: list<boolean>) -> boolean`, `any(x in xs: pred) -> boolean` — At least one element of a list satisfies a predicate.
+- `sum(xs: list<decimal | integer | money | quantity | duration>) -> decimal | money | quantity | duration; sum(x in xs: expr) -> decimal | money | quantity | duration` — Sums a list exactly.
+- `count_where(x in xs: pred) -> integer` — How many elements satisfy a predicate.
+- `count_distinct(xs: list<T>) -> integer`, `count_distinct(x in xs: key) -> integer` — How many distinct values a list holds.
+- `min(xs: list<T>) -> T`, `min(x in xs: expr) -> T` — The smallest value in a list.
+- `max(xs: list<T>) -> T`, `max(x in xs: expr) -> T` — The largest value in a list.
+- `avg(xs: list<integer | decimal>) -> decimal; avg(x in xs: expr) -> decimal` — The exact mean of a numeric list, as canonical decimal text.
+- `median(xs: list<integer | decimal>) -> decimal; median(x in xs: expr) -> decimal` — The middle value of the canonical decimal order, or the exact midpoint of the two middle values for an even count.
+- `first(xs: list<T>) -> T | null; first(x in xs: expr) -> T | null` — The first element of a list, or `null` for an empty list — the empty value `$prev` states at a boundary, not `UNKNOWN`.
+- `last(xs: list<T>) -> T | null; last(x in xs: expr) -> T | null` — The last element of a list, or `null` for an empty list.
+- `map(x in xs: expr) -> list<T>`, `map(x in xs: expr if pred) -> list<T>` — Projects a list.
+- `filter(x in xs: pred) -> list<T>` — Keeps the elements a predicate accepts.
+- `mode(xs: list<T>) -> T | null; mode(x in xs: expr) -> T | null` — The most frequent value, with ties broken by the smallest value under the canonical order, so the answer is deterministic.
+- `sort(xs: list<T>) -> list<T>` — A copy of the list in the canonical order of its element domain: decimals numerically, text by code point, dates and instants by canonical text.
+- `slice(xs: list<T>, start: integer, count: integer) -> list<T>` — The `count` elements from `start`, clamped to the list: a start at or past the end is `[]`, and a window that runs past the end stops there.
+- `distinct(xs: list<T>) -> list<T>` — A copy with the first occurrence of each value kept, in input order, comparing under the equality rule: `[decimal "1", 1]` is one value, and text is never coerced to a number.
+- `reverse(xs: list<T>) -> list<T>` — A copy of the list in reverse order.
+
+### Records
+
+- `member(record, "name") -> T` *(deprecated)* — Reads one member of a record an expression produced.
+- `keys(record) -> list<string>` — The declared member names of a closed record, in declaration order.
+- `values(record) -> list<T>` — The values a closed record states, in declaration order.
+
+### Datasets & tables
+
+- `in_set(table, v, asOf?: date) -> boolean` — Whether a value is a member of a set table.
+- `lookup(table, keys: list, asOf?: date) -> record | list<record>` — Resolve a keyed table by composite key and return the matching row as a record.
+- `decide_keys(table, keys: list, asOf?: date) -> record | list<record>` — Evaluate a decision table and return its hit-policy result: one row for `UNIQUE` and `FIRST`, a bounded list for `COLLECT`, in deterministic source-row order.
+
+### Gates, steps, capabilities & signatures
+
+- `digest(coveredTargets: list, schemaVersion: integer) -> string` — Returns the lowercase hexadecimal SHA-256 binding a `signature_ref` carries: the covered values, their declared identities and one schema version.
+- `has_cap(name: string) -> boolean` — Reports whether the host advertises a named capability.
+- `rule_ok(ruleId: string) -> boolean` — Returns the outcome of another rule in the same evaluation, lifted to a boolean: `PASS` is `true`, `FAIL` is `false`, and `UNKNOWN` or `DEFERRED` stays undetermined.
+- `no_blocking(kind: string) -> boolean` — Answers whether any rule of one kind with effective severity `block` blocks the record.
+- `rule_ok_in(stepId: string) -> boolean` — Every rule a declared layout step places passes, folded as a gate would fold them.
+- `no_blocking_in(stepId: string) -> boolean` — No `block`-severity rule a declared layout step places blocks.
+- `required_in(stepId: string) -> boolean` — Every `required` rule a declared layout step places is satisfied: a fired requirement whose member holds a value.
 
 ## Diagnostics and repair
 
@@ -374,7 +419,7 @@ member, not an expression, and are repaired where the path points:
 | `INVALID_RULE_SCOPE` | The rule’s scope does not fit its declaration: an `item` rule on an array inside another array or a record, a missing `targetFieldId` for a writer, `required` or `enabled` item rule, a target that is not a direct row member, or an `optionSource` that reads another array’s row. | Place the rule at the scope its field admits, and name the direct row member it writes or constrains in `targetFieldId`. |
 | `INVALID_TEST_VALUE` | A `testCases` entry’s `values`, `context`, `redacted`, `sessionWrites` or `expected` is not a canonical wire value for the field or rule it names, or it names a field the document does not declare. | Write canonical wire values (a decimal is `"1.5"`, a date `"2026-03-01"`) and name declared fields only. |
 | `JSON_INGEST_ERROR` | The text is not restricted JSON: a duplicate member name, a non-integer number, a depth beyond 128, `-0`, or text that does not parse. | Send restricted JSON — unique members, integers only (a decimal is a string such as `"1.5"`), no `-0` — and read the offset the diagnostic carries. |
-| `LAYOUT_STRUCTURE` | The layout grammar refuses a node: illegal containment, a member the kind does not admit, a duplicated interactive field, a `colSpan` wider than its parent, a missing section anchor or step gate, a second wizard, or C11’s `visibleWhen` on a node that cannot be hidden (a group, wizard, field, heading, divider or data-bearing step; a section is admitted). | Read `layoutReason` (the closed `LayoutShapeReason`) and repair the node at its path; the same walk is what an editor underlines. |
+| `LAYOUT_STRUCTURE` | The layout grammar refuses a node: illegal containment, a member the kind does not admit, a duplicated interactive field, a `colSpan` wider than its parent, a missing section anchor or step gate, a second wizard, or `visibleWhen` on a node that cannot be hidden (a group, wizard, field, heading, divider or data-bearing step; a section is admitted). | Read `layoutReason` (the closed `LayoutShapeReason`) and repair the node at its path; the same walk is what an editor underlines. |
 | `MESSAGE_BINDING` | A message interpolates an argument its slot does not bind in `params`, or a `select` names a field with neither `options` nor `optionSource`, or a branch its domain cannot select. | Bind every interpolated argument in the slot’s `params`, and give a `select`’s field a closed or declared option domain. |
 | `MESSAGE_COMPILE_ERROR` | A message is not valid ICU MessageFormat 1: an unclosed brace, an unknown argument type, a malformed plural or select, or a branch the declared locales can never select. | Repair the message source at the path; the diagnostic names the offset and the compiler’s refusal. |
 | `MESSAGE_LOCALE` | A message is missing a declared locale, states a locale the document does not declare, or the locale set or its spelling is not canonical and complete. | Make every message complete in exactly the declared locales, in canonical BCP-47 form (`pt-BR`, not `pt-br`). |

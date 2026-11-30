@@ -13,8 +13,6 @@ Answers whether text is an ASCII `http://` or `https://` URL of at most 2048 cha
 
 ### Example 1 — `EXPR-7.2.6`
 
-Demonstrates `EXPR-7.2.6`.
-
 ```axiom
 expr: is_url("https://example.com/a")
 expect: true
@@ -22,16 +20,12 @@ expect: true
 
 ### Example 2 — `EXPR-7.2.6`
 
-Demonstrates `EXPR-7.2.6`.
-
 ```axiom
 expr: is_url("ftp://example.com")
 expect: false
 ```
 
 ### Example 3 — `EXPR-7.2.1`
-
-Demonstrates `EXPR-7.2.1`.
 
 ```axiom
 expr: is_url(UNKNOWN)

@@ -66,8 +66,8 @@ artifact carries the `exprVersion` it was compiled for, and that number is what 
   the loop rather than a name the binder carries. As with the `literal` `domain` above, this removes
   a slot that carried no information, and no artifact published at this version needs an upcaster.
 - `all`/`any` fold their element outcomes with the four-outcome lattice of `EXPR-8.1.2`/`EXPR-8.1.3`
-  instead of the value-aggregate rule in `EXPR-10.2.3`, which is now scoped to `sum`, `sum`, `count`,
-  `min` and `max`. This makes `all`/`any` obey De Morgan and agrees with the `and`/`or` connectives.
+  instead of the value-aggregate rule in `EXPR-10.2.3`, which is now scoped to `sum`,
+  `count_where`, `count_distinct`, `min` and `max`. This makes `all`/`any` obey De Morgan and agrees with the `and`/`or` connectives.
   The fold stops at the element that decides it, as `and`/`or` do (`EXPR-9.1.1`): an element that
   raises `ENGINE_ERROR` after the fold is decided is never reached, while the same raising element
   first makes the aggregate `UNKNOWN`. That changes a result for a comprehension whose predicate
@@ -202,12 +202,12 @@ so `exprVersion` stays `1`.
   gains schema-vector patterns for hiding a field, several gates and a screen, the scale, slot,
   ranking and layout declarations, tables with as-of resolution and `$it` member reads, and the
   `?? 0` anti-pattern beside its correction.
-- The reference index is generated from the closed built-in set and lists every name, marking the
-  ones without a page instead of omitting them. Fifteen previously undocumented built-ins now have
-  a page — `sum`, `min`, `max`, `all`, `any`, `count_where`, `count_distinct`, `is_unique`,
-  `in_set`, `lookup`, `decide_keys`, `member`, `present`, `absent` and `is_relevant` — each carrying
-  at least one `axiom-schema` example the build executes. `digest`, `has_cap`, `rule_ok` and
-  `no_blocking` remain listed as undocumented.
+- The reference index is generated from the closed built-in set and groups every built-in by
+  category. Every built-in in the closed set now has a reference page — pure value built-ins
+  generated from the runtime registry, and language-level built-ins (`all`, `any`, `present`,
+  `absent`, `is_relevant`, `count_where`, `count_distinct`, `is_unique`, `min`, `max`, `map`,
+  `filter`, `in_set`, `lookup`, `decide_keys`, `digest`, `member`, `keys`, `values`, `has_cap`,
+  `rule_ok` and `no_blocking`) documented on authored pages with executable `axiom-schema` examples.
 - Every entry in the diagnostics catalogue names the clause that defines it, read from §18 of
   `spec/semantics/expr-v1.md` and checked by `pnpm docs:check`; the catalogue previously printed an
   empty "Defined by" for every code. `EXPR-18.1.1` now lists `ROW_IDENTITY`, and the statement that
@@ -246,9 +246,10 @@ Implemented so far: the whole evaluator. The lexer, parser and static checker, t
 lattice, lazy `if`, `??`, the presence built-ins, list comprehensions and every aggregate, the exact
 decimal and money helpers, the civil-date and instant arithmetic, `digest`, `has_cap`, the dataset
 built-ins, the gate-only `rule_ok`/`no_blocking`, the compiled ICU MF1 renderer, and the stateless
-`evaluate()`/`evaluateGate()`/`evaluateExpr()`/`explain()` entry points. The generated reference pages
-list exactly what the runtime registry implements; a built-in defined in the normative spec but absent
-there is unimplemented, not undocumented.
+`evaluate()`/`evaluateGate()`/`evaluateExpr()`/`explain()` entry points. The reference covers every
+built-in in the closed set: pure value built-ins are generated from the runtime registry, while
+context-dependent and language-level built-ins carry authored reference pages verified by executable
+`axiom-schema` examples.
 
 Documentation examples in this release use the two-line `expr:`/`expect:` vocabulary when one
 expression and one result state the point, and the `axiom-schema` fence when the claim is about a

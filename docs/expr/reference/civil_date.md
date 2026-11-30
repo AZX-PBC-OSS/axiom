@@ -13,16 +13,12 @@ The UTC civil date the instant falls on: the date part of its canonical spelling
 
 ### Example 1 — `EXPR-13.1.10`
 
-Demonstrates `EXPR-13.1.10`.
-
 ```axiom
 expr: civil_date(instant "2026-03-01T13:45:12.345Z")
 expect: "2026-03-01"
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: civil_date(UNKNOWN)

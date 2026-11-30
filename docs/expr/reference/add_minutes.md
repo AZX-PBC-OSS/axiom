@@ -2,9 +2,9 @@
 
 # `add_minutes`
 
-Shifts a UTC instant by whole minutes, exactly. A result past the four-digit year range is an engine error, the same ceiling the date shifts enforce.
+Shifts a UTC instant or wall-clock time by whole minutes, exactly. A `time` wraps within the 24-hour day; an `instant` continues across day boundaries, and a result past the four-digit year range is an engine error, the same ceiling the date shifts enforce.
 
-- **Signature:** `add_minutes(t: instant, n: integer) -> instant`
+- **Signature:** `add_minutes(t: instant | time, n: integer) -> instant | time`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-13.1.8`
@@ -13,16 +13,12 @@ Shifts a UTC instant by whole minutes, exactly. A result past the four-digit yea
 
 ### Example 1 — `EXPR-13.1.8`
 
-Demonstrates `EXPR-13.1.8`.
-
 ```axiom
 expr: add_minutes(instant "2026-01-31T23:30:00.000Z", 45)
 expect: "2026-02-01T00:15:00.000Z"
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: add_minutes(UNKNOWN, 45)

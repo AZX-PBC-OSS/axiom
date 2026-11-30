@@ -6,13 +6,11 @@ the rule builder, the rule list, the message editor, the condition and validatio
 reference picker an expression inserts a field token from — plus the vocabulary a host's own
 selected-row pane speaks.
 
-It is not an editor application. A tray of question shapes, a canvas of rows and a selected-row rail
-are pixels, keyboard models and a design system, and this package ships none of the three: no icon
-set, no primitive library, no component-injection prop. The host's own components render over the
-builder's store: [`examples/studio/src/editor`](https://github.com/AZX-PBC-OSS/axiom/tree/main/examples/studio/src/editor)
-is the reference shell. That is what lets a host keep its kit and still take the authoring surfaces.
-An opt-in editor package that owns a kit is a designed follow-up, not part of this release (see
-"Accepted gaps" in [`spec/release/evidence.md`](https://github.com/AZX-PBC-OSS/axiom/blob/main/spec/release/evidence.md)).
+It is not a full editor shell. A field tray, drag-and-drop canvas, and selected-row rail belong to
+your application's design system, so this package ships no icon set, UI primitive library, or shell
+chrome. Your host components render over `@azx-pbc/axiom-builder`'s store; see the reference shell
+in [`examples/studio/src/editor`](https://github.com/AZX-PBC-OSS/axiom/tree/main/examples/studio/src/editor)
+for a complete example.
 
 The components are **controlled**. Each one reads the document (or the descriptors) it is handed
 and reports what the author asked for; none of them creates a store, persists a draft, calls the
@@ -83,10 +81,9 @@ Beside the components the door carries the vocabulary a host would otherwise re-
   (`ConditionDraft`, `MessageCatalogue`, `RuleProblem`, `RuleTemplateDefinition`). Pass
   `referencePickerLabels` on `RuleBuilder`, `ConditionEditor`, or `ValidationEditor` to localise
   every nested `ReferencePicker` without English fallback text.
-- **The selected-row vocabulary**: `InspectorChange`, and the two draft types its arms carry:
-  `PaletteValidationDraft`/`PaletteValidationOperator` and
-  `PaletteColumnDraft`/`PaletteColumnType`. The `Palette` prefix is the published name these types
-  have carried since the palette was a component of this package; a host imports them by that name.
+- **The selected-row vocabulary**: `InspectorChange`, along with the draft types its arms carry:
+  `PaletteValidationDraft`, `PaletteValidationOperator`, `PaletteColumnDraft`, and
+  `PaletteColumnType`.
 
 Every one of them is a projection of the builder's own model rather than a second model. See
 [`docs/integration/admin-studio.md`](https://github.com/AZX-PBC-OSS/axiom/blob/main/docs/integration/admin-studio.md) for the store, the
@@ -99,7 +96,7 @@ A host supplies the tray, the canvas and the rail, projects its `AuthoringDocume
 `commandsForInspectorChange`:
 
 ```tsx
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { AuthoringStore } from '@azx-pbc/axiom-builder';
 import {
   RuleBuilder,
@@ -129,7 +126,11 @@ export function RulesPane(props: {
   readonly referencePickerLabels?: Partial<ReferencePickerLabels>;
   readonly inspectorOptions?: InspectorCommandOptions;
 }) {
-  const document = props.store.getState().document;
+  const { document } = useSyncExternalStore(
+    props.store.subscribe,
+    props.store.getState,
+    props.store.getState,
+  );
   const context = ruleContextOf(document, props.locale);
   const rules = readableRulesOf(document);
   const [draft, setDraft] = useState<RuleTemplateDraft>(() =>
@@ -230,3 +231,10 @@ The surfaces are views over `@azx-pbc/axiom-builder`'s readers rather than a sec
 `layoutIndex` is what a rule's field descriptors are projected from, `projectRule` is what a rule
 editor shows, and `fieldCards`/`translationGaps` are what a host's own canvas and translation panes
 read.
+
+## Links
+
+- [Documentation home](https://azx-pbc-oss.github.io/axiom/)
+- [Admin Studio integration guide](https://github.com/AZX-PBC-OSS/axiom/blob/main/docs/integration/admin-studio.md)
+- [`@azx-pbc/axiom-builder`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/builder/README.md) — headless authoring store and command contract
+- [Reference Admin Studio](https://github.com/AZX-PBC-OSS/axiom/tree/main/examples/studio) — full example shell over `@azx-pbc/axiom-builder` and `@azx-pbc/axiom-form-builder`

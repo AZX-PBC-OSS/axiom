@@ -3,10 +3,13 @@
 The smallest value in a list. It is the aggregate for "the lowest reading recorded", and it keeps the
 element's own domain: a list of decimals answers a `decimal`, a list of dates answers a `date`.
 
-- **Signature:** `min(xs: list<T>) -> T` for an orderable `T` (number, money, text, date or instant).
-- **When an operand is undetermined:** any undetermined element answers `UNKNOWN`, and so does an empty list — there is no smallest element of nothing.
+- **Signature:** `min(xs: list<T>) -> T`, `min(x in xs: expr) -> T`
+- **When an operand is undetermined:** Any undetermined element answers `UNKNOWN`, and so does an empty list — there is no smallest element of nothing.
 - **Errors raised:** `UNDECIDED_AGGREGATE` is a compile warning when the declaration cannot prove the list non-empty; it does not refuse the document. An unorderable element is `TYPE_MISMATCH` at compile time.
 - **Normative clauses:** `EXPR-6.1.9`, `EXPR-10.2.2`
+
+`T` must be an orderable type: `integer`, `decimal`, `string`, `date`, `instant`, `time`, `money`,
+`quantity`, or `duration`.
 
 ## Examples
 
@@ -132,3 +135,4 @@ empty list has none:
 - [Every built-in](./README.md)
 - [`max`](./max.md), the other extremum
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

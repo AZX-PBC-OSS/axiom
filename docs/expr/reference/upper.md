@@ -13,16 +13,12 @@ Maps ASCII a-z to A-Z and leaves every other code point unchanged.
 
 ### Example 1 — `EXPR-14.1.2`
 
-Demonstrates `EXPR-14.1.2`.
-
 ```axiom
 expr: upper("abc")
 expect: "ABC"
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: upper(UNKNOWN)

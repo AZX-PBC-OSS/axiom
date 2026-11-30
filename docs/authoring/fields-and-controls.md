@@ -2,11 +2,10 @@
 
 A field states two things about what the person sees and what the record holds: a `primitive`,
 which is the kind of value, and — where the primitive admits one — a `control`, which is the
-affordance a renderer offers. A control is semantic. It names a text box, a chooser, a capture, not
-a component from a design system, and it implies no validation, formatting or range: that is a
-rule's job (`MODEL-3.1.3`). The metaschema closes both vocabularies and the compiler pairs them, so a
-control the primitive does not admit is a compile error rather than a hint a renderer ignores
-(`MODEL-3.1.4`).
+affordance a renderer offers. A control is semantic: it names a text box, a chooser, or a capture
+rather than a specific UI library component, and it implies no validation, formatting, or range on
+its own. The metaschema closes both vocabularies and the compiler pairs them, so a control a
+primitive does not admit is a compile error rather than a hint a renderer ignores.
 
 ## The matrix
 
@@ -48,6 +47,12 @@ list such as `["sqm", "lm", "each"]`) and optionally `scale` (default `0`, the i
 The value is `{ value, unit }`; arithmetic and comparison require one unit, and a mixed-unit
 declaration is a compile error. v1 defines no unit conversion. A renderer paints a number input and
 a unit select from the declared list; at `scale: 0` a stepper is the natural control.
+
+`duration` is an integer length of time in one declared `unit` (`"minutes"`, `"hours"`, or
+`"seconds"`, defaulting to `"minutes"`). The wire value is `{ amount, unit }`, and arithmetic or
+ordering requires matching units (use `duration_minutes` or `duration_seconds` to convert
+explicitly). When a `duration` field uses a chooser control (`select`, `radio`, or `combobox`), its
+`options` codes are positive safe integers representing amounts in that declared `unit`.
 
 On a device, the React Native adapter writes `datetime`, `duration` and `address` from editable
 entries rather than printing them — an instant as UTC text, a duration as an amount in the declared
@@ -129,35 +134,33 @@ text the user typed.
 
 ## Choosers need a domain
 
-`select`, `radio` and `combobox` are admitted on `string`, `integer` and `boolean`. Declare where the
-codes come from: `options` in the document, or `optionSource` for a domain the host loads or another
-field supplies. The two are mutually exclusive — they are two authorities for one value domain
-(`MODEL-3.1.8`).
+`select` and `radio` are admitted on `string`, `integer`, `boolean`, and `duration`; `combobox` is
+admitted on `string`, `integer`, and `duration` (not `boolean`). Declare where the codes come from:
+`options` in the document, or `optionSource` for a domain the host loads or another field supplies.
+The two are mutually exclusive — a field cannot declare both.
 
-`rating` and `likert` are the exception that proves the rule: they _require_ `options`, because a star
-rating's point count is the declared domain, so a renderer given none has nothing to draw
-(`MODEL-3.1.5`).
+`rating` and `likert` require `options`, because a star rating or Likert scale draws its point count
+directly from the declared domain.
 
-A `select`, `radio` or `combobox` that states neither member is refused with `INVALID_CONTROL`: a
-control that asks a person to choose must name what they may choose from. That includes a boolean
-chooser, whose domain is the two codes `"true"` and `"false"`.
+A `select`, `radio`, or `combobox` that declares neither `options` nor `optionSource` is refused
+with `INVALID_CONTROL`. That includes a boolean chooser, whose option codes are the strings `"true"`
+and `"false"`, and a duration chooser, whose option codes are positive safe integers.
 
-A declared option may also state the condition under which it may be chosen, the reason a reader is
-told when it may not, and the alternatives that would clear the refusal (`availableWhen`,
-`unavailableMessageKey`, `unavailableParams` and `suggests`). `@azx-pbc/axiom-web` paints a
-supported choice field with any such answer as a choice list whose refused entries stay focusable
-and state their reason;
-`FieldProps.unavailableOptions` carries the answer to your own control. A code the record already
-holds is never cleared, and a host page's `available: false` is taken as given. The three states and
-the whole recipe are in [`configurators.md`](./configurators.md).
+A declared option may also state when it may be chosen, the reason shown when it may not, and
+alternatives that clear the refusal (`availableWhen`, `unavailableMessageKey`, `unavailableParams`,
+and `suggests`). `@azx-pbc/axiom-web` renders choice fields with conditional availability as a
+choice list whose unavailable entries stay focusable and state their reason;
+`FieldProps.unavailableOptions` exposes the same data to custom controls. A code the record already
+holds is never cleared automatically, and a host page's `available: false` is respected as given.
+See [Configurators](./configurators.md) for the full recipe.
 
-`percentage` states that the stored value is already in your `0..100` convention. It neither scales a
-fraction by 100 nor range-checks the value; state the bound with `minimum`/`maximum` or a `validate`
-rule (`MODEL-3.1.5`).
+`percentage` states that the stored value is already in your `0..100` convention. It neither scales
+a fraction by 100 nor range-checks the value; declare bounds with `minimum`/`maximum` or a
+`validate` rule.
 
-## What 0.0.1 has no control for
+## What v1 has no control for
 
-These are gaps in the language, not members you have not found yet. Each row names what exists today.
+These are intentional limits in v1, not missing properties.
 
 | You want                          | What exists                                                                | What to write                                       |
 | --------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------- |
@@ -174,22 +177,22 @@ expr: ascii_match("14:05", "([01][0-9]|2[0-3]):[0-5][0-9]")
 expect: true
 ```
 
-`ascii_match` is anchored and its subset is bounded and backtracking-free (`EXPR-14.1.4`), so the
-pattern is a check the engine can run on a device as well as on a server.
+`ascii_match` is anchored and uses a bounded, backtracking-free pattern subset, so it runs safely on
+both devices and servers.
 
-A renderer states an empty composite control rather than inventing an answer. An `instant` field's
-`datetime` control disables the clock segments until a date is chosen and names the calendar as the
-reason; clearing a required member of an `address` or a `coordinate` clears the stored record rather
-than leaving the old one behind; and a `slider` with no value pins its thumb at the declared
-`minimum` and says it has not been answered yet. These are presentation facts, not rules: the record
-still holds `null` until the reader supplies a complete value.
+A renderer shows an explicit empty state for composite controls rather than inventing a value. An
+`instant` field's `datetime` control disables the clock segments until a date is chosen and states
+why; clearing a required member of an `address` or `coordinate` clears the stored record rather than
+leaving the previous one behind; and an unanswered `slider` positions its thumb at the declared
+`minimum` while reporting that no value has been entered. These are presentation behaviours only:
+the record keeps `null` until a complete value is entered.
 
 ## Where to go next
 
-- [`signature-capture.md`](./signature-capture.md) — `signature_capture` and its mandatory `covers`.
-- [`configurators.md`](./configurators.md): conditional options, authored alternatives and the
-  confirmation a host shows before it writes.
-- [`media-and-attachments.md`](./media-and-attachments.md) — one photo, or a list of them.
-- [`dates-and-times.md`](./dates-and-times.md) — `date`, `instant` and `timeslot`.
-- [`layout.md`](./layout.md) — where the controls sit on the page.
-- [`spec/semantics/model-v1.md`](../../spec/semantics/model-v1.md) §3 — the normative control matrix.
+- [Signature capture](./signature-capture.md) — `signature_capture` and its mandatory `covers` list.
+- [Configurators](./configurators.md) — conditional options, authored alternatives, and staged write
+  confirmations.
+- [Media and attachments](./media-and-attachments.md) — single captures and attachment lists.
+- [Dates and times](./dates-and-times.md) — `date`, `time`, `instant`, `duration`, and `timeslot`.
+- [Layout](./layout.md) — arranging controls in sections, steps, and summary cards.
+- [Model specification](../../spec/semantics/model-v1.md) §3 — the normative control matrix.

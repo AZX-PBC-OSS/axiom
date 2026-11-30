@@ -73,8 +73,8 @@ contract is the one a spreadsheet needs:
   `{ ok: false, diagnostics }` and no text at all.
 
 The prefix is the apostrophe `'`, and it is applied **before** RFC 4180 quoting. Do not implement a
-different prefix in your own importer; the round-trip contract is the one in
-[`admin-studio.md`](./admin-studio.md#6-scenario-suites-captured-written-and-imported-from-a-spreadsheet).
+different prefix in your own importer; the round-trip contract is described in
+[Embedding an Admin Studio: scenario suites](./admin-studio.md#6-scenario-suites-captured-written-and-imported-from-a-spreadsheet).
 
 The scenario matrix is not a general-purpose export for an arbitrary record map. If you build your
 own CSV from `exportSubmission()`:

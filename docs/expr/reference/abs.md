@@ -13,16 +13,12 @@ The magnitude of a number, unchanged in domain: an integer stays an integer, a d
 
 ### Example 1 — `EXPR-11.1.11`
 
-Demonstrates `EXPR-11.1.11`.
-
 ```axiom
 expr: abs(-7)
 expect: 7
 ```
 
 ### Example 2 — `EXPR-11.1.11`
-
-Demonstrates `EXPR-11.1.11`.
 
 ```axiom
 expr: abs(decimal "-2.5")
@@ -31,16 +27,12 @@ expect: "2.5"
 
 ### Example 3 — `EXPR-11.1.11`
 
-Demonstrates `EXPR-11.1.11`.
-
 ```axiom
 expr: abs(money { "minor": "-1050", "currency": "AUD", "scale": 2 })
 expect: {"minor": "1050", "currency": "AUD", "scale": 2}
 ```
 
 ### Example 4 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: abs(UNKNOWN)

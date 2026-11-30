@@ -6,14 +6,12 @@ The greatest integer not above the decimal: toward negative infinity, so a negat
 
 - **Signature:** `floor(x: decimal) -> integer`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
-- **Errors raised:** `ENGINE_ERROR`
+- **Errors raised:** `ENGINE_ERROR`, `INVALID_CONSTANT_EXPRESSION`
 - **Normative clauses:** `EXPR-11.1.13`
 
 ## Examples
 
 ### Example 1 — `EXPR-11.1.13`
-
-Demonstrates `EXPR-11.1.13`.
 
 ```axiom
 expr: floor(decimal "2.9")
@@ -22,16 +20,12 @@ expect: 2
 
 ### Example 2 — `EXPR-11.1.13`
 
-Demonstrates `EXPR-11.1.13`.
-
 ```axiom
 expr: floor(decimal "-2.1")
 expect: -3
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: floor(UNKNOWN)

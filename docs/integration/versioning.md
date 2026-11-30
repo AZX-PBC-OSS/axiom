@@ -1,7 +1,8 @@
 # Versioning and compatibility
 
-Axiom has five independent version numbers, and a host needs all five to know what a stored
-artifact means. This page states what each one covers, what a patch, minor and major may change,
+Axiom has five independent version numbers (plus two integrity stamps — the canonical artifact
+digest and the compiler's `producerVersion` stamp) that together identify what a stored artifact
+means. This page states what each one covers, what a patch, minor, and major release may change,
 and what a host must keep to answer a dispute years later.
 
 The short rule: **package semver versions the code, `exprVersion` versions the language,
@@ -123,35 +124,12 @@ The shape is a frozen copy rather than a digest because the preflight must run o
 checkout; comparing the reports needs no canonicaliser and shows the reviewer the answer that
 moved.
 
-### The pre-release corrections
+### Pre-release rebaselines
 
-The lock was first sealed in the commit that introduced the corpus fixtures, and it moved several
-times before the first release, while nothing had shipped. Twenty moves are recorded in the
-seal's `rebaselines` array, each with the old hash, the new hash and the reason. They fall into
-three families: a rule the guarded-bounds change rewrote across the corpus, fixtures that gained an
-access entry or a rule while the demo was being finished, and the engine-error diagnostics that
-gained the value-free cause and the operation that raised it in `params`. The first seal also copied five
-`workflow.*` answers that no committed artifact produces (`workflow.*` is a historical key spelling
-kept because a vector id is the seal's key, not an engine concept): `workflow.request-assessment` names
-`r_landlord_name_required` where its artifact registers `r_f_landlord_name_required`,
-the vector now registered as `workflow.site-visit` names `r_assessment_required` where its artifact
-registers `r_f_assessment_ref_required`, `workflow.pet-branch` names `r_pet_kinds_required` where its artifact
-registers `r_f_pet_kinds_required`, and `workflow.feedback-form` and `workflow.lead-form` carry rule
-hashes the committed artifacts do not emit. Those five entries were draft bytes: nothing in the
-repository or its history produces them, so the seal never recorded a shipped answer.
-
-Before that release — and only there — the five entries were replaced with the `expectedReport`
-each committed vector carries. `test/corpus/vector-parity.test.ts` proves the committed answers are
-the ones `evaluate()` reproduces from the committed artifacts, and
-`test/release/answer-lock-provenance.test.ts` proves every sealed answer names only rules the
-artifact registered for its vector declares; `pnpm expr-lock:check` applies the same rule-id check,
-so a seal naming a rule set no artifact has is refused by vector and rule id.
-
-From the first release onward the lock is add-only. `pnpm expr-lock:seal` adds vectors and refuses to
-rewrite an existing answer. A change to the meaning of a sealed answer is a new `exprVersion`, never
-a rebaseline: the rebaseline door exists for the pre-release window only, and every entry it wrote
-carries the two hashes and the reason so a reviewer can see what moved and decide whether it was
-right.
+Before the first published release, pre-release adjustments to corpus answers were logged in the
+seal's `rebaselines` array with their before/after hashes and reasons. From the first release
+onward, the v1 lock is strictly add-only (`pnpm expr-lock:seal` refuses to rewrite any existing
+answer), and any semantic change to an existing answer requires `exprVersion: 2`.
 
 ## What a host pins and keeps
 
@@ -212,8 +190,10 @@ replacement, and `removed` with a replacement — and the suite compares the uni
 
 ## See also
 
-- [`spec/semantics/expr-v1.md`](../../spec/semantics/expr-v1.md) — the language and `EXPR-1.1.4`.
-- [`spec/semantics/evolution-v1.md`](../../spec/semantics/evolution-v1.md) — `schemaVersion`, upcasters, deprecation.
-- [`spec/semantics/datasets-v1.md`](../../spec/semantics/datasets-v1.md) — `tableVersion` and pins.
-- [`docs/release.md`](../release.md) — the release PR, tag and preflight.
-- [`offline-artifacts.md`](./offline-artifacts.md) — artifact admission and the seven-year record.
+- [Expression language semantics](../../spec/semantics/expr-v1.md) — the language and `EXPR-1.1.4`.
+- [Evolution semantics](../../spec/semantics/evolution-v1.md) — `schemaVersion`, upcasters, and
+  deprecation.
+- [Dataset semantics](../../spec/semantics/datasets-v1.md) — `tableVersion` and digest pins.
+- [Release process](../release.md) — the release PR, tag, and preflight.
+- [Offline artifacts and seven-year records](./offline-artifacts.md) — artifact admission and the
+  seven-year record.

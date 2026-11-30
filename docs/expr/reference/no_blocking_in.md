@@ -5,15 +5,13 @@
 No `block`-severity rule a declared layout step places blocks. An undecided rule makes it false, because nothing was decided.
 
 - **Signature:** `no_blocking_in(stepId: string) -> boolean`
-- **When an operand is undetermined:** A step with an undecided rule answers UNKNOWN.
-- **Errors raised:** `ENGINE_ERROR`
+- **When an operand is undetermined:** Returns `false` when any placed `block`-severity rule is `UNKNOWN`, `DEFERRED`, or blocking `FAIL`; an undetermined `stepId` propagates its sentinel.
+- **Errors raised:** `ENGINE_ERROR`, `RULE_REFERENCE`, `UNKNOWN_IDENTIFIER`
 - **Normative clauses:** `EXPR-15.1.8`
 
 ## Examples
 
 ### Example 1 — `EXPR-15.1.8`
-
-Demonstrates `EXPR-15.1.8`.
 
 ```axiom
 expr: no_blocking_in("s_details")
@@ -21,8 +19,6 @@ expect: UNKNOWN
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: no_blocking_in(UNKNOWN)

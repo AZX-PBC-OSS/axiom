@@ -13,8 +13,6 @@ Widens an integer or decimal operand to an exact decimal, so a count takes part 
 
 ### Example 1 — `EXPR-7.2.7`
 
-Demonstrates `EXPR-7.2.7`.
-
 ```axiom
 expr: to_decimal(4)
 expect: "4"
@@ -22,16 +20,12 @@ expect: "4"
 
 ### Example 2 — `EXPR-7.2.7`
 
-Demonstrates `EXPR-7.2.7`.
-
 ```axiom
 expr: to_decimal(decimal "1.5")
 expect: "1.5"
 ```
 
 ### Example 3 — `EXPR-7.2.1`
-
-Demonstrates `EXPR-7.2.1`.
 
 ```axiom
 expr: to_decimal(UNKNOWN)

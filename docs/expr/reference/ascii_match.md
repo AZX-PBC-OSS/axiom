@@ -6,14 +6,12 @@ Matches an anchored regular expression over the bounded ASCII subset; unsupporte
 
 - **Signature:** `ascii_match(s: string, pattern: string) -> boolean`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
-- **Errors raised:** `ENGINE_ERROR`
+- **Errors raised:** `ENGINE_ERROR`, `PATTERN_UNSUPPORTED`
 - **Normative clauses:** `EXPR-14.1.4`, `EXPR-14.1.5`
 
 ## Examples
 
 ### Example 1 — `EXPR-14.1.4`, `EXPR-14.1.5`
-
-Demonstrates `EXPR-14.1.4`, `EXPR-14.1.5`.
 
 ```axiom
 expr: ascii_match("A-12", "[A-Z]-[0-9]+")
@@ -21,8 +19,6 @@ expect: true
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: ascii_match(UNKNOWN, "[A-Z]")

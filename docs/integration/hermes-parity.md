@@ -209,9 +209,10 @@ it built, not because the runtime needs it.
 
 ## 8. Where the repository runs it
 
-The `hermes-v1-parity` job in `ci.yml` runs on `ubuntu-latest`, after the fast `check-node` lane is
-green, with the engine cache keyed by the tag resolved from the same React Native manifest. It
-builds the committed corpus bundle and the client replay bundle, then runs `tools/hermes-ci.sh` on
-each. The engine build is the slow part on a cold cache; the cached build makes subsequent runs
-compile the bundle only. Your own pipeline can mirror that shape: install, typecheck, build your
-bundle, restore `~/.hermes-build` under a key derived from the tag, run the script.
+The `hermes-v1-parity` job in `ci.yml` runs on `ubuntu-latest`, after `static-checks` and the
+`checks (Node 26)` gate are green, with the engine cache keyed by the tag resolved from the same
+React Native manifest. It builds the committed corpus bundle and the client replay bundle, then runs
+`tools/hermes-ci.sh` on each. The engine build is the slow part on a cold cache; the cached build
+makes subsequent runs compile the bundle only. Your own pipeline can mirror that shape: install,
+typecheck, build your bundle, restore `~/.hermes-build` under a key derived from the tag, run the
+script.

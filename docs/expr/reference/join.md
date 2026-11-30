@@ -13,8 +13,6 @@ Concatenates a list of text with `separator` between entries. An empty list is t
 
 ### Example 1 — `EXPR-14.1.11`
 
-Demonstrates `EXPR-14.1.11`.
-
 ```axiom
 expr: join(["a", "b"], "-")
 expect: "a-b"
@@ -22,16 +20,12 @@ expect: "a-b"
 
 ### Example 2 — `EXPR-14.1.11`
 
-Demonstrates `EXPR-14.1.11`.
-
 ```axiom
 expr: join([], "-")
 expect: ""
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: join(UNKNOWN, "-")

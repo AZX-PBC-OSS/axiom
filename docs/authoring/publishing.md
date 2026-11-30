@@ -61,8 +61,73 @@ could not answer at the pinned version is a `stale_dataset` gap naming the case,
 
 ## 2. Embed the cases
 
-One `validate` rule with both branches. The block below is the vector `pnpm docs:check` executes:
-it wraps the document as its `schema` member, so the cases are checked rather than described.
+Here is a complete authored document with one `validate` rule covering both branches. Save it as
+`publish_demo.json`:
+
+```json
+{
+  "schemaId": "publish_demo",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "messages": {
+    "validate.total_limit": { "en": "The total must be 1000 or less." }
+  },
+  "fields": [{ "fieldId": "f_total", "primitive": "decimal", "control": "decimal" }],
+  "rules": [
+    {
+      "ruleId": "r_total_limit",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_total",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.total_limit",
+      "expr": "f_total <= decimal \"1000\"",
+      "testCases": [
+        { "caseId": "c_over_limit", "values": { "f_total": "1200" }, "expected": "FAIL" },
+        { "caseId": "c_within_limit", "values": { "f_total": "10" }, "expected": "PASS" }
+      ]
+    }
+  ]
+}
+```
+
+On the command line, run `check` (validate structure and expressions), `compile` (emit the
+artifact), and `test` (execute the embedded cases and write the publish report):
+
+```sh
+pnpm exec axiom-cli check publish_demo.json
+pnpm exec axiom-cli compile publish_demo.json --out publish_demo.artifact.json
+pnpm exec axiom-cli test publish_demo.json --out publish-report.json
+```
+
+```
+publish_demo.json: valid (schemaId publish_demo, schemaVersion 1)
+wrote publish_demo.artifact.json
+publish_demo.json: 2 cases, 2 passed, 0 failed
+wrote publish-report.json
+```
+
+The artifact `compile` writes carries `producerVersion`, the Axiom release whose compiler produced
+it; a newer-or-equal runtime admits it, while an older runtime refuses it by name. A build that
+needs version-independent bytes opts out with `--producer-version none`, or
+`compile(document, { producerVersion: null })` from the library; see
+[Versioning](../integration/versioning.md).
+
+`compile()` executes nothing, so it reports declared evidence rather than a readiness verdict:
+`declaredEvidence` has `kind: "declared"` and lists any gaps left by the embedded vectors, using
+the same `kind`, `path`, and `detail` fields as verification. It has no `ready` member because a
+case that has not run proves nothing; a declared gap is one of `no_evidence`, `no_firing`,
+`no_non_firing`, or `unreadable_expectation`. `verifyPublishReadiness(compiled, { suites?,
+datasets?, environment? })` executes the vectors and suites and derives `ready` from what passed.
+
+In Admin Studio, a form whose host has never published it is the **first edition**: there is no
+prior revision to compare against, so the publish gate alone decides whether it ships. Once a
+revision exists, drafts are compared against it, and only clean or additive changes publish without
+a migration.
+
+Here is the same `publish_demo` document wrapped in a complete evaluation vector (`schema`,
+`input`, `env`, and `expect`) showing how it compiles and passes for `f_total = "10"`:
 
 ```axiom-schema
 {
@@ -97,80 +162,13 @@ it wraps the document as its `schema` member, so the cases are checked rather th
 }
 ```
 
-`compile()` executes nothing, so it states declared evidence rather than a verdict: `declaredEvidence`
-has `kind: "declared"` and carries the `gaps` the embedded vectors leave, with the same `kind`,
-`path` and `detail` a verification reports. It has no `ready` member, because a case that has not run
-and a suite that was not supplied prove nothing; a declared gap is one of `no_evidence`,
-`no_firing`, `no_non_firing` or `unreadable_expectation`, never a failed case. `verifyPublishReadiness(compiled,
-{ suites?, datasets?, environment? })` is the gate that executes the vectors and the suites and derives
-`ready` from what passed.
-
-In the Studio, a form whose host has never published it is the **first edition**: there is no
-revision to compare against, and the gate's other answers alone decide whether it publishes. Once a
-revision exists, a draft is compared with it, and only a clean or additive change publishes without
-a migration.
-
-The document you save as `publish_demo.json` is that block's `schema` member, written out:
-
-```json
-{
-  "schemaId": "publish_demo",
-  "schemaVersion": 1,
-  "exprVersion": 1,
-  "messages": {
-    "validate.total_limit": { "en": "The total must be 1000 or less." }
-  },
-  "fields": [{ "fieldId": "f_total", "primitive": "decimal", "control": "decimal" }],
-  "rules": [
-    {
-      "ruleId": "r_total_limit",
-      "kind": "validate",
-      "scope": "field",
-      "fieldId": "f_total",
-      "severity": "block",
-      "evaluateOn": "client",
-      "messageKey": "validate.total_limit",
-      "expr": "f_total <= decimal \"1000\"",
-      "testCases": [
-        { "caseId": "c_over_limit", "values": { "f_total": "1200" }, "expected": "FAIL" },
-        { "caseId": "c_within_limit", "values": { "f_total": "10" }, "expected": "PASS" }
-      ]
-    }
-  ]
-}
-```
-
-On the command line the same three steps are `check` (well formed), `compile` (the artifact) and
-`test` (the gate that executes the cases):
-
-```sh
-pnpm exec axiom-cli check publish_demo.json
-pnpm exec axiom-cli compile publish_demo.json --out publish_demo.artifact.json
-pnpm exec axiom-cli test publish_demo.json --out publish-report.json
-```
-
-```
-publish_demo.json: valid (schemaId publish_demo, schemaVersion 1)
-wrote publish_demo.artifact.json
-publish_demo.json: 2 cases, 2 passed, 0 failed
-wrote publish-report.json
-```
-
-The artifact `compile` writes carries `producerVersion`, the Axiom release whose compiler produced
-it; a runtime newer-or-equal admits it, an older one refuses it by name. The stamp is not an
-authoring input — a document supplies none. A build that needs version-independent bytes (as the
-committed corpus fixtures do) opts out with `--producer-version none`, or
-`compile(document, { producerVersion: null })` from the library; see
-[versioning](../integration/versioning.md).
-
-Paste the whole `axiom-schema` block into a file instead and `check` refuses the wrapper, because
-`schema`, `input`, `env` and `expect` are the harness's members and not the document's:
+When saving a document for `axiom-cli check` or `compile`, save only the `schema` object shown at
+the top of this section. Passing the outer evaluation wrapper (`schema`, `input`, `env`, `expect`)
+is refused:
 
 ```
 $: SCHEMA_INVALID: this is a publish vector, not a document: its `schema` member is the document — save that member alone as the file to check, because the other members describe the run rather than the form
 ```
-
-The repair is the `schema` member — the document above.
 
 `environment` is the baseline tier, record date and capability flags the run judges under: the
 vectors start from it and each suite inherits it where its own defaults state nothing. A vector
@@ -213,8 +211,8 @@ copies it onto the synthesized rule as that rule's own `testCases`. The author n
 the artifact has one evidence place, and the declaration and the hand-written rule with the same
 cases are the same artifact bytes. The six evidence members are `requiredTestCases` (with
 `required: true` or `requiredWhen`), `visibleWhenTestCases`, `minimumTestCases`,
-`maximumTestCases`, `minLengthTestCases` and `maxLengthTestCases`. `minItems` and `maxItems` state a
-decided fact rather than a rule (`MODEL-2.1.17`), so they carry no evidence member.
+`maximumTestCases`, `minLengthTestCases` and `maxLengthTestCases`. `minItems` and `maxItems` declare cardinality constraints rather than compiling to rules, so they
+carry no evidence member.
 
 A gap therefore names the field and the member, not only an id the author cannot see:
 
@@ -393,33 +391,30 @@ text value is a JSON string literal (so a spreadsheet holds `"Ada"` and the file
 which is why `""`, `"null"` and `"001"` stay distinct. Numbers, dates and instants are their one
 canonical spelling: `1.50`, `01`, `-0`, `1e3` and `+1` are refused with the row and column.
 
-The matrix is bounded at 8 MiB of text, 1,000 rows, 256 columns and 64 KiB per cell, and the shapes
-a grid cannot carry — a nested record, an array, money, an attachment, a timeslot, a redaction, a
-capability or a row-key assertion — are refused with a JSON suite named as the alternative. The
-dataset CSV reader applies the same shared bounds from `packages/compiler/src/csv/limits.ts` and the
-same `CSV_BOUNDS` refusal, naming the row, column or byte offset.
-`exportScenarioCsv` writes the inverse deterministically, neutralising a cell a spreadsheet would
-read as a formula; a text value is a JSON string literal, so its contents survive the round trip
-unchanged.
+The matrix is bounded at 8 MiB of text, 1,000 rows, 256 columns, and 64 KiB per cell, and shapes a
+flat grid cannot carry — nested records, arrays, money, attachments, timeslots, redactions,
+capabilities, or row-key assertions — are refused with a JSON suite suggested instead. The dataset
+CSV reader enforces the same bounds with the same `CSV_BOUNDS` refusal, naming the offending row,
+column, or byte offset. `exportScenarioCsv` writes the inverse deterministically, neutralising
+cells a spreadsheet would read as formulas; text values are written as JSON string literals so
+their contents survive the round trip unchanged.
 
 ## 4. Run the gate
 
-`axiom-cli test` is the same gate on a terminal: it compiles the document, runs the embedded vectors and
-every `--suite` you name, and exits `1` on a gap (`--coverage=require`, the default) or `0`
-(`--coverage=report`, which prints the gaps but still fails on an executed assertion or a table
-binding that did not hold).
+`axiom-cli test` runs the same publish gate from the command line: it compiles the document, runs
+the embedded vectors and every `--suite` you pass, and exits `1` on a gap (`--coverage=require`,
+the default) or `0` (`--coverage=report`, which prints coverage gaps but still fails if an executed
+assertion or dataset binding fails).
 
-Install the compiler first (`pnpm add -D @azx-pbc/axiom-compiler`), then run its `axiom-cli` binary
-through the package manager from the project that depends on it: `pnpm exec axiom-cli` (or
-`npm exec axiom-cli`, `yarn axiom-cli`). The compiler is not on the public registry yet — the
-install answers `404` today — so these commands are run inside a checkout of this repository,
-where `pnpm install` links the binary.
+Install `@azx-pbc/axiom-compiler` as a devDependency (`pnpm add -D @azx-pbc/axiom-compiler` or
+`npm install -D @azx-pbc/axiom-compiler`), then invoke `axiom-cli` through your package manager
+(`pnpm exec axiom-cli`, `npm exec axiom-cli`, or `yarn axiom-cli`).
 
-Never run `npx axiom-cli`, and never run `npx axiom`. Neither name is a package this project
-publishes: both are unscoped packages on the public registry, and `axiom-cli@0.1.24` — published
-from an unrelated repository — installs a binary named `axiom`. `npx axiom-cli` would fetch and
-execute that third-party code under a name that looks like this compiler's. Install the scoped
-package and invoke `axiom-cli` through the package manager that installed it.
+!!! danger "Do not run `npx axiom-cli` or `npx axiom`"
+Neither unscoped name is published by this project. On npm, `axiom-cli@0.1.24` belongs to an
+unrelated repository and installs a binary named `axiom`. Always install
+`@azx-pbc/axiom-compiler` and invoke `axiom-cli` through your package manager (`pnpm exec`,
+`npm exec`, or `yarn`).
 
 ```sh
 # The release gate: every rule has every branch it can take, and the report is stored beside it.
@@ -486,26 +481,14 @@ The publish report is evidence about an artifact, not an authorisation for a sub
   table a case read that could not answer (`stale_dataset`), a client artifact this gate cannot run
   (`client_artifact`), or suites that declare one environment twice (`conflicting_environment`). Do
   not publish around a gap by editing the report.
-- A client answer — a `reportHash`, a gate verdict, a submission projection, a publish report — is a
-  proposal. The server decides what it acts on (`[ACCESS-7.1.4]`).
-
-## Accepted gaps in the reference preview
-
-The Studio preview renders the sample record's controls and the computed view they produce, but
-it does not state which sample answers produced that view. The author sees the answers they just
-entered and the totals beneath them; there is no separate record summary. This is a host
-presentation gap, not a publish-gate gap: the evidence a draft is proved by is unchanged. A host
-that wants that provenance would add a collapsible record summary above the preview — the field
-labels and the values used, with computed reads beneath them — without changing the artifact or
-the gate.
+- A client answer — a `reportHash`, gate verdict, submission projection, or publish report — is an
+  untrusted proposal. The server re-derives and decides what to accept.
 
 ## Where to read next
 
-- [`packages/compiler/README.md`](../../packages/compiler/README.md) — `verifyPublishReadiness`,
-  `publishReport`, `parseScenarioSuite`, `runScenarioSuite` and `captureScenario`.
-- [`docs/llms.txt`](../llms.txt) — the generated publish contract: the case members, the firing
-  table and the readiness verdict.
-- [`spec/semantics/rules-v1.md`](../../spec/semantics/rules-v1.md) §3 — the normative publish
-  clauses (`RULES-3.1.1`–`RULES-3.1.3`).
-- [`docs/integration/offline-artifacts.md`](../integration/offline-artifacts.md) — the artifact and
-  table readiness a device proves before it evaluates.
+- [Compiler package README](../../packages/compiler/README.md) — `verifyPublishReadiness`,
+  `publishReport`, `parseScenarioSuite`, `runScenarioSuite`, and `captureScenario`.
+- [Authoring contract reference](../llms.txt) — case members, firing table, and readiness verdicts.
+- [Rules specification](../../spec/semantics/rules-v1.md) §3 — normative publish-gate rules.
+- [Offline artifacts](../integration/offline-artifacts.md) — artifact and table readiness checks on
+  devices.

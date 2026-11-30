@@ -1,11 +1,6 @@
 # Axiom Expr — cookbook
 
-Patterns that come up repeatedly, and the anti-patterns that keep causing incidents. Blocks fenced as
-`axiom` follow the executable convention in `README.md` and the build runs every one of them against
-the runtime. A snippet shown as `text` states a rule expression with paths, a comprehension or a
-lookup, which the two-line notation has no rule scaffolding for, so it is not executed on its own;
-where the shape matters, the page also carries an `axiom-schema` block that compiles and evaluates a
-whole document around it.
+Common rule patterns and the anti-patterns that cause subtle bugs in offline and audited forms.
 
 ## Empty lists, missing lists, and the difference
 
@@ -270,17 +265,18 @@ values only add when both match.
 
 ## Percentages and basis points
 
-Numeric division is `/`, and it answers a decimal at 34 significant digits with half-even
-rounding. Compose `round(a / b, places)` when that scale is part of the rule's meaning:
-money is divided through its minor units, never as an amount:
+Numeric division is `/`, returning a decimal at 34 significant digits with half-even rounding. For
+money, `money / number` scales the amount in its own currency at the declared scale (rounded
+half-up), and `money / money` of the same currency and scale returns a plain decimal ratio. When
+computing intermediate basis-point math or controlling the exact rounding step, convert through
+`money_minor` and `round`:
 
 ```text
-round(money_minor(subtotal) * tax_bps / 10000, 2)
 round(money_minor(subtotal) * tax_bps / 10000, 2)
 round(1 / 0, 2)
 ```
 
-A zero divisor is an error, not a zero result, and the example runs:
+A zero divisor is an error, never a zero result:
 
 ```axiom
 expr: round(1 / 0, 2)
@@ -649,18 +645,17 @@ with a primitive, a control and the option domain that control draws from:
 }
 ```
 
-The layout is chrome: it places fields, never decides anything. Editing it cannot change `behaviorHash`
-or `reportHash`. `visibleWhen` is the one presentation condition, and the grammar keeps it away from
-data: the compiler admits it only on a `callout`, a `sop_block`, a `summary_card` and a `step` that
-carries no `gateId` and places no interactive field, and refuses it on every other node, so a
-presentation condition can never hide a field or a gate.
+The layout is presentation: it places fields and never changes `behaviorHash` or `reportHash`.
+`visibleWhen` is permitted on a `section`, a `callout`, a `sop_block`, a `summary_card`, and an
+instruction-only `step` (one that carries no `gateId` and places no interactive field), and is
+refused on every other node so a layout condition cannot hide a gate or a data-bearing step.
 
 ## Tables, as-of resolution and row member references
 
 A table is declared in the document by name and version, shipped as a dataset, and resolved by the
-host's store. `in_set` answers membership, `decide` and `decide_keys` answer with rows, and a date
-passed to either is the record date that resolution pins. `$it` names the current row inside a binder,
-so a member is read rather than a whole record.
+host's store. `in_set` answers membership, `lookup` returns a keyed row, and `decide_keys` returns
+matching rows from a decision table; passing a date pins data-bound resolution to that record date.
+`$it` names the current row inside a binder, so a member is read rather than a whole record.
 
 ```axiom-schema
 {

@@ -3,7 +3,7 @@
   "description": "Every fenced axiom example in docs/**, compiled to an expression tree so a target executes it without a parser.",
   "vectors": [
     {
-      "id": "docs/authoring/fields-and-controls.md#what-0-0-1-has-no-control-for/1",
+      "id": "docs/authoring/fields-and-controls.md#what-v1-has-no-control-for/1",
       "expr": "ascii_match(\"14:05\", \"([01][0-9]|2[0-3]):[0-5][0-9]\")",
       "ast": {
         "kind": "call",
@@ -6521,7 +6521,7 @@
             },
             "validate.counted": {
               "en": "{n, plural, one {# note} other {# notes}}",
-              "zh": "{n, plural, one {# 条} other {# 条}}",
+              "zh": "{n, plural, other {# 条}}",
               "ar": "{n, plural, zero {صفر} one {واحد} two {اثنان} few {قليل} many {كثير} other {آخر}}"
             }
           },
@@ -8616,7 +8616,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/all.md#an-empty-list-passes-vacuously/1",
+      "id": "docs/expr/reference/all.md#an-empty-list-is-vacuously-true/1",
       "source": {
         "schema": {
           "schemaId": "s_all_empty",
@@ -8814,7 +8814,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/any.md#an-empty-list-fails/1",
+      "id": "docs/expr/reference/any.md#an-empty-list-returns-false/1",
       "source": {
         "schema": {
           "schemaId": "s_any_empty",
@@ -9947,7 +9947,7 @@
       }
     },
     {
-      "id": "docs/expr/reference/in_set.md#a-missing-value-is-undecided-not-absent/1",
+      "id": "docs/expr/reference/in_set.md#a-missing-value-is-undecided-not-false/1",
       "source": {
         "schema": {
           "schemaId": "s_in_set_absent",
@@ -10531,7 +10531,7 @@
               "severity": "block",
               "evaluateOn": "client",
               "messageKey": "m.price",
-              "expr": "money_minor(member(lookup(t_price, [f_region, f_band], date \"2026-03-01\"), \"c_price\")) == decimal \"1050\""
+              "expr": "money_minor(lookup(t_price, [f_region, f_band], date \"2026-03-01\").c_price) == decimal \"1050\""
             }
           ],
           "messages": {

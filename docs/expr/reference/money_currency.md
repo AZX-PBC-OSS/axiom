@@ -13,16 +13,12 @@ The three-letter currency code of a money value.
 
 ### Example 1 — `EXPR-7.2.11`
 
-Demonstrates `EXPR-7.2.11`.
-
 ```axiom
 expr: money_currency(money { "minor": "1050", "currency": "AUD", "scale": 2 })
 expect: "AUD"
 ```
 
 ### Example 2 — `EXPR-7.2.1`
-
-Demonstrates `EXPR-7.2.1`.
 
 ```axiom
 expr: money_currency(UNKNOWN)

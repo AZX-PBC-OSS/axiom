@@ -6,14 +6,12 @@ The least integer not below the decimal: toward positive infinity, so a negative
 
 - **Signature:** `ceil(x: decimal) -> integer`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
-- **Errors raised:** `ENGINE_ERROR`
+- **Errors raised:** `ENGINE_ERROR`, `INVALID_CONSTANT_EXPRESSION`
 - **Normative clauses:** `EXPR-11.1.12`
 
 ## Examples
 
 ### Example 1 — `EXPR-11.1.12`
-
-Demonstrates `EXPR-11.1.12`.
 
 ```axiom
 expr: ceil(decimal "2.1")
@@ -22,16 +20,12 @@ expect: 3
 
 ### Example 2 — `EXPR-11.1.12`
 
-Demonstrates `EXPR-11.1.12`.
-
 ```axiom
 expr: ceil(decimal "-2.9")
 expect: -2
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: ceil(UNKNOWN)

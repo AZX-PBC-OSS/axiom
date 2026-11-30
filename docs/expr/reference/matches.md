@@ -6,14 +6,12 @@ Searches text with an ECMAScript regular expression and the `u` flag always on, 
 
 - **Signature:** `matches(s: string, pattern: string, flags?: string) -> boolean`
 - **When an operand is undetermined:** Propagates an undetermined operand unchanged.
-- **Errors raised:** `ENGINE_ERROR`
+- **Errors raised:** `ENGINE_ERROR`, `PATTERN_UNSUPPORTED`, `CONSTANT_COMPARISON`
 - **Normative clauses:** `EXPR-14.1.12`
 
 ## Examples
 
 ### Example 1 — `EXPR-14.1.12`
-
-Demonstrates `EXPR-14.1.12`.
 
 ```axiom
 expr: matches("张伟", "^\\p{Script=Han}{2,}$")
@@ -22,16 +20,12 @@ expect: true
 
 ### Example 2 — `EXPR-14.1.12`
 
-Demonstrates `EXPR-14.1.12`.
-
 ```axiom
 expr: matches("مرحبا", "^\\p{Script=Arabic}+$")
 expect: true
 ```
 
 ### Example 3 — `EXPR-14.1.12`
-
-Demonstrates `EXPR-14.1.12`.
 
 ```axiom
 expr: matches("José", "^[A-Za-zÀ-ÿ' -]+$")
@@ -40,16 +34,12 @@ expect: true
 
 ### Example 4 — `EXPR-14.1.12`
 
-Demonstrates `EXPR-14.1.12`.
-
 ```axiom
 expr: matches("😀", "^\\p{Emoji}$")
 expect: true
 ```
 
 ### Example 5 — `EXPR-14.1.12`
-
-Demonstrates `EXPR-14.1.12`.
 
 ```axiom
 expr: matches("ABC", "^abc$", "i")
@@ -58,16 +48,12 @@ expect: true
 
 ### Example 6 — `EXPR-14.1.12`
 
-Demonstrates `EXPR-14.1.12`.
-
 ```axiom
 expr: matches("abc", "b")
 expect: true
 ```
 
 ### Example 7 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: matches(UNKNOWN, "a")

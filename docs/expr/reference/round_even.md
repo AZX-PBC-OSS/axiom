@@ -13,8 +13,6 @@ Rounds to the nearest even last digit at `places` fraction digits: banker's roun
 
 ### Example 1 — `EXPR-11.1.4`
 
-Demonstrates `EXPR-11.1.4`.
-
 ```axiom
 expr: round_even(decimal "2.5", 0)
 expect: "2"
@@ -22,16 +20,12 @@ expect: "2"
 
 ### Example 2 — `EXPR-11.1.4`
 
-Demonstrates `EXPR-11.1.4`.
-
 ```axiom
 expr: round_even(decimal "3.5", 0)
 expect: "4"
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: round_even(UNKNOWN, 0)

@@ -1,80 +1,82 @@
 # Integrate Axiom
 
-An empty project becomes a form that evaluates, renders and publishes. Read it first; the task
-guides below go deeper. Throughout these guides, a **door** means a published import path in a
-package's `exports` map (either the package root or a narrower subpath such as
-`@azx-pbc/axiom-runtime/evaluate`); [`docs/architecture/layers.md`](../architecture/layers.md#1-the-ladder-as-it-ships-today)
-§1 lists every level and the doors it ships.
+Go from an empty project to a form that compiles, evaluates, renders, and passes the publish gate.
+Read this overview first; the task guides below go deeper. Throughout these guides, a **door** means
+a published import path in a package's `exports` map (either the package root or a narrower subpath
+such as `@azx-pbc/axiom-runtime/evaluate`); [Architecture: layers](../architecture/layers.md#1-the-ladder-as-it-ships-today)
+lists every level and the doors it ships.
 
-- [`first-form.md`](./first-form.md) — compile a document, evaluate a record and paint it with
-  the headless hooks in ten minutes.
-- [`host-a-form.md`](./host-a-form.md) — `FormProvider`, `useField`, rows, wizard, React Native.
-- [`react-native.md`](./react-native.md): `@azx-pbc/axiom-native` on React Native and Expo,
-  including Hermes constraints, runtime theming, control and layout container override seams, device
-  capture ports, and subpath doors.
-- [`host-a-workflow.md`](./host-a-workflow.md): one artifact per stage, which side owns each fact,
-  the review, warn-and-continue, checklist and gate patterns, and one row per form requirement.
-- [`scheduling-availability.md`](./scheduling-availability.md): dependent host option sources,
-  cursor paging, unavailable slots and submit-time conflict recovery for coded slots and `timeslot`
+- [First form in ten minutes](./first-form.md) — compile a document, evaluate a record, and paint it
+  with the headless hooks.
+- [Host a form](./host-a-form.md) — `FormProvider`, `useField`, rows, wizard, styling, and React
+  Native bindings.
+- [React Native integration](./react-native.md) — `@azx-pbc/axiom-native` on React Native and Expo,
+  including Hermes constraints, runtime theming, control and layout overrides, device capture ports,
+  and subpath doors.
+- [Host a workflow](./host-a-workflow.md) — one artifact per stage, which side owns each fact, the
+  review, warn-and-continue, checklist and gate patterns, and a full requirement inventory.
+- [Live scheduling availability](./scheduling-availability.md) — dependent host option sources,
+  cursor paging, unavailable slots, and submit-time conflict recovery for coded slots and `timeslot`
   schedules.
-- [`public-forms.md`](./public-forms.md): anonymous public consent forms under a fail-closed
-  `AccessOverlay`, in-document consent wording, strict signature coverage capture, and server-side
-  `evaluateSubmission` verification.
-- [`custom-components.md`](./custom-components.md) — bring your own design system: a Mantine
-  adapter, the hook per control, errors/help/required, rows, signature and media, and what the
-  host owns.
-- [`backend-and-guards.md`](./backend-and-guards.md) — untrusted submissions, form rules and
-  checks, external facts and agent loops.
-- [`rbac-and-access.md`](./rbac-and-access.md) — your RBAC mapped onto `AccessOverlay`.
-- [`offline-artifacts.md`](./offline-artifacts.md) — offline admission, lookup provenance, the
-  seven-year record.
-- [`offline-sql.md`](./offline-sql.md) — the device store behind admission: artifacts, datasets,
-  drafts, sealed reports and a claim-safe submission queue, with the SQL transactions and the
-  host-owned sync, conflict, retry and encryption.
-- [`versioning.md`](./versioning.md) — what package semver, `exprVersion`, `schemaVersion` and
-  `tableVersion` guarantee, and what a host must pin and keep.
-- [`admin-studio.md`](./admin-studio.md) — embedding the headless authoring store in an Admin
-  Studio: the store bridge, visual rules, the preview, scenario suites and the publish gate.
-- [`output-safety.md`](./output-safety.md) — what the library returns byte-exact and what your
-  spreadsheet, HTML or CSV sink must escape, including the CSV formula-neutralisation contract.
-- [`hermes-parity.md`](./hermes-parity.md) — running your own document's cases on the Hermes V1
-  engine React Native pins: the `--from` seam, what travels, and how to read a hash mismatch.
-
-The calls on this page are the ones executed by
-[`test/usability/first-integration.test.ts`](../../test/usability/first-integration.test.ts), which
-`npx vitest run test/usability` runs; the blocks below are abbreviated to the call shape. The
-fences are plain because `pnpm docs:check` owns the byte-exact TypeScript fences in the guides
-beside this page, and every step names the test that proves it.
+- [Public anonymous consent forms](./public-forms.md) — anonymous public consent forms under a
+  fail-closed `AccessOverlay`, in-document consent wording, strict signature coverage capture, and
+  server-side `evaluateSubmission` verification.
+- [Custom components](./custom-components.md) — bring your own design system: a Mantine adapter, the
+  hook per control, errors/help/required, rows, signature and media, and what the host owns.
+- [Backend evaluation, form rules, and agent loops](./backend-and-guards.md) — untrusted submissions,
+  standalone guards, external facts, and agent loops.
+- [Multi-tenant RBAC and access overlays](./rbac-and-access.md) — mapping your RBAC onto
+  `AccessOverlay`.
+- [Offline artifacts and seven-year records](./offline-artifacts.md) — offline admission, lookup
+  provenance, schema upcasting, and signature verification.
+- [Offline SQL device store](./offline-sql.md) — the SQLite store behind offline admission:
+  artifacts, datasets, drafts, sealed reports, and a claim-safe submission queue.
+- [Versioning and compatibility](./versioning.md) — what package semver, `exprVersion`,
+  `schemaVersion`, and `tableVersion` guarantee, and what a host must pin and keep.
+- [Embedding an Admin Studio](./admin-studio.md) — embedding the headless authoring store and
+  form-builder UI: store bridge, visual rules, preview, scenario suites, and the publish gate.
+- [Output safety](./output-safety.md) — what the library returns byte-exact and what your
+  spreadsheet, HTML, or CSV sink must escape, including CSV formula neutralisation.
+- [Proving your document on Hermes](./hermes-parity.md) — running your own document's cases on the
+  Hermes V1 engine React Native pins and diagnosing hash mismatches.
+- [Adoption limits](./adoption-limits.md) — supported toolchains, module formats, v1 language
+  boundaries, and host responsibilities.
 
 ## 1. Install
 
+All eight `@azx-pbc/axiom*` packages are published on npm as ESM-only modules targeting Node `>=24`.
+Install only the packages your host needs:
+
 ```sh
-pnpm add @azx-pbc/axiom-runtime @azx-pbc/axiom-compiler
-pnpm add @azx-pbc/axiom-react react@^19    # a Web or React Native host
-pnpm add @azx-pbc/axiom-web @azx-pbc/axiom-react react@^19 react-dom@^19  # the rendered web form
-pnpm add @azx-pbc/axiom-native @azx-pbc/axiom-react react@^19 react-native@^0.88  # the rendered React Native form
-pnpm add @azx-pbc/axiom-builder            # an authoring tool, not a runtime
+pnpm add @azx-pbc/axiom-runtime
+pnpm add -D @azx-pbc/axiom-compiler                                             # build-time compiler and CLI
+pnpm add @azx-pbc/axiom react@^19                                               # runtime + headless React bindings in one package
+pnpm add @azx-pbc/axiom-react react@^19                                         # headless React bindings (Web or React Native)
+pnpm add @azx-pbc/axiom-web @azx-pbc/axiom-react react@^19 react-dom@^19        # reference Web renderer
+pnpm add @azx-pbc/axiom-native @azx-pbc/axiom-react react@^19 react-native      # reference React Native renderer (react-native>=0.78.0, optional expo>=53.0.0)
+pnpm add @azx-pbc/axiom-builder @azx-pbc/axiom-form-builder react@^19           # authoring store and Studio rule-editor UI
 ```
 
-None of the eight names is on the public registry yet, so `pnpm add` answers `E404` until the
-first publish lands; from a checkout, `pnpm install` links the same packages and their binary.
-[`docs/authoring/getting-started.md`](../authoring/getting-started.md) describes that path. Once a
-version publishes, the same commands resolve and the packages install ESM-only with Node `>=24`;
-`@azx-pbc/axiom-web` additionally peers on `react-dom@^19` because its form mounts in a browser
-tree.
+Peer requirements:
 
-The compiler installs a binary named `axiom-cli`. Invoke it through the package manager:
+- `@azx-pbc/axiom`, `@azx-pbc/axiom-react`, and `@azx-pbc/axiom-form-builder` peer on `react@^19.0.0`.
+- `@azx-pbc/axiom-web` peers on `react@^19.0.0` and `react-dom@^19.0.0`.
+- `@azx-pbc/axiom-native` peers on `react@^19.0.0`, `react-native>=0.78.0`, and optional `expo>=53.0.0`.
+- TypeScript hosts using React must install `@types/react` alongside `react`.
+
+The compiler ships a binary named `axiom-cli`. Invoke it through your package manager:
 
 ```sh
 pnpm exec axiom-cli check form.json
 ```
 
-`pnpm exec` fails with the install you are missing instead. Never run `npx axiom-cli` or
-`npx axiom`: neither is a package this project publishes. Both are unscoped packages on the public
-registry, and `axiom-cli@0.1.24` — published from an unrelated repository — installs a binary
-named `axiom`, so `npx axiom-cli` would fetch and execute that third-party code under a name that
-looks like this compiler's. Install the scoped compiler in the project that depends on it, then run
-`pnpm exec axiom-cli` from there.
+!!! danger "Never run `npx axiom-cli` or `npx axiom`"
+
+    Neither `axiom-cli` nor `axiom` is published by this project. Both are unrelated unscoped
+    packages on the public npm registry (`axiom-cli` installs a third-party `axiom` binary), so
+    running `npx axiom-cli` or `npx axiom` can fetch and execute unrelated third-party code. Always
+    install `@azx-pbc/axiom-compiler` in your project and invoke `pnpm exec axiom-cli` (or your
+    package manager's local binary runner).
 
 ## 2. Write the first document
 
@@ -87,22 +89,22 @@ looks like this compiler's. Install the scoped compiler in the project that depe
 }
 ```
 
-Four root members are required: `schemaId`, `schemaVersion`, `exprVersion` and `fields`. A field
-whose primitive admits a control must declare one (`string` admits ten; a `record` declares
-members instead). Bounds and formats are `validate` rules, not field keywords.
+Four root members are required: `schemaId`, `schemaVersion`, `exprVersion`, and `fields`. A field
+whose primitive admits a control must declare one (`string` admits ten; a `record` declares members
+instead). Bounds and formats are `validate` rules, not field keywords.
 
-Two traps that cost the first fifteen minutes:
+Two common first-run mistakes:
 
-- `compile()` takes the document's **text**, not an object. A caller that hands it a parsed
-  document receives `JSON_INGEST_ERROR` at `$` with "the document must be supplied as text".
-- [`docs/llms.txt`](../llms.txt) prints the document twice: the bare object to copy, and the
-  executed vector whose `schema` member is that object plus `input`, `env` and `expect`. Compile
-  the bare object (or the vector's `schema` member); the whole vector is a harness shape, and
-  `compile()` refuses its `schema`/`input`/`env`/`expect` members as undeclared root members.
+- `compile()` takes the document's **text**, not a parsed object. Passing an already-parsed object
+  returns `JSON_INGEST_ERROR` at `$` ("the document must be supplied as text").
+- [The authoring contract](../llms.txt) shows both the bare document to copy and an executed test
+  vector whose `schema` member wraps that document beside `input`, `env`, and `expect`. Compile the
+  bare document (or the vector's `schema` member); `compile()` refuses `schema`/`input`/`env`/`expect`
+  as undeclared root members.
 
 ## 3. Compile
 
-```
+```ts no-extract
 import { compile } from '@azx-pbc/axiom-compiler';
 
 const result = compile(JSON.stringify(document));
@@ -116,13 +118,12 @@ if (!result.ok) {
 // result.declaredEvidence  the branches the embedded vectors leave unproven
 ```
 
-A compile states declared evidence, never a publish verdict: there is no `ready` member. Branch
-on `ok`; the declaration types make passing `result` where an artifact belongs a compile error
-(proved by [`naming-and-typing.test.ts`](../../test/usability/naming-and-typing.test.ts)).
+A compile states declared evidence, never a publish verdict: there is no `ready` member. Branch on
+`ok` before reading `result.schema`.
 
 ## 4. Evaluate
 
-```
+```ts no-extract
 import { evaluate } from '@azx-pbc/axiom-runtime';
 
 const server = evaluate(
@@ -135,44 +136,40 @@ const server = evaluate(
 - A server-tier rule on a device reports `DEFERRED` with a `DEFERRED_SERVER_CHECK` diagnostic; the
   report's `status` is `DEFERRED` too. Run the check on the server and evaluate again.
 - On React Native/Hermes, where Metro does not tree-shake, import `evaluate` from
-  `@azx-pbc/axiom-runtime/evaluate`: that `/evaluate` subpath (a narrow door in the package's
-  `exports` map) exposes the same evaluator names and loads only the modules it reaches, not the
-  root entry's whole graph.
-- The compile and evaluate entry points default in opposite directions on purpose. Local evaluation
-  uses `DEFAULT_EVALUATION_TIER` (`client`) and fails closed: an omitted `tier` never runs a server
-  rule the host did not claim. The artifact itself states its target, and the runtime refuses the
-  one pairing that could fabricate a verdict: a client artifact, whose server rules are deferred
-  stubs, evaluated at a stated `tier: 'server'`. A server host states `tier: 'server'` explicitly
-  and evaluates the server artifact. Compilation defaults its target to
-  `DEFAULT_EVIDENCE_TIER` (`server`) so the artifact carries the
-  declared evidence, and publish evidence runs under it because the readers, runner and verifier
-  execute that evidence.
+  `@azx-pbc/axiom-runtime/evaluate`: that `/evaluate` subpath exposes the same evaluator names and
+  loads only the modules it reaches, not the root entry's whole graph.
+- Compile and evaluate default in opposite directions on purpose. Local evaluation uses
+  `DEFAULT_EVALUATION_TIER` (`client`) and fails closed: an omitted `tier` never runs a server rule
+  the host did not claim. The artifact itself states its target, and the runtime refuses a client
+  artifact (whose server rules are deferred stubs) evaluated at a stated `tier: 'server'`. A server
+  host states `tier: 'server'` explicitly and evaluates the server artifact. Compilation defaults to
+  `DEFAULT_EVIDENCE_TIER` (`server`) so the artifact carries declared evidence for publish
+  verification.
 - For a body you did not construct, use
-  `evaluateSubmission(compiled, body, env?, authority?, trust?)`: the body is the record and nothing
-  else, and `context`, `overlay`, `access`, `redacted` or `sessionWrites` in it are refused at
-  `$.<member>`. The host passes those facts through `authority: SubmissionAuthority` (which also
-  carries `lookup`); its access source is `authority.overlay` or `authority.access`, never both. A
-  client must not author the access answer or the server-owned context it is judged by. `trust`
-  states what the process has authorised — the access projection, the server-captured signatures,
-  or the reason it already authorised the body; no stance means no write check, and the answer says
-  `trust: 'unstated'`. `evaluate()` takes a value already in the contract; handed
-  `JSON.parse(body)` it refuses the same stray member at `$`, as a thrown error rather than a
-  refusal, because a value outside the contract at that door is programmer error and not a record
-  an author can fix. Untrusted input therefore goes to `evaluateSubmission`, never here.
+  `evaluateSubmission(compiled, body, env?, authority?, trust?)`: the body carries the record's
+  values only, and `context`, `overlay`, `access`, `redacted`, or `sessionWrites` in it are always
+  refused at `$.<member>`. The host passes those facts through `authority: SubmissionAuthority`
+  (which also carries `lookup` and `heldValues`); its access source is `authority.overlay` or
+  `authority.access`, never both. `trust` states what the process has authorised — the access
+  projection, the server-captured signatures, or the reason it already authorised the body; omitting
+  it leaves `trust: 'unstated'` and skips write checks. `evaluate()` assumes a value already in the
+  wire contract and throws on stray members instead of returning a refusal; always send untrusted
+  network bodies to `evaluateSubmission()`. See
+  [Backend evaluation, form rules, and agent loops](./backend-and-guards.md).
 
-| Body or authority member                                                  | Door's answer                                                                       |
-| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `context`, `overlay`, `access`, `redacted` or `sessionWrites` in the body | `$.<member>`, “the host's answer about this submission, never a member of its body” |
-| `authority` supplies `overlay` and `access` together                      | `authority.access`, the overlay-or-projection refusal                               |
-| `authority.overlay.accessVersion` disagrees with `env.accessVersion`      | `$.accessVersion`, naming both versions                                             |
-| `overrides` in the body                                                   | `$`, an undeclared member; the approval set is `evaluateGate`'s fourth argument     |
+| Body or authority member                                                   | Door's answer                                                                       |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `context`, `overlay`, `access`, `redacted`, or `sessionWrites` in the body | `$.<member>`, "the host's answer about this submission, never a member of its body" |
+| `authority` supplies `overlay` and `access` together                       | `authority.access`, the overlay-or-projection refusal                               |
+| `authority.overlay.accessVersion` disagrees with `env.accessVersion`       | `$.accessVersion`, naming both versions                                             |
+| `overrides` in the body                                                    | `$`, an undeclared member; the approval set is `evaluateGate`'s fourth argument     |
 
 ### Fill a form without a browser
 
-A record does not need a renderer. `evaluate` answers the report and `submissionVerdict` answers
-whether the record may be submitted:
+A record does not need a renderer. `evaluate` answers the sealed report and `submissionVerdict`
+answers whether the record may be submitted:
 
-```
+```ts no-extract
 import { submissionVerdict } from '@azx-pbc/axiom-runtime';
 
 const decision = submissionVerdict(
@@ -184,18 +181,9 @@ decision.outcome; // SUBMIT | BLOCKED | UNDETERMINED | REFUSED
 if (decision.outcome !== 'REFUSED') decision.form.blockers;
 ```
 
-`pnpm preview path/to/form.json` starts the repository's preview server for a human to type into.
-It also answers a scripted fill: `POST /submit` with `{ "values": { ... } }` and a JSON answer of
-`{ "kind": "report", "report": "<canonical report text>", "verdict": "PASS" }`, or
-`{ "kind": "refused", "detail": "..." }`. The body carries `values` only, the server grants every
-declared field `read_write`, and the evaluation runs at `tier: "client"`, so a server rule answers
-`DEFERRED` there. The server binds to loopback, holds no credentials and persists nothing; a
-non-POST request to `/submit`, or a body over 4 MiB, is refused. Use it to look at a record. In
-anything you keep, call the runtime functions above.
-
 ## 5. Render
 
-```
+```ts no-extract
 import { evaluatePresentation } from '@azx-pbc/axiom-runtime';
 import { renderLayout, renderErrorSummary } from '@azx-pbc/axiom-react';
 
@@ -213,22 +201,23 @@ const summary = renderErrorSummary({
 `useLayout()` under a `FormProvider` — not `artifact.layout`, which is the authored tree. For a
 mounted form, wrap the subtree in one `FormProvider` and bind each control with `useField`, or mount
 `RenderedForm` from `@azx-pbc/axiom-web` to paint the body with the reference controls. See
-[`host-a-form.md`](./host-a-form.md). Two page obligations are the host's, not the library's:
-a wizard host moves focus to the new step heading and announces the step in a status region, and
-the page sets `dir` and `lang` for its locale ([§3](./host-a-form.md#wizard-focus-and-document-direction-are-page-obligations)).
+[Host a form](./host-a-form.md). Two page obligations stay with the host: a wizard host moves focus
+to the new step heading and announces the step in a status region, and the page sets `dir` and
+`lang` for its locale ([wizard focus and document direction](./host-a-form.md#wizard-focus-and-document-direction-are-page-obligations)).
 
-Access is fail-closed. A provider with no `overlay` and no `access` renders every field
-`read_only`, so a form you mean to be editable must name its editable fields. The two shapes are
-mutually exclusive in the prop type now: supplying both is a TypeScript error, and a JavaScript
-caller that supplies both still throws `AccessSourceError` (`ACCESS_SOURCE_INVALID`).
+Access is fail-closed. A provider with no `overlay` and no `access` renders every field `read_only`,
+so a form you mean to be editable must name its editable fields. The two props are mutually
+exclusive at the type level, and a JavaScript caller passing both throws `AccessSourceError`
+(`ACCESS_SOURCE_INVALID`).
 
 Messages are rendered through the artifact's own catalogue: `formatCatalogueMessage(schema, key,
-locale)` (runtime `./messages`) or `useFormatMessage` (bindings). The host adds a locale by
-declaring it in the document; it supplies no locale database.
+locale)` (from `@azx-pbc/axiom-runtime/messages`) or `useFormatMessage` (from
+`@azx-pbc/axiom-react`). Add a locale by declaring it in the document; no host locale database is
+consulted.
 
 ## 6. Publish gate
 
-```
+```ts no-extract
 import { verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
 
 const verification = verifyPublishReadiness(compiled);
@@ -237,15 +226,14 @@ if (!verification.ready) {
 }
 ```
 
-Readiness is derived only from evidence this call executed: the artifact's embedded `testCases`
-plus any scenario suites you pass. A `validate` rule needs one case that fires (`FAIL`) and one
-that does not (`PASS`); drop either and the gap names the rule and its `testCases` path. The stored
-shape is `publishReport(verification)`, which carries no run transcript.
+Readiness is derived only from evidence this call executed: the artifact's embedded `testCases` plus
+any scenario suites you pass. A `validate` rule needs one case that fires (`FAIL`) and one that does
+not (`PASS`); drop either and the gap names the rule and its `testCases` path. Store
+`publishReport(verification)` when you need a verdict without the run transcript.
 
-Verify the **server** artifact. A device artifact — one compiled with a client target — is refused
+Always verify the **server** artifact. A device artifact compiled with `target: 'client'` is refused
 with a `client_artifact` gap before any case runs, because its server-tier rules are deferred stubs
-and a stub keeps no cases; the server artifact the same document compiles to is the one that has
-evidence.
+that hold no cases.
 
 ## Names that trip people
 
@@ -259,75 +247,27 @@ evidence.
 | `declaredEvidence`     | the gaps a compile's own vectors leave                 | `verifyPublishReadiness` is the verdict over evidence it executed                               |
 | `renderErrorSummary`   | the announced summary, built apart from the tree       | `renderLayout` is the tree; the summary needs `idPrefix` from `useIdPrefix()`                   |
 
-## What the usability suite proves
-
-| Proof                                                                                                | Test                                                                                  |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| the path above, end to end, with public entries only                                                 | [`first-integration.test.ts`](../../test/usability/first-integration.test.ts)         |
-| a host lookup port, a host component and a new locale without editing a package                      | [`extension-points.test.ts`](../../test/usability/extension-points.test.ts)           |
-| code, path and repair for the three most common first-document mistakes                              | [`diagnostics-usability.test.ts`](../../test/usability/diagnostics-usability.test.ts) |
-| the declarations refuse the misuse the guides warn about                                             | [`naming-and-typing.test.ts`](../../test/usability/naming-and-typing.test.ts)         |
-| this page's links resolve and its examples stay prose-only (the executable copies live in the suite) | [`docs-contract.test.ts`](../../test/usability/docs-contract.test.ts)                 |
-
-Run them with `npx vitest run test/usability`. They resolve the workspace's built `dist` entries,
-so run `pnpm typecheck` once on a clean checkout first.
-
 ## Extending without forking
 
-| You need                                                  | The seam                                                                                                    | Proof                      |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------- |
-| your own table storage                                    | implement `LookupPort` and pass it as `env.lookup`; the report records provenance either way                | `extension-points.test.ts` |
-| a new locale                                              | declare `locales` and `defaultLocale`, add the entries to `messages`; render through the compiled catalogue | `extension-points.test.ts` |
-| your own control markup                                   | paint a `RenderControlNode` from `renderLayout`; the node carries the declaration, label and resolved hints | `extension-points.test.ts` |
-| a new control **kind**                                    | not a host option: the vocabulary is closed, and a name outside `CONTROLS` is refused by the metaschema     | `extension-points.test.ts` |
-| your own option loading                                   | `optionSources` on `FormProvider`, keyed by the `sourceId` the document declares                            | `host-a-form.md` §2        |
-| your own message formatting for dates, money, percentages | `useFormatMessage(locale, formatValue)` / `formatMessage`                                                   | `packages/react/README.md` |
-
-## First-run defects: status
-
-These were found by following the guides as a hostile newcomer. Each was pinned by a test that
-asserted the behaviour before it changed; the open ones stay pinned.
-
-| #   | What a newcomer hit                                                                                                                                    | Where                                                                                                                                     | Status                                                                                                                                                                                                                                                                                                                                                       |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | `docs/llms.txt` printed only a vector wrapper and called it "the whole of a working document"; `compile()` refused `$.input`, `$.env`, `$.expect`      | `tools/llms-txt.ts` (the minimal-document section), regenerated into `docs/llms.txt`                                                      | **Fixed**: the page now prints the bare document in a `json` fence and the executed vector in its own `axiom-schema` fence; `first-integration.test.ts` reads both from the generated page                                                                                                                                                                   |
-| 2   | a misspelt root member (`field` for `fields`) was reported as raw `unevaluatedProperties` jargon, with no suggestion                                   | `packages/compiler/src/schema/metaschema.ts` (the diagnostic builder and its root-member suggestion)                                      | **Partly fixed**: the nearest root members are suggested (`field` → `fields`), scoped to the document root, so a nested unknown member offers nothing. The `detail` still begins with the validator's keyword; see "Diagnostic prose that still comes from the metaschema" below. Pinned in `schema-diagnostics.test.ts` and `diagnostics-usability.test.ts` |
-| 3   | one compile did not report every reason: a document-shape refusal returned before expressions were read, so an `expr` typo waited for the next compile | `packages/compiler/src/compile.ts` (`inspectSchemaDocument`, the stage that returns first), `tools/llms-txt.ts` (the diagnostics section) | **Fixed by stating the staging**: the page now says the refusing stage reports together and a closed-shape refusal never reaches the language stage. The compiler keeps one stage per pass; the three-mistake case is pinned as staged                                                                                                                       |
-| 4   | the authoring guides said `npx axiom …`; without the compiler installed, `npx` can fetch an unrelated package named `axiom`                            | `docs/authoring/getting-started.md`, `docs/authoring/publishing.md`, `docs/integration/README.md`                                         | **Fixed** in all three: install the scoped compiler in the project that depends on it and run its binary through the package manager (`pnpm exec axiom-cli`); `npx axiom-cli` is named as the trap, because `axiom-cli@0.1.24` on the public registry is unrelated and installs a binary called `axiom`                                                      |
-| 5   | `useField(fieldId, rowKey)` accepts a row key for a scalar field; the refusal is a runtime `AxiomError` inside a provider                              | `packages/react/src/store/fields.ts:52-68`, `packages/react/src/useField.ts:32`                                                           | **Recorded**: the bindings need a per-artifact binding hook that types the id and row domain; the accepted type is pinned by `naming-and-typing.test.ts`                                                                                                                                                                                                     |
-
-### Diagnostic prose that still comes from the metaschema
-
-`SCHEMA_INVALID` carries the validator's `keyword` and, for the keywords below, prefixes `detail`
-with it. The `keyword` is the structured answer a tool switches on. The prose is the schema
-validator's sentence, and a form author meets it without a repair:
-
-| Observed `detail`                                                                       | What it means                                                       |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `unevaluatedProperties: Property "extra" does not match unevaluated properties schema.` | `extra` is not a member this object admits.                         |
-| `minItems: Array has too few items (0 < 1).`                                            | The list needs at least one entry.                                  |
-| `minLength: String is too short (0 < 1).`                                               | The text is shorter than the declared minimum.                      |
-| `minimum: -1 is less than 0.`                                                           | The number is below the smallest value this member admits.          |
-| `maximum: 9 is greater than 4.`                                                         | The number is above the largest value this member admits.           |
-| `uniqueItems: Duplicate items at indexes 0 and 1.`                                      | Two entries of a list hold the same value.                          |
-| `type: Instance type "string" is invalid. Expected "integer".`                          | The value has the wrong type; the sentence names the type it needs. |
-| `const: Instance does not match 1.`                                                     | The member must be the stated constant.                             |
-| `pattern: Instance does not match pattern …`                                            | The text does not match the declared pattern.                       |
-
-A plain replacement belongs in `packages/compiler/src/schema/metaschema.ts`
-(`describeRefusal`), one arm per keyword. Until that change lands, this page records what an author
-sees. `maxItems`, `maxLength`, `additionalProperties`, `anyOf`, `oneOf`, `dependentRequired` and
-`exclusiveMinimum` reach the same default arm and keep the validator's own wording.
-
-Also fixed in this pass: the provider's props were two optional access members, so TypeScript
-accepted both shapes the runtime refuses. `FormProviderProps` is now a union — one source, or
-neither — and `naming-and-typing.test.ts` proves the compiler rejects the pair.
+| You need                                                  | The seam                                                                                                    | Guide                                                         |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| your own table storage                                    | implement `LookupPort` and pass it as `env.lookup`; the report records provenance either way                | [Offline artifacts](./offline-artifacts.md)                   |
+| a new locale                                              | declare `locales` and `defaultLocale`, add the entries to `messages`; render through the compiled catalogue | [Authoring: getting started](../authoring/getting-started.md) |
+| your own control markup                                   | bind controls with `useField` or override slots via `components` / `layout` on `RenderedForm`               | [Custom components](./custom-components.md)                   |
+| a new control **kind**                                    | not a host option: the vocabulary is closed, and a name outside `CONTROLS` is refused by the metaschema     | [Adoption limits](./adoption-limits.md)                       |
+| your own option loading                                   | `optionSources` on `FormProvider`, keyed by the `sourceId` the document declares                            | [Live scheduling availability](./scheduling-availability.md)  |
+| your own message formatting for dates, money, percentages | `useFormatMessage(locale, formatValue)` / `formatMessage`                                                   | [React bindings reference](../../packages/react/README.md)    |
 
 ## Where to go next
 
-- Authoring ladder, from four members to a dataset-backed form: [`docs/authoring/getting-started.md`](../authoring/getting-started.md).
-- The whole authoring contract, generated from the registries: [`docs/llms.txt`](../llms.txt).
-- Executed publish evidence: [`docs/authoring/publishing.md`](../authoring/publishing.md).
-- What Axiom owns and what your application owns: [`docs/architecture/boundaries.md`](../architecture/boundaries.md).
-- Supported toolchains, module formats and host responsibilities: [`adoption-limits.md`](./adoption-limits.md).
-- Which concatenations are data and which sink must escape: [`output-safety.md`](./output-safety.md).
+- [Authoring: getting started](../authoring/getting-started.md) — from four required members to a
+  dataset-backed form.
+- [The authoring contract](../llms.txt) — the complete schema and expression reference, generated
+  from the registries.
+- [Publishing](../authoring/publishing.md) — executed publish evidence and scenario suites.
+- [Architecture: boundaries](../architecture/boundaries.md) — what Axiom owns and what your
+  application owns.
+- [Adoption limits](./adoption-limits.md) — supported toolchains, module formats, and host
+  responsibilities.
+- [Output safety](./output-safety.md) — which outputs are byte-exact data and which sinks must
+  escape.

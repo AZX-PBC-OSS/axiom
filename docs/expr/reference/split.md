@@ -13,8 +13,6 @@ Splits text at every literal occurrence of `separator`, left to right. An empty 
 
 ### Example 1 — `EXPR-14.1.8`
 
-Demonstrates `EXPR-14.1.8`.
-
 ```axiom
 expr: split("a,b,c", ",")
 expect: ["a", "b", "c"]
@@ -22,16 +20,12 @@ expect: ["a", "b", "c"]
 
 ### Example 2 — `EXPR-14.1.8`
 
-Demonstrates `EXPR-14.1.8`.
-
 ```axiom
 expr: split("", ",")
 expect: [""]
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: split(UNKNOWN, ",")

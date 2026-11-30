@@ -6,13 +6,8 @@ at a host `optionSource` with `dependsOn`. At runtime the host supplies an `Opti
 `FormProvider`, pages through results by cursor, marks or omits unavailable slots, and handles
 submit-time conflicts when another booking claims a slot between selection and submission.
 
-Read with [`host-a-form.md`](./host-a-form.md) (mounting `FormProvider` and binding controls) and
-[`spec/semantics/rules-v1.md`](../../spec/semantics/rules-v1.md) (normative option availability
-rules).
-
-Every TypeScript block below is extracted into `spec/corpus/integration/snippets.json` and
-typechecked against the packed tarballs by `pnpm test`. The full loop is exercised end to end by
-[`test/journey/scheduling-availability.test.tsx`](../../test/journey/scheduling-availability.test.tsx).
+Read with [Host a form](./host-a-form.md) (mounting `FormProvider` and binding controls) and
+[Rules semantics](../../spec/semantics/rules-v1.md) (normative option availability rules).
 
 ## 1. Declare a dependent host source
 
@@ -187,16 +182,17 @@ Two host patterns keep `timeslot` scheduling strict and accessible under `[RULES
 2. **Compose cursor paging and unavailable slots with `useAsyncOptions`:** When a `timeslot` view
    needs visible disabled windows (`item.available === false`) or a cursor-paging button, supply a
    custom `timeslot` control via `RenderedForm`'s `components` prop using `ControlComponentProps`
-   and `useAsyncOptions`.
+   and `useAsyncOptions`. `@azx-pbc/axiom-web` exports two helpers for formatting timeslot items:
+   `slotOf(value)` validates a wire `TimeslotValue` and extracts its local date and start/end
+   minutes, and `rangeLabel(slot, locale)` formats the time window (such as `9:00–11:00 AM` or
+   `09:00–11:00`) using the built-in schedule copy without calling `Intl`.
 
 ```tsx
 import type { ReactElement } from 'react';
-import { useAsyncOptions } from '@azx-pbc/axiom-react';
+import { useAsyncOptions, useFormatMessage } from '@azx-pbc/axiom-react';
 import { sameWireValue } from '@azx-pbc/axiom-runtime';
 import { rangeLabel, slotOf } from '@azx-pbc/axiom-web';
 import type { ControlComponentProps } from '@azx-pbc/axiom-web';
-
-declare function translate(key: string): string;
 
 /**
  * Custom `timeslot` control for `RenderedForm` (`components={{ timeslot }}`).
@@ -215,6 +211,7 @@ export function PagedTimeslotControl({
   locale,
 }: ControlComponentProps): ReactElement {
   const pages = useAsyncOptions(field.fieldId, field.rowKey);
+  const translate = useFormatMessage(locale);
 
   return (
     <div>
@@ -290,6 +287,7 @@ import {
   seededIdFactory,
   useAsyncOptions,
   useForm,
+  useFormatMessage,
   useFormState,
 } from '@azx-pbc/axiom-react';
 import type { OptionLoader } from '@azx-pbc/axiom-react';
@@ -301,7 +299,6 @@ type BookingResult =
   | { readonly ok: false; readonly kind: 'slot_taken'; readonly slotId: string };
 
 declare function postBooking(values: Readonly<Record<string, unknown>>): Promise<BookingResult>;
-declare function translate(key: string): string;
 
 const ACCESS: AccessOverlay = { accessVersion: 1, defaultAccess: 'read_write', rules: [] };
 
@@ -320,9 +317,18 @@ export function SchedulingPage(props: {
       idFactory={seededIdFactory('scheduling')}
       showErrors="submit"
     >
+      <SchedulingBody compiled={props.compiled} />
+    </FormProvider>
+  );
+}
+
+function SchedulingBody(props: { readonly compiled: CompiledSchema }): ReactElement {
+  const translate = useFormatMessage('en');
+  return (
+    <>
       <RenderedForm fields={props.compiled.fields} translate={translate} locale="en" />
       <BookingSubmitBar />
-    </FormProvider>
+    </>
   );
 }
 
@@ -363,15 +369,24 @@ function BookingSubmitBar(): ReactElement {
 }
 ```
 
-## 5. What the end-to-end test proves
+## 5. Production checklist
 
-[`test/journey/scheduling-availability.test.tsx`](../../test/journey/scheduling-availability.test.tsx)
-compiles real coded-slot and `timeslot` documents and drives them through `FormProvider`,
-`useAsyncOptions`, and `RenderedForm`, doubling only the external availability and booking API:
+Verify each of these behaviours before shipping a scheduling flow:
 
-| State                         | What is verified                                                                                                                                                                                                                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Dependent host reload         | Changing service area or preferred date cancels stale state and queries the loader at `cursor: null` with updated `dependsOn` values.                                                                                                                                                |
-| Cursor paging                 | Clicking the load-more action requests `nextCursor`, appends subsequent pages without dropping page one, and hides the action once `nextCursor` is `null`.                                                                                                                           |
-| Unavailable slot handling     | Coded unavailable slots paint `aria-disabled="true"` with their reason and block submission via `unavailableOption`. Custom `timeslot` controls refuse selection of `available: false` items while respecting `[RULES-7.1.5]`.                                                       |
-| Submit-time conflict recovery | A concurrent booking triggers a server conflict, displays an alert, calls `reload`, flags the taken slot (`unavailableOption` for coded slots, `invalidOption` when omitted for `timeslot`), retains every other answer, and succeeds on resubmit after selecting an available slot. |
+| Area                          | What to verify                                                                                                                                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dependent host reload         | Changing service area or preferred date cancels any in-flight `CancellationSignal`, drops stale pages, and queries the loader at `cursor: null` with updated `dependsOn` values.                                                                                    |
+| Cursor paging                 | Triggering `loadMore` requests `nextCursor`, appends subsequent pages without dropping earlier items, and hides the load-more action once `nextCursor` is `null`.                                                                                                   |
+| Unavailable slot handling     | Coded unavailable slots paint `aria-disabled="true"` with their reason and block submission via `unavailableOption`. Custom `timeslot` controls refuse selection of `available: false` items and omit taken windows on reload so `invalidOption` blocks submission. |
+| Submit-time conflict recovery | A concurrent booking returns a conflict status (such as HTTP 409), surfaces a `role="alert"` message, calls `reload()` without resetting other form answers, blocks until a fresh slot is chosen, and succeeds on resubmit.                                         |
+
+## Where to go next
+
+- [Host a form](./host-a-form.md) — mounting `FormProvider`, `useAsyncOptions`, and custom control
+  slots.
+- [Host a workflow](./host-a-workflow.md) — staging multi-step bookings, reviews, and searchable
+  catalogs.
+- [Backend evaluation, form rules, and agent loops](./backend-and-guards.md) — validating final
+  submissions on the server with `evaluateSubmission`.
+- [Custom components](./custom-components.md) — building design-system controls over the headless
+  hooks.

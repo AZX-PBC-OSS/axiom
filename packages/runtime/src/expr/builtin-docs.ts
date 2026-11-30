@@ -67,7 +67,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'Inclusive range test: `low <= x <= high`. It is the same ordering `<` accepts, written once so the operand is not repeated and an off-by-one is not hidden in it.',
     resultOnUndetermined: 'An undecided operand makes the range undecided, never false.',
-    errors: ['ENGINE_ERROR'],
+    errors: ['ENGINE_ERROR', 'INVALID_CONSTANT_EXPRESSION'],
     examples: [
       { expr: 'between(2, 1, 3)', expected: 'true' },
       { expr: 'between(1, 2, 3)', expected: 'false' },
@@ -79,8 +79,8 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'rule_ok_in(stepId: string) -> boolean',
     summary:
       'Every rule a declared layout step places passes, folded as a gate would fold them. The step id is a literal; a step the artifact does not declare is an engine error naming it.',
-    resultOnUndetermined: 'A step with an undecided rule answers UNKNOWN.',
-    errors: ['ENGINE_ERROR'],
+    resultOnUndetermined: 'A step with an undecided rule answers `UNKNOWN`.',
+    errors: ['ENGINE_ERROR', 'RULE_REFERENCE', 'UNKNOWN_IDENTIFIER'],
     examples: [
       { expr: 'rule_ok_in("s_details")', expected: 'UNKNOWN' },
       { expr: 'rule_ok_in(UNKNOWN)', expected: 'UNKNOWN' },
@@ -91,8 +91,9 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'no_blocking_in(stepId: string) -> boolean',
     summary:
       'No `block`-severity rule a declared layout step places blocks. An undecided rule makes it false, because nothing was decided.',
-    resultOnUndetermined: 'A step with an undecided rule answers UNKNOWN.',
-    errors: ['ENGINE_ERROR'],
+    resultOnUndetermined:
+      'Returns `false` when any placed `block`-severity rule is `UNKNOWN`, `DEFERRED`, or blocking `FAIL`; an undetermined `stepId` propagates its sentinel.',
+    errors: ['ENGINE_ERROR', 'RULE_REFERENCE', 'UNKNOWN_IDENTIFIER'],
     examples: [
       { expr: 'no_blocking_in("s_details")', expected: 'UNKNOWN' },
       { expr: 'no_blocking_in(UNKNOWN)', expected: 'UNKNOWN' },
@@ -103,8 +104,8 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'required_in(stepId: string) -> boolean',
     summary:
       'Every `required` rule a declared layout step places is satisfied: a fired requirement whose member holds a value. A gate can ask this once for a whole step.',
-    resultOnUndetermined: 'A step with an undecided requirement answers UNKNOWN.',
-    errors: ['ENGINE_ERROR'],
+    resultOnUndetermined: 'A step with an undecided requirement answers `UNKNOWN`.',
+    errors: ['ENGINE_ERROR', 'RULE_REFERENCE', 'UNKNOWN_IDENTIFIER'],
     examples: [
       { expr: 'required_in("s_details")', expected: 'UNKNOWN' },
       { expr: 'required_in(UNKNOWN)', expected: 'UNKNOWN' },
@@ -113,12 +114,12 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
   {
     name: 'sum',
     signature:
-      'sum(xs: list<decimal | integer | money | quantity | duration>) -> decimal | money | quantity | duration',
+      'sum(xs: list<decimal | integer | money | quantity | duration>) -> decimal | money | quantity | duration; sum(x in xs: expr) -> decimal | money | quantity | duration',
     summary:
       'Sums a list exactly. An empty list of numbers is the decimal `"0"`; an empty list of money, quantities or durations names no currency or unit to total, so it is `UNKNOWN`. A missing list or a missing element is `UNKNOWN`, never a partial sum.',
     resultOnUndetermined:
-      'A missing list or any missing element returns UNKNOWN, never a partial sum.',
-    errors: ['ENGINE_ERROR'],
+      'A missing list or any missing element returns `UNKNOWN`, never a partial sum.',
+    errors: ['ENGINE_ERROR', 'UNDECIDED_AGGREGATE'],
     examples: [
       { expr: 'sum([])', expected: '"0"' },
       { expr: 'sum([decimal "10", decimal "15.5"])', expected: '"25.5"' },
@@ -231,9 +232,9 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
   },
   {
     name: 'add_minutes',
-    signature: 'add_minutes(t: instant, n: integer) -> instant',
+    signature: 'add_minutes(t: instant | time, n: integer) -> instant | time',
     summary:
-      'Shifts a UTC instant by whole minutes, exactly. A result past the four-digit year range is an engine error, the same ceiling the date shifts enforce.',
+      'Shifts a UTC instant or wall-clock time by whole minutes, exactly. A `time` wraps within the 24-hour day; an `instant` continues across day boundaries, and a result past the four-digit year range is an engine error, the same ceiling the date shifts enforce.',
     resultOnUndetermined: 'Propagates an undetermined operand unchanged.',
     errors: ['ENGINE_ERROR'],
     examples: [
@@ -337,7 +338,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'Answers whether its operand has no content: true for a genuinely absent path, an explicit `null`, empty text `""` and an empty list `[]`; false for `0`, `false` and every other value that is there. A zero and a false are values an author recorded, so `empty` does not erase them. `empty` and `len(x) == 0` agree on text and lists, while `present` answers the different question of whether a value exists. A path answers absence from presence metadata, which is the only place absence is observable; content is read from the value the path holds.',
     resultOnUndetermined:
-      'A path this device cannot read is not confirmed empty: an unreadable or undetermined path returns UNKNOWN and a redacted one returns DEFERRED. A value operand propagates its sentinel unchanged.',
+      'A path this device cannot read is not confirmed empty: an unreadable or undetermined path returns `UNKNOWN` and a redacted one returns `DEFERRED`. A value operand propagates its sentinel unchanged.',
     errors: [],
     examples: [
       { expr: 'empty(null)', expected: 'true' },
@@ -385,7 +386,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'The canonical integer a text spells, or `null` when it spells none. Leading zeros, `+`, `-0`, a fraction, surrounding space and an unsafe value are all misses, never errors.',
     resultOnUndetermined: 'Propagates an undetermined operand unchanged.',
-    errors: [],
+    errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'parse_integer("42")', expected: '42' },
       { expr: 'parse_integer("007")', expected: 'null' },
@@ -398,7 +399,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'The canonical decimal a text spells, or `null` when it spells none. A non-canonical spelling such as `1.50`, an exponent and a value beyond the numeric budget are misses, never errors.',
     resultOnUndetermined: 'Propagates an undetermined operand unchanged.',
-    errors: [],
+    errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'parse_decimal("1.5")', expected: '"1.5"' },
       { expr: 'parse_decimal("1.50")', expected: 'null' },
@@ -479,7 +480,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'Matches an anchored regular expression over the bounded ASCII subset; unsupported syntax is refused.',
     resultOnUndetermined: 'Propagates an undetermined operand unchanged.',
-    errors: ['ENGINE_ERROR'],
+    errors: ['ENGINE_ERROR', 'PATTERN_UNSUPPORTED'],
     examples: [
       {
         expr: 'ascii_match("A-12", "[A-Z]-[0-9]+")',
@@ -541,7 +542,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     name: 'pow',
     signature: 'pow(x: integer | decimal, y: number) -> integer | decimal',
     summary:
-      'A power at the arithmetic precision: repeated multiplication under the rule `*` uses. An integer base stays an integer, and a decimal base stays exact decimal text; a negative exponent is a division, written `round(a / b, places)`.',
+      'Raises a number to a numeric power. A non-negative integer exponent is exact — an integer base stays an integer and a decimal base stays exact decimal text; a negative or fractional exponent returns canonical decimal text rounded to 34 significant digits, half-even. Infix `**` and `^` restrict exponents to non-negative integers.',
     spellings: ['`a ** b`', '`a ^ b`'],
     resultOnUndetermined: 'Propagates an undetermined operand unchanged.',
     errors: ['ENGINE_ERROR'],
@@ -554,8 +555,10 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
   },
   {
     name: 'minutes_between',
-    signature: 'minutes_between(a: instant, b: instant) -> integer',
-    summary: 'The signed whole number of minutes from the first instant to the second.',
+    signature:
+      'minutes_between(a: instant | time | duration, b: instant | time | duration) -> integer',
+    summary:
+      'The signed whole number of minutes from the first instant, wall-clock time, or duration to the second.',
     resultOnUndetermined: 'Propagates an undetermined operand unchanged.',
     errors: ['ENGINE_ERROR'],
     examples: [
@@ -616,7 +619,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'The least integer not below the decimal: toward positive infinity, so a negative fraction rounds toward zero. A result outside the canonical integer range is refused.',
     resultOnUndetermined: 'Propagates an undetermined operand unchanged.',
-    errors: ['ENGINE_ERROR'],
+    errors: ['ENGINE_ERROR', 'INVALID_CONSTANT_EXPRESSION'],
     examples: [
       { expr: 'ceil(decimal "2.1")', expected: '3' },
       { expr: 'ceil(decimal "-2.9")', expected: '-2' },
@@ -629,7 +632,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'The greatest integer not above the decimal: toward negative infinity, so a negative fraction rounds away from zero. A result outside the canonical integer range is refused.',
     resultOnUndetermined: 'Propagates an undetermined operand unchanged.',
-    errors: ['ENGINE_ERROR'],
+    errors: ['ENGINE_ERROR', 'INVALID_CONSTANT_EXPRESSION'],
     examples: [
       { expr: 'floor(decimal "2.9")', expected: '2' },
       { expr: 'floor(decimal "-2.1")', expected: '-3' },
@@ -638,11 +641,11 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
   },
   {
     name: 'avg',
-    signature: 'avg(xs: list<integer | decimal>) -> decimal',
+    signature: 'avg(xs: list<integer | decimal>) -> decimal; avg(x in xs: expr) -> decimal',
     summary:
-      'The exact mean of a numeric list, as canonical decimal text. A mean with no finite decimal spelling is UNKNOWN rather than rounded; write `round(sum(xs) / count(xs), places)` when a stated precision is what you want. An empty list is UNKNOWN, and money is refused because a currency amount divided by a count need not land on a minor unit.',
+      'The exact mean of a numeric list, as canonical decimal text. A mean with no finite decimal spelling is `UNKNOWN` rather than rounded; write `round(sum(xs) / len(xs), places)` when a stated precision is what you want. An empty list is `UNKNOWN`, and money is refused because a currency amount divided by a count need not land on a minor unit.',
     resultOnUndetermined:
-      'A missing list or any missing element returns UNKNOWN, never a partial mean.',
+      'A missing list or any missing element returns `UNKNOWN`, never a partial mean.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'avg([decimal "1", decimal "2", decimal "3"])', expected: '"2"' },
@@ -654,11 +657,11 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
   },
   {
     name: 'median',
-    signature: 'median(xs: list<integer | decimal>) -> decimal',
+    signature: 'median(xs: list<integer | decimal>) -> decimal; median(x in xs: expr) -> decimal',
     summary:
-      'The middle value of the canonical decimal order, or the exact midpoint of the two middle values for an even count. Ordering never passes through a binary float, and halving always terminates, so the answer is always exact. An empty list is UNKNOWN.',
+      'The middle value of the canonical decimal order, or the exact midpoint of the two middle values for an even count. Ordering never passes through a binary float, and halving always terminates, so the answer is always exact. An empty list is `UNKNOWN`.',
     resultOnUndetermined:
-      'A missing list or any missing element returns UNKNOWN, never the middle of the values it could read.',
+      'A missing list or any missing element returns `UNKNOWN`, never the middle of the values it could read.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'median([decimal "1", decimal "2"])', expected: '"1.5"' },
@@ -669,7 +672,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
   },
   {
     name: 'first',
-    signature: 'first(xs: list<T>) -> T | null',
+    signature: 'first(xs: list<T>) -> T | null; first(x in xs: expr) -> T | null',
     summary:
       'The first element of a list, or `null` for an empty list — the empty value `$prev` states at a boundary, not `UNKNOWN`. The operand must be a list of primitives, because `T | null` is a value of one domain.',
     resultOnUndetermined:
@@ -683,7 +686,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
   },
   {
     name: 'last',
-    signature: 'last(xs: list<T>) -> T | null',
+    signature: 'last(xs: list<T>) -> T | null; last(x in xs: expr) -> T | null',
     summary:
       'The last element of a list, or `null` for an empty list. The operand must be a list of primitives, for the same reason `first` states.',
     resultOnUndetermined: 'A missing list, or a last element that cannot be read, is undetermined.',
@@ -808,7 +811,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'Searches text with an ECMAScript regular expression and the `u` flag always on, so `\\p{L}`, `\\p{Script=Han}`, `\\p{Script=Arabic}` and astral characters are one expression each. The search is unanchored, like `RegExp.prototype.test`: anchor with `^` and `$` when the whole text must match. `flags` is an optional literal drawn from `i`, `m` and `s`; `g`, `y` and `d` are not available. A subject longer than 4,096 code points is refused, and a repeated group that backtracks exponentially is refused — a literal pattern at compile time, a computed one at evaluation. `ascii_match` remains the bounded ASCII subset; `matches` is the Unicode operator.',
     resultOnUndetermined: 'Propagates an undetermined operand unchanged.',
-    errors: ['ENGINE_ERROR'],
+    errors: ['ENGINE_ERROR', 'PATTERN_UNSUPPORTED', 'CONSTANT_COMPARISON'],
     examples: [
       { expr: 'matches("张伟", "^\\\\p{Script=Han}{2,}$")', expected: 'true' },
       { expr: 'matches("مرحبا", "^\\\\p{Script=Arabic}+$")', expected: 'true' },
@@ -821,11 +824,11 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
   },
   {
     name: 'mode',
-    signature: 'mode(xs: list<T>) -> T | null',
+    signature: 'mode(xs: list<T>) -> T | null; mode(x in xs: expr) -> T | null',
     summary:
       'The most frequent value, with ties broken by the smallest value under the canonical order, so the answer is deterministic. An empty list is `null`. Money is refused because a currency amount has no single canonical order for the tie-break.',
     resultOnUndetermined:
-      'A missing list or any missing element returns UNKNOWN, never the mode of what could be read.',
+      'A missing list or any missing element returns `UNKNOWN`, never the mode of what could be read.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'mode([decimal "1", decimal "2", decimal "2"])', expected: '"2"' },
@@ -840,7 +843,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'Joins two to 32 text operands in order. It is the direct spelling of adjacent text — `concat(first, " ", last)` — where `join` is the list form. Variadic is a property of this operator\'s signature, not a general escape hatch: every other built-in keeps its fixed arity, and the upper bound keeps one call from becoming a document of unbounded width.',
     resultOnUndetermined:
-      'Propagates an undetermined operand unchanged, with UNKNOWN winning over DEFERRED.',
+      'Propagates an undetermined operand unchanged, with `UNKNOWN` winning over `DEFERRED`.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'concat("a", "b")', expected: '"ab"' },
@@ -854,7 +857,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'year(d: date) -> integer',
     summary:
       "The civil year of a date, `1` to `9999`, read from the date the value names rather than from the device clock. A `date` is a civil day with no zone, so the year is a fact about the value; an instant's civil date is read with `civil_date` first.",
-    resultOnUndetermined: 'An undetermined or empty operand answers UNKNOWN, never year zero.',
+    resultOnUndetermined: 'An undetermined or empty operand answers `UNKNOWN`, never year zero.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'year(date "2026-01-31")', expected: '2026' },
@@ -867,7 +870,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'month(d: date) -> integer',
     summary:
       'The month of a civil date, `1` for January through `12` for December. It is total on a valid date: every date names one month, so a month bucket needs no host calendar.',
-    resultOnUndetermined: 'An undetermined or empty operand answers UNKNOWN.',
+    resultOnUndetermined: 'An undetermined or empty operand answers `UNKNOWN`.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'month(date "2026-01-31")', expected: '1' },
@@ -880,7 +883,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'day(d: date) -> integer',
     summary:
       'The day of the month of a civil date, `1` to `31`, checked against the month and the leap year when the date was read. It is the day number, not a day of the week.',
-    resultOnUndetermined: 'An undetermined or empty operand answers UNKNOWN.',
+    resultOnUndetermined: 'An undetermined or empty operand answers `UNKNOWN`.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'day(date "2026-01-31")', expected: '31' },
@@ -893,7 +896,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'weekday(d: date) -> integer',
     summary:
       'The ISO 8601 weekday of a civil date: Monday is `1` and Sunday is `7`. The numbering is fixed by the language, not by a locale, so `weekday(d) >= 6` is the weekend rule on every device.',
-    resultOnUndetermined: 'An undetermined or empty operand answers UNKNOWN.',
+    resultOnUndetermined: 'An undetermined or empty operand answers `UNKNOWN`.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'weekday(date "2026-01-01")', expected: '4' },
@@ -937,7 +940,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       "A copy of the list in the canonical order of its element domain: decimals numerically, text by code point, dates and instants by canonical text. The sort is stable, so elements the order calls equal keep their input order, and the result states the operand's own element type.",
     resultOnUndetermined:
-      'A missing list, or any element the device cannot read, answers UNKNOWN rather than a list with a hole.',
+      'A missing list, or any element the device cannot read, answers `UNKNOWN` rather than a list with a hole.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'sort([decimal "10", decimal "9"])', expected: '["9", "10"]' },
@@ -951,7 +954,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'slice(xs: list<T>, start: integer, count: integer) -> list<T>',
     summary:
       'The `count` elements from `start`, clamped to the list: a start at or past the end is `[]`, and a window that runs past the end stops there. A negative start or count is refused, exactly as `substring` refuses one.',
-    resultOnUndetermined: 'A missing list answers UNKNOWN; the window is never guessed.',
+    resultOnUndetermined: 'A missing list answers `UNKNOWN`; the window is never guessed.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'slice([1, 2, 3, 4], 1, 2)', expected: '[2, 3]' },
@@ -965,7 +968,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     summary:
       'A copy with the first occurrence of each value kept, in input order, comparing under the equality rule: `[decimal "1", 1]` is one value, and text is never coerced to a number. The element type must be primitive.',
     resultOnUndetermined:
-      'A missing list, or any element the device cannot read, answers UNKNOWN rather than a shorter list.',
+      'A missing list, or any element the device cannot read, answers `UNKNOWN` rather than a shorter list.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'distinct([decimal "1", 1, decimal "2"])', expected: '["1", "2"]' },
@@ -978,7 +981,7 @@ export const WALKING_SKELETON_BUILTINS: readonly BuiltinDoc[] = [
     signature: 'reverse(xs: list<T>) -> list<T>',
     summary:
       'A copy of the list in reverse order. It copies rather than edits, because an expression has no identity and a list a path read must not change under a later rule.',
-    resultOnUndetermined: 'A missing list answers UNKNOWN.',
+    resultOnUndetermined: 'A missing list answers `UNKNOWN`.',
     errors: ['ENGINE_ERROR'],
     examples: [
       { expr: 'reverse([1, 2, 3])', expected: '[3, 2, 1]' },

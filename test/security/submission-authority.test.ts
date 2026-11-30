@@ -1151,10 +1151,9 @@ describe('the integration guides state the two-door contract', () => {
 
   it('names evaluateSubmission beside submissionVerdict in the host guide', () => {
     const text = readFileSync(path.join(guides, 'host-a-form.md'), 'utf8').replace(/\s+/g, ' ');
-    // The two doors share one stance: the guide must state it at the call, not in a footnote.
-    expect(text).toMatch(
-      /`submissionVerdict\([^`]*\)` — the same door as `evaluateSubmission` with the same arguments/,
-    );
+    // The host guide must document both doors together, including the `trusted-host` distinction.
+    expect(text).toMatch(/`submissionVerdict\([^`]*\)`[\s\S]{0,120}`evaluateSubmission`/);
+    expect(text).toContain('trusted-host');
     expect(text).toContain('writableOnly');
     expect(text).toContain('heldValues');
   });

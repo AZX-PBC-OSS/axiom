@@ -1,9 +1,9 @@
 # Media and attachments
 
-Axiom stores a reference to a file, never the file. There is no blob store, camera or upload
-inside the engine: the host uploads, computes the digest and the size, and writes the value
-(`MODEL-2.1.8`). What the document decides is which fields hold media, how many, and whether each is
-required.
+Axiom stores a reference to a file, never the file itself. There is no blob store, camera, or
+upload logic inside the engine: the host handles capture and upload, computes the digest and byte
+size, and writes the `media_ref` value. The document declares which fields hold media, how many are
+permitted, and whether each is required.
 
 ## One photo
 
@@ -114,16 +114,16 @@ member of the media record, not the `tags` control.
 
 Four members do the work:
 
-- `items` declares one primitive for every element. A media array needs no wrapper record, because
-  the item declaration carries the whole domain (`MODEL-2.1.14`).
+- `items` declares one primitive for every element. A media array needs no wrapper record because
+  the item declaration carries the whole domain.
 - `rowKey: { "mode": "assigned" }` is mandatory here. A media value is not an option code, and
-  nothing else in it identifies a row, so the host mints an identifier per row (`MODEL-4.1.1`). Row
-  identity is [its own page](./arrays-and-row-keys.md).
+  nothing else in it identifies a row, so the host mints an identifier per row. Row identity is
+  covered in [Arrays and row keys](./arrays-and-row-keys.md).
 - `minItems` and `maxItems` state how many entries the list may hold. A count outside the range is a
-  decided, blocking fact, and an absent array counts as zero (`MODEL-2.1.17`). It blocks
-  `submissionVerdict()` and `evaluateReadiness()` and is **not** part of `report.status`: a count
-  is a declaration, not a rule result. They carry no test-case evidence: they are not rules.
-- `control` names the list affordance. `tags`, `multiselect` and `rank` are the three a scalar or
+  decided, blocking fact, and an absent array counts as zero. It blocks `submissionVerdict()` and
+  `evaluateReadiness()` and is **not** part of `report.status`: a count is a declaration, not a rule
+  result, so it carries no test-case evidence.
+- `control` names the list affordance. `tags`, `multiselect`, and `rank` are the three a scalar or
   attachment array admits; all three hold the same value and differ only in the affordance a renderer
   offers.
 
@@ -133,8 +133,8 @@ declaration is not.
 
 ## Accepting only some media
 
-A `media_ref` field, or an array whose `items` are `media_ref`, may state the media types and the byte
-range it accepts (`MODEL-2.1.20`):
+A `media_ref` field, or an array whose `items` are `media_ref`, may state the media types and byte
+range it accepts:
 
 ```json
 {
@@ -203,17 +203,16 @@ The reference host supplies that path through two host actions and two exported 
   `signature_pad`, and offers two keyboard-reachable alternatives that produce the same PNG: type
   a name rendered into the canvas, or upload an image. It also never stores.
 
-`packages/web` exports both panels, their message catalogue, and the permission state machine, so
-a host with its own dialog does not have to rebuild the platform boundary. A host that supplies
+`@azx-pbc/axiom-web` exports both panels, their message catalogue, and the permission state machine,
+so a host with its own dialog does not have to rebuild the platform boundary. A host that supplies
 neither action keeps the read-only display the adapter already paints.
 
 The demo server in `examples/web` stores the bytes under a random lower-case id, confirms the
-content type from the bytes rather than the caller's claim, and answers the reference. A real host
-stores the bytes wherever it keeps blobs; that is integration work, not a package responsibility.
+content type from the bytes rather than the caller's claim, and returns the reference. A production
+host stores bytes in its own object store; that is integration work, not a package responsibility.
 
 ## Related
 
-- [`fields-and-controls.md`](./fields-and-controls.md) — the full control matrix.
-- [`arrays-and-row-keys.md`](./arrays-and-row-keys.md) — natural versus assigned identity.
-- [`docs/integration/host-a-form.md`](../integration/host-a-form.md) — writing a value through a
-  session.
+- [Fields and controls](./fields-and-controls.md) — the full control matrix.
+- [Arrays and row keys](./arrays-and-row-keys.md) — natural versus assigned identity.
+- [Host a form](../integration/host-a-form.md) — writing a value through a session.

@@ -13,16 +13,12 @@ The instant at 00:00:00.000Z of the UTC date the operand falls on. An instant ca
 
 ### Example 1 — `EXPR-13.1.10`
 
-Demonstrates `EXPR-13.1.10`.
-
 ```axiom
 expr: start_of_day(instant "2026-03-01T13:45:12.345Z")
 expect: "2026-03-01T00:00:00.000Z"
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: start_of_day(UNKNOWN)

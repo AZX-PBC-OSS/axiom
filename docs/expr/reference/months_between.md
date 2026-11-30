@@ -13,16 +13,12 @@ The signed whole number of months from the first date to the second, truncated t
 
 ### Example 1 — `EXPR-13.1.4`
 
-Demonstrates `EXPR-13.1.4`.
-
 ```axiom
 expr: months_between(date "2026-01-31", date "2026-04-30")
 expect: 3
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: months_between(UNKNOWN, date "2026-04-30")

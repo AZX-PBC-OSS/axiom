@@ -1,11 +1,15 @@
 # `@azx-pbc/axiom`
 
-The headless React bindings and the runtime value contract under one import, so a host writes a
-schema and a submit handler.
+A convenience entry point that re-exports `@azx-pbc/axiom-runtime` and `@azx-pbc/axiom-react` under one import, so a React application can wire a compiled schema, hooks, and submit handler without installing two separate core packages.
+
+## Install
 
 ```sh
-pnpm add @azx-pbc/axiom react
+pnpm add @azx-pbc/axiom react@^19
+# or: npm install @azx-pbc/axiom react@^19
 ```
+
+## Quickstart
 
 ```tsx
 import { FormProvider, useField } from '@azx-pbc/axiom';
@@ -25,53 +29,47 @@ function Note() {
 
 export function Page({ compiled, record }: { compiled: CompiledSchema; record: WireRecord }) {
   return (
-    <FormProvider compiled={compiled} initialValues={record}>
+    <FormProvider
+      compiled={compiled}
+      initialValues={record}
+      access={[{ fieldId: 'f_note', access: 'read_write' }]}
+    >
       <Note />
     </FormProvider>
   );
 }
 ```
 
-## What this package is
+## What this package includes
 
-It is **level 4** of the [adoption ladder](https://github.com/AZX-PBC-OSS/axiom/blob/main/docs/architecture/adoption-ladder.md): the default
-choice for a host that wants Axiom's bindings and value contract without choosing a renderer per
-field. It owns no behaviour of its own; every symbol is re-exported from one of the two packages
-below it.
+`@azx-pbc/axiom` re-exports everything from `@azx-pbc/axiom-runtime` and `@azx-pbc/axiom-react` under one ESM entry point without adding behavior of its own:
 
-| Door             | What it publishes                                                       |
+| Entry point      | What it publishes                                                       |
 | ---------------- | ----------------------------------------------------------------------- |
 | `.`              | `@azx-pbc/axiom-react` and `@azx-pbc/axiom-runtime` under one ESM entry |
-| `./package.json` | the manifest, for tooling that reads it through the package specifier   |
+| `./package.json` | The package manifest, for tooling that reads it through the specifier   |
 
-The package depends on `@azx-pbc/axiom-react` and `@azx-pbc/axiom-runtime`, peers on
-`react@^19.0.0`, and declares no other runtime dependency. It is ESM-only, has no top-level `main`,
-`module` or `types` field, and publishes Node `>=24` like every package in the workspace.
+Each underlying package also works standalone: `@azx-pbc/axiom-runtime` evaluates compiled artifacts, `@azx-pbc/axiom-compiler` compiles schemas at build time, and `@azx-pbc/axiom-react` provides headless React 19 hooks. Because lower packages never import `@azx-pbc/axiom`, you can switch to direct package imports at any time without changing your schemas or artifacts.
 
-This package is the batteries-included entry point. Each level below it is usable alone: the
-runtime evaluates, the compiler emits, the bindings render. This composition does **not** re-export
-the renderer in this release, so a host that wants the default controls installs
-`@azx-pbc/axiom-web` beside this package. None of the lower packages imports this package, so
-stripping down to one of them removes this package and changes no document or artifact.
+## What this package does not include
+
+- **UI renderers** — `@azx-pbc/axiom` is headless (runtime + React hooks). To use drop-in controls instead of building your own UI, install [`@azx-pbc/axiom-web`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/web/README.md) for browsers or [`@azx-pbc/axiom-native`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/native/README.md) for React Native.
+- **Schema compiler** — `@azx-pbc/axiom-compiler` is intentionally excluded so client bundles never ship the expression parser, YAML reader, or metaschema validator. Compile schemas at build time or on the server.
 
 ## Environment
 
-The manifest states Node `>=24`. The modules target browsers, Node and Hermes at the workspace's
-ES2023 library floor, import no Node built-in, DOM global or `Intl`, and carry no CSS of their own.
-React `^19.0.0` is a peer; the package installs no second reconciler.
+- ESM-only, Node `>=24`, targeting ES2023 across Node, browsers, and Hermes.
+- Peer dependency: `react@^19.0.0`.
+- Zero Node built-in, DOM global, `Intl`, or CSS imports.
 
-## What this package does not re-export
+## Links
 
-`@azx-pbc/axiom-web` publishes the default components, but this composition does not re-export them:
-the package is runtime plus bindings, and the host still paints every control or mounts
-`RenderedForm` from the web package.
+- [Documentation home](https://azx-pbc-oss.github.io/axiom/)
+- [First form in ten minutes](https://github.com/AZX-PBC-OSS/axiom/blob/main/docs/integration/first-form.md)
+- [Adoption ladder](https://github.com/AZX-PBC-OSS/axiom/blob/main/docs/architecture/adoption-ladder.md)
+- [`@azx-pbc/axiom-runtime`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/runtime/README.md) and [`@azx-pbc/axiom-react`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/react/README.md)
+- [`@azx-pbc/axiom-web`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/web/README.md) and [`@azx-pbc/axiom-native`](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/native/README.md)
 
-The compiler is not a dependency: level 1 compiles at build time, and a browser bundle that reached
-it would ship the expression parser and the YAML front door to every device.
+## License
 
-The [adoption ladder](https://github.com/AZX-PBC-OSS/axiom/blob/main/docs/architecture/adoption-ladder.md)
-states which package holds each level.
-
-## Licence
-
-MIT; see [LICENSE](https://github.com/AZX-PBC-OSS/axiom/tree/main/packages/axiom/LICENSE).
+MIT; see [LICENSE](https://github.com/AZX-PBC-OSS/axiom/blob/main/packages/axiom/LICENSE).

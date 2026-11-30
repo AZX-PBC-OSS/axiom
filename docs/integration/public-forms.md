@@ -6,14 +6,10 @@ without a second schema: mount the form under a fail-closed anonymous `AccessOve
 consent wording inside the compiled document, capture signatures through a host signer that refuses
 missing covered targets, and verify the submission on the server with `evaluateSubmission`.
 
-Read with [`rbac-and-access.md`](./rbac-and-access.md) (access vocabulary and security boundary),
-[`backend-and-guards.md`](./backend-and-guards.md) (`evaluateSubmission` trust stances), and
-[`docs/authoring/signature-capture.md`](../authoring/signature-capture.md) (the wording-binding and
-version-retention rule).
-
-Every TypeScript block below is extracted into `spec/corpus/integration/snippets.json` and
-typechecked against the packed tarballs by `pnpm test`. The full loop is exercised end to end by
-[`test/journey/public-form-consent.test.tsx`](../../test/journey/public-form-consent.test.tsx).
+Read with [Multi-tenant RBAC and access overlays](./rbac-and-access.md) (access vocabulary and
+security boundary), [Backend evaluation, form rules, and agent loops](./backend-and-guards.md)
+(`evaluateSubmission` trust stances), and [Signature capture](../authoring/signature-capture.md)
+(the wording-binding and version-retention rule).
 
 ## 1. Keep consent wording in the document and isolate internal fields
 
@@ -130,13 +126,31 @@ with `hideWhenEmpty: true` so nothing from that section renders for an anonymous
         { "kind": "field", "fieldId": "f_internal_notes", "colSpan": 1 }
       ]
     }
-  ]
+  ],
+  "messages": {
+    "form.title": { "en": "Public consent request" },
+    "field.contact_name": { "en": "Full name" },
+    "field.contact_email": { "en": "Email address" },
+    "field.consent_accepted": { "en": "I agree to the consent statement" },
+    "field.consent_signature": { "en": "Signature" },
+    "field.internal_queue": { "en": "Triage queue" },
+    "field.internal_notes": { "en": "Internal notes" },
+    "validate.consent_must_agree": { "en": "You must accept the consent statement to continue." },
+    "validate.signature_invalid": { "en": "Capture a valid signature after completing the form." },
+    "layout.public_details": { "en": "Your details" },
+    "layout.consent": { "en": "Consent" },
+    "consent.heading": { "en": "Consent statement" },
+    "consent.statement": {
+      "en": "I authorise processing of the contact details submitted on this form."
+    },
+    "layout.internal": { "en": "Internal review" }
+  }
 }
 ```
 
 Whenever `consent.statement` or any other consent wording changes, bump `schemaVersion` and retain
 the previous compiled artifact in your `SchemaCatalogue`. See
-[`docs/authoring/signature-capture.md#wording-binding-and-version-retention`](../authoring/signature-capture.md#wording-binding-and-version-retention).
+[Signature capture: wording binding and version retention](../authoring/signature-capture.md#wording-binding-and-version-retention).
 
 ## 2. Mount under a fail-closed anonymous `AccessOverlay`
 
@@ -327,7 +341,13 @@ Mount `FormProvider` with the fail-closed overlay, supply `HostActionsContext` t
 ```tsx
 import { useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
-import { FormProvider, seededIdFactory, useForm, useFormState } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  seededIdFactory,
+  useForm,
+  useFormatMessage,
+  useFormState,
+} from '@azx-pbc/axiom-react';
 import { toWireValue, wireDeclarationOf } from '@azx-pbc/axiom-runtime';
 import type { AccessOverlay, CompiledSchema, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import { HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
@@ -349,8 +369,6 @@ declare function requestConsentSignature(
 declare function postPublicConsent(
   values: Readonly<Record<string, unknown>>,
 ): Promise<SubmitResponse>;
-
-declare function translate(key: string): string;
 
 export function PublicConsentPage(props: {
   readonly compiled: CompiledSchema;
@@ -375,6 +393,7 @@ export function PublicConsentPage(props: {
 function PublicConsentBody(props: { readonly compiled: CompiledSchema }): ReactElement {
   const form = useForm();
   const summary = useFormState();
+  const translate = useFormatMessage('en');
   const [receipt, setReceipt] = useState<string | undefined>(undefined);
   const [submitError, setSubmitError] = useState<string | undefined>(undefined);
 
@@ -509,15 +528,24 @@ When auditing a stored submission later, verify the stored signature through `ve
 a `SchemaCatalogue` containing the retained compiled artifact at `signature.schemaVersion`, so both
 the covered values and the exact in-document consent wording remain verifiable.
 
-## 5. What the end-to-end test proves
+## 5. Production checklist
 
-[`test/journey/public-form-consent.test.tsx`](../../test/journey/public-form-consent.test.tsx)
-compiles a consent document with internal staff fields and runs the complete anonymous loop through
-`FormProvider`, `HostActionsContext`, `RenderedForm`, and `evaluateSubmission`:
+Verify each of these invariants before shipping a public consent endpoint:
 
-| Behaviour                        | What is verified                                                                                                                                                                                                                                                                                             |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Fail-closed anonymous overlay    | Internal staff fields (`f_internal_queue`, `f_internal_notes`) and their empty section never render, direct writes to them are refused with `ACCESS_DENIED`, and the writable projection omits them.                                                                                                         |
-| In-document consent wording      | The consent statement declared in the compiled document's `messages` and `callout` renders directly inside `RenderedForm` without host chrome.                                                                                                                                                               |
-| Strict coverage refusal          | Clicking the sign button while a covered target is missing refuses capture, renders a `role="alert"` naming the missing field, writes no signature, and keeps the verdict `BLOCKED`.                                                                                                                         |
-| System-origin capture and submit | Completing all covered targets captures a `signatureBinding` digest, writes `f_consent_signature` via `origin: 'system'` (while `user` writes stay refused), submits cleanly (`PASS` / `SUBMIT`), rejects tampered internal-field writes on the server, and verifies against the retained `SchemaCatalogue`. |
+| Area                             | What to verify                                                                                                                                                                                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Fail-closed anonymous overlay    | `defaultAccess` is `'hidden'`, internal staff fields (`f_internal_queue`, `f_internal_notes`) and their empty section never render, direct writes to them are refused with `ACCESS_DENIED`, and the writable projection omits them.                          |
+| In-document consent wording      | The consent statement lives in the document's `messages` and `callout`, renders directly inside `RenderedForm`, and bumps `schemaVersion` whenever wording changes.                                                                                          |
+| Strict coverage refusal          | Attempting to sign while any covered target is missing refuses capture, announces the missing field in a `role="alert"`, writes no signature, and keeps the verdict `BLOCKED`.                                                                               |
+| System-origin capture and submit | Completing all covered targets computes `signatureBinding`, writes `f_consent_signature` via `origin: 'system'` (while `user` writes stay refused), rejects tampered internal-field writes on the server, and verifies against a retained `SchemaCatalogue`. |
+
+## Where to go next
+
+- [Multi-tenant RBAC and access overlays](./rbac-and-access.md) — full access overlay semantics and
+  redaction rules.
+- [Backend evaluation, form rules, and agent loops](./backend-and-guards.md) — submission trust
+  stances, HTTP refusal routing, and restricted-JSON parsing.
+- [Signature capture](../authoring/signature-capture.md) — wording retention and `verifySignature`
+  audits.
+- [Offline artifacts and seven-year records](./offline-artifacts.md) — retaining compiled artifacts
+  for long-term signature verification.

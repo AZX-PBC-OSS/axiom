@@ -13,8 +13,6 @@ Answers whether text is a strict E.164 number: a leading `+`, then 1 to 15 ASCII
 
 ### Example 1 — `EXPR-7.2.5`
 
-Demonstrates `EXPR-7.2.5`.
-
 ```axiom
 expr: is_phone("+61491570006")
 expect: true
@@ -22,16 +20,12 @@ expect: true
 
 ### Example 2 — `EXPR-7.2.5`
 
-Demonstrates `EXPR-7.2.5`.
-
 ```axiom
 expr: is_phone("0491570006")
 expect: false
 ```
 
 ### Example 3 — `EXPR-7.2.1`
-
-Demonstrates `EXPR-7.2.1`.
 
 ```axiom
 expr: is_phone(DEFERRED)

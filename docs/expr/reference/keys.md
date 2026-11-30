@@ -10,12 +10,13 @@ this value happen to carry": a declared member the record omitted is still a key
 A record-typed context root is *open* — the artifact declares no members for it — so `keys` is
 refused at compile time and names the expression that produced the open type.
 
-- **Signature:** `keys(record) -> list<string>`, in declaration order.
-- **When an operand is undetermined:** propagates the sentinel unchanged. The empty value `null`
+- **Signature:** `keys(record) -> list<string>`
+- **When an operand is undetermined:** Propagates the sentinel unchanged. The empty value `null`
   is undecided, never an empty member list.
 - **Errors raised:** `TYPE_MISMATCH` at compile time for a value that is not a closed record,
   naming the expression that produced an open type; `ENGINE_ERROR` for a hand-built artifact
   that reaches the runtime with an open record.
+- **Normative clauses:** `EXPR-7.1.7`, `EXPR-5.1.12`
 
 ## Examples
 
@@ -102,5 +103,5 @@ declaration's order, so the order a host serialised the record cannot change the
 
 - [Every built-in](./README.md)
 - [`values`](./values.md), the values of the same members
-- [`member`](./member.md), one named member of a computed record
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

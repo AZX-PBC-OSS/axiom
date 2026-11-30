@@ -1,8 +1,8 @@
 # Absence: `present`, `absent`, `empty` and `null`
 
-A record can hold five things where a value is expected, and five tests answer differently about
-each. This page is the table, the tests that make it true, and the two questions it exists to keep
-apart: whether a member is there, and whether the value it holds has content.
+A record can hold five distinct states where a value is expected, and five checks answer differently
+about each. This page keeps two questions separate: whether a field has a recorded value at all, and
+whether that value has content.
 
 | the record holds          | `present(x)` | `absent(x)` | `empty(x)` | `x == null` | `len(x) == 0` |
 | ------------------------- | ------------ | ----------- | ---------- | ----------- | ------------- |
@@ -12,27 +12,23 @@ apart: whether a member is there, and whether the value it holds has content.
 | a reading never captured  | false        | true        | true       | UNKNOWN     | UNKNOWN       |
 | a value the host withheld | false        | false       | DEFERRED   | DEFERRED    | DEFERRED      |
 
-Every cell is executed by `packages/runtime/src/__tests__/absence-table.test.ts`, which compiles a
-real artifact, evaluates the five checks over the five records, and then reads this page's table
-back to prove the page and the engine state the same answers. A cell that changes in the engine
-fails the test naming the row and the check; a cell that drifts here fails it naming the row.
-
 ## The three words are not synonyms
 
-- **`present(x)`** asks whether the record carries a member at all. It is `true` for `""`, `0`,
-  `false` and `[]`, because those are values the author recorded. It is `false` for a path the
+- **`present(x)`** asks whether the record carries a non-null member at all. It is `true` for `""`,
+  `0`, `false`, and `[]`, because those are values the author recorded. It is `false` for a path the
   record never stated, for an explicit `null`, and for a value the host withheld. It answers
-  `false` — a decided value — on a withheld path, because "I cannot see it" is not "it is there".
+  `false` — a decided value — on a withheld path, because a field this device cannot read is not
+  confirmed present.
 - **`absent(x)`** is the narrowest test: the record has no such member. It is `false` for `""`, for
-  an explicit `null` and for a withheld value, because each of those is a state the record or the
-  overlay states. Only a reading that was never captured is absent.
+  an explicit `null`, and for a withheld value, because each of those is a state the record or the
+  access overlay explicitly carries. Only a reading that was never captured is absent.
 - **`empty(x)`** asks whether the value has no content. It is `true` for an explicit `null`, for
-  a path that was never captured, for empty text `""` and for an empty list `[]`; a zero `0` and a
-  `false` are values, so it is `false` for them. A withheld value is not empty, it is unreadable,
-  so the answer is `DEFERRED`.
+  a path that was never captured, for empty text `""`, and for an empty list `[]`; `0` and `false`
+  are values, so it is `false` for them. A withheld value is unreadable rather than empty, so the
+  answer is `DEFERRED`.
 
-`empty(x)` and `len(x) == 0` now agree on text and lists; `present(x)` answers the different
-question of whether a value exists.
+`empty(x)` and `len(x) == 0` agree on text and lists; `present(x)` answers the different question
+of whether a non-null value exists at all.
 
 ## The two value tests
 

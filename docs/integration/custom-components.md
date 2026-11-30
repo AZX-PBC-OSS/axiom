@@ -4,15 +4,9 @@ Axiom's React package is headless. It renders nothing, ships no component and im
 A host mounts one `FormProvider`, binds a field with `useField`, and paints the states the binding
 reports with its own components. The same layer runs on React 19 Web and React Native.
 
-This guide is the adapter recipe. [`examples/mantine`](../../examples/mantine) is the executable
-proof: a Vite + React 19 page that renders a committed artifact with Mantine 9, imports no Axiom
-renderer and no Axiom CSS, and drives every step below through the Mantine markup in a jsdom suite.
-Read the code beside this page; the two are meant to be read together.
-
-The code fences here are plain because they import a component library that the guide's
-packed-consumer lane does not install. The extracted, typechecked fences live in
-[`host-a-form.md`](./host-a-form.md); this guide points at a real compiled example instead of
-pretending a library's components compile against the packages alone.
+This guide is the adapter recipe. The [Mantine example](../../examples/mantine) is a runnable
+Vite + React 19 application that renders a compiled artifact with Mantine 9 without importing any
+Axiom renderer or Axiom CSS. Read the example alongside this page.
 
 The reference adapter in `@azx-pbc/axiom-web` is a DOM implementation of this recipe, not a second
 contract. Its `RenderedForm` takes a `width` prop — `'measure'` (the default, 46 rem centred),
@@ -22,12 +16,12 @@ the class and the token scale are the adapter's, and nothing in `@azx-pbc/axiom-
 
 `RenderedForm`/`LayoutTree` also take `components?: Partial<Record<Control | 'signature' | 'media',
 ControlComponent>>`. A slot is called with `{ controlId, descriptionId, errorId, field, value,
-setValue, error, required, disabled, readOnly, locale, options, constraints }`; `constraints`
-carries the compiled `minimum`, `maximum`, `step`, `units`, `accept`, `maxBytes`, `scale` and
-`currency`. The adapter still paints the label, hint and failure, so the slot must apply
-`controlId` and the error/description ids itself. A missing slot falls back to the reference
-control — the same mechanism a Mantine `DateInput` or a company widget uses, with no design-system
-dependency in the library.
+setValue, trySetValue, error, required, disabled, readOnly, mayWrite, locale, options,
+constraints }`; `constraints` carries the compiled `minimum`, `maximum`, `step`, `units`, `accept`,
+`maxBytes`, `scale` and `currency`. The adapter still paints the label, hint and failure, so the
+slot must apply `controlId` and the error/description ids itself. A missing slot falls back to the
+reference control — the same mechanism a Mantine `DateInput` or a company widget uses, with no
+design-system dependency in the library.
 
 ## 1. Mount one session
 
@@ -35,7 +29,7 @@ dependency in the library.
 session opens with, and one access source. Access is fail-closed: a field neither shape mentions
 resolves to `read_only`, so a form you mean to be editable names its editable fields.
 
-```
+```tsx no-extract
 import { MantineProvider } from '@mantine/core';
 import { FormProvider } from '@azx-pbc/axiom-react';
 import { COMPILED, EDITABLE, INITIAL_VALUES, VALUE_DISPLAY } from './artifact';
@@ -61,7 +55,7 @@ export function App() {
 COMPILED is not a cast. The committed JSON arrives as `unknown` and crosses the runtime's own
 boundary:
 
-```
+```ts no-extract
 import { readArtifact } from '@azx-pbc/axiom-runtime';
 import artifactDocument from './fixtures/mantine.artifact.json';
 
@@ -79,7 +73,7 @@ readable; `useIdPrefix()` reads the same value back for the host's own structura
 
 Import your design system's CSS, never Axiom's:
 
-```
+```ts no-extract
 import '@mantine/core/styles.css';
 import '@mantine/dates/styles.css';
 ```
@@ -119,7 +113,7 @@ Mantine's Input wrapper is the shape many kits share: an `id`, a label, a descri
 a control. The binding already owns the ids and the state, so the adapter forwards them rather than
 letting the kit mint its own:
 
-```
+```tsx no-extract
 const controlId = field.a11y.controlId;
 const label = requiredLabel(node.label, field.a11y.required);
 
@@ -183,7 +177,7 @@ the value is withheld. The placeholder and the announcement are two different fa
 A control without a write is still labelled and still described. Render the value as an `output`
 and keep the relations:
 
-```
+```tsx no-extract
 <Input.Wrapper
   id={field.a11y.controlId}
   label={label}
@@ -214,7 +208,7 @@ exception: when the false answer is exactly `read_only` it may stay focusable an
 `useFieldArray(fieldId)` reports the committed row identities and the structural operations the
 access answer permits. A member control binds its own field with the row's key:
 
-```
+```tsx no-extract
 const rows = useFieldArray(node.fieldId);
 const row = rows.rows[0];
 
@@ -230,7 +224,7 @@ node rather than repainting one row's value into another.
 Adding a row is a host write with the host's payload. A natural-keyed array must carry its row key
 and any starter values the host wants:
 
-```
+```ts no-extract
 const payload = {
   [node.naturalKey]: freeNaturalKey(rows.rows),
   f_row_quantity: 1,
@@ -255,7 +249,7 @@ The artifact also carries the presentation channel. `useLayout()` reports the fo
 the nodes a host paints. `useFormatMessage()` is the host's translate function for the artifact's
 own catalogue:
 
-```
+```ts no-extract
 const layout = useLayout();
 const fields = useFields();
 const format = useFormatMessage();
@@ -293,7 +287,9 @@ host's ceremony, not a user edit. The binding reports the current signature, and
 `covers` list names the fields it binds. The host computes the digest and writes the value as a
 `system` operation:
 
-```
+```ts no-extract
+import { signatureBinding } from '@azx-pbc/axiom-runtime';
+
 const covers = declaration.covers ?? [];
 const values = form.getValues();
 const signature = {
@@ -323,7 +319,9 @@ The library never opens, uploads or stores a file. The file picker is the host's
 compute the closed `media_ref`, and write the reference. The runtime exports
 `sha256HexOfBytes` so a host can derive the digest without a second hash implementation.
 
-```
+```ts no-extract
+import { sha256HexOfBytes } from '@azx-pbc/axiom-runtime';
+
 const bytes = new Uint8Array(await file.arrayBuffer());
 const sha256 = sha256HexOfBytes(bytes);
 const reference = {
@@ -381,49 +379,35 @@ member control. An index key paints row two's value into row one after a removal
 append that omits the key is refused by the engine — correctly, because a row without an identity is
 not a row.
 
-## 8. Testing the adapter
+## 8. Testing your adapter
 
-A design-system adapter is tested through the markup the kit paints, not through the store. The
-example's jsdom suite queries by role and accessible name, types into the Mantine input, and
-asserts the record panel, the summary readout, the failure sentence, the visibility change, the row
-count and the submit verdict. It never reaches for a private counter.
+Test a design-system adapter through the rendered markup rather than internal store state: query
+controls by ARIA role and accessible name, type and select values through your kit's controls, and
+assert the error text, visibility changes, row counts, and submit verdict.
 
-jsdom has no layout engine and no font-loading set. Mantine asks for a media-query list, a resize
-observer and `document.fonts` on mount, so the suite states minimal implementations in a
-`beforeAll` before the first render. That is test scaffolding for the platform boundary, not a
-double for anything Axiom owns. If your kit asks for another browser API, the same rule applies:
-provide the platform fact, not a fake form.
+If you run component tests under jsdom, note that jsdom omits layout APIs that many component kits
+expect (media queries, resize observers, and font loading). Provide minimal stubs for those browser
+APIs in test setup while keeping `FormProvider` and the compiled artifact real. Run a production
+build (`vite build` or your bundler's production mode) alongside unit tests to verify the adapter
+typechecks and bundles cleanly.
 
-The example runs `vite build` as a second proof: the adapter must compile in the same production
-mode the host ships, not only under the test transform.
+## 9. Adapter gotchas
 
-## 9. Findings: what the hooks did not cover
+Budget for these five integration seams when wrapping a third-party UI kit:
 
-Every item the example must prove was expressible with the hooks. The seams below are host code by
-design, and are the places an adapter author should budget time:
-
-- **The combined `aria-describedby` is the kit's job.** The binding states `a11y.descriptionId` and
-  `a11y.errorId`, not the string that names both. Mantine lets the host override the wrapper's
-  description and error ids, so the example forwards them. A kit with no such escape hatch will
-  generate its own and the binding's ids go unused; the relations still resolve, but the host loses
-  the ability to point at the binding's elements. This is a UI-kit seam, not a missing hook.
-- **A component library's value is not the wire value.** Mantine's date control returns a display
-  string, its number control returns `number | string`, and its multi-select returns an array of
-  codes. The adapter must map each back to the declaration's primitive. `useFieldValue` gives the
-  tagged domain for the read side; the write side is the host's `switch` over the declaration.
-- **A partial decimal entry needs a buffer.** A plain NumberInput writes on every keystroke, so a
-  half-typed `12.` is either refused or loses the decimal point. The library's answer is
-  `useBufferedInput`, which keeps the partial text and writes only a complete entry. The example
-  maps `integer` to NumberInput and leaves the money/decimal family static; a host that needs them
-  should use the buffer rather than a raw NumberInput.
-- **A signature is a `system` operation.** `mayWrite` is false for a `signature_ref`, and
-  `setValue` refuses the write. The host must use `form.batch` with `origin: 'system'` and compute
-  the binding with `signatureBinding`. There is no dedicated `sign()` method on the binding; the
-  ceremony is host code, and the example's button is the smallest version of it.
-- **Media is a reference, not a value the library can produce.** The picker, the bytes, the digest,
-  the upload and the storage are all host concerns; the binding's only job is to accept the closed
-  `media_ref` and report the count constraints.
-
-Each of these is stated again where it bites, in the sections above. If your kit can spread a
-wrapper's `descriptionProps`/`errorProps` and reads a controlled value, the recipe is one adapter
-file and no library change.
+- **Combined `aria-describedby`:** `useField` provides `a11y.descriptionId` and `a11y.errorId`, not
+  a pre-concatenated attribute string. Forward both ids to your kit's description and error slots
+  (such as Mantine's `descriptionProps`/`errorProps`) so the control's `aria-describedby` resolves
+  without dangling references.
+- **Mapping kit values back to wire values:** Third-party controls often return kit-specific shapes
+  (display date strings, `number | string` from number inputs, or code arrays from multi-selects).
+  Read typed values through `useFieldValue`, and convert on write according to the field's declared
+  `primitive`.
+- **Partial numeric and decimal entry:** Direct numeric inputs write on every keystroke, which
+  drops or rejects intermediate text like `12.`. Use `useBufferedInput` for `decimal`, `money`, and
+  `percentage` fields so partial text stays on screen until a complete wire value can be committed.
+- **Signatures require `origin: 'system'`:** `mayWrite` is always `false` for `signature_ref` and
+  `setValue` refuses user writes. Compute the digest with `signatureBinding` from
+  `@azx-pbc/axiom-runtime` and commit through `form.batch` with `origin: 'system'`.
+- **Media stays a host reference:** File picking, hashing (`sha256HexOfBytes`), uploading, storage,
+  and preview URLs stay in host code; write only the closed `media_ref` object to the field.

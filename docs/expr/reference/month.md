@@ -5,15 +5,13 @@
 The month of a civil date, `1` for January through `12` for December. It is total on a valid date: every date names one month, so a month bucket needs no host calendar.
 
 - **Signature:** `month(d: date) -> integer`
-- **When an operand is undetermined:** An undetermined or empty operand answers UNKNOWN.
+- **When an operand is undetermined:** An undetermined or empty operand answers `UNKNOWN`.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-13.1.12`
 
 ## Examples
 
 ### Example 1 — `EXPR-13.1.12`
-
-Demonstrates `EXPR-13.1.12`.
 
 ```axiom
 expr: month(date "2026-01-31")
@@ -22,16 +20,12 @@ expect: 1
 
 ### Example 2 — `EXPR-13.1.12`
 
-Demonstrates `EXPR-13.1.12`.
-
 ```axiom
 expr: month(date "2026-12-01")
 expect: 12
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: month(UNKNOWN)

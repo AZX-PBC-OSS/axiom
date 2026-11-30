@@ -4,16 +4,14 @@
 
 The most frequent value, with ties broken by the smallest value under the canonical order, so the answer is deterministic. An empty list is `null`. Money is refused because a currency amount has no single canonical order for the tie-break.
 
-- **Signature:** `mode(xs: list<T>) -> T | null`
-- **When an operand is undetermined:** A missing list or any missing element returns UNKNOWN, never the mode of what could be read.
+- **Signature:** `mode(xs: list<T>) -> T | null; mode(x in xs: expr) -> T | null`
+- **When an operand is undetermined:** A missing list or any missing element returns `UNKNOWN`, never the mode of what could be read.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.13`
 
 ## Examples
 
 ### Example 1 — `EXPR-10.2.13`
-
-Demonstrates `EXPR-10.2.13`.
 
 ```axiom
 expr: mode([decimal "1", decimal "2", decimal "2"])
@@ -22,8 +20,6 @@ expect: "2"
 
 ### Example 2 — `EXPR-10.2.13`
 
-Demonstrates `EXPR-10.2.13`.
-
 ```axiom
 expr: mode([decimal "3", decimal "2"])
 expect: "2"
@@ -31,16 +27,12 @@ expect: "2"
 
 ### Example 3 — `EXPR-10.2.13`
 
-Demonstrates `EXPR-10.2.13`.
-
 ```axiom
 expr: mode([])
 expect: null
 ```
 
 ### Example 4 — `EXPR-10.1.5`
-
-Demonstrates `EXPR-10.1.5`.
 
 ```axiom
 expr: mode(UNKNOWN)

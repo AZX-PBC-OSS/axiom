@@ -15,13 +15,13 @@ read. The rule is one rule: `integer` and `decimal` unify to `decimal`, money an
 agree on their declared currency/scale and units, and a record holding text beside an integer is a
 refusal.
 
-- **Signature:** `values(record) -> list<T>`, where `T` is the common type of the declared
-  members, in declaration order.
-- **When an operand is undetermined:** propagates the sentinel unchanged. The empty value `null`
+- **Signature:** `values(record) -> list<T>`
+- **When an operand is undetermined:** Propagates the sentinel unchanged. The empty value `null`
   is undecided, never an empty list.
 - **Errors raised:** `TYPE_MISMATCH` at compile time for a non-record, an open record, or members
   with no common type; `ENGINE_ERROR` for a hand-built artifact that reaches the runtime with an
   open record.
+- **Normative clauses:** `EXPR-7.1.8`, `EXPR-6.1.6`, `EXPR-5.1.12`
 
 ## Examples
 
@@ -106,3 +106,4 @@ refusal.
 - [`keys`](./keys.md), the same members' names
 - [`sum`](./sum.md), the fold a numeric record's values feed
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

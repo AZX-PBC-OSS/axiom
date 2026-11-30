@@ -13,16 +13,12 @@ The fraction-digit scale of a money value, which two money values must share to 
 
 ### Example 1 — `EXPR-7.2.12`
 
-Demonstrates `EXPR-7.2.12`.
-
 ```axiom
 expr: money_scale(money { "minor": "1050", "currency": "AUD", "scale": 2 })
 expect: 2
 ```
 
 ### Example 2 — `EXPR-7.2.1`
-
-Demonstrates `EXPR-7.2.1`.
 
 ```axiom
 expr: money_scale(DEFERRED)

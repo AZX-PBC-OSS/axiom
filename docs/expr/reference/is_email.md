@@ -13,8 +13,6 @@ Answers whether text is an ASCII email address of at most 254 characters, with a
 
 ### Example 1 — `EXPR-7.2.4`
 
-Demonstrates `EXPR-7.2.4`.
-
 ```axiom
 expr: is_email("clerk@example.com")
 expect: true
@@ -22,16 +20,12 @@ expect: true
 
 ### Example 2 — `EXPR-7.2.4`
 
-Demonstrates `EXPR-7.2.4`.
-
 ```axiom
 expr: is_email("clerk@example")
 expect: false
 ```
 
 ### Example 3 — `EXPR-7.2.1`
-
-Demonstrates `EXPR-7.2.1`.
 
 ```axiom
 expr: is_email(UNKNOWN)

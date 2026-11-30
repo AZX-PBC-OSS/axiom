@@ -2,18 +2,16 @@
 
 # `avg`
 
-The exact mean of a numeric list, as canonical decimal text. A mean with no finite decimal spelling is UNKNOWN rather than rounded; write `round(sum(xs) / count(xs), places)` when a stated precision is what you want. An empty list is UNKNOWN, and money is refused because a currency amount divided by a count need not land on a minor unit.
+The exact mean of a numeric list, as canonical decimal text. A mean with no finite decimal spelling is `UNKNOWN` rather than rounded; write `round(sum(xs) / len(xs), places)` when a stated precision is what you want. An empty list is `UNKNOWN`, and money is refused because a currency amount divided by a count need not land on a minor unit.
 
-- **Signature:** `avg(xs: list<integer | decimal>) -> decimal`
-- **When an operand is undetermined:** A missing list or any missing element returns UNKNOWN, never a partial mean.
+- **Signature:** `avg(xs: list<integer | decimal>) -> decimal; avg(x in xs: expr) -> decimal`
+- **When an operand is undetermined:** A missing list or any missing element returns `UNKNOWN`, never a partial mean.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.7`
 
 ## Examples
 
 ### Example 1 — `EXPR-10.2.7`
-
-Demonstrates `EXPR-10.2.7`.
 
 ```axiom
 expr: avg([decimal "1", decimal "2", decimal "3"])
@@ -22,16 +20,12 @@ expect: "2"
 
 ### Example 2 — `EXPR-10.2.7`
 
-Demonstrates `EXPR-10.2.7`.
-
 ```axiom
 expr: avg([decimal "0", decimal "1"])
 expect: "0.5"
 ```
 
 ### Example 3 — `EXPR-10.2.7`
-
-Demonstrates `EXPR-10.2.7`.
 
 ```axiom
 expr: avg([])
@@ -40,16 +34,12 @@ expect: UNKNOWN
 
 ### Example 4 — `EXPR-10.2.7`
 
-Demonstrates `EXPR-10.2.7`.
-
 ```axiom
 expr: avg([decimal "1", decimal "2", decimal "2"])
 expect: UNKNOWN
 ```
 
 ### Example 5 — `EXPR-10.1.5`
-
-Demonstrates `EXPR-10.1.5`.
 
 ```axiom
 expr: avg(UNKNOWN)

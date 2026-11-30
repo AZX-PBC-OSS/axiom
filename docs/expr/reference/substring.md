@@ -13,8 +13,6 @@ The `length` code points from `start`, clamped to the text: a start at or past t
 
 ### Example 1 — `EXPR-14.1.9`
 
-Demonstrates `EXPR-14.1.9`.
-
 ```axiom
 expr: substring("abcdef", 2, 3)
 expect: "cde"
@@ -22,16 +20,12 @@ expect: "cde"
 
 ### Example 2 — `EXPR-14.1.9`
 
-Demonstrates `EXPR-14.1.9`.
-
 ```axiom
 expr: substring("abc", 2, 5)
 expect: "c"
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: substring(UNKNOWN, 1, 2)

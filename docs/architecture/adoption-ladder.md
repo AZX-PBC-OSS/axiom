@@ -13,18 +13,28 @@ that `CompiledSchema` is the value every runtime rung reads: level 0 evaluates i
 to React, level 3 composes level 2 with the default UI. Stripping down or growing up changes the
 package you import, not the document, the artifact, the record, or the report.
 
-| Level                     | Package                   | What you import               | What you get                                                 | What you must write                       |
-| ------------------------- | ------------------------- | ----------------------------- | ------------------------------------------------------------ | ----------------------------------------- |
-| **L4** composition        | `@azx-pbc/axiom`          | one import                    | the bindings and the runtime under one name; no renderer yet | your schema, a provider and a control     |
-| **L3** default components | `@azx-pbc/axiom-web`      | the reference renderer        | every control, layout containers, copy and theme contracts   | a provider, the copy and the host actions |
-| **L2** headless React     | `@azx-pbc/axiom-react`    | hooks + render tree           | state, rules, evaluation, render tree                        | every pixel                               |
-| **L1** build-time         | `@azx-pbc/axiom-compiler` | `compile`                     | schema → artifact, diagnostics                               | authoring tooling                         |
-| **L0** engine             | `@azx-pbc/axiom-runtime`  | `evaluate`, wire types, ports | decision, report, projections                                | hosting, storage, transport               |
+| Level                     | Package                                        | What you import               | What you get                                                 | What you must write                       |
+| ------------------------- | ---------------------------------------------- | ----------------------------- | ------------------------------------------------------------ | ----------------------------------------- |
+| **L4** composition        | `@azx-pbc/axiom`                               | one import                    | the bindings and the runtime under one name; no renderer yet | your schema, a provider and a control     |
+| **L3** default components | `@azx-pbc/axiom-web` / `@azx-pbc/axiom-native` | the reference renderer        | every control, layout containers, copy and theme contracts   | a provider, the copy and the host actions |
+| **L2** headless React     | `@azx-pbc/axiom-react`                         | hooks + render tree           | state, rules, evaluation, render tree                        | every pixel                               |
+| **L1** build-time         | `@azx-pbc/axiom-compiler`                      | `compile`                     | schema → artifact, diagnostics                               | authoring tooling                         |
+| **L0** engine             | `@azx-pbc/axiom-runtime`                       | `evaluate`, wire types, ports | decision, report, projections                                | hosting, storage, transport               |
 
-The level numbers are a **consumer** ladder. They are not the dependency ranks in
-[`layers.md`](./layers.md): `@azx-pbc/axiom-builder` (the headless authoring store) and
-`@azx-pbc/axiom-form-builder` (the authoring UI) sit beside this ladder because they author
-documents rather than consume artifacts, and a host that only renders a form never installs them.
+The level numbers are a **consumer** ladder (`L0`–`L4`), not the dependency levels in
+[`layers.md`](./layers.md):
+
+- **L0** (`@azx-pbc/axiom-runtime`) spans `layers.md` levels 0 (wire/value validation) and 2
+  (evaluation, verdicts, and access).
+- **L1** (`@azx-pbc/axiom-compiler`) is `layers.md` level 1.
+- **L2** (`@azx-pbc/axiom-react`) is `layers.md` level 3.
+- **L3** (`@azx-pbc/axiom-web` for web, `@azx-pbc/axiom-native` for React Native) spans `layers.md`
+  levels 4 and 5.
+- **L4** (`@azx-pbc/axiom`) composes the runtime and React bindings under one install.
+- `@azx-pbc/axiom-builder` (`layers.md` level 6, headless authoring store) and
+  `@azx-pbc/axiom-form-builder` (`layers.md` level 7, authoring UI surfaces) sit beside this ladder
+  because they author documents rather than consume artifacts, and a host that only renders a form
+  never installs them.
 
 ## The rung graph
 
@@ -34,8 +44,9 @@ arrows.
 
 ```
 runtime  ←  compiler  ←  builder
-runtime  ←  react     ←  web    ←  form-builder
-react + builder + compiler + runtime  ←  form-builder
+builder + compiler + runtime  ←  form-builder   (peer: react)
+runtime  ←  react     ←  web
+runtime  ←  react     ←  native
 runtime + react (+ web once it joins)  ←  axiom
 ```
 
@@ -49,19 +60,26 @@ One line per package, in the words a host needs:
   compiler to preview and publish and the runtime for wire types. It needs no React, no hooks, no UI
   and no authoring UI, so a Node service or a test can drive it.
 - **`@azx-pbc/axiom-react`** — usable alone for a headless form; needs the runtime, and React 19 from
-  the host. It never needs the compiler, the authoring store, the UI or the authoring UI.
-- **`@azx-pbc/axiom-web`** — usable alone for default components; needs the runtime and the
-  bindings. It never needs the compiler, the authoring store or the authoring UI. The working name
-  `@azx-pbc/axiom-ui` never published; the release ships `axiom-web`, and every gate reads that
-  manifest.
-- **`@azx-pbc/axiom-form-builder`** — usable alone for the authoring surfaces; needs the builder,
-  the bindings, the compiler and the runtime. It ships the rule editor and the reference picker,
-  not the editor shell: the tray, the canvas and the rail are the host's own components over the
-  builder's store, so a host brings its kit and the package takes none.
+  the host. It never needs the compiler, the authoring store, either renderer or the authoring UI.
+- **`@azx-pbc/axiom-web`** — usable alone for default web components; needs the runtime, the
+  bindings, and `react`/`react-dom` peers. It never needs the compiler, `@azx-pbc/axiom-native`, the
+  authoring store or the authoring UI. The working name `@azx-pbc/axiom-ui` never published; the
+  release ships `axiom-web`, and every gate reads that manifest.
+- **`@azx-pbc/axiom-native`** — usable alone for default React Native components (the mobile L3
+  counterpart); needs the runtime, the bindings, and `react`/`react-native` (`>=0.78.0`, optional
+  `expo >=53.0.0`) peers. It ships `./copy` and `./projection` subpath doors with `sideEffects: false`,
+  no CSS, and never needs `react-dom`, `@azx-pbc/axiom-web`, the compiler, or either authoring
+  package.
+- **`@azx-pbc/axiom-form-builder`** — usable alone for authoring surfaces; depends only on
+  `@azx-pbc/axiom-builder`, `@azx-pbc/axiom-compiler`, `@azx-pbc/axiom-runtime`, and `react` (peer)
+  — not `@azx-pbc/axiom-react` and not `@azx-pbc/axiom-web`. It ships the rule editor and the
+  reference picker, not the editor shell: the tray, the canvas and the rail are the host's own
+  components over the builder's store, so a host brings its kit and the package takes none.
 - **`@azx-pbc/axiom`** — usable alone for the bindings and the runtime under one import; needs
   those two and nothing else. It does not depend on `@azx-pbc/axiom-web` in this release, so a host
-  that wants the default components installs the web package beside it. It never needs the compiler
-  or either authoring package, so importing it cannot pull build-time code into a browser bundle.
+  that wants the default components installs the web (or native) package beside it. It never needs
+  the compiler or either authoring package, so importing it cannot pull build-time code into a
+  browser bundle.
 
 `test/packaging/import-graph.test.ts` is the executable form of that table. It parses **every
 production `.ts`/`.tsx` under `packages/<rung>/src`** and refuses any sibling import whose target is
@@ -87,17 +105,44 @@ React externalised by nothing (a real host bundle carries React too, once).
 
 | Level | Bundle (minified ESM) | Concepts you must hold                                                                                    | What it will not do for you                                                    |
 | ----- | --------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| L0    | **314.1 KiB**         | artifact admission, restricted wire values, evaluation input/environment, report and verdict, lookup port | render, store, fetch, format a value for a person, keep a draft                |
-| L1    | **595.3 KiB**         | the document grammar, diagnostics, artifact publication                                                   | run a rule on a device, render, validate a submission at the server            |
-| L2    | **579.4 KiB**         | provider, binding, store, subscriptions, render tree, ids, error visibility                               | pixels, CSS, labels, locale copy, a submit bar                                 |
-| L3    | **889.2 KiB**         | controls, tokens, theming, the slot map                                                                   | decide your rules, compile, persist                                            |
-| L4    | **579.4 KiB**         | one provider prop set and a submit handler                                                                | host-specific layout beyond the default, persistence, transport, authorisation |
+| L0    | **370.3 KiB**         | artifact admission, restricted wire values, evaluation input/environment, report and verdict, lookup port | render, store, fetch, format a value for a person, keep a draft                |
+| L1    | **683.7 KiB**         | the document grammar, diagnostics, artifact publication                                                   | run a rule on a device, render, validate a submission at the server            |
+| L2    | **686.4 KiB**         | provider, binding, store, subscriptions, render tree, ids, error visibility                               | pixels, CSS, labels, locale copy, a submit bar                                 |
+| L3    | **1,190.4 KiB**       | controls, tokens, theming, the slot map                                                                   | decide your rules, compile, persist                                            |
+| L4    | **686.3 KiB**         | one provider prop set and a submit handler                                                                | host-specific layout beyond the default, persistence, transport, authorisation |
 
 The L2 and L4 figures include React 19 once, because the sample bundle carries its peer; a host
 already shipping React pays the difference, not the total. L4 is 51 bytes _smaller_ than L2 in this
 measurement because `@azx-pbc/axiom` is a re-export module with no statements of its own: the
 entry is elided and the two packages below it are the bytes. That is the intended shape of a
 composition package, and the size gate makes it visible.
+
+### Per-door gzipped wire budgets
+
+Minified ESM shows the whole assembled sample including peers. For real web and mobile wire cost,
+`pnpm size:check` (`.size-limit.ts`) gates every published door individually after esbuild bundling
+and gzip (`1 kB = 1000 B`, measured seed + 3% headroom):
+
+| Package door                                         | Measured (gzip)  | Limit (gzip)     | Notes                                                            |
+| ---------------------------------------------------- | ---------------- | ---------------- | ---------------------------------------------------------------- |
+| `@azx-pbc/axiom-runtime` (`.`)                       | 142.6 kB         | 146.9 kB         | Full runtime root (wire readers + evaluator + canonical hashing) |
+| `@azx-pbc/axiom-runtime/evaluate`                    | 112.5 kB         | 115.9 kB         | Narrow evaluator door                                            |
+| `@azx-pbc/axiom-runtime/lookup`                      | 28.2 kB          | 29.1 kB          | `MemoryLookupStore` and lookup helpers                           |
+| `@azx-pbc/axiom-runtime/cache`                       | 23.6 kB          | 24.3 kB          | Offline admission and store helpers                              |
+| `@azx-pbc/axiom-runtime/messages`                    | 19.1 kB          | 19.7 kB          | ICU MF1 formatter + vendored CLDR plural rules                   |
+| `@azx-pbc/axiom-runtime/messages/categories`         | 2.2 kB           | 2.3 kB           | CLDR plural category lookup only                                 |
+| `@azx-pbc/axiom-runtime/docs`                        | 46.1 kB          | 47.5 kB          | Built-in operator reference metadata                             |
+| `@azx-pbc/axiom-compiler` (`.`)                      | 304.0 kB         | 313.2 kB         | Build-time / studio compiler                                     |
+| `@azx-pbc/axiom-react` (`.`)                         | 165.5 kB         | 170.5 kB         | Headless React 19 bindings                                       |
+| `@azx-pbc/axiom-web` (`.`)                           | 171.7 kB         | 176.9 kB         | Reference web renderer (31 controls + 9-locale copy + pickers)   |
+| `@azx-pbc/axiom-web/format`                          | 17.9 kB          | 18.5 kB          | Standalone 9-locale formatting tables (no `Intl`)                |
+| `@azx-pbc/axiom-web/styles.css` + `./tokens.css`     | 9.9 kB + 2.5 kB  | 10.3 kB + 2.6 kB | Opt-in CSS component sheet and `--ax-*` token sheet              |
+| `@azx-pbc/axiom-native` (`.`)                        | 81.9 kB          | 84.4 kB          | Reference React Native renderer (`react-native` externalised)    |
+| `@azx-pbc/axiom-native/copy`                         | 35.3 kB          | 36.4 kB          | 9-locale native `HostCopy` catalogue (no RN import)              |
+| `@azx-pbc/axiom-native/projection`                   | 0.8 kB           | 0.8 kB           | Accessibility projection helpers (no RN import)                  |
+| `@azx-pbc/axiom-builder` (`.`)                       | 329.7 kB         | 339.7 kB         | Headless authoring store (host-side only)                        |
+| `@azx-pbc/axiom-form-builder` (`.` + `./styles.css`) | 91.6 kB + 5.1 kB | 94.4 kB + 5.3 kB | Controlled authoring surfaces + opt-in stylesheet                |
+| `@azx-pbc/axiom` (`.`)                               | 181.6 kB         | 187.1 kB         | Runtime + React bindings umbrella                                |
 
 The non-byte costs are deliberate too:
 
@@ -198,9 +243,12 @@ export const Page = ({ compiled, record }: { compiled: CompiledSchema; record: W
 **For.** A host that wants Axiom's controls, tokens and theming but composes its own page: a
 button here, a field there, a custom section around them.
 
-**Costs.** `@azx-pbc/axiom-web` and its two stylesheet doors; the table of control hints, the token
-set (`--ax-*`), the copy catalogue and the host-action contract. The renderer peers on React and
-depends on the bindings and the runtime, so the L3 consumer already holds the L2 concepts.
+**Costs.** On web, `@azx-pbc/axiom-web` and its two stylesheet doors (plus `./format` for
+standalone formatting); the table of control hints, the token set (`--ax-*`), the nine-locale copy
+catalogue and the host-action contract. On React Native, `@azx-pbc/axiom-native` (with `./copy` and
+`./projection` subpath doors and a JS `NativeTheme` object instead of CSS) is the mobile counterpart
+at the same rung. Both renderers peer on React and depend on the bindings and the runtime, so an L3
+consumer already holds the L2 concepts.
 
 **What it will not do.** Compile, evaluate on the server, persist, or take over your routing. It
 supplies the form body and its controls, not a submit bar or an application shell.

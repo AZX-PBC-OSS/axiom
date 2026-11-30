@@ -13,16 +13,12 @@ The minor-unit amount of a money value, as an exact decimal. A money value an ex
 
 ### Example 1 — `EXPR-12.1.1`
 
-Demonstrates `EXPR-12.1.1`.
-
 ```axiom
 expr: money_minor(money { "minor": "1050", "currency": "AUD", "scale": 2 })
 expect: "1050"
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: money_minor(UNKNOWN)

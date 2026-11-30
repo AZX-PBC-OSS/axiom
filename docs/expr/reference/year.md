@@ -5,15 +5,13 @@
 The civil year of a date, `1` to `9999`, read from the date the value names rather than from the device clock. A `date` is a civil day with no zone, so the year is a fact about the value; an instant's civil date is read with `civil_date` first.
 
 - **Signature:** `year(d: date) -> integer`
-- **When an operand is undetermined:** An undetermined or empty operand answers UNKNOWN, never year zero.
+- **When an operand is undetermined:** An undetermined or empty operand answers `UNKNOWN`, never year zero.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-13.1.12`
 
 ## Examples
 
 ### Example 1 — `EXPR-13.1.12`
-
-Demonstrates `EXPR-13.1.12`.
 
 ```axiom
 expr: year(date "2026-01-31")
@@ -22,16 +20,12 @@ expect: 2026
 
 ### Example 2 — `EXPR-13.1.12`
 
-Demonstrates `EXPR-13.1.12`.
-
 ```axiom
 expr: year(date "1999-12-31")
 expect: 1999
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: year(UNKNOWN)

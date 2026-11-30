@@ -13,16 +13,12 @@ Shifts a civil date by whole months, clamping to the last day of the target mont
 
 ### Example 1 — `EXPR-13.1.3`, `EXPR-2.1.4`
 
-Demonstrates `EXPR-13.1.3`, `EXPR-2.1.4`.
-
 ```axiom
 expr: add_months(date "2026-01-31", 1)
 expect: "2026-02-28"
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: add_months(DEFERRED, 1)

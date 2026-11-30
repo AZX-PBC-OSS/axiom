@@ -32,12 +32,24 @@ export const GUIDES_DIR = 'docs/integration';
 export const GUIDE_PAGES: readonly string[] = ['docs/authoring/configurators.md'];
 
 /**
- * The fences that mark an extractable block: the full language name and the two short spellings
+ * The fences that mark a TypeScript block: the full language name and the two short spellings
  * a TypeScript example is written with. A prose fence (```` ``` ````, ```` ```sh ````) is not
  * code, but a guide that promises "every snippet below is extracted" must not silently skip the
  * spelling a reader is most likely to reach for. A trailing fence modifier is allowed.
  */
 export const TYPESCRIPT_FENCE = /^```(?:typescript|tsx|ts)(\s|$)/;
+
+/** Fence modifier that marks a TypeScript block as illustrative rather than executable. */
+const NO_EXTRACT_MODIFIER = /\bno-extract\b/;
+
+/**
+ * Returns true when a trimmed opening fence line starts a TypeScript block that belongs in the
+ * executable snippet corpus. Fences carrying the `no-extract` info-string token opt out so
+ * illustrative TypeScript examples keep syntax highlighting without breaking the compiled corpus.
+ */
+export function isExtractableTypeScriptFence(trimmedLine: string): boolean {
+  return TYPESCRIPT_FENCE.test(trimmedLine) && !NO_EXTRACT_MODIFIER.test(trimmedLine);
+}
 
 /** One extracted block with the place a reader finds it in the guide. */
 export interface DocSnippet {
@@ -77,7 +89,7 @@ export function extractFromGuide(relativePath: string, text: string): readonly D
   let open: { line: number; source: string[] } | undefined;
   lines.forEach((line, index) => {
     if (open === undefined) {
-      if (TYPESCRIPT_FENCE.test(line.trim())) open = { line: index + 1, source: [] };
+      if (isExtractableTypeScriptFence(line.trim())) open = { line: index + 1, source: [] };
       return;
     }
     if (line.trim() === '```') {

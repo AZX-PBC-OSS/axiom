@@ -52,7 +52,7 @@ const DIAGNOSTIC_RECORDS: Record<DiagnosticCode, Omit<DiagnosticDoc, 'code'>> = 
     messageKey: 'runtime.access_denied',
     cause:
       'An expression read a value it may not see: a stored write-only value, or a masked or hidden value the overlay does not list in `allowMaskedRead`.',
-    example: 'a rule reading a stored write_only field that was not written in this session',
+    example: 'a rule reading a stored `write_only` field that was not written in this session',
     fix: 'Read a field the overlay grants, or evaluate the rule on the server where the value is readable.',
   },
   DEFERRED_SERVER_CHECK: {
@@ -105,7 +105,7 @@ const DIAGNOSTIC_RECORDS: Record<DiagnosticCode, Omit<DiagnosticDoc, 'code'>> = 
     severity: 'block',
     messageKey: 'compile.expr_parse_error',
     cause: 'The expression source is not valid Expr v1 syntax.',
-    example: 'x in ys in zs',
+    example: '`x in ys in zs`',
     fix: 'Fix the syntax; the compiler names the token and the intended operator where one is close.',
   },
   TYPE_MISMATCH: {
@@ -113,7 +113,7 @@ const DIAGNOSTIC_RECORDS: Record<DiagnosticCode, Omit<DiagnosticDoc, 'code'>> = 
     severity: 'block',
     messageKey: 'compile.type_mismatch',
     cause: 'An operator received an operand outside its declared type.',
-    example: 'not "text"',
+    example: '`not "text"`',
     fix: 'Compare or convert the operand first so the operator sees the type its signature declares.',
   },
   UNKNOWN_IDENTIFIER: {
@@ -121,7 +121,7 @@ const DIAGNOSTIC_RECORDS: Record<DiagnosticCode, Omit<DiagnosticDoc, 'code'>> = 
     severity: 'block',
     messageKey: 'compile.unknown_identifier',
     cause: 'An identifier, operator name or rule reference is not declared.',
-    example: 'sum1(xs)',
+    example: '`sum1(xs)`',
     fix: 'Use a declared name; the compiler offers the closest declared name within a bounded distance.',
   },
   MONEY_ARITHMETIC: {
@@ -130,24 +130,27 @@ const DIAGNOSTIC_RECORDS: Record<DiagnosticCode, Omit<DiagnosticDoc, 'code'>> = 
     messageKey: 'compile.money_arithmetic',
     cause:
       'Unary `-` has no money form. A money is added and subtracted with `+` and `-`; a `*` with two money operands is a `TYPE_MISMATCH`, and a number beside one money operand scales it.',
-    example: '-f_total where f_total is money',
-    fix: 'Add and subtract money with `+` and `-`, scale it with a unit-less number, or convert with money_minor and money_from_minor.',
+    example: '`-f_total` where `f_total` is money',
+    fix: 'Add and subtract money with `+` and `-`, scale it with a unit-less number, or convert with `money_minor` and `money_from_minor`.',
   },
   PATTERN_UNSUPPORTED: {
     stage: 'compile',
     severity: 'block',
     messageKey: 'compile.pattern_unsupported',
-    cause: 'A pattern uses a construct outside the bounded ASCII subset.',
-    example: 'a lookahead in ascii_match',
-    fix: 'Rewrite the pattern inside the supported subset; backreferences, lookaround and nested quantifiers are refused.',
+    cause:
+      'A pattern uses a construct outside the bounded ASCII subset (`ascii_match`), uses exponential backtracking or disallowed flags in `matches`, or calls `matches` when `allowRegex: false`.',
+    example: 'a lookahead in `ascii_match`, or calling `matches` when `allowRegex: false`',
+    fix: 'Rewrite the pattern inside the supported subset (backreferences, lookaround and nested quantifiers are refused), or enable `allowRegex` or replace `matches` with `ascii_match` or literal string built-ins.',
   },
   COST_BUDGET_EXCEEDED: {
     stage: 'compile',
     severity: 'block',
     messageKey: 'compile.cost_budget_exceeded',
-    cause: 'An expression exceeds the token, node or nesting budget.',
-    example: 'more than 4000 tokens',
-    fix: 'Split the expression into named intermediate rules so each stays inside the budget.',
+    cause:
+      'An expression exceeds the compile-time token, node or nesting budget, or evaluation crosses the runtime `evaluationBudget` or 10,000-element comprehension cap.',
+    example:
+      'more than 4,000 tokens at compile time, or a comprehension exceeding `evaluationBudget` or 10,000 produced elements at runtime',
+    fix: 'Split the expression into named intermediate rules so each stays inside the compile budget, or reduce list sizes and comprehension fan-out to stay within `evaluationBudget` and the 10,000-element cap.',
   },
   CYCLE_DETECTED: {
     stage: 'compile',
@@ -162,7 +165,7 @@ const DIAGNOSTIC_RECORDS: Record<DiagnosticCode, Omit<DiagnosticDoc, 'code'>> = 
     severity: 'block',
     messageKey: 'compile.duplicate_writer',
     cause: 'Two rules write one field.',
-    example: 'two compute rules targeting the same fieldId',
+    example: 'two `compute` rules targeting the same `fieldId`',
     fix: 'Keep one writer and fold the other computation into it.',
   },
   TABLE_NOT_DECLARED: {
@@ -170,7 +173,7 @@ const DIAGNOSTIC_RECORDS: Record<DiagnosticCode, Omit<DiagnosticDoc, 'code'>> = 
     severity: 'block',
     messageKey: 'compile.table_not_declared',
     cause: 'An expression names a dataset the schema does not declare.',
-    example: 'in_set(t_missing, code)',
+    example: '`in_set(t_missing, code)`',
     fix: 'Declare the table in the schema, or correct the table id.',
   },
   RULE_REFERENCE: {
@@ -188,7 +191,7 @@ const DIAGNOSTIC_RECORDS: Record<DiagnosticCode, Omit<DiagnosticDoc, 'code'>> = 
     messageKey: 'compile.deprecated_builtin',
     cause:
       'The expression calls a built-in that is deprecated within Expr v1. The document still compiles and the runtime still answers the call.',
-    example: 'member(f_record, "f_name")',
+    example: '`member(f_record, "f_name")`',
     fix: 'Write the source form the deprecation names, such as `f_record.f_name` or `lookup(t, [k]).col`.',
   },
   UNDECIDED_AGGREGATE: {

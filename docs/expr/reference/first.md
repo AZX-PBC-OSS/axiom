@@ -4,7 +4,7 @@
 
 The first element of a list, or `null` for an empty list — the empty value `$prev` states at a boundary, not `UNKNOWN`. The operand must be a list of primitives, because `T | null` is a value of one domain.
 
-- **Signature:** `first(xs: list<T>) -> T | null`
+- **Signature:** `first(xs: list<T>) -> T | null; first(x in xs: expr) -> T | null`
 - **When an operand is undetermined:** A missing list, or a first element that cannot be read, is undetermined.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.9`
@@ -13,8 +13,6 @@ The first element of a list, or `null` for an empty list — the empty value `$p
 
 ### Example 1 — `EXPR-10.2.9`
 
-Demonstrates `EXPR-10.2.9`.
-
 ```axiom
 expr: first([decimal "1", decimal "2"])
 expect: "1"
@@ -22,16 +20,12 @@ expect: "1"
 
 ### Example 2 — `EXPR-10.2.9`
 
-Demonstrates `EXPR-10.2.9`.
-
 ```axiom
 expr: first([])
 expect: null
 ```
 
 ### Example 3 — `EXPR-10.1.5`
-
-Demonstrates `EXPR-10.1.5`.
 
 ```axiom
 expr: first(UNKNOWN)

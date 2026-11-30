@@ -5,15 +5,13 @@
 A copy of the list in reverse order. It copies rather than edits, because an expression has no identity and a list a path read must not change under a later rule.
 
 - **Signature:** `reverse(xs: list<T>) -> list<T>`
-- **When an operand is undetermined:** A missing list answers UNKNOWN.
+- **When an operand is undetermined:** A missing list answers `UNKNOWN`.
 - **Errors raised:** `ENGINE_ERROR`
 - **Normative clauses:** `EXPR-10.2.17`
 
 ## Examples
 
 ### Example 1 — `EXPR-10.2.17`
-
-Demonstrates `EXPR-10.2.17`.
 
 ```axiom
 expr: reverse([1, 2, 3])
@@ -22,16 +20,12 @@ expect: [3, 2, 1]
 
 ### Example 2 — `EXPR-10.2.17`
 
-Demonstrates `EXPR-10.2.17`.
-
 ```axiom
 expr: reverse(["a"])
 expect: ["a"]
 ```
 
 ### Example 3 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: reverse(UNKNOWN)

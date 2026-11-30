@@ -5,15 +5,13 @@
 Every `required` rule a declared layout step places is satisfied: a fired requirement whose member holds a value. A gate can ask this once for a whole step.
 
 - **Signature:** `required_in(stepId: string) -> boolean`
-- **When an operand is undetermined:** A step with an undecided requirement answers UNKNOWN.
-- **Errors raised:** `ENGINE_ERROR`
+- **When an operand is undetermined:** A step with an undecided requirement answers `UNKNOWN`.
+- **Errors raised:** `ENGINE_ERROR`, `RULE_REFERENCE`, `UNKNOWN_IDENTIFIER`
 - **Normative clauses:** `EXPR-15.1.8`
 
 ## Examples
 
 ### Example 1 — `EXPR-15.1.8`
-
-Demonstrates `EXPR-15.1.8`.
 
 ```axiom
 expr: required_in("s_details")
@@ -21,8 +19,6 @@ expect: UNKNOWN
 ```
 
 ### Example 2 — `EXPR-8.1.7`
-
-Demonstrates `EXPR-8.1.7`.
 
 ```axiom
 expr: required_in(UNKNOWN)

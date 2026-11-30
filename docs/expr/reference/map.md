@@ -8,7 +8,7 @@ parse — a predicate that cannot be decided makes the produced list undetermine
 shorter.
 
 - **Signature:** `map(x in xs: expr) -> list<T>`, `map(x in xs: expr if pred) -> list<T>`
-- **When an operand is undetermined:** a missing source list, or an element or filter that cannot be decided, answers `UNKNOWN`; the list is never partial.
+- **When an operand is undetermined:** A missing source list, or an element or filter that cannot be decided, answers `UNKNOWN`; the list is never partial.
 - **Errors raised:** `ENGINE_ERROR` for a projection that is not a value, and `COST_BUDGET_EXCEEDED` when the produced list exceeds the pass's element budget (10,000 elements by default), which is the amplification bound a nested map is held to.
 - **Normative clauses:** `EXPR-10.1.2`, `EXPR-10.1.4`, `EXPR-10.2.11`, `EXPR-17.1.1`
 
@@ -133,3 +133,5 @@ A present list with no elements produces a present list with no elements — not
 - [Every built-in](./README.md)
 - [`filter`](./filter.md), which keeps whole elements instead of projecting them
 - [`join`](./join.md), the list-to-text consumer this page's projection feeds
+- [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

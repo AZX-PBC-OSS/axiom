@@ -4,13 +4,13 @@ Resolve a keyed table by composite key and return the matching row as a record. 
 canonical scalars, one per key-role column in declaration order; the result shape is set by the
 table's hit policy — one row for `UNIQUE` and `FIRST`, a bounded list for `COLLECT`.
 
-- **Signature:** `lookup(table, keys: list, asOf? : date) -> record | list<record>`.
-- **When an operand is undetermined:** a missing key element makes the result `UNKNOWN`; a missing table version answers `UNKNOWN` with `STALE_DATA`.
+- **Signature:** `lookup(table, keys: list, asOf?: date) -> record | list<record>`
+- **When an operand is undetermined:** A missing key element makes the result `UNKNOWN`; a missing table version answers `UNKNOWN` with `STALE_DATA`.
 - **Errors raised:** `STALE_DATA` for a missing version or a date outside its range; `TABLE_NOT_DECLARED`; `TYPE_MISMATCH` for a key of the wrong primitive or arity.
 - **Normative clauses:** `EXPR-15.1.2`, `EXPR-15.1.3`, `EXPR-15.1.4`
 
-A column is read by its **column id** (`c_rate`), not by a human label: `lookup(...).c_rate` is sugar
-for `member(lookup(...), "c_rate")`. `asOf` is required for a `data`-bound table and forbidden for a
+A column is read by its **column id** (`c_rate`), not by a human label, using postfix `.c_rate`
+(`lookup(...).c_rate`). `asOf` is required for a `data`-bound table and forbidden for a
 `behavior`-bound one.
 
 ## Examples
@@ -83,7 +83,7 @@ for `member(lookup(...), "c_rate")`. `asOf` is required for a `data`-bound table
         "severity": "block",
         "evaluateOn": "client",
         "messageKey": "m.price",
-        "expr": "money_minor(member(lookup(t_price, [f_region, f_band], date \"2026-03-01\"), \"c_price\")) == decimal \"1050\""
+        "expr": "money_minor(lookup(t_price, [f_region, f_band], date \"2026-03-01\").c_price) == decimal \"1050\""
       }
     ],
     "messages": { "m.price": { "en": "The price does not match the table." } }
@@ -117,5 +117,5 @@ for `member(lookup(...), "c_rate")`. `asOf` is required for a `data`-bound table
 
 - [Every built-in](./README.md)
 - [`decide_keys`](./decide_keys.md), the decision-table sibling
-- [`member`](./member.md), the explicit spelling of `record.column`
 - [The diagnostics catalogue](../diagnostics.md)
+- [The normative specification](../../../spec/semantics/expr-v1.md)

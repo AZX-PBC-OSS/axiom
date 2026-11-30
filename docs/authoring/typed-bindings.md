@@ -1,14 +1,10 @@
 # Typed bindings from a document literal
 
-Axiom's artifact is runtime data: a compiled `CompiledSchema` states its fields as strings, so an
-untyped binding cannot tell a typo from a declaration. `defineDocument` closes that gap without
-moving the runtime. It compiles an authored literal and returns the same artifact the compiler
-always produced, with the literal's shape carried in the type alone. The typed React bindings read
-that shape; the untyped doors are unchanged.
-
-The executable copy of every claim on this page is
-[`test/types/typed-bindings.test.tsx`](../../test/types/typed-bindings.test.tsx), which runs in
-`pnpm test` and whose `@ts-expect-error` pins fail `pnpm typecheck` if a type widens.
+Axiom's artifact is runtime data: a compiled `CompiledSchema` carries its fields as strings, so an
+untyped binding cannot catch a misspelled field id at compile time. `defineDocument` closes that gap
+without changing the runtime. It compiles an authored TypeScript literal and returns the same
+`CompiledSchema` artifact, carrying the literal's field shape in the type system. The typed React
+hooks read that shape while the untyped hooks remain available for runtime-loaded artifacts.
 
 ## The definition
 
@@ -148,23 +144,27 @@ directly.
 
 ## What each primitive infers
 
-The record type comes from the wire contracts, not from a second field table. `z.infer`-level
-precision is claimed only where the contract states it.
+The record type comes directly from the wire contracts in `@azx-pbc/axiom-runtime`:
 
-| Primitive       | Record member type       | What is not in the type                                                          |
-| --------------- | ------------------------ | -------------------------------------------------------------------------------- |
-| `string`        | `string`                 | nothing beyond the primitive                                                     |
-| `boolean`       | `boolean`                | —                                                                                |
-| `integer`       | `number`                 | safe-integer range is a runtime check                                            |
-| `decimal`       | `DecimalString`          | canonical spelling is the brand; the numeric value is not a `number`             |
-| `money`         | `MoneyValue`             | the declared `currency`/`scale` are runtime members, not literal members         |
-| `date`          | `string`                 | it is canonical civil-date text, not a `Date`                                    |
-| `instant`       | `string`                 | it is canonical UTC instant text, not a `Date`                                   |
-| `timeslot`      | `TimeslotValue`          | the `start < end` clause is a runtime check                                      |
-| `media_ref`     | `WireRecord`             | the closed member set is the generated metaschema registry, with no TS interface |
-| `signature_ref` | `WireRecord`             | as above                                                                         |
-| `record`        | the declared members     | each member is optional; a record need not carry every field                     |
-| `array`         | `readonly` element array | item count range, row identity and row order are runtime facts                   |
+| Primitive       | Record member type       | What is not in the type                                                                                   |
+| --------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `string`        | `string`                 | —                                                                                                         |
+| `boolean`       | `boolean`                | —                                                                                                         |
+| `integer`       | `number`                 | safe-integer range is a runtime check                                                                     |
+| `decimal`       | `DecimalString`          | canonical spelling is branded; the numeric value is not a `number`                                        |
+| `money`         | `MoneyValue`             | declared `currency` and `scale` are runtime members, not literal types                                    |
+| `date`          | `string`                 | canonical civil-date text (`YYYY-MM-DD`), not a `Date`                                                    |
+| `instant`       | `string`                 | canonical UTC instant text (`.sssZ`), not a `Date`                                                        |
+| `time`          | `string`                 | canonical clock text (`HH:MM` or `HH:MM:SS`), not a `Date`                                                |
+| `duration`      | `DurationValue`          | `{ amount, unit }`; declared `unit` is a runtime check, not a literal type                                |
+| `timeslot`      | `TimeslotValue`          | the `start < end` constraint is a runtime check                                                           |
+| `address`       | `AddressValue`           | `{ line1, line2?, city, region?, postalCode, country }`; country code format is checked at runtime        |
+| `coordinate`    | `CoordinateValue`        | `{ latitude, longitude, accuracy? }`; canonical decimal text and bounds are checked at runtime            |
+| `quantity`      | `WireValue`              | degrades to `WireValue` rather than a narrowed shape; declared `units` and `scale` are checked at runtime |
+| `media_ref`     | `WireRecord`             | closed member set is validated by the metaschema registry, with no TS interface                           |
+| `signature_ref` | `WireRecord`             | closed member set is validated by the metaschema registry, with no TS interface                           |
+| `record`        | the declared members     | each member is optional; a record need not carry every field                                              |
+| `array`         | `readonly` element array | item count range, row identity, and row order are runtime facts                                           |
 
 Every member is optional and admits `null`: the projection omits a field no input supplied, and
 `null` is the authored empty value. An array of records infers its rows structurally; a scalar
@@ -179,13 +179,14 @@ in its own telemetry does not spell the id a second time.
   type states that a key is required, never which keys exist.
 - **The artifact's own runtime checks.** `defineDocument` guarantees the literal compiled at the
   moment it was called; it cannot make a later hand-written `CompiledSchema` carry a shape.
-- **The untyped doors.** `useField(fieldId, rowKey)`, `useFormState()` and `useFormHandle()` keep
+- **The untyped hooks.** `useField(fieldId, rowKey)`, `useFormState()`, and `useFormHandle()` keep
   their signatures and their recorded limit: a row key on a scalar compiles and the runtime refuses
-  it. That is deliberate, for a host that holds a runtime artifact string and names no types.
+  it. That is intentional for hosts that load compiled artifacts dynamically at runtime.
 
 ## Related
 
-- [`docs/integration/adoption-limits.md`](../integration/adoption-limits.md) records the untyped
-  door's row-key limit beside the typed door that closes it.
-- [`docs/authoring/getting-started.md`](getting-started.md) authors a document through the
-  authoring store instead of a literal.
+- [Adoption limits](../integration/adoption-limits.md) — records the untyped hook row-key limit
+  alongside the typed hooks that close it.
+- [Getting started](./getting-started.md) — authoring JSON or YAML schemas with `axiom-cli`.
+- [Admin Studio](../integration/admin-studio.md) — authoring and managing schemas through the
+  builder's authoring store.

@@ -353,7 +353,9 @@ export function closeOut(
 
 The readiness fold a page reads is separate from this verdict and does not replace it:
 `describeFormState()` answers `SUBMIT`, `BLOCKED` or `UNDETERMINED` for the whole record, while the
-gate door answers the one gate. [adoption-limits.md](./adoption-limits.md) § 5 states how the two
+gate door answers the one gate.
+[Backend evaluation, form rules, and agent loops](./backend-and-guards.md#1-an-untrusted-submission-evaluatesubmission-and-evaluategate)
+and [Host a form](./host-a-form.md#1-mount-one-session) state how readiness and gate verdicts
 compose, including the case where nothing decided is wrong and a server check is still open.
 
 `packages/runtime/src/__tests__/gate.test.ts` proves both halves: the call decides the primary gate,
