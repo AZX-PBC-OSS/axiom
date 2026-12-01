@@ -72,6 +72,7 @@
 
 .axb-button--quiet:hover {
   background: var(--ax-accent-soft);
+  color: var(--ax-accent-contrast);
 }
 
 .axb-button--danger {
@@ -120,6 +121,20 @@
   border-radius: 0;
   font: inherit;
   font-size: var(--ax-text-sm);
+}
+
+/* The platform's placeholder grey vanishes on a dark surface. */
+.axb-reference__input::placeholder,
+.axb-input::placeholder,
+.axb-textarea::placeholder {
+  color: var(--ax-fg-subtle);
+  opacity: 1;
+}
+
+/* A platform-drawn option list does not inherit the select's painting. */
+.axb-select option {
+  background-color: var(--ax-surface);
+  color: var(--ax-fg);
 }
 
 .axb-input--mono,
@@ -530,9 +545,9 @@
 }
 
 .axb-badge--pass {
-  color: var(--ax-ok);
+  color: var(--ax-accent-contrast);
   background: var(--ax-ok-soft);
-  border-color: var(--ax-ok);
+  border-color: var(--ax-accent-contrast);
 }
 
 .axb-badge--fail {

@@ -16,6 +16,8 @@ import type { ScenarioSuiteDocument } from '@azx-pbc/axiom-compiler';
 import { verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
 import { assertNever, canonicalHash, evaluate } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
+import { applyTheme } from '@azx-pbc/axiom-web';
+import type { ThemeDensity, ThemeScheme } from '@azx-pbc/axiom-web';
 import { ClipboardCheck, Redo2, Settings, Undo2 } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -281,8 +283,8 @@ export function App(): ReactElement {
   const template =
     open?.kind === 'template' ? STUDIO_TEMPLATES.find((entry) => entry.id === open.id) : undefined;
   const [publishedMode, setPublishedMode] = useState(false);
-  const [scheme, setScheme] = useState<'light' | 'dark'>('light');
-  const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
+  const [scheme, setScheme] = useState<ThemeScheme>('auto');
+  const [density, setDensity] = useState<ThemeDensity>('comfortable');
   // What a fresh open put in front of the editor: a restored session's own facts (the document
   // and the banner it states), or the blank document a "start empty" minted. One state, so the
   // document the editor reads and the restored session it announces cannot be two facts.
@@ -302,29 +304,25 @@ export function App(): ReactElement {
     const root = globalThis.document.documentElement;
     const previousScheme = root.getAttribute('data-ax-scheme');
     const previousDensity = root.getAttribute('data-ax-density');
-    const hadDark = root.classList.contains('theme-dark');
-    const hadLight = root.classList.contains('theme-light');
+    const previousDensityMirror = root.getAttribute('data-density');
+    // Restoring the host's own axes on unmount keeps this page a guest on the document root.
     return () => {
       if (previousScheme === null) root.removeAttribute('data-ax-scheme');
       else root.setAttribute('data-ax-scheme', previousScheme);
       if (previousDensity === null) root.removeAttribute('data-ax-density');
       else root.setAttribute('data-ax-density', previousDensity);
-      root.classList.toggle('theme-dark', hadDark);
-      root.classList.toggle('theme-light', hadLight);
+      if (previousDensityMirror === null) root.removeAttribute('data-density');
+      else root.setAttribute('data-density', previousDensityMirror);
     };
   }, []);
-  const applyScheme = (next: 'light' | 'dark'): void => {
+  useEffect(() => {
+    applyTheme(globalThis.document.documentElement, { scheme, density });
+  }, [scheme, density]);
+  const applyScheme = (next: ThemeScheme): void => {
     setScheme(next);
-    const root = globalThis.document.documentElement;
-    root.dataset['axScheme'] = next;
-    // The kit's tokens follow the same switch; `theme-light` is what keeps a forced light page
-    // light when the host's system scheme is dark.
-    root.classList.toggle('theme-dark', next === 'dark');
-    root.classList.toggle('theme-light', next === 'light');
   };
-  const applyDensity = (next: 'comfortable' | 'compact'): void => {
+  const applyDensity = (next: ThemeDensity): void => {
     setDensity(next);
-    globalThis.document.documentElement.dataset['axDensity'] = next;
   };
   /**
    * Opens one surface, restoring that document's own saved work if this device holds any.
@@ -473,15 +471,21 @@ export function App(): ReactElement {
                   <summary className="ax-settings__summary">{copy.workspace.settings}</summary>
                   <div className="ax-settings__panel">
                     <label className="ax-switch">
-                      <input
-                        className="ax-switch__input"
-                        type="checkbox"
-                        checked={scheme === 'dark'}
-                        onChange={(event) =>
-                          applyScheme(event.currentTarget.checked ? 'dark' : 'light')
-                        }
-                      />
-                      <span>{copy.workspace.darkThemeSwitch}</span>
+                      <span>{copy.workspace.schemeChoice}</span>
+                      <select
+                        className="ax-settings__scheme"
+                        value={scheme}
+                        onChange={(event) => {
+                          const value = event.currentTarget.value;
+                          if (value === 'auto' || value === 'light' || value === 'dark') {
+                            applyScheme(value);
+                          }
+                        }}
+                      >
+                        <option value="auto">{copy.workspace.themeAuto}</option>
+                        <option value="light">{copy.workspace.themeLight}</option>
+                        <option value="dark">{copy.workspace.themeDark}</option>
+                      </select>
                     </label>
                     <label className="ax-switch">
                       <input
@@ -583,10 +587,10 @@ function DraftEditor(props: {
   /** Whether the host published the revision this draft continues. */
   readonly publishedMode: boolean;
   readonly onPublishedMode: (value: boolean) => void;
-  readonly scheme: 'light' | 'dark';
-  readonly onScheme: (value: 'light' | 'dark') => void;
-  readonly density: 'comfortable' | 'compact';
-  readonly onDensity: (value: 'comfortable' | 'compact') => void;
+  readonly scheme: ThemeScheme;
+  readonly onScheme: (value: ThemeScheme) => void;
+  readonly density: ThemeDensity;
+  readonly onDensity: (value: ThemeDensity) => void;
   /** Returns to the first-open gallery. */
   readonly onTemplates: () => void;
   /** The editor tab a restored session left open. */
@@ -1431,6 +1435,8 @@ function DraftEditor(props: {
       kind: 'checkbox',
       label: copy.workspace.darkThemeSwitch,
       defaultChecked: props.scheme === 'dark',
+      // The menu toggles the one binary choice it can state; following the system is the settings
+      // panel's three-way choice, not something an unchecked box can mean.
       onCheckedChange: (checked) => props.onScheme(checked === true ? 'dark' : 'light'),
     },
     {

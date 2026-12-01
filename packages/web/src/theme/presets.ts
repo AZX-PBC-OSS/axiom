@@ -13,10 +13,16 @@
  * rebrand without forking the sheet and without breaking the contrast the sheet guarantees.
  * The square shape and the two weights stay the system and have no call.
  *
+ * A host that owns the palette itself passes `tokens`: the same call then restates individual
+ * `--ax-*` roles on the target, validated against the token contract before a single property is
+ * written. `token-overrides.ts` owns that allow-list and the grammars it accepts.
+ *
  * Nothing here reads or writes a global other than the target element. A server render has no
  * `document`, so `applyTheme()` with no root is a no-op rather than a crash; pass a root when
  * one exists and the same call works in the browser and under SSR.
  */
+import { validateTokenOverrides } from './token-overrides.js';
+import type { ThemeTokens } from './token-overrides.js';
 
 /** The three colour schemes `tokens.css` declares. `auto` follows `prefers-color-scheme`. */
 export const THEME_SCHEMES = ['light', 'dark', 'auto'] as const;
@@ -27,13 +33,34 @@ export const THEME_DENSITIES = ['comfortable', 'compact'] as const;
 export type ThemeScheme = (typeof THEME_SCHEMES)[number];
 export type ThemeDensity = (typeof THEME_DENSITIES)[number];
 
-/** What a caller chooses. Every member is optional; an omitted member states the default. */
+/**
+ * What a caller chooses. Every member is optional; an omitted member states the default.
+ *
+ * `tokens` is the controlled override surface: a typed partial map of the active `--ax-*` token
+ * contract, validated before anything is written. Omitting it leaves every inline custom property
+ * on the target exactly as it was — the host's own, and a brand `applyBrandAccent` wrote — because
+ * a call that says nothing about tokens must not be able to destroy one.
+ */
 export interface ThemeOptions {
   /** Colour scheme; defaults to `auto`. */
   readonly scheme?: ThemeScheme;
   /** Density; defaults to `comfortable`. */
   readonly density?: ThemeDensity;
+  /** The tokens to restate on this target; omit to leave every inline token untouched. */
+  readonly tokens?: ThemeTokens | undefined;
 }
+
+/**
+ * How a theme request ended.
+ *
+ * `skipped` is the server render (or a caller with no root and no document): there is nothing to
+ * paint, and that is not an error. `refused` is a rejected override map — the reason names the
+ * token and the value, and the target is left exactly as it was.
+ */
+export type ApplyThemeResult =
+  | { readonly kind: 'applied' }
+  | { readonly kind: 'skipped' }
+  | { readonly kind: 'refused'; readonly reason: string; readonly token: string };
 
 /** The attributes the theme owns, so a test and a host can name them once. */
 export const THEME_ATTRIBUTES = {
@@ -54,21 +81,78 @@ export const THEME_ATTRIBUTES = {
 const RETIRED_PROPERTIES = ['--ax-radius-sm', '--ax-radius-md', '--ax-radius-lg'] as const;
 
 /**
- * Select the scheme and density a subtree paints with.
+ * The inline custom properties each target's last `applyTheme` call wrote, and what stood there
+ * before it.
+ *
+ * A token override is not a one-way write. When a host stops restating `--ax-surface`, the value
+ * that has to come back is whatever was there first — the host's own inline override, or an
+ * `applyBrandAccent` brand — and a `Set` of owned names cannot carry that. The map records the
+ * prior value (`null` when the property was absent), so removing an override restores rather than
+ * erases.
+ */
+const OWNED_OVERRIDES = new WeakMap<HTMLElement, Map<string, string | null>>();
+
+function ownedOverridesOf(target: HTMLElement): Map<string, string | null> {
+  const existing = OWNED_OVERRIDES.get(target);
+  if (existing !== undefined) return existing;
+  const created = new Map<string, string | null>();
+  OWNED_OVERRIDES.set(target, created);
+  return created;
+}
+
+/** The inline value a property held before this module wrote it, or `null` when it held none. */
+function previousInline(target: HTMLElement, property: string): string | null {
+  const existing = target.style.getPropertyValue(property);
+  return existing === '' ? null : existing;
+}
+
+/**
+ * Select the scheme, density and controlled token overrides a subtree paints with.
  *
  * `root` is the element that owns the form — usually `document.documentElement`, but a scoped
  * panel may pass its own container. Omitted, it is the document root; during SSR there is none
- * and the call returns without touching a global.
+ * and the call reports `skipped` without touching a global.
+ *
+ * The override map is validated as a whole before the first write, so a refused map leaves the
+ * target untouched — attributes included. Surface overrides are written for you; a brand is not,
+ * because `applyBrandAccent` measures the accent against the surface it will actually paint on.
+ * A host that combines both applies its scheme and surface overrides first, then the brand.
  */
-export function applyTheme(root?: HTMLElement | null, options: ThemeOptions = {}): void {
+export function applyTheme(
+  root?: HTMLElement | null,
+  options: ThemeOptions = {},
+): ApplyThemeResult {
+  // The map is checked before a target is resolved: an invalid override is the caller's bug on
+  // the server as much as in the browser, and a server render that swallowed it would hide it
+  // until the same document reached a browser.
+  const validation = validateTokenOverrides(options.tokens);
+  if (validation.kind === 'invalid') {
+    const { token, reason } = validation.refusal;
+    return { kind: 'refused', reason, token };
+  }
   const target = root ?? (typeof document === 'undefined' ? undefined : document.documentElement);
-  if (target === undefined || target === null) return;
+  if (target === undefined || target === null) return { kind: 'skipped' };
   const scheme = options.scheme ?? 'auto';
   const density = options.density ?? 'comfortable';
   target.setAttribute(THEME_ATTRIBUTES.scheme, scheme);
   target.setAttribute(THEME_ATTRIBUTES.density, density);
   target.setAttribute(THEME_ATTRIBUTES.densityMirror, density);
   for (const property of RETIRED_PROPERTIES) target.style.removeProperty(property);
+  if (options.tokens === undefined) return { kind: 'applied' };
+  const owned = ownedOverridesOf(target);
+  const { properties } = validation;
+  for (const [property, value] of Object.entries(properties)) {
+    if (!owned.has(property)) owned.set(property, previousInline(target, property));
+    target.style.setProperty(property, value);
+  }
+  // A key this call no longer restates returns to what it held before this module wrote it.
+  for (const [property, prior] of [...owned]) {
+    if (property in properties) continue;
+    owned.delete(property);
+    if (prior === null) target.style.removeProperty(property);
+    else target.style.setProperty(property, prior);
+  }
+  return { kind: 'applied' };
 }
 
 /**
@@ -121,7 +205,6 @@ const BRAND_SURFACE_FALLBACK = {
 } as const;
 
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
-
 function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && HEX_COLOR_PATTERN.test(value);
 }
@@ -159,21 +242,50 @@ function brandContrast(foreground: string, background: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-function fallbackSurface(target: HTMLElement): string {
-  return target.getAttribute(THEME_ATTRIBUTES.scheme) === 'dark'
-    ? BRAND_SURFACE_FALLBACK.dark
-    : BRAND_SURFACE_FALLBACK.light;
+/**
+ * The scheme a subtree paints under: its nearest scheme ancestor's answer, `auto` when unstated.
+ *
+ * A scoped panel that does not restate the axis inherits its host's, which is exactly what CSS
+ * does with the custom properties — so reading only the target would measure a brand against the
+ * wrong surface on any nested panel.
+ */
+function activeScheme(target: HTMLElement): ThemeScheme {
+  const owner = target.closest(`[${THEME_ATTRIBUTES.scheme}]`) ?? target;
+  const declared = owner.getAttribute(THEME_ATTRIBUTES.scheme);
+  return declared === 'light' || declared === 'dark' ? declared : 'auto';
+}
+
+/** Whether the operating system asks for dark, in an environment that can be asked at all. */
+function systemPrefersDark(): boolean {
+  if (typeof matchMedia !== 'function') return false;
+  return matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
 /**
- * The surface the brand is measured against: the live `--ax-surface` value when a
- * stylesheet is loaded, otherwise the scheme fallback for a host without CSS.
+ * One colour a brand is measured with: the live custom property, or its scheme fallback.
+ *
+ * `auto` is the scheme that made this wrong: it paints the dark palette when the system asks for
+ * dark, and a fallback that read only the attribute reported the light surface and refused a
+ * perfectly readable accent. A host without `matchMedia` (SSR, a snapshot) is told the light
+ * answer, which is the scheme the sheet defaults to in the same situation.
  */
+function brandColour(target: HTMLElement, property: string, light: string, dark: string): string {
+  if (typeof getComputedStyle === 'function') {
+    const computed = getComputedStyle(target).getPropertyValue(property).trim().toLowerCase();
+    if (isHexColor(computed)) return normalizeHex(computed);
+  }
+  const scheme = activeScheme(target);
+  return scheme === 'dark' || (scheme === 'auto' && systemPrefersDark()) ? dark : light;
+}
+
+/** The surface the brand is measured against, from the live sheet or its scheme fallback. */
 function brandSurface(target: HTMLElement): string {
-  if (typeof getComputedStyle !== 'function') return fallbackSurface(target);
-  const computed = getComputedStyle(target).getPropertyValue('--ax-surface').trim().toLowerCase();
-  if (isHexColor(computed)) return normalizeHex(computed);
-  return fallbackSurface(target);
+  return brandColour(
+    target,
+    '--ax-surface',
+    BRAND_SURFACE_FALLBACK.light,
+    BRAND_SURFACE_FALLBACK.dark,
+  );
 }
 
 /** One text-carrying pair the brand must keep readable, and the use the refusal names. */
@@ -213,6 +325,7 @@ export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBr
     }
   }
   const accent = normalizeHex(brand.accent);
+  const soft = normalizeHex(brand.accentSoft);
   const pairs: readonly BrandPair[] = [
     { foreground: accent, background: brandSurface(root), use: 'accent text on the surface' },
     {
@@ -226,10 +339,29 @@ export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBr
       use: 'text on a filled accent',
     },
     {
+      foreground: normalizeHex(brand.onAccent),
+      background: normalizeHex(brand.accentHover),
+      use: 'text on a hovered accent',
+    },
+    {
       foreground: normalizeHex(brand.accentContrast),
-      background: normalizeHex(brand.accentSoft),
+      background: soft,
       use: 'accent text on the soft fill',
     },
+    // Selected options, callouts and schedule slots keep their page ink on the soft fill. The
+    // brand changes that fill, so all three existing text roles are part of the same pre-write
+    // contract rather than being stranded by a check that measures only accent-contrast ink.
+    ...(
+      [
+        ['--ax-fg', '#111113', '#f4f4f5'],
+        ['--ax-fg-muted', '#6c6c74', '#a1a1aa'],
+        ['--ax-fg-subtle', '#6c6c74', '#a1a1aa'],
+      ] as const
+    ).map(([property, light, dark]) => ({
+      foreground: brandColour(root, property, light, dark),
+      background: soft,
+      use: `${property} on the soft fill`,
+    })),
   ];
   for (const pair of pairs) {
     const ratio = brandContrast(pair.foreground, pair.background);
@@ -243,7 +375,6 @@ export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBr
     }
   }
   const focusRing = normalizeHex(brand.focusRing ?? brand.accent);
-  const soft = normalizeHex(brand.accentSoft);
   const properties: Readonly<Record<string, string>> = {
     '--ax-accent': accent,
     '--ax-accent-hover': normalizeHex(brand.accentHover),
@@ -259,6 +390,12 @@ export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBr
   for (const name of Object.keys(properties)) {
     const value = properties[name];
     if (value !== undefined) root.style.setProperty(name, value);
+  }
+  // A brand written now is the newer statement of these roles: `applyTheme` must not restore an
+  // older override over it on a later call that stops restating them.
+  const owned = OWNED_OVERRIDES.get(root);
+  if (owned !== undefined) {
+    for (const name of Object.keys(properties)) owned.delete(name);
   }
   return { kind: 'applied' };
 }

@@ -50,8 +50,12 @@ One flat, editorial surface:
 
 `applyTheme` writes the attributes on the element it is given (or on
 `document.documentElement`), mirrors the density onto `data-density`, removes any inline radius
-an older build left behind, and returns without touching a global during SSR. The square shape
-is the system and has no option. The accent is an explicit option owned by a second call:
+an older build left behind, and answers a tagged result: `{ kind: 'applied' }`,
+`{ kind: 'skipped' }` when there is no root and no document (a server render), or
+`{ kind: 'refused', token, reason }` for an override map it rejected. It writes nothing inline
+unless the call asks it to, so a host's own inline token and a brand `applyBrandAccent` wrote
+both survive it. The square shape is the system and has no option. The accent is an explicit
+option owned by a second call:
 
 ```ts
 import { applyBrandAccent } from '@azx-pbc/axiom-web';
@@ -61,7 +65,7 @@ if (panel !== null) {
   const result = applyBrandAccent(panel, {
     accent: '#1f46cc',
     accentHover: '#1a3aa8',
-    accentSoft: '#e4e9fb',
+    accentSoft: '#eef2ff',
     accentContrast: '#1b2f6e',
     onAccent: '#ffffff',
   });
@@ -77,6 +81,40 @@ accent. A pair below the AA minimum refuses the whole brand and writes nothing; 
 names the failing pair and the ratio it measured, for example `Brand accent refused: #777777
 on #ffffff measures 4.48:1, below the 4.5:1 AA minimum for accent text on the surface.`
 
+Because the brand is measured against the live `--ax-surface`, a host that restates a surface
+and a brand applies the surface first: `applyTheme(root, { scheme, tokens })`, then
+`applyBrandAccent(root, brand)`. The other order measures the new accent against the old
+surface.
+
+## Controlled token overrides
+
+Pass `tokens` (a partial map of active `--ax-*` tokens) to override palette or layout tokens on a
+target element. Every entry is validated before any write; an unknown key, retired radius token, or
+invalid value refuses the map atomically with no DOM changes and returns the failing token and
+reason.
+
+```ts
+const result = applyTheme(panel, {
+  scheme: 'dark',
+  tokens: { '--ax-surface': '#101014', '--ax-space-3': '0.875rem' },
+});
+if (result.kind === 'refused') console.warn(result.token, result.reason);
+// Removing a key (or passing `{}`) restores the prior inline value.
+applyTheme(panel, { scheme: 'dark', tokens: {} });
+```
+
+Use `ThemeScope` for the declarative React equivalent. It sets attributes and validated custom
+properties on its wrapper element without touching `document.documentElement`:
+
+```tsx
+<ThemeScope scheme="auto" density="compact" tokens={{ '--ax-surface': '#101014' }}>
+  <RenderedForm … />
+</ThemeScope>
+```
+
+Props are validated purely during render so removed tokens clear automatically on re-render;
+refusals are reported to the optional `onRefused` callback inside `useEffect`.
+
 ## Tokens
 
 Every name below is the contract. Colour is one axis and density is another: a scheme changes
@@ -85,8 +123,9 @@ the same under every scheme and every density.
 
 ### Colour axis
 
-The light column is the sheet's `:root`; the dark column is what `[data-ax-scheme="dark"]` and
-the dark branch of `auto` apply.
+The light column applies to `:root`, `[data-ax-scheme="light"]`, and `[data-ax-scheme="auto"]`
+(so a light subtree inside a dark page stays light). The dark column applies to
+`[data-ax-scheme="dark"]` and the dark media branch of `auto`.
 
 | Token                  | Light                 | Dark               | Role                                                |
 | ---------------------- | --------------------- | ------------------ | --------------------------------------------------- |

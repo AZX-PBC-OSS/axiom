@@ -140,15 +140,22 @@ export {
   THEME_ATTRIBUTES,
   THEME_DENSITIES,
   THEME_SCHEMES,
+  THEME_TOKEN_NAMES,
+  ThemeScope,
   applyBrandAccent,
   applyTheme,
 } from './theme/index.js';
 export type {
   AccentBrand,
   ApplyBrandResult,
+  ApplyThemeResult,
   ThemeDensity,
   ThemeOptions,
   ThemeScheme,
+  ThemeScopeProps,
+  ThemeTokenName,
+  ThemeTokens,
+  TokenOverrideRefusal,
 } from './theme/index.js';
 
 export {

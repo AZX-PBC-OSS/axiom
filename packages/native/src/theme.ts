@@ -1,5 +1,6 @@
 import { createContext, createElement, useContext, useMemo } from 'react';
 import type { Context, ReactElement, ReactNode } from 'react';
+import { useColorScheme } from 'react-native';
 
 /**
  * Portable React Native font weight values accepted across iOS, Android, and react-native-web.
@@ -116,7 +117,10 @@ export const theme: NativeTheme = Object.freeze({
     danger: '#b3261e',
     background: '#ffffff',
     surface: '#f4f4f5',
-    border: '#d4d4d8',
+    // WCAG 1.4.11 asks a control's boundary to be distinguishable at 3:1. A hairline of #d4d4d8
+    // measures 1.48:1 on the page and 1.32:1 on a panel — an input edge nobody can see — so this
+    // is the same neutral the web sheet states for `--ax-border`.
+    border: '#767680',
   }),
   space: Object.freeze({
     none: 0,
@@ -146,6 +150,49 @@ export const theme: NativeTheme = Object.freeze({
     bold: '700',
   }),
 });
+
+/**
+ * The default dark design tokens, aligned with the reference sheet's dark scheme.
+ *
+ * A device follows the system appearance, so a renderer that ships one palette forces every host
+ * to restate eight colour roles to stop painting a white page in a dark system. These are the
+ * web contract's dark values (`--ax-bg`, `--ax-surface`, `--ax-fg`, `--ax-fg-muted`,
+ * `--ax-border`, `--ax-accent`, `--ax-fg-on-accent`, `--ax-danger`), so one form looks like the
+ * same product on a phone and in a browser. The spacing, shape, size and type scales are shared
+ * with `theme`: a scheme changes ink and surface, not rhythm.
+ */
+export const darkTheme: NativeTheme = Object.freeze({
+  color: Object.freeze({
+    accent: '#6d8bff',
+    onAccent: '#0b1020',
+    ink: '#f4f4f5',
+    muted: '#a1a1aa',
+    danger: '#ff8a80',
+    background: '#0f0f11',
+    surface: '#161618',
+    border: '#8b8b93',
+  }),
+  space: theme.space,
+  radius: theme.radius,
+  size: theme.size,
+  text: theme.text,
+  weight: theme.weight,
+});
+
+/** The three colour schemes a provider can select: an explicit one, or the system's. */
+export const NATIVE_THEME_SCHEMES = ['light', 'dark', 'auto'] as const;
+
+export type NativeThemeScheme = (typeof NATIVE_THEME_SCHEMES)[number];
+
+/** The base palette a scheme names, `auto` included. */
+function baseThemeFor(
+  scheme: NativeThemeScheme,
+  system: 'light' | 'dark' | null | undefined,
+): NativeTheme {
+  if (scheme === 'dark') return darkTheme;
+  if (scheme === 'light') return theme;
+  return system === 'dark' ? darkTheme : theme;
+}
 
 /**
  * Merges partial token overrides onto a base theme without mutating `base` or the default `theme`.
@@ -212,6 +259,12 @@ export const NativeThemeContext: Context<NativeTheme> = createContext<NativeThem
 export interface NativeThemeProviderProps {
   /** Complete theme or partial overrides merged onto the inherited parent theme. */
   readonly theme?: NativeTheme | NativeThemeOverrides | undefined;
+  /**
+   * The scheme this subtree paints with. Omitted, the provider inherits its parent's resolved
+   * theme and composes `theme` over it; stated, it selects that scheme's base palette (reading
+   * the system appearance for `auto`) and composes `theme` over that.
+   */
+  readonly scheme?: NativeThemeScheme | undefined;
   readonly children: ReactNode;
 }
 
@@ -220,42 +273,49 @@ export interface NativeThemeProviderProps {
  *
  * Nested providers compose cleanly: passing partial `NativeThemeOverrides` merges over the nearest
  * parent `NativeThemeContext` value rather than resetting unspecified tokens back to defaults.
+ * Stating `scheme` replaces that inheritance with a scheme's own palette — the controlled switch a
+ * device follows when the system appearance changes — and any override composes over it, so
+ * removing an override key falls back to the scheme's token rather than to a stale one.
  * Merged token values are memoized by primitive equality so an inline override literal such as
  * `theme={{ color: { accent: '#12b886' } }}` keeps a stable context identity across parent
  * re-renders instead of churning downstream `StyleSheet.create` caches.
  */
 export function NativeThemeProvider({
   theme: overrides,
+  scheme,
   children,
 }: NativeThemeProviderProps): ReactElement {
   const parent = useContext(NativeThemeContext);
-  const accent = overrides?.color?.accent ?? parent.color.accent;
-  const onAccent = overrides?.color?.onAccent ?? parent.color.onAccent;
-  const ink = overrides?.color?.ink ?? parent.color.ink;
-  const muted = overrides?.color?.muted ?? parent.color.muted;
-  const danger = overrides?.color?.danger ?? parent.color.danger;
-  const background = overrides?.color?.background ?? parent.color.background;
-  const surface = overrides?.color?.surface ?? parent.color.surface;
-  const border = overrides?.color?.border ?? parent.color.border;
-  const none = overrides?.space?.none ?? parent.space.none;
-  const tight = overrides?.space?.tight ?? parent.space.tight;
-  const small = overrides?.space?.small ?? parent.space.small;
-  const medium = overrides?.space?.medium ?? parent.space.medium;
-  const large = overrides?.space?.large ?? parent.space.large;
-  const section = overrides?.space?.section ?? parent.space.section;
-  const chip = overrides?.radius?.chip ?? parent.radius.chip;
-  const panel = overrides?.radius?.panel ?? parent.radius.panel;
-  const target = overrides?.size?.target ?? parent.size.target;
-  const title = overrides?.text?.title ?? parent.text.title;
-  const textSection = overrides?.text?.section ?? parent.text.section;
-  const body = overrides?.text?.body ?? parent.text.body;
-  const label = overrides?.text?.label ?? parent.text.label;
-  const caption = overrides?.text?.caption ?? parent.text.caption;
-  const regular = overrides?.weight?.regular ?? parent.weight.regular;
-  const semibold = overrides?.weight?.semibold ?? parent.weight.semibold;
-  const bold = overrides?.weight?.bold ?? parent.weight.bold;
+  const systemScheme = useColorScheme();
+  const base = scheme === undefined ? parent : baseThemeFor(scheme, systemScheme);
+  const accent = overrides?.color?.accent ?? base.color.accent;
+  const onAccent = overrides?.color?.onAccent ?? base.color.onAccent;
+  const ink = overrides?.color?.ink ?? base.color.ink;
+  const muted = overrides?.color?.muted ?? base.color.muted;
+  const danger = overrides?.color?.danger ?? base.color.danger;
+  const background = overrides?.color?.background ?? base.color.background;
+  const surface = overrides?.color?.surface ?? base.color.surface;
+  const border = overrides?.color?.border ?? base.color.border;
+  const none = overrides?.space?.none ?? base.space.none;
+  const tight = overrides?.space?.tight ?? base.space.tight;
+  const small = overrides?.space?.small ?? base.space.small;
+  const medium = overrides?.space?.medium ?? base.space.medium;
+  const large = overrides?.space?.large ?? base.space.large;
+  const section = overrides?.space?.section ?? base.space.section;
+  const chip = overrides?.radius?.chip ?? base.radius.chip;
+  const panel = overrides?.radius?.panel ?? base.radius.panel;
+  const target = overrides?.size?.target ?? base.size.target;
+  const title = overrides?.text?.title ?? base.text.title;
+  const textSection = overrides?.text?.section ?? base.text.section;
+  const body = overrides?.text?.body ?? base.text.body;
+  const label = overrides?.text?.label ?? base.text.label;
+  const caption = overrides?.text?.caption ?? base.text.caption;
+  const regular = overrides?.weight?.regular ?? base.weight.regular;
+  const semibold = overrides?.weight?.semibold ?? base.weight.semibold;
+  const bold = overrides?.weight?.bold ?? base.weight.bold;
 
   const sameAsParent =
+    scheme === undefined &&
     accent === parent.color.accent &&
     onAccent === parent.color.onAccent &&
     ink === parent.color.ink &&

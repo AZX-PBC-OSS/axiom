@@ -17,7 +17,24 @@ export {
 export type {
   AccentBrand,
   ApplyBrandResult,
+  ApplyThemeResult,
   ThemeDensity,
   ThemeOptions,
   ThemeScheme,
 } from './presets.js';
+
+/**
+ * The controlled override surface and the declarative boundary that consumes it.
+ *
+ * `ThemeScope` is the declarative spelling of `applyTheme(container, { tokens })`: a host with the
+ * theme in React state renders it around the form instead of writing its own effect, and gets
+ * per-key cleanup and one-shot refusal reporting from the same validator the imperative call runs.
+ */
+export { THEME_TOKEN_NAMES } from './token-overrides.js';
+export type {
+  ThemeTokenName,
+  ThemeTokens,
+  TokenOverrideRefusal,
+} from './token-overrides.js';
+export { ThemeScope } from './ThemeScope.js';
+export type { ThemeScopeProps } from './ThemeScope.js';

@@ -72,6 +72,18 @@ function accentColour(canvas: HTMLCanvasElement): string {
   return declared === '' ? '#111113' : declared;
 }
 
+/**
+ * The surface the pad paints on, read from the same sheet that paints the rest of the form.
+ *
+ * The pad fills its own canvas, so the stylesheet's `background` on the element is not what a
+ * reader sees: this value is. Reading it keeps a dark-mode pad dark (a hardcoded white rectangle
+ * in a dark form also drops the accent ink to ~3:1, below AA).
+ */
+function surfaceColour(canvas: HTMLCanvasElement): string {
+  const declared = getComputedStyle(canvas).getPropertyValue('--ax-surface').trim();
+  return declared === '' ? '#ffffff' : declared;
+}
+
 /** The host's stated reason for an error-shaped value, when it carried one. */
 function detailOf(error: unknown): string | undefined {
   if (error instanceof Error && error.message !== '') return error.message;
@@ -145,7 +157,7 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     inkRef.current = accentColour(canvas);
     const pad = new SignaturePad(canvas, {
-      backgroundColor: '#ffffff',
+      backgroundColor: surfaceColour(canvas),
       penColor: inkRef.current,
       minWidth: 0.6,
       maxWidth: 2.4,
@@ -161,28 +173,81 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
   }, [width, height]);
 
   // A typed name is rendered into the same canvas, so it becomes the same PNG rather than a
-  // second kind of value. The effect runs after the pad exists, and only in the typed mode.
+  // second kind of value. The effect runs after the pad exists, and only in the typed mode; it
+  // also keeps the painter in a ref, because the theme effect below has to repaint the same name
+  // over a new surface without depending on this effect's inputs.
+  const paintTypedRef = useRef<() => void>(() => undefined);
+  const paintUploadRef = useRef<() => void>(() => undefined);
   useEffect(() => {
-    if (mode !== 'type') return;
+    if (mode !== 'type') {
+      paintTypedRef.current = () => undefined;
+      return;
+    }
     const pad = padRef.current;
     const canvas = canvasRef.current;
     if (pad === null || canvas === null) return;
-    pad.clear();
-    const trimmed = typedName.trim();
-    if (trimmed === '') {
-      distanceRef.current = 0;
-      return;
-    }
-    const context = canvas.getContext('2d');
-    if (context === null) return;
-    const size = Math.max(20, Math.min(height * 0.36, 64));
-    context.fillStyle = inkRef.current;
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    context.font = `italic ${String(Math.round(size))}px "Segoe Script", "Bradley Hand", cursive`;
-    context.fillText(trimmed, width / 2, height / 2, width - 32);
-    distanceRef.current = minimumStrokePixels;
+    const paint = (): void => {
+      pad.clear();
+      const trimmed = typedName.trim();
+      if (trimmed === '') {
+        distanceRef.current = 0;
+        return;
+      }
+      const context = canvas.getContext('2d');
+      if (context === null) return;
+      const size = Math.max(20, Math.min(height * 0.36, 64));
+      context.fillStyle = inkRef.current;
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.font = `italic ${String(Math.round(size))}px "Segoe Script", "Bradley Hand", cursive`;
+      context.fillText(trimmed, width / 2, height / 2, width - 32);
+      distanceRef.current = minimumStrokePixels;
+    };
+    paintTypedRef.current = paint;
+    paint();
   }, [mode, typedName, width, height, minimumStrokePixels]);
+
+  // A theme can change under a mounted pad: the scheme attribute, a host's inline token, or the
+  // system preference an `auto` subtree follows. The pad paints into its own canvas, so nothing
+  // repaints it for free — this effect re-fills it with the new surface, keeps the strokes it
+  // already holds, and repoints the pen at the new accent.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (canvas === null) return;
+    const repaint = (): void => {
+      const pad = padRef.current;
+      if (pad === null) return;
+      const surface = surfaceColour(canvas);
+      const ink = accentColour(canvas);
+      if (surface === pad.backgroundColor && ink === inkRef.current) return;
+      inkRef.current = ink;
+      const strokes: PointGroup[] = pad.toData();
+      pad.backgroundColor = surface;
+      pad.penColor = ink;
+      pad.clear();
+      if (strokes.length > 0) pad.fromData(strokes);
+      // Typed names and uploaded images are not stroke data, so both are painted again over the
+      // new fill; clearing either one would leave the status claiming content the canvas lost.
+      paintTypedRef.current();
+      paintUploadRef.current();
+    };
+    const observer = new MutationObserver(repaint);
+    // A scheme can be declared anywhere above the pad and a host may restate a token inline on any
+    // of those elements, so the whole ancestor chain is observed — not just the document root.
+    for (let node = canvas.parentElement; node !== null; node = node.parentElement) {
+      observer.observe(node, {
+        attributes: true,
+        attributeFilter: ['style', 'class', 'data-ax-scheme', 'data-ax-density'],
+      });
+    }
+    const media =
+      typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : undefined;
+    media?.addEventListener('change', repaint);
+    return () => {
+      observer.disconnect();
+      media?.removeEventListener('change', repaint);
+    };
+  }, []);
 
   // Typed content is derived from the field rather than stored again: the effect above only
   // paints it, and a keystroke is the state that changed.
@@ -195,6 +260,7 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
       uploadUrlRef.current = undefined;
     }
     padRef.current?.clear();
+    paintUploadRef.current = () => undefined;
     distanceRef.current = 0;
     lastPointRef.current = null;
     setTypedName('');
@@ -291,20 +357,26 @@ export function SignatureCapture(props: SignatureCaptureProps): ReactElement {
       if (!mountedRef.current || uploadUrlRef.current !== url) return;
       uploadUrlRef.current = undefined;
       pad.clear();
-      const inset = 12;
-      const scale = Math.min(
-        (width - inset * 2) / Math.max(1, image.naturalWidth),
-        (height - inset * 2) / Math.max(1, image.naturalHeight),
-      );
-      const drawWidth = Math.max(1, image.naturalWidth * scale);
-      const drawHeight = Math.max(1, image.naturalHeight * scale);
-      context.drawImage(
-        image,
-        (width - drawWidth) / 2,
-        (height - drawHeight) / 2,
-        drawWidth,
-        drawHeight,
-      );
+      const paint = (): void => {
+        const inset = 12;
+        const scale = Math.min(
+          (width - inset * 2) / Math.max(1, image.naturalWidth),
+          (height - inset * 2) / Math.max(1, image.naturalHeight),
+        );
+        const drawWidth = Math.max(1, image.naturalWidth * scale);
+        const drawHeight = Math.max(1, image.naturalHeight * scale);
+        context.drawImage(
+          image,
+          (width - drawWidth) / 2,
+          (height - drawHeight) / 2,
+          drawWidth,
+          drawHeight,
+        );
+      };
+      // The object URL is revoked after decoding, but the loaded image remains paintable. Keep
+      // its painter for a theme refill, just as typed text keeps its own painter above.
+      paintUploadRef.current = paint;
+      paint();
       distanceRef.current = minimumStrokePixels;
       setContent('upload');
       setRefusal(undefined);

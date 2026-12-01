@@ -19,13 +19,14 @@ import {
   HostActionsContext,
   HostCopyContext,
   NativeConfigurator,
+  NativeThemeProvider,
   RenderedForm,
   declaresAlternatives,
   hostCopy,
-  theme,
+  useNativeTheme,
   useConfirmationStage,
 } from '@azx-pbc/axiom-native';
-import type { ConfirmationStage, HostActions } from '@azx-pbc/axiom-native';
+import type { ConfirmationStage, HostActions, NativeTheme } from '@azx-pbc/axiom-native';
 import { FIXTURES } from './src/artifacts';
 import { ScaleScreen } from './src/bench/mounted';
 import type { FixtureSource } from './src/artifacts';
@@ -41,12 +42,7 @@ import { createReferenceSigner } from './src/signer';
 const CachedScreen = lazy(() => import('./src/offline/CacheScreen'));
 
 /**
- * The device application: one generic renderer over every committed fixture, offline.
- *
- * What it paints comes from the artifact it admitted — layout, declarations and messages — so a
- * fixture added to the bundle adds a form here. The application supplies only host facts: which
- * fixtures are offered, the locale rendered, the ready/stale screen and the report a submit
- * produces.
+ * Offline device example app rendering committed fixtures under `NativeThemeProvider scheme="auto"`.
  */
 export default function App({
   fixtures = FIXTURES,
@@ -72,6 +68,32 @@ export default function App({
   /** Locale used for host-level chrome such as the lazy cache screen fallback. */
   readonly locale?: string;
 } = {}): ReactElement {
+  return (
+    <NativeThemeProvider scheme="auto">
+      <AppShell
+        fixtures={fixtures}
+        optionSources={optionSources}
+        actions={actions}
+        locale={hostLocale}
+      />
+    </NativeThemeProvider>
+  );
+}
+
+/** The themed application: the provider is above it, so every style below reads a real palette. */
+function AppShell({
+  fixtures,
+  optionSources,
+  actions,
+  locale: hostLocale,
+}: {
+  /** The fixtures this device offers; the caller has already applied the defaults. */
+  readonly fixtures: readonly FixtureSource[];
+  readonly optionSources: Readonly<Record<string, OptionLoader>>;
+  readonly actions: HostActions | undefined;
+  readonly locale: string | undefined;
+}): ReactElement {
+  const styles = useAppStyles();
   const [name, setName] = useState(fixtures[0]?.name ?? '');
   const source = fixtures.find((fixture) => fixture.name === name) ?? fixtures[0];
   const chromeCopy = hostCopy(hostLocale);
@@ -103,7 +125,7 @@ export default function App({
                 onPress={() => setName(fixture.name)}
                 style={fixture.name === name ? styles.selected : styles.option}
               >
-                <Text>{fixture.name}</Text>
+                <Text style={styles.chipText}>{fixture.name}</Text>
               </Pressable>
             ))}
           </View>
@@ -115,7 +137,7 @@ export default function App({
             onPress={() => setName('scale')}
             style={name === 'scale' ? styles.selected : styles.option}
           >
-            <Text>scale</Text>
+            <Text style={styles.chipText}>scale</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -125,16 +147,16 @@ export default function App({
             onPress={() => setName('cache')}
             style={name === 'cache' ? styles.selected : styles.option}
           >
-            <Text>cache</Text>
+            <Text style={styles.chipText}>cache</Text>
           </Pressable>
           {name === 'scale' ? (
             <ScaleScreen />
           ) : name === 'cache' ? (
-            <Suspense fallback={<Text>{chromeCopy.cacheLoading()}</Text>}>
+            <Suspense fallback={<Text style={styles.body}>{chromeCopy.cacheLoading()}</Text>}>
               <CachedScreen {...(hostLocale === undefined ? {} : { locale: hostLocale })} />
             </Suspense>
           ) : source === undefined ? (
-            <Text>No fixtures are bundled.</Text>
+            <Text style={styles.body}>No fixtures are bundled.</Text>
           ) : (
             <FixturePage
               key={source.name}
@@ -169,10 +191,13 @@ function StaleScreen({
 }: {
   readonly admission: Extract<FixtureAdmission, { kind: 'refused' }>;
 }): ReactElement {
+  const styles = useAppStyles();
   return (
     <View accessibilityRole="alert" accessibilityLabel="This form cannot be opened offline">
       <Text style={styles.subheading}>This form cannot be opened offline</Text>
-      <Text testID="stale-reason">{detailOf(admission.refusal)}</Text>
+      <Text testID="stale-reason" style={styles.body}>
+        {detailOf(admission.refusal)}
+      </Text>
     </View>
   );
 }
@@ -231,6 +256,7 @@ function FormPage({
       : { overlay: fixture.vector.input.overlay };
   const copy = useMemo(() => hostCopy(locale), [locale]);
   const stage = useConfirmationStage();
+  const styles = useAppStyles();
   return (
     <HostCopyContext.Provider value={copy}>
       <FormProvider
@@ -262,7 +288,7 @@ function FormPage({
                 onPress={() => setLocale(option)}
                 style={option === locale ? styles.selected : styles.option}
               >
-                <Text>{option}</Text>
+                <Text style={styles.chipText}>{option}</Text>
               </Pressable>
             ))}
           </View>
@@ -326,6 +352,7 @@ function SubmitPanel({
   const form = useForm();
   const [report, setReport] = useState<string | undefined>(undefined);
   const [submissionError, setSubmissionError] = useState<string | undefined>(undefined);
+  const styles = useAppStyles();
   const defaultSigner = useMemo(
     () =>
       createReferenceSigner({
@@ -382,15 +409,19 @@ function SubmitPanel({
           }}
           style={styles.submit}
         >
-          <Text>Submit</Text>
+          <Text style={styles.submitText}>Submit</Text>
         </Pressable>
         {submissionError === undefined ? null : (
-          <Text accessibilityRole="alert">{submissionError}</Text>
+          <Text accessibilityRole="alert" style={styles.danger}>
+            {submissionError}
+          </Text>
         )}
         {report === undefined ? null : (
           <View>
             <Text style={styles.subheading}>Report</Text>
-            <Text testID="report">{report}</Text>
+            <Text testID="report" style={styles.body}>
+              {report}
+            </Text>
           </View>
         )}
       </View>
@@ -403,43 +434,77 @@ function formDisplay(locale: string | undefined): ValueDisplay {
   return hostCopy(locale).display;
 }
 
-const styles = StyleSheet.create({
-  frame: { flex: 1, backgroundColor: theme.color.background },
-  screen: { padding: theme.space.section, gap: theme.space.small },
-  heading: { fontSize: theme.text.title, fontWeight: theme.weight.bold, color: theme.color.ink },
-  subheading: {
-    fontSize: theme.text.section,
-    fontWeight: theme.weight.semibold,
-    marginTop: theme.space.medium,
-    color: theme.color.ink,
-  },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.small },
-  option: {
-    paddingHorizontal: theme.space.medium,
-    paddingVertical: theme.space.tight,
-    minHeight: theme.size.target,
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: theme.color.border,
-    borderRadius: theme.radius.chip,
-  },
-  selected: {
-    paddingHorizontal: theme.space.medium,
-    paddingVertical: theme.space.tight,
-    minHeight: theme.size.target,
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: theme.color.accent,
-    borderRadius: theme.radius.chip,
-  },
-  submit: {
-    marginTop: theme.space.large,
-    minHeight: theme.size.target,
-    paddingVertical: theme.space.small,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: theme.color.accent,
-    borderRadius: theme.radius.chip,
-  },
-});
+/** Every style this screen paints, from the palette the provider resolved. */
+function createStyles(active: NativeTheme) {
+  return StyleSheet.create({
+    frame: { flex: 1, backgroundColor: active.color.background },
+    screen: { padding: active.space.section, gap: active.space.small },
+    heading: {
+      fontSize: active.text.title,
+      fontWeight: active.weight.bold,
+      color: active.color.ink,
+    },
+    subheading: {
+      fontSize: active.text.section,
+      fontWeight: active.weight.semibold,
+      marginTop: active.space.medium,
+      color: active.color.ink,
+    },
+    body: {
+      fontSize: active.text.body,
+      color: active.color.ink,
+    },
+    danger: {
+      fontSize: active.text.body,
+      color: active.color.danger,
+    },
+    row: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: active.space.small,
+    },
+    option: {
+      paddingHorizontal: active.space.medium,
+      paddingVertical: active.space.tight,
+      minHeight: active.size.target,
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: active.color.border,
+      borderRadius: active.radius.chip,
+    },
+    selected: {
+      paddingHorizontal: active.space.medium,
+      paddingVertical: active.space.tight,
+      minHeight: active.size.target,
+      justifyContent: 'center',
+      borderWidth: 2,
+      borderColor: active.color.accent,
+      borderRadius: active.radius.chip,
+    },
+    chipText: {
+      fontSize: active.text.label,
+      color: active.color.ink,
+    },
+    submit: {
+      marginTop: active.space.large,
+      minHeight: active.size.target,
+      paddingVertical: active.space.small,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: active.color.accent,
+      backgroundColor: active.color.accent,
+      borderRadius: active.radius.chip,
+    },
+    submitText: {
+      fontSize: active.text.body,
+      fontWeight: active.weight.semibold,
+      color: active.color.onAccent,
+    },
+  });
+}
+
+function useAppStyles() {
+  const active = useNativeTheme();
+  return useMemo(() => createStyles(active), [active]);
+}

@@ -63,7 +63,7 @@ function wcagContrast(foreground: string, background: string): number {
 const PASSING: AccentBrand = {
   accent: '#1f46cc',
   accentHover: '#1a3aa8',
-  accentSoft: '#e4e9fb',
+  accentSoft: '#eef2ff',
   accentContrast: '#1b2f6e',
   onAccent: '#ffffff',
 };
@@ -75,15 +75,15 @@ describe('applyBrandAccent', () => {
     expect(result).toEqual({ kind: 'applied' });
     expect(element.style.getPropertyValue('--ax-accent')).toBe('#1f46cc');
     expect(element.style.getPropertyValue('--ax-accent-hover')).toBe('#1a3aa8');
-    expect(element.style.getPropertyValue('--ax-accent-soft')).toBe('#e4e9fb');
+    expect(element.style.getPropertyValue('--ax-accent-soft')).toBe(PASSING.accentSoft);
     expect(element.style.getPropertyValue('--ax-accent-contrast')).toBe('#1b2f6e');
     expect(element.style.getPropertyValue('--ax-fg-on-accent')).toBe('#ffffff');
     expect(element.style.getPropertyValue('--ax-focus-ring')).toBe('#1f46cc');
     // Success and information follow the one accent rather than keeping the reference blue.
     expect(element.style.getPropertyValue('--ax-ok')).toBe('#1f46cc');
-    expect(element.style.getPropertyValue('--ax-ok-soft')).toBe('#e4e9fb');
+    expect(element.style.getPropertyValue('--ax-ok-soft')).toBe(PASSING.accentSoft);
     expect(element.style.getPropertyValue('--ax-info')).toBe('#1f46cc');
-    expect(element.style.getPropertyValue('--ax-info-soft')).toBe('#e4e9fb');
+    expect(element.style.getPropertyValue('--ax-info-soft')).toBe(PASSING.accentSoft);
   });
 
   it('honours an explicit focus ring', () => {
@@ -111,6 +111,58 @@ describe('applyBrandAccent', () => {
     expect(result.reason).toContain('accent text on the surface');
     // A refusal writes nothing: the target keeps the system accent.
     expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+  });
+
+  it('refuses unreadable on-accent text on the hover fill used by primary buttons', () => {
+    const element = root();
+    const brand: AccentBrand = {
+      accent: '#767676',
+      accentHover: '#747474',
+      accentSoft: '#e4e9fb',
+      accentContrast: '#1b2f6e',
+      onAccent: '#000000',
+    };
+    // This is not a setup that the existing pairs already reject: hover ink on the page passes,
+    // while the same fill under the button's on-accent text does not.
+    expect(wcagContrast(brand.accent, '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    expect(wcagContrast(brand.onAccent, brand.accent)).toBeGreaterThanOrEqual(4.5);
+    expect(wcagContrast(brand.accentHover, '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    expect(wcagContrast(brand.onAccent, brand.accentHover)).toBeLessThan(4.5);
+
+    const result = applyBrandAccent(element, brand);
+    expect(result.kind).toBe('refused');
+    if (result.kind !== 'refused') throw new Error('the brand was expected to be refused');
+    expect(result.reason).toContain('hovered accent');
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+  });
+
+  it('refuses a soft fill that hides any ordinary text role painted on it', () => {
+    const brand: AccentBrand = {
+      ...PASSING,
+      accentSoft: '#1a2240',
+      accentContrast: '#cfe0ff',
+    };
+    // Every existing brand pair passes; only the page's own ink on the new soft fill fails.
+    expect(wcagContrast(brand.accent, '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    expect(wcagContrast(brand.accentHover, '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    expect(wcagContrast(brand.onAccent, brand.accent)).toBeGreaterThanOrEqual(4.5);
+    expect(wcagContrast(brand.onAccent, brand.accentHover)).toBeGreaterThanOrEqual(4.5);
+    expect(wcagContrast(brand.accentContrast, brand.accentSoft)).toBeGreaterThanOrEqual(4.5);
+    for (const [property, ink, earlierRoles] of [
+      ['--ax-fg', '#111113', []],
+      ['--ax-fg-muted', '#6c6c74', ['--ax-fg']],
+      ['--ax-fg-subtle', '#6c6c74', ['--ax-fg', '--ax-fg-muted']],
+    ] as const) {
+      expect(wcagContrast(ink, brand.accentSoft)).toBeLessThan(4.5);
+      const element = root();
+      // Let every earlier role pass so this iteration reaches the role it names.
+      for (const earlier of earlierRoles) element.style.setProperty(earlier, '#f4f4f5');
+      const result = applyBrandAccent(element, brand);
+      expect(result.kind, property).toBe('refused');
+      if (result.kind !== 'refused') throw new Error('the brand was expected to be refused');
+      expect(result.reason).toContain(property);
+      expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+    }
   });
 
   it('refuses unreadable text on a filled accent', () => {

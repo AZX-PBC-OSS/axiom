@@ -102,45 +102,102 @@ const COLOUR_TOKENS = [
 ] as const;
 
 interface Block {
+  /** The `@media` query the block sits inside, or `undefined` for an unconditional rule. */
+  readonly media: string | undefined;
   readonly selectors: readonly string[];
   readonly declarations: ReadonlyMap<string, string>;
 }
 
-/** Every innermost rule in a sheet, with the selectors split so `a, b { … }` is two entries. */
+/** One step of a cascade walk: a selector, under an optional media query. */
+interface Step {
+  readonly selector: string;
+  readonly media?: string;
+}
+
+const DARK_MEDIA = '(prefers-color-scheme: dark)';
+
+function declarationsOf(body: string): ReadonlyMap<string, string> {
+  const declarations = new Map<string, string>();
+  for (const declaration of body.split(';')) {
+    const at = declaration.indexOf(':');
+    if (at === -1) continue;
+    const name = declaration.slice(0, at).trim();
+    if (!name.startsWith('--ax-')) continue;
+    declarations.set(name, declaration.slice(at + 1).trim());
+  }
+  return declarations;
+}
+
+/**
+ * Every innermost rule in a sheet, with the selectors split so `a, b { … }` is two entries and
+ * the enclosing `@media` query kept, because an axis is a selector *and* the media it is read
+ * under: `auto` resolves to the dark palette only when the system asks for dark.
+ */
 function blocks(css: string): readonly Block[] {
   const found: Block[] = [];
   // Comments are prose, not selectors. A `/* … */` immediately before `:root` would otherwise
   // become part of that selector and make the base block unreachable.
   const source = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const pattern = /([^{}]+)\{([^{}]*)\}/g;
-  for (const match of source.matchAll(pattern)) {
-    const selectorText = (match[1] ?? '').trim();
-    const body = match[2] ?? '';
-    if (selectorText === '' || selectorText.startsWith('@')) continue;
-    const declarations = new Map<string, string>();
-    for (const declaration of body.split(';')) {
-      const at = declaration.indexOf(':');
-      if (at === -1) continue;
-      const name = declaration.slice(0, at).trim();
-      if (!name.startsWith('--ax-')) continue;
-      declarations.set(name, declaration.slice(at + 1).trim());
+  let cursor = 0;
+  while (cursor < source.length) {
+    const open = source.indexOf('{', cursor);
+    if (open === -1) break;
+    const header = source.slice(cursor, open).trim();
+    let depth = 1;
+    let index = open + 1;
+    while (index < source.length && depth > 0) {
+      if (source[index] === '{') depth += 1;
+      else if (source[index] === '}') depth -= 1;
+      index += 1;
     }
-    if (declarations.size === 0) continue;
-    // Attribute quotes are spelling, not identity: `[data-ax-scheme='dark']` and
-    // `[data-ax-scheme="dark"]` name the same block, and the resolve below must see that.
-    const selectors = selectorText.split(',').map((entry) => entry.trim().replaceAll("'", '"'));
-    found.push({ selectors, declarations });
+    const body = source.slice(open + 1, index - 1);
+    if (header.startsWith('@media')) {
+      for (const match of body.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selectorText = (match[1] ?? '').trim();
+        const declarations = declarationsOf(match[2] ?? '');
+        if (selectorText === '' || declarations.size === 0) continue;
+        found.push({
+          media: header.slice('@media'.length).trim(),
+          selectors: splitSelectors(selectorText),
+          declarations,
+        });
+      }
+    } else if (header !== '' && !header.startsWith('@')) {
+      const declarations = declarationsOf(body);
+      if (declarations.size > 0) {
+        found.push({ media: undefined, selectors: splitSelectors(header), declarations });
+      }
+    }
+    cursor = index;
   }
   return found;
+}
+
+/**
+ * Attribute quotes are spelling, not identity: `[data-ax-scheme='dark']` and
+ * `[data-ax-scheme="dark"]` name the same block, so the parser normalises every selector once and
+ * the resolve below compares the normalised form. Without this the DARK and AUTO_DARK walks found
+ * no block and silently measured the light palette; the guards below are what keep that honest.
+ */
+function splitSelectors(selectorText: string): readonly string[] {
+  return selectorText
+    .split(',')
+    .map((entry) => entry.trim().replaceAll("'", '"'))
+    .filter((entry) => entry !== '');
 }
 
 const SHEET = blocks(TOKENS);
 
 /** The declarations one public axis resolves to, later blocks winning as CSS would. */
-function resolve(selectors: readonly string[]): ReadonlyMap<string, string> {
+function resolve(steps: readonly Step[]): ReadonlyMap<string, string> {
   const merged = new Map<string, string>();
-  for (const selector of selectors) {
+  for (const step of steps) {
+    // The caller's spelling is normalised too: an axis written `[data-ax-scheme='dark']` and a
+    // block written `[data-ax-scheme="dark"]` are the same block, and a walk that missed it would
+    // silently measure the light palette instead of failing.
+    const selector = step.selector.replaceAll("'", '"');
     for (const block of SHEET) {
+      if (block.media !== step.media) continue;
       if (!block.selectors.includes(selector)) continue;
       for (const [name, value] of block.declarations) merged.set(name, value);
     }
@@ -149,13 +206,19 @@ function resolve(selectors: readonly string[]): ReadonlyMap<string, string> {
 }
 
 /** One axis value as an object, so a test reads `theme['--ax-bg']` rather than a map lookup. */
-function themeOf(selectors: readonly string[]): Readonly<Record<string, string>> {
-  return Object.fromEntries(resolve(selectors));
+function themeOf(steps: readonly Step[]): Readonly<Record<string, string>> {
+  return Object.fromEntries(resolve(steps));
 }
 
-const LIGHT = themeOf([':root']);
-const DARK = themeOf([':root', "[data-ax-scheme='dark']"]);
-const AUTO_DARK = themeOf([':root', "[data-ax-scheme='auto']"]);
+const LIGHT = themeOf([{ selector: ':root' }]);
+// Deliberately spelled with single quotes: the axes the sheet declares are written with double
+// quotes, so this walk only reaches the dark blocks through the parser's quote normalisation.
+const DARK = themeOf([{ selector: ':root' }, { selector: "[data-ax-scheme='dark']" }]);
+const AUTO_DARK = themeOf([
+  { selector: ':root' },
+  { selector: "[data-ax-scheme='auto']" },
+  { selector: "[data-ax-scheme='auto']", media: DARK_MEDIA },
+]);
 
 function channel(value: number): number {
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -195,7 +258,27 @@ describe('the token contract', () => {
     expect(darkColours).toEqual(lightColours);
   });
 
+  it('declares the light scheme on every selector that paints it, so a nested scope resets too', () => {
+    // `color-scheme` decides how the platform paints what it draws itself — a scrollbar, a native
+    // option list, a date picker. A nested light subtree that restates the palette but leaves the
+    // hint alone keeps a dark hint, which is a mixed state no contrast check can see.
+    const source = TOKENS.replace(/\/\*[\s\S]*?\*\//g, '');
+    const lightGroup = /([^{}]*)\{([^{}]*--ax-surface:[^{}]*)\}/u.exec(source);
+    const selectors = lightGroup?.[1] ?? '';
+    const body = lightGroup?.[2] ?? '';
+    expect(selectors).toContain('[data-ax-scheme="light"]');
+    expect(selectors).toContain('[data-ax-scheme="auto"]');
+    expect(selectors).toContain(':root');
+    expect(body).toContain('color-scheme: light');
+  });
+
+  it('resolves a distinct dark palette, so a selectors-only walk cannot pass as dark', () => {
+    expect(DARK['--ax-bg']).not.toBe(LIGHT['--ax-bg']);
+    expect(DARK['--ax-fg']).not.toBe(LIGHT['--ax-fg']);
+  });
+
   it('gives auto the same dark values as the explicit dark scheme, so the copy cannot drift', () => {
+    expect(AUTO_DARK['--ax-bg']).toBe(DARK['--ax-bg']);
     for (const name of REQUIRED_TOKENS) {
       expect(AUTO_DARK[name], `auto ${name}`).toBe(DARK[name]);
     }
@@ -229,6 +312,7 @@ describe('the token contract', () => {
         ['--ax-info', '--ax-info-soft'],
         ['--ax-accent-contrast', '--ax-accent-soft'],
         ['--ax-fg-on-accent', '--ax-accent'],
+        ['--ax-fg-on-accent', '--ax-accent-hover'],
       ] as const) {
         expect(
           contrast(token(theme, foreground), token(theme, background)),

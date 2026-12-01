@@ -95,19 +95,21 @@ function ensureStyle(): void {
   style.id = STYLE_ID;
   // The page's stylesheet belongs to the application and to another lane's layout work. The
   // device line ships its own rule, and hides itself on paper: a status about connectivity is
-  // not part of a printed receipt.
+  // not part of a printed receipt. Every colour is a token, so the line follows the scheme the
+  // page is in — a hardcoded dark chip is a dark blob on a dark page, and `#b42318` on the dark
+  // surface measures 2.75:1, below AA.
   style.textContent = [
     '.ax-offline-status{position:fixed;inset-inline-start:0.75rem;',
     'bottom:calc(var(--ax-action-bar-height,0px) + 0.75rem);z-index:80;',
     'max-width:calc(100vw - 1.5rem);display:flex;align-items:center;gap:0.375rem;',
     'pointer-events:none}',
     '.ax-offline-status__text{margin:0;padding:0.375rem 0.625rem;',
-    'border-radius:999px;background:#1f2937;color:#f9fafb;',
+    'border:1px solid var(--ax-border);border-radius:var(--ax-radius-0);',
+    'background:var(--ax-surface-3);color:var(--ax-fg);',
     'font:500 0.8125rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;',
-    'box-shadow:0 1px 2px rgb(0 0 0 / 30%);',
     'white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-    '.ax-offline-status__remove{padding:0.375rem 0.625rem;border-radius:999px;',
-    'border:1px solid #1f2937;background:#f9fafb;color:#1f2937;',
+    '.ax-offline-status__remove{padding:0.375rem 0.625rem;border-radius:var(--ax-radius-0);',
+    'border:1px solid var(--ax-border-strong);background:var(--ax-surface);color:var(--ax-fg);',
     'font:600 0.8125rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;',
     'pointer-events:auto;cursor:pointer}',
     '.ax-offline-status__remove[hidden]{display:none}',
@@ -116,7 +118,7 @@ function ensureStyle(): void {
     'display:block;margin-block-start:0.75rem;padding:0.5rem 0.75rem;',
     'border:1px solid currentColor;font:500 0.875rem/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;',
     'white-space:normal}',
-    'section[data-receipt][data-queue-receipt="failed"]::after{color:#b42318}',
+    'section[data-receipt][data-queue-receipt="failed"]::after{color:var(--ax-danger)}',
   ].join('');
   document.head.append(style);
 }

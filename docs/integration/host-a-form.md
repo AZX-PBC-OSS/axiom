@@ -752,7 +752,11 @@ import { applyTheme } from '@azx-pbc/axiom-web';
 applyTheme(document.documentElement, { scheme: 'auto', density: 'comfortable' });
 ```
 
-`applyTheme(root?, options)` sets `data-ax-scheme` (`light`, `dark`, `auto`), sets `data-ax-density` (`comfortable`, `compact`) mirrored to `data-density`, and cleans up legacy inline radius styles. It safely no-ops during SSR when `document` is undefined, and preserves any scoped brand accent applied via `applyBrandAccent`.
+`applyTheme(root?, options)` sets `data-ax-scheme` (`light`, `dark`, `auto`), sets `data-ax-density` (`comfortable`, `compact`) mirrored to `data-density`, and cleans up legacy inline radius styles. It returns a tagged result: `{ kind: 'applied' }`, `{ kind: 'skipped' }` when there is no root and no `document` (SSR), or `{ kind: 'refused', token, reason }`. It preserves any scoped brand accent applied via `applyBrandAccent`.
+
+Pass `tokens` (a partial map of active `--ax-*` tokens) to override palette or layout tokens on the target element. The full map is validated before any write; an unknown key, retired radius token, or invalid value refuses the update atomically without modifying the element. Omitting `tokens` leaves existing inline tokens untouched; omitting a previously set key (or passing `tokens: {}`) restores the element's previous inline value (including any host value or `applyBrandAccent` override). Use `<ThemeScope>` for the same behavior declaratively on a React subtree without modifying `document.documentElement`.
+
+When overriding both a surface color and a brand accent, call `applyTheme(root, { scheme, tokens })` before `applyBrandAccent(root, brand)` so brand contrast is measured against the active `--ax-surface`.
 
 To customize the brand accent color, call `applyBrandAccent(element, brand)` from `@azx-pbc/axiom-web` (shown in "Example: a brand accent" below). `RenderedForm` reads theme settings from those DOM attributes and CSS custom properties.
 
@@ -900,7 +904,7 @@ export function mountBrandAccent(panel: HTMLElement): void {
   const result = applyBrandAccent(panel, {
     accent: '#1f46cc',
     accentHover: '#1a3aa8',
-    accentSoft: '#e4e9fb',
+    accentSoft: '#eef2ff',
     accentContrast: '#1b2f6e',
     onAccent: '#ffffff',
   });

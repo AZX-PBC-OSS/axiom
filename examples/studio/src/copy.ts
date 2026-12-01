@@ -519,6 +519,9 @@ export interface StudioCopy {
     /** The two switches inside it. */
     darkThemeSwitch: string;
     compactDensitySwitch: string;
+    /** The label of the three-way scheme choice: follow the system, or force one. */
+    schemeChoice: string;
+    themeAuto: string;
     /** The accessible name of one row's overflow menu in the outline. */
     fieldActions: (fieldId: string) => string;
     /** The disclosure that holds raw identifiers. */
@@ -1213,6 +1216,8 @@ const EN: LocaleWords = {
     settings: 'Settings',
     darkThemeSwitch: 'Dark theme',
     compactDensitySwitch: 'Compact spacing',
+    schemeChoice: 'Colour scheme',
+    themeAuto: 'Follow the system theme',
     fieldActions: () => 'Actions for this question',
     advanced: 'Advanced',
   },
@@ -1906,6 +1911,8 @@ const ES: LocaleWords = {
     settings: 'Ajustes',
     darkThemeSwitch: 'Tema oscuro',
     compactDensitySwitch: 'Espaciado compacto',
+    schemeChoice: 'Esquema de color',
+    themeAuto: 'Seguir el tema del sistema',
     fieldActions: () => 'Acciones de esta pregunta',
     advanced: 'Avanzado',
   },
@@ -2597,6 +2604,8 @@ const PT: LocaleWords = {
     settings: 'Definições',
     darkThemeSwitch: 'Tema escuro',
     compactDensitySwitch: 'Espaçamento compacto',
+    schemeChoice: 'Esquema de cor',
+    themeAuto: 'Seguir o tema do sistema',
     fieldActions: () => 'Ações desta pergunta',
     advanced: 'Avançado',
   },
@@ -3292,6 +3301,8 @@ const FR: LocaleWords = {
     settings: 'Réglages',
     darkThemeSwitch: 'Thème sombre',
     compactDensitySwitch: 'Espacement compact',
+    schemeChoice: 'Jeu de couleurs',
+    themeAuto: 'Suivre le thème du système',
     fieldActions: () => 'Actions de cette question',
     advanced: 'Avancé',
   },
