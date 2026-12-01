@@ -1,6 +1,6 @@
 {
   "name": "@azx-pbc/axiom",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "description": "The headless React bindings and the runtime value contract under one import, so a host writes a schema and a submit handler.",
   "license": "MIT",
   "author": "AZX, PBC",
