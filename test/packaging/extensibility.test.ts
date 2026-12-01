@@ -312,6 +312,7 @@ const HOST_CONTROLS = {
   phone: () => null,
   url: () => null,
   password: () => null,
+  barcode: () => null,
   select: () => null,
   radio: () => null,
   checkbox: () => null,

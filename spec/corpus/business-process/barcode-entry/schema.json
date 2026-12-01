@@ -1,0 +1,68 @@
+{
+  "schemaId": "s_barcode_entry",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_asset_code",
+      "primitive": "string",
+      "control": "barcode",
+      "labelKey": "field.asset_code",
+      "descriptionKey": "field.asset_code.help",
+      "required": true,
+      "requiredMessageKey": "validate.asset_code_required"
+    },
+    {
+      "fieldId": "f_asset_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.asset_name"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "form.title",
+      "columns": 1,
+      "children": [
+        { "kind": "field", "fieldId": "f_asset_code", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_asset_name", "colSpan": 1 }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_asset_code_shape",
+      "kind": "validate",
+      "scope": "field",
+      "fieldId": "f_asset_code",
+      "severity": "block",
+      "evaluateOn": "client",
+      "messageKey": "validate.asset_code_shape",
+      "expr": "ascii_match(f_asset_code, \"^[A-Z0-9-]{4,32}$\")"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": "Barcode entry"
+    },
+    "field.asset_code": {
+      "en": "Asset barcode"
+    },
+    "field.asset_code.help": {
+      "en": "Type the code printed under the barcode, or scan it where the host offers a scanner. One changed character is a different asset."
+    },
+    "field.asset_name": {
+      "en": "Asset name"
+    },
+    "validate.asset_code_required": {
+      "en": "The asset barcode is required."
+    },
+    "validate.asset_code_shape": {
+      "en": "The asset barcode must be four to thirty-two upper-case letters, digits or hyphens."
+    }
+  }
+}

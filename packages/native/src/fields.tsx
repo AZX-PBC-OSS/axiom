@@ -102,6 +102,7 @@ function planOf(node: RenderControlNode): ControlPlan {
     case 'email':
     case 'url':
     case 'datetime':
+    case 'barcode':
       return { family: 'text' };
     case 'password':
       return { family: 'secure' };

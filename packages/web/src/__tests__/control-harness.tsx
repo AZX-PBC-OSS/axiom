@@ -83,6 +83,7 @@ export const CONTROL_FIXTURES: Readonly<Record<Control, ControlFixture | undefin
   phone: { primitive: 'string' },
   url: { primitive: 'string' },
   password: { primitive: 'string' },
+  barcode: { primitive: 'string' },
   select: { primitive: 'string', field: { options: STRING_OPTIONS } },
   radio: { primitive: 'string', field: { options: STRING_OPTIONS } },
   checkbox: { primitive: 'boolean' },

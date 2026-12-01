@@ -970,6 +970,7 @@
             "phone",
             "url",
             "password",
+            "barcode",
             "select",
             "radio",
             "checkbox",

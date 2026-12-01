@@ -3,7 +3,7 @@
 **Status:** Normative. **Applies to:** every schema document with `exprVersion: 1`.
 
 This document defines the data model a schema document declares: the seventeen first-class wire
-primitives, the layout node, the thirty-one semantic control hints, governed annotations, and the
+primitives, the layout node, the thirty-two semantic control hints, governed annotations, and the
 closed form of the document itself. RFC 2119 keywords apply. Each clause carries a permanent `[MODEL-x.y.z]`
 identifier.
 
@@ -473,38 +473,46 @@ anchor compiles. A layout `sectionId` is a presentation anchor, never an access 
 control's location in the layout never changes a grant, and no layout edit changes a record's
 access.
 
-[MODEL-3.1.3] The thirty-one control hints are `text`, `textarea`, `email`, `phone`, `url`,
-`password`, `select`, `radio`, `checkbox`, `combobox`, `switch`, `integer`, `decimal`, `money`,
-`quantity`, `duration`, `date`, `datetime`, `time`, `slider`, `media_capture`, `signature_capture`,
-`multiselect`, `rank`, `tags`, `rating`, `likert`, `percentage`, `timeslot`, `address` and `map`. They are library-agnostic: a hint names a semantic affordance, never a
+[MODEL-3.1.3] The thirty-two control hints are `text`, `textarea`, `email`, `phone`, `url`,
+`password`, `barcode`, `select`, `radio`, `checkbox`, `combobox`, `switch`, `integer`, `decimal`,
+`money`, `quantity`, `duration`, `date`, `datetime`, `time`, `slider`, `media_capture`,
+`signature_capture`, `multiselect`, `rank`, `tags`, `rating`, `likert`, `percentage`, `timeslot`,
+`address` and `map`. They are library-agnostic: a hint names a semantic affordance, never a
 UI component from a particular design system, and it implies no validation, formatting or range.
 
 `password` is presentation only: the value is a `string`, a rule reads it as one, and the hint
 states only that a renderer should mask the input and ask the host's credential manager not to
 complete it. A host MUST NOT treat it as a hash, a secret, or a value the record omits.
 
+`barcode` is presentation only as well: the value is a `string`, and the hint states only that a
+renderer should offer single-line manual entry that asks the platform not to autofill, spell-check
+or capitalise the entry. It names no symbology: a barcode is whatever the scanner decodes or the
+reader types, a host with a scanner MAY write the decoded value through the same write path, and a
+format rule belongs in a `validate` expression such as `ascii_match(f_code, "^[A-Z0-9]{4,32}$")`,
+never in the hint. A renderer MUST keep the manual entry whatever other capture it offers.
+
 [MODEL-3.1.4] A field MUST declare a `control` its primitive admits, and a primitive with no hint in
 the matrix below MUST NOT declare one. The matrix is the whole rule:
 
-| Primitive       | Controls                                                                                           |
-| --------------- | -------------------------------------------------------------------------------------------------- |
-| `string`        | `text`, `textarea`, `email`, `phone`, `url`, `password`, `select`, `radio`, `checkbox`, `combobox` |
-| `boolean`       | `checkbox`, `switch`, `radio`, `select`                                                            |
-| `integer`       | `integer`, `slider`, `select`, `radio`, `combobox`, `rating`, `likert`, `percentage`               |
-| `decimal`       | `decimal`, `slider`, `percentage`                                                                  |
-| `money`         | `money`                                                                                            |
-| `quantity`      | `quantity`                                                                                         |
-| `date`          | `date`                                                                                             |
-| `instant`       | `datetime`                                                                                         |
-| `time`          | `time`                                                                                             |
-| `duration`      | `duration`, `select`, `radio`, `combobox`                                                          |
-| `address`       | `address`                                                                                          |
-| `coordinate`    | `map`                                                                                              |
-| `media_ref`     | `media_capture`                                                                                    |
-| `signature_ref` | `signature_capture`                                                                                |
-| `timeslot`      | `timeslot`                                                                                         |
-| scalar `array`  | `multiselect`, `rank`, `tags`                                                                      |
-| `record`        | none                                                                                               |
+| Primitive       | Controls                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------- |
+| `string`        | `text`, `textarea`, `email`, `phone`, `url`, `password`, `barcode`, `select`, `radio`, `checkbox`, `combobox` |
+| `boolean`       | `checkbox`, `switch`, `radio`, `select`                                                                       |
+| `integer`       | `integer`, `slider`, `select`, `radio`, `combobox`, `rating`, `likert`, `percentage`                          |
+| `decimal`       | `decimal`, `slider`, `percentage`                                                                             |
+| `money`         | `money`                                                                                                       |
+| `quantity`      | `quantity`                                                                                                    |
+| `date`          | `date`                                                                                                        |
+| `instant`       | `datetime`                                                                                                    |
+| `time`          | `time`                                                                                                        |
+| `duration`      | `duration`, `select`, `radio`, `combobox`                                                                     |
+| `address`       | `address`                                                                                                     |
+| `coordinate`    | `map`                                                                                                         |
+| `media_ref`     | `media_capture`                                                                                               |
+| `signature_ref` | `signature_capture`                                                                                           |
+| `timeslot`      | `timeslot`                                                                                                    |
+| scalar `array`  | `multiselect`, `rank`, `tags`                                                                                 |
+| `record`        | none                                                                                                          |
 
 A scalar _or attachment_ array declares one of the array hints; a record array declares none, because
 its items declare their own controls. `multiselect` is a list affordance and is therefore not a

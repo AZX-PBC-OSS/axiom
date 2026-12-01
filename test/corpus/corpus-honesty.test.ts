@@ -64,6 +64,13 @@ const ACCESS_HANDOVER_IDS = ['workflow.access-handover'] as const;
  * keeps the addition arithmetic exact.
  */
 const CIVIL_DATE_IDS = ['expr.civil_date.utc'] as const;
+/**
+ * The answer the `barcode` witness added.
+ *
+ * The semantic barcode hint changes no wire shape, so the oracle derives the report from the new
+ * vector rather than replaying one. Naming it keeps the addition arithmetic exact.
+ */
+const BARCODE_IDS = ['example.barcode-entry'] as const;
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -333,10 +340,17 @@ describe('the repaired lock is an addition, not a move', () => {
         BUG_REPORT_IDS.length +
         CONFIGURATOR_IDS.length +
         ACCESS_HANDOVER_IDS.length +
-        CIVIL_DATE_IDS.length,
+        CIVIL_DATE_IDS.length +
+        BARCODE_IDS.length,
     );
     expect(currentIds.filter((id) => !baseIds.includes(id)).sort()).toEqual(
-      [...BUG_REPORT_IDS, ...CONFIGURATOR_IDS, ...ACCESS_HANDOVER_IDS, ...CIVIL_DATE_IDS].sort(),
+      [
+        ...BUG_REPORT_IDS,
+        ...CONFIGURATOR_IDS,
+        ...ACCESS_HANDOVER_IDS,
+        ...CIVIL_DATE_IDS,
+        ...BARCODE_IDS,
+      ].sort(),
     );
     expect(baseIds.filter((id) => !currentIds.includes(id))).toEqual([]);
     // An existing answer may not move in the rebuild: the released bytes must still be there.

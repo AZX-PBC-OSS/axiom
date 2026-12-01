@@ -105,6 +105,10 @@ function familyOf(node: RenderControlNode): Family {
     case 'phone':
     case 'url':
     case 'password':
+    // A barcode is a text entry: the value is a string and the hints ask the platform for no
+    // autofill, correction or capitalisation. A host that can scan writes through the same
+    // control, so the manual entry is the baseline rather than a fallback screen.
+    case 'barcode':
       return 'text';
     case 'textarea':
       return 'textarea';
@@ -335,6 +339,8 @@ export function MantineControl({
           {...shared}
           type={node.hints.web.type}
           autoComplete={node.hints.web.autoComplete}
+          autoCorrect={node.hints.web.autoCorrect}
+          autoCapitalize={node.hints.web.autoCapitalize}
           {...(node.hints.web.inputMode === undefined
             ? {}
             : { inputMode: node.hints.web.inputMode })}

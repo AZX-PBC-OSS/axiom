@@ -47,6 +47,7 @@ const LABELS: Readonly<Record<string, string>> = {
   'l.qty': 'Quantity',
   'l.photo': 'Site photo',
   'l.location': 'Site location',
+  'l.code': 'Asset barcode',
 };
 
 const translate: RenderTranslate = (key) => LABELS[key] ?? key;
@@ -302,6 +303,23 @@ describe('the scalar domains the adapter used to print', () => {
       region: 'TX',
     });
     expect(screen.getByTestId('dirty:f_site').textContent).toBe('true');
+  });
+});
+
+describe('a barcode control', () => {
+  it('keeps the manual text entry a host without a scanner relies on', () => {
+    mount(
+      [{ fieldId: 'f_code', primitive: 'string', control: 'barcode', labelKey: 'l.code' }],
+      { f_code: null },
+      'f_code',
+    );
+
+    const entry = inputOf('f_code');
+    // A symbology is case-sensitive, so the platform must not capitalise the entry.
+    expect(entry.getAttribute('autocapitalize')).toBe('none');
+
+    fireEvent.change(entry, { target: { value: 'TR-4471' } });
+    expect(JSON.parse(valueOf('f_code'))).toBe('TR-4471');
   });
 });
 

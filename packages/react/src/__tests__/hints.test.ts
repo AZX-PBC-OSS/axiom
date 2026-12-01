@@ -155,6 +155,18 @@ const EXPECTED_HINTS: Record<Control, ExpectedHints> = {
     web: { type: 'text', inputMode: 'text', autoComplete: 'off' },
     native: { keyboardType: 'default', textContentType: 'none' },
   },
+  // A barcode entry is manual text a device may also fill: the platform must not autofill,
+  // correct or capitalise it, because one changed character is a different code.
+  barcode: {
+    web: {
+      type: 'text',
+      inputMode: 'text',
+      autoComplete: 'off',
+      autoCorrect: 'off',
+      autoCapitalize: 'none',
+    },
+    native: { keyboardType: 'default', textContentType: 'none' },
+  },
   password: {
     web: {
       type: 'password',
@@ -205,6 +217,22 @@ describe('getInputHints', () => {
     expect(hints.native.keyboardType).toBe(expected.native.keyboardType);
     expect(hints.native.textContentType).toBe(expected.native.textContentType);
     expect(hints.native.secureTextEntry).toBe(expected.native.secureTextEntry);
+  });
+
+  it('gives a barcode the manual-entry hints a scanner replaces', () => {
+    // The hint is what a renderer applies to a text entry when no host scan capability exists,
+    // so it is pinned whole: a symbology is case-sensitive and never autofilled or corrected.
+    expect(getInputHints('barcode')).toEqual({
+      control: 'barcode',
+      web: {
+        type: 'text',
+        inputMode: 'text',
+        autoComplete: 'off',
+        autoCorrect: 'off',
+        autoCapitalize: 'none',
+      },
+      native: { keyboardType: 'default', textContentType: 'none', autoCapitalize: 'none' },
+    });
   });
 
   it('uses the creating-a-credential autofill purpose only when the host asks', () => {

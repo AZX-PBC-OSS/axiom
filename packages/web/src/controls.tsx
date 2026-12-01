@@ -191,6 +191,10 @@ function planOf(node: RenderControlNode): ControlPlan {
     case 'email':
     case 'url':
     case 'password':
+    // A barcode is manual text entry: the value is the string the reader types or a device
+    // decodes, and the control's hints already ask the platform for no autofill, correction or
+    // capitalisation. A host that can scan supplies the value through the same write path.
+    case 'barcode':
       return { family: 'text' };
     case 'phone':
       // A control hint implies no validation (`MODEL-3.1.3`). A national spelling such as
@@ -798,10 +802,10 @@ function Entry({
     readOnly: field.readOnly,
     onBlur: field.onBlur,
   };
-  // One availability story reaches every affordance: when the record refuses or cannot decide an
-  // offered code, the options are painted as a list that states each answer in place. A held code
-  // the domain no longer offers keeps the sentence the select and the radio group state beside
-  // it, because the list is not the place to describe a value that is not an entry.
+  // For controls that use the shared choice-list branch, an unavailable or undecided offered code
+  // is painted as a list that states each answer in place. A held code the domain no longer offers
+  // keeps the sentence the select and radio group state beside it, because the list is not the place
+  // to describe a value that is not an entry.
   if (choiceListSource(node, field) === 'declared') {
     if (field.readOnly) return <ReadOnlyValue field={field} id={id} control={node.control} />;
     const options = node.declaration.options ?? [];
@@ -1502,9 +1506,9 @@ function availabilityWords(
  *
  * The list is used exactly when the record's own answer states that an offered code may not be
  * chosen, and that answer already merges a declared condition with a host page's item, so one
- * condition decides the caption's home and the widget alike. Two shapes are left alone: a
- * `timeslot` page's value is a slot record the runtime states no code for, and a `rank` orders
- * its options rather than selecting among them.
+ * condition decides the caption's home and the widget alike. Three shapes are left alone: a
+ * `timeslot` page's value is a slot record the runtime states no code for, a `rank` orders its
+ * options rather than selecting among them, and a `barcode` always keeps its manual text entry.
  */
 function choiceListSource(
   node: RenderControlNode,
@@ -1513,7 +1517,8 @@ function choiceListSource(
   const { declaration } = node;
   if (field.unavailableOptions === undefined || field.unavailableOptions.length === 0)
     return undefined;
-  if (node.control === 'rank' || node.control === 'timeslot') return undefined;
+  if (node.control === 'rank' || node.control === 'timeslot' || node.control === 'barcode')
+    return undefined;
   if (declaration.options !== undefined) return 'declared';
   return declaration.optionSource?.kind === 'host' ? 'host' : undefined;
 }

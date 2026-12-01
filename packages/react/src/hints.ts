@@ -243,6 +243,20 @@ const CONTROL_HINTS: Record<Control, InputHints> = {
     web({ type: 'text', inputMode: 'text', autoComplete: 'off' }),
     native({ keyboardType: 'default', textContentType: 'none', autoCapitalize: 'none' }),
   ),
+  barcode: hints(
+    'barcode',
+    // A barcode is text the reader entered or a device decoded: the platform must not autofill,
+    // correct or capitalise it, because a single changed character is a different code. It is
+    // also not `tel` or `numeric`, since a symbology may carry letters.
+    web({
+      type: 'text',
+      inputMode: 'text',
+      autoComplete: 'off',
+      autoCorrect: 'off',
+      autoCapitalize: 'none',
+    }),
+    native({ keyboardType: 'default', textContentType: 'none', autoCapitalize: 'none' }),
+  ),
   password: passwordHints('current-password'),
   timeslot: hints(
     'timeslot',
@@ -327,6 +341,7 @@ export function getInputHints(
     case 'time':
     case 'address':
     case 'map':
+    case 'barcode':
     case 'password':
       return CONTROL_HINTS[control];
     default:

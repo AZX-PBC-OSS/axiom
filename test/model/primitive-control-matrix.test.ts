@@ -844,6 +844,41 @@ function refusalOf(outcome: SubmissionEvaluation): {
 }
 
 describe('the primitive/control matrix', () => {
+  it.each(REGISTRY_PRIMITIVES.filter((primitive) => primitive !== 'string'))(
+    'refuses the string-only barcode control on %s',
+    (primitive) => {
+      // Prove the declaration itself is valid with its own first admitted control. Otherwise a
+      // malformed fixture could make the barcode refusal pass for an unrelated reason.
+      const baseline = compile(
+        JSON.stringify(documentFor(primitive, CONTROLS_BY_PRIMITIVE[primitive][0], 'valid')),
+      );
+      if (!baseline.ok) {
+        throw new Error(
+          `${primitive} baseline did not compile: ${JSON.stringify(baseline.diagnostics)}`,
+        );
+      }
+
+      const source = documentFor(primitive, 'barcode', 'valid');
+      if (primitive === 'signature_ref') {
+        // Coverage is legal only on signature_capture. Remove it so this probe reaches the
+        // control pairing rather than being refused early for an unrelated `covers` member.
+        const fields = fieldsFor(primitive, 'barcode');
+        const first = fields[0];
+        if (first === undefined) throw new Error('the signature fixture has no field');
+        const { covers: _coverage, ...withoutCoverage } = first;
+        source['fields'] = [withoutCoverage, ...fields.slice(1)];
+      }
+      const result = compile(JSON.stringify(source));
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.diagnostics).toContainEqual(
+        expect.objectContaining({
+          code: primitive === 'record' ? 'SCHEMA_INVALID' : 'INVALID_CONTROL',
+        }),
+      );
+    },
+  );
+
   it('generates exactly the registry’s primitives and control pairs', () => {
     // A primitive added to `Primitive` fails `satisfies Record<Primitive, PrimitiveCase>` at
     // typecheck; a primitive added to the registry without a case fails here at runtime.

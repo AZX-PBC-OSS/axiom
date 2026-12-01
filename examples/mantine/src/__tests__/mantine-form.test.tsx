@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
+import { MantineProvider } from '@mantine/core';
+import { FormProvider } from '@azx-pbc/axiom-react';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
 import { DRAFT_KEY } from '../draft';
+import { MantineForm } from '../MantineForm';
 
 /**
  * The Mantine host, driven through the controls a user sees.
@@ -229,6 +233,60 @@ describe('a Mantine control bound to an Axiom binding', () => {
       expect(recordLine('f_signature')).not.toBe('—');
     });
     expect(recordLine('f_signature')).toContain('sig_');
+  });
+});
+
+describe('a barcode control', () => {
+  it('applies every manual-entry hint and writes the code as a string', async () => {
+    const compiled: CompiledSchema = {
+      schemaId: 's_mantine_barcode',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_barcode',
+          primitive: 'string',
+          control: 'barcode',
+          labelKey: 'field.barcode',
+        },
+      ],
+      layout: [{ kind: 'field', fieldId: 'f_barcode', colSpan: 1 }],
+      messages: {
+        'form.title': {
+          en: { source: 'Assets', nodes: [{ kind: 'content', value: 'Assets' }], locale: 'en' },
+        },
+        'field.barcode': {
+          en: {
+            source: 'Asset barcode',
+            nodes: [{ kind: 'content', value: 'Asset barcode' }],
+            locale: 'en',
+          },
+        },
+      },
+    };
+    render(
+      <MantineProvider>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{ f_barcode: null }}
+          access={[{ fieldId: 'f_barcode', access: 'read_write' }]}
+        >
+          <MantineForm />
+        </FormProvider>
+      </MantineProvider>,
+    );
+
+    const input = screen.getByRole('textbox', { name: 'Asset barcode' });
+    expect(input.getAttribute('type')).toBe('text');
+    expect(input.getAttribute('inputmode')).toBe('text');
+    expect(input.getAttribute('autocomplete')).toBe('off');
+    expect(input.getAttribute('autocorrect')).toBe('off');
+    expect(input.getAttribute('autocapitalize')).toBe('none');
+
+    fireEvent.change(input, { target: { value: 'TR-4471' } });
+    await waitFor(() => {
+      expect(recordLine('f_barcode')).toBe('TR-4471');
+    });
   });
 });
 

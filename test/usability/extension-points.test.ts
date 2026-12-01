@@ -285,6 +285,7 @@ const HOST_RENDERERS: Readonly<Record<Control, HostRender>> = {
   phone: defaultRender,
   url: defaultRender,
   password: defaultRender,
+  barcode: defaultRender,
   quantity: defaultRender,
   slider: defaultRender,
   time: defaultRender,
