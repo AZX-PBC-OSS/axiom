@@ -1,19 +1,6 @@
 /**
- * A scoped theme boundary for a host application.
- *
- * The imperative twin of this component is `applyTheme(container, options)` inside an effect. A
- * host that embeds an Axiom form in its own shell usually holds the theme in React state already,
- * and hand-writing that effect is where the two common bugs live: the cleanup forgets a token, and
- * a rejected override half-applies.
- *
- * So this component is a statement, not a subscription. Render stays pure: the axis attributes and
- * the validated custom properties are computed from props and handed to one element's `style`, so
- * a token removed on a re-render is removed from the DOM by React itself and a rejected map writes
- * no token at all. `document.documentElement` is never touched — the boundary is this element and
- * its descendants, which is what lets two forms on one page carry two themes.
- *
- * A refusal is reported, never silently dropped, and always after paint: `onRefused` runs inside
- * `useEffect`, so a host that logs or sets state there is doing something React permits.
+ * Declarative scoped theme boundary. Sets `data-ax-scheme`, `data-ax-density`, and validated
+ * inline `--ax-*` custom properties on its wrapper element without touching `document.documentElement`.
  */
 import { useEffect, useRef } from 'react';
 import type { CSSProperties, ReactElement, ReactNode } from 'react';

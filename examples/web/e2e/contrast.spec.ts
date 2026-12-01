@@ -3,17 +3,8 @@ import type { Page } from '@playwright/test';
 import { contrastFailures } from './contrast-audit.js';
 import { openFixture, openSettings } from './journeys.js';
 
-/**
- * **Colour, measured on the served page.**
- *
- * The reported failure was light ink on a white surface in dark mode — a defect no jsdom lane can
- * see, because jsdom has no cascade and no compositing. These cases open the real form and read
- * what a reader would read: every visible text element against its own effective background, in
- * the light scheme, the explicit dark scheme, `auto` under a dark system, and with a host
- * restating the surface and ink tokens.
- */
+/** WCAG AA contrast checks across light, dark, auto, capture dialogs, and host overrides. */
 
-/** Chooses a scheme from the appearance panel's own control. */
 async function chooseScheme(page: Page, scheme: 'light' | 'dark' | 'auto'): Promise<void> {
   await openSettings(page);
   await page.locator('[data-theme-scheme]').selectOption(scheme);
@@ -31,7 +22,6 @@ test.describe('the rendered form meets WCAG AA', () => {
   test('in the explicit dark scheme', async ({ page }) => {
     await openFixture(page, 'signup');
     await chooseScheme(page, 'dark');
-    // The open disclosure is part of the surface under test, not merely a means to set the attr.
     expect(await contrastFailures(page)).toEqual([]);
     await page.locator('.app-bar__settings summary').first().click();
     for (const tab of [
@@ -54,8 +44,6 @@ test.describe('the rendered form meets WCAG AA', () => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await openFixture(page, 'signup');
     await chooseScheme(page, 'auto');
-    // The scheme attribute alone proves nothing here: the point is that the palette resolved to
-    // the dark one under the system's answer, which the composed background shows.
     const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(background).toBe('rgb(15, 15, 17)');
     expect(await contrastFailures(page)).toEqual([]);
@@ -81,9 +69,6 @@ test.describe('the rendered form meets WCAG AA', () => {
 
   test('when a host restates the surface and ink tokens', async ({ page }) => {
     await openFixture(page, 'signup');
-    // What a host does through `applyTheme`/`ThemeScope`: restate a token pair on the document
-    // root. The pair below keeps AA; a form that ignored the override would paint its own ink on
-    // the host's surface and fail here.
     await page.evaluate(() => {
       const root = document.documentElement;
       root.setAttribute('data-ax-scheme', 'dark');

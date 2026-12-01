@@ -88,11 +88,10 @@ surface.
 
 ## Controlled token overrides
 
-A host that owns its own palette passes `tokens`: a typed partial map of the active `--ax-*`
-token contract. Every entry is checked against the grammar the token accepts, the whole map is
-validated before the first write, and an unknown key, a retired radius placeholder or a
-malformed value refuses the map atomically — no attributes, no properties, and a result naming
-the token and the value.
+Pass `tokens` (a partial map of active `--ax-*` tokens) to override palette or layout tokens on a
+target element. Every entry is validated before any write; an unknown key, retired radius token, or
+invalid value refuses the map atomically with no DOM changes and returns the failing token and
+reason.
 
 ```ts
 const result = applyTheme(panel, {
@@ -100,14 +99,12 @@ const result = applyTheme(panel, {
   tokens: { '--ax-surface': '#101014', '--ax-space-3': '0.875rem' },
 });
 if (result.kind === 'refused') console.warn(result.token, result.reason);
-// A later call that stops restating a key restores what stood there before: the host's own
-// inline value, or the brand written over it.
+// Removing a key (or passing `{}`) restores the prior inline value.
 applyTheme(panel, { scheme: 'dark', tokens: {} });
 ```
 
-The declarative spelling of the same contract is `ThemeScope`, which writes the axes and the
-validated tokens onto its own element and never touches `document.documentElement`. It is what
-a host with the theme in React state renders around an embedded form:
+Use `ThemeScope` for the declarative React equivalent. It sets attributes and validated custom
+properties on its wrapper element without touching `document.documentElement`:
 
 ```tsx
 <ThemeScope scheme="auto" density="compact" tokens={{ '--ax-surface': '#101014' }}>
@@ -115,9 +112,8 @@ a host with the theme in React state renders around an embedded form:
 </ThemeScope>
 ```
 
-Render stays pure — the properties are computed from props and handed to one element's `style`,
-so a token removed on a re-render leaves the DOM with it — and a refusal is reported to the
-optional `onRefused` callback inside `useEffect`, never during render.
+Props are validated purely during render so removed tokens clear automatically on re-render;
+refusals are reported to the optional `onRefused` callback inside `useEffect`.
 
 ## Tokens
 
@@ -127,9 +123,9 @@ the same under every scheme and every density.
 
 ### Colour axis
 
-The light column is the sheet's `:root` — which is also what `[data-ax-scheme="light"]` and
-`[data-ax-scheme="auto"]` state, so a light subtree inside a dark page paints light — and the
-dark column is what `[data-ax-scheme="dark"]` and the dark branch of `auto` apply.
+The light column applies to `:root`, `[data-ax-scheme="light"]`, and `[data-ax-scheme="auto"]`
+(so a light subtree inside a dark page stays light). The dark column applies to
+`[data-ax-scheme="dark"]` and the dark media branch of `auto`.
 
 | Token                  | Light                 | Dark               | Role                                                |
 | ---------------------- | --------------------- | ------------------ | --------------------------------------------------- |

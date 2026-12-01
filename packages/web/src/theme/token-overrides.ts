@@ -1,23 +1,7 @@
 /**
- * The controlled token-override contract.
- *
- * `tokens.css` is the palette; this module is the typed, fail-closed seam a host uses to restate
- * one of its tokens on a subtree. It exists because the alternative — a host writing
- * `element.style.setProperty('--ax-surface', value)` itself — has no allow-list, no value grammar
- * and no way to tell a typo from a deliberate choice: an unknown key or a malformed colour becomes
- * a custom property that resolves to nothing at use time, which paints as `unset` rather than as an
- * error.
- *
- * Three rules keep it honest.
- *
- * 1. **Every active token is named here, with the value grammar it accepts.** The grammars quote
- *    the shapes `tokens.css` itself declares, and `token-override.test.ts` reads the sheet and
- *    asserts that each token's own declared value is accepted — so a token added to the sheet fails
- *    that test until the validator learns it, and this list cannot drift silently.
- * 2. **The four retired radius placeholders are refused, not written.** The shape is square;
- *    restating a retired radius would reintroduce the rounded corner the sheet retired.
- * 3. **Validation is one pass, before any write.** A refusal means nothing is applied, because a
- *    half-applied palette reads as a design decision rather than as a rejected input.
+ * Fail-closed validator for host-controlled `--ax-*` token overrides.
+ * Validates the full map before any write and rejects unknown keys, retired radius tokens, and
+ * values that do not match the token's grammar.
  */
 
 /** The colour roles. Each is a `#rgb` / `#rrggbb` spelling, the form the sheet declares. */

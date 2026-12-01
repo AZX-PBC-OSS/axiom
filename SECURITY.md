@@ -51,18 +51,14 @@ advisory you believe is unaddressed is a security report like any other; see abo
 
 ### Advisories this repository accepts
 
-`pnpm audit --audit-level=moderate` is the lane, so the floor is a decision rather than a filter.
-An advisory that is accepted is named in `auditConfig.ignoreGhsas` in `pnpm-workspace.yaml`, which
-is what makes the lane pass, and listed here with the reason. At 0.0.1 the list holds five, all in
-a toolchain that a host never installs:
+`pnpm audit --audit-level=moderate` is the audit floor. Accepted advisories live in
+`auditConfig.ignoreGhsas` in `pnpm-workspace.yaml` and are tracked below with review dates.
+Only one dev/example-only advisory remains (the four `qs` advisories and `cross-spawn` are
+resolved via `overrides` in `pnpm-workspace.yaml`):
 
 | Advisory              | Package     | Reaches                                                                                             | Why it is not shipped                                                                                                   | Reviewed   | Review by  |
 | --------------------- | ----------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------- | ---------- |
-| `GHSA-q8mj-m7cp-5q26` | `qs`        | `@stryker-mutator/core` -> `typed-rest-client`                                                      | Mutation testing is a dev dependency; no published manifest names Stryker or `qs`                                       | 2026-11-27 | 2027-02-28 |
-| `GHSA-x5fp-wj9c-mxmx` | `qs`        | the same chain                                                                                      | the same                                                                                                                | 2026-11-27 | 2027-02-28 |
-| `GHSA-4mjr-xmp4-gh2g` | `qs`        | the same chain                                                                                      | the same                                                                                                                | 2026-11-27 | 2027-02-28 |
-| `GHSA-6pq8-jhm2-2vcw` | `qs`        | `@cyclonedx/cdxgen` -> `body-parser` (SBOM generation)                                              | dev dependency, run in CI only                                                                                          | 2026-11-27 | 2027-02-28 |
-| `GHSA-g3hv-75wg-m249` | `minimatch` | `expo` (`@expo/fingerprint`), `@cyclonedx/cdxgen`, `@stryker-mutator/core`, `@storybook/react-vite` | dev-only or example-only toolchains (`expo` is an optional peer of `@azx-pbc/axiom-native`, never a shipped dependency) | 2026-11-27 | 2027-02-28 |
+| `GHSA-g3hv-75wg-m249` | `minimatch` | `expo` (`@expo/fingerprint`), `@cyclonedx/cdxgen`, `@stryker-mutator/core`, `@storybook/react-vite` | dev-only or example-only toolchains (`expo` is an optional peer of `@azx-pbc/axiom-native`, never a shipped dependency) | 2026-11-30 | 2027-02-28 |
 
 `pnpm audit --prod` still reports the `minimatch` entry, because it reads `dependencies` of every
 workspace member and the private Expo example declares Expo as one. `pnpm why minimatch` shows

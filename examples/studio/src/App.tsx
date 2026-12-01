@@ -283,8 +283,6 @@ export function App(): ReactElement {
   const template =
     open?.kind === 'template' ? STUDIO_TEMPLATES.find((entry) => entry.id === open.id) : undefined;
   const [publishedMode, setPublishedMode] = useState(false);
-  // `auto` is the default because the page is opened on a device whose appearance the host
-  // already states: forcing light here is what left a light shell beside a dark system.
   const [scheme, setScheme] = useState<ThemeScheme>('auto');
   const [density, setDensity] = useState<ThemeDensity>('comfortable');
   // What a fresh open put in front of the editor: a restored session's own facts (the document
@@ -317,9 +315,6 @@ export function App(): ReactElement {
       else root.setAttribute('data-density', previousDensityMirror);
     };
   }, []);
-  // One call owns the root axes, on mount and on every change: the scheme attribute is what the
-  // whole page — shell, kit and the embedded form — reads its palette from, so it cannot be a
-  // class on some elements and a default elsewhere.
   useEffect(() => {
     applyTheme(globalThis.document.documentElement, { scheme, density });
   }, [scheme, density]);

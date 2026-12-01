@@ -42,17 +42,7 @@ import { createReferenceSigner } from './src/signer';
 const CachedScreen = lazy(() => import('./src/offline/CacheScreen'));
 
 /**
- * The device application: one generic renderer over every committed fixture, offline.
- *
- * What it paints comes from the artifact it admitted — layout, declarations and messages — so a
- * fixture added to the bundle adds a form here. The application supplies only host facts: which
- * fixtures are offered, the locale rendered, the ready/stale screen and the report a submit
- * produces.
- *
- * The device's appearance is the host's, not this application's: the whole tree sits under
- * `NativeThemeProvider scheme="auto"`, so the system's light/dark answer selects the palette and
- * every screen below reads it through `useNativeTheme()`. Nothing here hardcodes a colour, because
- * a screen that does keeps painting black ink on a dark page where its text has no theme at all.
+ * Offline device example app rendering committed fixtures under `NativeThemeProvider scheme="auto"`.
  */
 export default function App({
   fixtures = FIXTURES,
@@ -514,14 +504,6 @@ function createStyles(active: NativeTheme) {
   });
 }
 
-/**
- * The screen's stylesheet for the active palette.
- *
- * A module-level `StyleSheet.create` is the bug this replaces: it is evaluated once, against the
- * light palette, so a dark device keeps light surfaces and unstyled (black) text. The provider
- * memoizes its theme object, so this recomputes only when the scheme or an override actually
- * changes.
- */
 function useAppStyles() {
   const active = useNativeTheme();
   return useMemo(() => createStyles(active), [active]);

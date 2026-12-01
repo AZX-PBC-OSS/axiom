@@ -110,7 +110,7 @@ const CFWORKER_JSON_SCHEMA: VerifiedDependency = {
   kind: 'verified',
   name: '@cfworker/json-schema',
   packageDir: 'packages/compiler',
-  verified: '4.1.6',
+  verified: '4.1.7',
   role: 'closed metaschema validation; a validator change decides which schema documents are admissible',
 };
 

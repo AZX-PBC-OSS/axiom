@@ -587,14 +587,6 @@ function CachedSubmit({
   );
 }
 
-/**
- * The screen's stylesheet for the active palette.
- *
- * These numbers were literals before — `padding: 24`, a heading with no ink at all, a submit
- * button with no surface — and a literal palette is invisible on the other scheme: unstyled text
- * is black, which is black-on-black in dark mode. Every value below is the provider's token, so a
- * scheme switch repaints the screen.
- */
 function createStyles(active: NativeTheme) {
   return StyleSheet.create({
     screen: { padding: active.space.section, gap: active.space.small },
@@ -623,13 +615,11 @@ function createStyles(active: NativeTheme) {
   });
 }
 
-/** The screen's stylesheet for the active palette, recomputed only when the palette changes. */
 function useCacheStyles() {
   const active = useNativeTheme();
   return useMemo(() => createStyles(active), [active]);
 }
 
-/** One sentence of body text in the active palette, which is what every leaf node here is. */
 function ThemedText({ children }: { readonly children: ReactNode }): ReactElement {
   const styles = useCacheStyles();
   return <Text style={styles.text}>{children}</Text>;
