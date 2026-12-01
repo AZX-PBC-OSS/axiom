@@ -30,7 +30,8 @@ import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cach
  * `emptyOptions`, `undeterminedOption`, `loadMoreOptions`, `deferredValue`, `notEditable`,
  * `rowKey`, `sectionToggle`, the row controls (`rowsEmpty`, `nestedListRefused`, `rowRemoved`,
  * `rowAtPosition`, `addRow`, `removeRow`, `rowRemoveFailed`, `rowAddFailed`, `rowRefused`),
- * `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`, and `buffer` must
+ * `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`, `scanBarcode`,
+ * `barcodeScanning`, `barcodeFailed`, and `buffer` must
  * read exactly as `@azx-pbc/axiom-web`'s `FormCopy` does.
  * This example cannot import that package (it is the DOM renderer, and a native bundle must not
  * carry `react-dom`), so the table is duplicated deliberately and `test/a11y/copy-parity.test.ts`
@@ -161,6 +162,12 @@ export interface HostCopy {
   readonly removeMedia: (name: string) => string;
   /** A media capture that did not complete; the host's detail is rendered apart from it. */
   readonly mediaFailed: () => string;
+  /** The host action that reads a barcode for one field, naming the field it reads it for. */
+  readonly scanBarcode: (label: string) => string;
+  /** The state of a scan the host has not answered yet. */
+  readonly barcodeScanning: () => string;
+  /** A scan that ended in nothing usable; the host's detail is rendered apart from it. */
+  readonly barcodeFailed: () => string;
   /** The host action that requests the device's current position for a `map` field. */
   readonly positionCapture: (label: string) => string;
   /** Shown while the device is waiting for a position reading. */
@@ -1642,6 +1649,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Attach file',
     removeMedia: (name) => `Remove ${name}`,
     mediaFailed: () => 'The file was not attached.',
+    scanBarcode: (label) => `Scan barcode for ${label}`,
+    barcodeScanning: () => 'Scanning barcode…',
+    barcodeFailed: () => 'The barcode could not be scanned. Enter the code manually instead.',
     positionCapture: (label) => `Use my location for ${label}`,
     positionRequesting: () => 'Requesting your location…',
     positionDenied: () => 'Location permission was denied. Enter the coordinates below instead.',
@@ -1805,6 +1815,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Adjuntar archivo',
     removeMedia: (name) => `Quitar ${name}`,
     mediaFailed: () => 'El archivo no se adjuntó.',
+    scanBarcode: (label) => `Escanear el código de barras de ${label}`,
+    barcodeScanning: () => 'Escaneando el código de barras…',
+    barcodeFailed: () =>
+      'No se pudo escanear el código de barras. Introduce el código manualmente.',
     positionCapture: (label) => `Usar mi ubicación para ${label}`,
     positionRequesting: () => 'Solicitando tu ubicación…',
     positionDenied: () => 'Se denegó el permiso de ubicación. Introduce las coordenadas abajo.',
@@ -1969,6 +1983,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Anexar ficheiro',
     removeMedia: (name) => `Remover ${name}`,
     mediaFailed: () => 'O ficheiro não foi anexado.',
+    scanBarcode: (label) => `Ler o código de barras de ${label}`,
+    barcodeScanning: () => 'A ler o código de barras…',
+    barcodeFailed: () => 'Não foi possível ler o código de barras. Introduza o código manualmente.',
     positionCapture: (label) => `Usar a minha localização para ${label}`,
     positionRequesting: () => 'A pedir a tua localização…',
     positionDenied: () =>
@@ -2167,6 +2184,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'إرفاق ملف',
     removeMedia: (name) => `إزالة ${name}`,
     mediaFailed: () => 'لم يُرفق الملف.',
+    scanBarcode: (label) => `مسح الرمز الشريطي لـ ${label}`,
+    barcodeScanning: () => 'جارٍ مسح الرمز الشريطي…',
+    barcodeFailed: () => 'تعذّر مسح الرمز الشريطي. أدخل الرمز يدويًا.',
     positionCapture: (label) => `استخدم موقعي الحالي لـ ${label}`,
     positionRequesting: () => 'جارٍ طلب موقعك…',
     positionDenied: () => 'تم رفض إذن الموقع. أدخل الإحداثيات أدناه.',
@@ -2327,6 +2347,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Joindre un fichier',
     removeMedia: (name) => `Retirer ${name}`,
     mediaFailed: () => "Le fichier n'a pas été joint.",
+    scanBarcode: (label) => `Scanner le code-barres de ${label}`,
+    barcodeScanning: () => 'Lecture du code-barres…',
+    barcodeFailed: () => "Le code-barres n'a pas pu être scanné. Saisissez le code manuellement.",
     positionCapture: (label) => `Utiliser ma position pour ${label}`,
     positionRequesting: () => 'Demande de votre position…',
     positionDenied: () =>
@@ -2504,6 +2527,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Datei anhängen',
     removeMedia: (name) => `${name} entfernen`,
     mediaFailed: () => 'Die Datei wurde nicht angehängt.',
+    scanBarcode: (label) => `Barcode für ${label} scannen`,
+    barcodeScanning: () => 'Barcode wird gescannt…',
+    barcodeFailed: () =>
+      'Der Barcode konnte nicht gescannt werden. Geben Sie den Code stattdessen manuell ein.',
     positionCapture: (label) => `Meinen Standort für ${label} verwenden`,
     positionRequesting: () => 'Standort wird abgefragt…',
     positionDenied: () =>
@@ -2683,6 +2710,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Allega file',
     removeMedia: (name) => `Rimuovi ${name}`,
     mediaFailed: () => 'Il file non è stato allegato.',
+    scanBarcode: (label) => `Scansiona il codice a barre di ${label}`,
+    barcodeScanning: () => 'Scansione del codice a barre…',
+    barcodeFailed: () =>
+      'Non è stato possibile scansionare il codice a barre. Inserisci il codice manualmente.',
     positionCapture: (label) => `Usa la mia posizione per ${label}`,
     positionRequesting: () => 'Richiesta della posizione…',
     positionDenied: () =>
@@ -2884,6 +2915,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Прикрепить файл',
     removeMedia: (name) => `Удалить: ${name}`,
     mediaFailed: () => 'Файл не прикреплён.',
+    scanBarcode: (label) => `Сканировать штрихкод для ${label}`,
+    barcodeScanning: () => 'Сканирование штрихкода…',
+    barcodeFailed: () => 'Не удалось отсканировать штрихкод. Введите код вручную.',
     positionCapture: (label) => `Использовать моё местоположение: ${label}`,
     positionRequesting: () => 'Запрашиваем местоположение…',
     positionDenied: () => 'Доступ к местоположению запрещён. Укажите координаты ниже.',
@@ -3047,6 +3081,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => '添加文件',
     removeMedia: (name) => `移除${name}`,
     mediaFailed: () => '文件未添加。',
+    scanBarcode: (label) => `扫描${label}的条形码`,
+    barcodeScanning: () => '正在扫描条形码……',
+    barcodeFailed: () => '无法扫描条形码。请手动输入代码。',
     positionCapture: (label) => `使用我的位置填写${label}`,
     positionRequesting: () => '正在获取位置……',
     positionDenied: () => '位置权限已被拒绝。请在下方填写坐标。',

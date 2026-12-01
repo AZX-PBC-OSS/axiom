@@ -59,6 +59,7 @@ export {
   useHostActions,
 } from './host.js';
 export type {
+  BarcodeScanRequest,
   HostActions,
   HostPositionResult,
   MediaCaptureRequest,

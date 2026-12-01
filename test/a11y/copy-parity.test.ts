@@ -66,6 +66,9 @@ const COPY_KEYS = [
   'mediaFailed',
   'mediaTooLarge',
   'mediaServerRefused',
+  'scanBarcode',
+  'barcodeScanning',
+  'barcodeFailed',
   'sectionToggle',
   'stepsLabel',
   'stepAnnouncement',
@@ -171,6 +174,9 @@ const PROBES = {
   mediaFailed: (copy) => copy.mediaFailed(),
   mediaTooLarge: (copy) => copy.mediaTooLarge('12 MB', '5 MB'),
   mediaServerRefused: (copy) => copy.mediaServerRefused(),
+  scanBarcode: (copy) => copy.scanBarcode('Amount'),
+  barcodeScanning: (copy) => copy.barcodeScanning(),
+  barcodeFailed: (copy) => copy.barcodeFailed(),
   sectionToggle: (copy) => copy.sectionToggle('Notes', true),
   stepsLabel: (copy) => copy.stepsLabel(),
   stepAnnouncement: (copy) => copy.stepAnnouncement(2, 3, 'Payment'),
@@ -310,6 +316,9 @@ const NATIVE_SHARED = [
   'attachMedia',
   'removeMedia',
   'mediaFailed',
+  'scanBarcode',
+  'barcodeScanning',
+  'barcodeFailed',
   'positionCapture',
   'positionRequesting',
   'positionDenied',
@@ -449,6 +458,13 @@ describe('the form copy catalogue', () => {
     expect(formCopy(undefined), 'the default is the English table').toBe(reference);
     expect(formCopy('ja'), 'an unshipped locale falls back to English').toBe(reference);
     expect(formCopy('es-MX'), 'a regional tag reads its base locale').toBe(formCopy('es'));
+  });
+
+  it('names the field in every localized scan action on both renderers', () => {
+    for (const locale of FORM_COPY_LOCALES) {
+      expect(formCopy(locale).scanBarcode('Serial number'), locale).toContain('Serial number');
+      expect(hostCopy(locale).scanBarcode('Serial number'), locale).toContain('Serial number');
+    }
   });
 
   it('translated every sentence, and reuses English only where the invariants say so', () => {

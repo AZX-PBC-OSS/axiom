@@ -170,6 +170,9 @@ describe('the shipped nine-locale native host copy catalogue', () => {
     expect(copy.captureSignature('Consent').length).toBeGreaterThan(0);
     expect(copy.captureFailed().length).toBeGreaterThan(0);
     expect(copy.signerFailed().length).toBeGreaterThan(0);
+    expect(copy.scanBarcode('Serial number').length).toBeGreaterThan(0);
+    expect(copy.barcodeScanning().length).toBeGreaterThan(0);
+    expect(copy.barcodeFailed().length).toBeGreaterThan(0);
     expect(copy.attachMedia().length).toBeGreaterThan(0);
     expect(copy.removeMedia('a.pdf').length).toBeGreaterThan(0);
     expect(copy.mediaFailed().length).toBeGreaterThan(0);

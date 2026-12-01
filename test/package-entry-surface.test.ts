@@ -14,6 +14,7 @@ import * as nativeProjectionDoor from '@azx-pbc/axiom-native/projection';
 import type { NativeSizeClass as NativeProjectionSizeClass } from '@azx-pbc/axiom-native/projection';
 import * as reactRoot from '@azx-pbc/axiom-react';
 import * as webRoot from '@azx-pbc/axiom-web';
+import type { BarcodeScanRequest, HostActions } from '@azx-pbc/axiom-web';
 import * as compilerTesting from '@azx-pbc/axiom-compiler/testing';
 import * as runtimeRoot from '@azx-pbc/axiom-runtime';
 import * as runtimeEvaluate from '@azx-pbc/axiom-runtime/evaluate';
@@ -459,6 +460,13 @@ describe('the web host door', () => {
     expect(unexpectedNames([...WEB_ROOT_EXPORTS, 'resetCaptureMemory'], WEB_ROOT_EXPORTS)).toEqual([
       'resetCaptureMemory',
     ]);
+  });
+
+  it('publishes the scan request and the optional scan capability as types', () => {
+    expectTypeOf<BarcodeScanRequest>().toEqualTypeOf<{ readonly label?: string }>();
+    expectTypeOf<HostActions['scanBarcode']>().toEqualTypeOf<
+      ((fieldId: string, request?: BarcodeScanRequest) => Promise<string | undefined>) | undefined
+    >();
   });
 });
 

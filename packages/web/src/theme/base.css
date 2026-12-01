@@ -1150,6 +1150,31 @@ output.ax-control {
 }
 
 /* ------------------------------------------------------------------------------------------
+ * Barcode: manual entry beside the host's scan action
+ * ---------------------------------------------------------------------------------------- */
+
+/* The row wraps before the entry gets narrower than a code, so a phone stacks the trigger under
+ * the input instead of squeezing both. */
+.ax-barcode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ax-space-2);
+}
+
+.ax-barcode .ax-control {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+}
+
+.ax-barcode .ax-button {
+  flex: 0 0 auto;
+  /* A long field translation wraps inside its own line rather than overflowing a narrow row. */
+  max-inline-size: 100%;
+  min-block-size: var(--ax-touch-height);
+}
+
+/* ------------------------------------------------------------------------------------------
  * Schedule: a month grid and a proportional day column
  * ---------------------------------------------------------------------------------------- */
 

@@ -20,6 +20,7 @@ import type {
 import {
   AxiomError,
   WriteRefusedError,
+  assertNever,
   canonicalizeRestricted,
   isRecord,
   mediaAcceptMatches,
@@ -128,6 +129,7 @@ export const ControlComponentsContext: Context<ControlComponents | undefined> = 
 type ControlPlan =
   | { readonly family: 'buffered'; readonly format: BufferedFormat }
   | { readonly family: 'text' }
+  | { readonly family: 'barcode' }
   | { readonly family: 'boolean' }
   | { readonly family: 'boolean-choice' }
   | { readonly family: 'choice' }
@@ -191,11 +193,12 @@ function planOf(node: RenderControlNode): ControlPlan {
     case 'email':
     case 'url':
     case 'password':
-    // A barcode is manual text entry: the value is the string the reader types or a device
-    // decodes, and the control's hints already ask the platform for no autofill, correction or
-    // capitalisation. A host that can scan supplies the value through the same write path.
-    case 'barcode':
       return { family: 'text' };
+    // A barcode is manual text entry plus the host's scan action. The value is the string the
+    // reader types or a device decodes, and the hint already asks the platform for no autofill,
+    // correction or capitalisation. A host that can scan supplies it through `scanBarcode`.
+    case 'barcode':
+      return { family: 'barcode' };
     case 'phone':
       // A control hint implies no validation (`MODEL-3.1.3`). A national spelling such as
       // `(415) 555-0123` writes the raw string; `is_phone` is the optional canonical check.
@@ -846,6 +849,17 @@ function Entry({
       );
     case 'text':
       return <TextEntry node={node} field={field} shared={shared} />;
+    case 'barcode':
+      // Rebinding retires the old entry's pending scan through its unmount guard.
+      return (
+        <BarcodeEntry
+          key={field.bindingKey}
+          node={node}
+          field={field}
+          shared={shared}
+          translate={translate}
+        />
+      );
     case 'boolean':
       // A checkbox has no `readonly` state in HTML: a `readonly` attribute is ignored and the
       // box still toggles, which would hand the session a write it must refuse. A value the
@@ -2960,6 +2974,162 @@ function TextEntry({
         }
       />
       {message}
+    </>
+  );
+}
+
+/** A failed scan or refused write, plus the host's own scan reason when it stated one. */
+type BarcodeFailure =
+  | { readonly kind: 'scan'; readonly detail?: string }
+  | { readonly kind: 'write' };
+
+/** The current locale states a failure that may have settled before the latest render. */
+function barcodeFailureSentence(failure: BarcodeFailure, copy: HostCopy): string {
+  switch (failure.kind) {
+    case 'scan':
+      return copy.barcodeFailed();
+    case 'write':
+      return copy.writeRefused();
+    default:
+      return assertNever(failure);
+  }
+}
+
+/**
+ * A barcode entry: the manual code, plus the host's scan action when the host has one.
+ *
+ * The text entry is the control, not a fallback: a host with no scanner, a denied camera or a
+ * damaged label still leaves the reader a way to answer, and a host that supplies no
+ * `scanBarcode` gets exactly that entry with no button to press. A host that can scan returns
+ * the decoded string, and the adapter writes it through the same path a keystroke uses.
+ *
+ * The scan is host code on the other side of a boundary, so a synchronous throw and a rejected
+ * promise are the same failure, and neither may escape an event handler unhandled. Two guards
+ * are refs rather than state because neither may wait for a render: a second trigger that
+ * arrives while one scan is in flight is ignored, and a settlement that arrives after the
+ * control is gone touches neither the state nor the record.
+ */
+function BarcodeEntry({
+  node,
+  field,
+  shared,
+  translate,
+}: {
+  readonly node: RenderControlNode;
+  readonly field: FieldProps;
+  readonly shared: SharedProps;
+  readonly translate: RenderTranslate;
+}): ReactElement {
+  const { scanBarcode } = useHostActions();
+  const copy = useHostCopy();
+  const [failure, setFailure] = useState<BarcodeFailure | undefined>(undefined);
+  const [scanning, setScanning] = useState(false);
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const label = translate(field.descriptor.labelKey ?? field.fieldId);
+  // A scan is a write, so it is offered only where a write would be accepted.
+  const canScan = scanBarcode !== undefined && field.enabled && field.access === 'read_write';
+  const failureId = `${shared.id}-barcode-failure`;
+  const described = [shared['aria-describedby'], failure === undefined ? undefined : failureId]
+    .filter((entry) => entry !== undefined && entry !== '')
+    .join(' ');
+  // One sentence answers both ways the reader fills the field: a scan that failed and a write
+  // the session refused both leave the control showing a value the record does not hold, so
+  // neither may pass as success. An accepted write, by scan or by hand, clears it.
+  const commit = (value: WireValue): void => {
+    setFailure(writeTo(field, value) ? undefined : { kind: 'write' });
+  };
+  const settle = (scanned: unknown): void => {
+    // The host is a runtime boundary too: JavaScript can answer outside the Promise's type. Only
+    // a string is a decoded code; in particular, null must not become the authored empty value.
+    if (scanned !== undefined && typeof scanned !== 'string') {
+      fail(scanned);
+      return;
+    }
+    inFlight.current = false;
+    if (!mounted.current) return;
+    setScanning(false);
+    // A cancel keeps the code the reader already has; only a decode replaces it.
+    if (scanned === undefined || scanned === '') return;
+    commit(scanned);
+  };
+  const fail = (error: unknown): void => {
+    inFlight.current = false;
+    if (!mounted.current) return;
+    setScanning(false);
+    setFailure({
+      kind: 'scan',
+      ...(error instanceof Error && error.message !== '' ? { detail: error.message } : {}),
+    });
+  };
+  const scan = (): void => {
+    if (scanBarcode === undefined || inFlight.current) return;
+    inFlight.current = true;
+    setScanning(true);
+    try {
+      void scanBarcode(field.fieldId, { label }).then(settle, fail);
+    } catch (error) {
+      fail(error);
+    }
+  };
+  const entry = (
+    <input
+      {...shared}
+      {...(described === '' ? {} : { 'aria-describedby': described })}
+      aria-invalid={shared['aria-invalid'] || failure !== undefined}
+      type={node.hints.web.type}
+      inputMode={node.hints.web.inputMode}
+      autoComplete={node.hints.web.autoComplete}
+      autoCorrect={node.hints.web.autoCorrect}
+      autoCapitalize={node.hints.web.autoCapitalize}
+      // A decoded code is an exact string: a suggestion bubble over it would rewrite it.
+      spellCheck={false}
+      placeholder={node.placeholder}
+      value={typeof field.value === 'string' ? field.value : ''}
+      onChange={(event: ChangeEvent<HTMLInputElement>) =>
+        commit(event.target.value === '' ? null : event.target.value)
+      }
+    />
+  );
+  return (
+    <>
+      {canScan ? (
+        <div className="ax-barcode">
+          {entry}
+          <button
+            type="button"
+            className="ax-button ax-button--secondary"
+            onClick={scan}
+            disabled={scanning}
+            aria-busy={scanning ? true : undefined}
+          >
+            {copy.scanBarcode(label)}
+          </button>
+        </div>
+      ) : (
+        entry
+      )}
+      {canScan ? (
+        // The region stays mounted so the pending sentence is announced: a status node that
+        // arrives together with its text is silent in some readers.
+        <p className="ax-hint" role="status" data-barcode-status="">
+          {scanning ? copy.barcodeScanning() : ''}
+        </p>
+      ) : null}
+      {failure === undefined ? null : (
+        <div className="ax-error" role="alert" id={failureId}>
+          <p>{barcodeFailureSentence(failure, copy)}</p>
+          {failure.kind === 'scan' && failure.detail !== undefined ? (
+            <p className="ax-hint">{failure.detail}</p>
+          ) : null}
+        </div>
+      )}
     </>
   );
 }
