@@ -45,7 +45,7 @@ Both reference renderers (`@azx-pbc/axiom-web` and `@azx-pbc/axiom-native`) are 
 - `src/render/`: layout walk, containers, `RenderedForm`, `LayoutTree`, `ErrorSummary`.
 - `src/copy.ts`: 9-locale `FormCopy` catalog.
 - `src/format/`: 9-locale date, number, and money formatting without `Intl` (also exported on `./format`).
-- `src/theme/`: `tokens.css`, `base.css`, `presets.ts`, `applyTheme`.
+- `src/theme/`: `tokens.css`, `base.css`, `presets.ts`, `token-overrides.ts`, `ThemeScope.tsx`, `applyTheme`.
 - Verified by `test/packaging/theme-tokens.test.ts` (single owner of `tokens.css`, inlined into `packages/form-builder/dist/styles.css`) and `packages/web/src/__tests__/`.
 
 ### 2.2 React Native renderer (`@azx-pbc/axiom-native`)
@@ -60,7 +60,7 @@ Both reference renderers (`@azx-pbc/axiom-web` and `@azx-pbc/axiom-native`) are 
 - `src/copy.ts`: 9-locale `HostCopy` catalog (also exported on `./copy`).
 - `src/host.ts`: `HostActions`, `HostActionsContext`, `useHostActions`.
 - `src/configurator.tsx`: `NativeConfigurator`, `declaresAlternatives`, `useConfirmationStage`.
-- `src/theme.ts`: `theme`, `NativeTheme`, `createNativeTheme`, `NativeThemeProvider`, `useNativeTheme`.
+- `src/theme.ts`: `theme`, `darkTheme`, `NativeTheme`, `createNativeTheme`, `NativeThemeProvider`, `useNativeTheme`.
 - `examples/mobile-rn-expo` consumes `@azx-pbc/axiom-native` directly and keeps only fixtures, Expo chrome, benchmarks, and mounted-device tests.
 
 ### 2.3 Proposed narrow `./wire` subpath export
@@ -408,7 +408,7 @@ export function Page(props: {
 - **`RenderedForm` and `LayoutTree`:** `RenderedForm` accepts `fields`, `translate`, and optional `components`, `layout`, `locale`, and `width`. Copy and host actions arrive via contexts; your app renders the submit bar around `RenderedForm`. `LayoutTree` renders pre-built `RenderNode` arrays with optional `lang` and `direction`.
 - **Copy (`FormCopyContext`):** Defaults to English (`formCopy(undefined)`); ships nine locales (`en`, `es`, `fr`, `de`, `ru`, `it`, `zh`, `ar`, `pt`).
 - **Host actions (`HostActionsContext`):** Optional `captureSignature`, `captureMedia`, `mediaSrc`, `capturePosition`, `nativeMultiSelect`, and `nativeTimeslot`. Omitted actions render read-only states cleanly.
-- **Tokens and theme (`applyTheme`, `applyBrandAccent`):** `applyTheme(root?, options)` sets `data-ax-scheme` (`light`, `dark`, `auto`) and `data-ax-density` (`comfortable`, `compact`) and is SSR-safe (`theme-ssr.test.ts`). `applyBrandAccent(root, brand)` applies contrast-checked brand overrides (rejecting pairs below 4.5:1 AA). `./tokens.css` defines custom properties only; `./styles.css` styles `.ax-*` hooks with zero hardcoded colors (`theme-contract.test.ts`).
+- **Tokens and theme (`applyTheme`, `applyBrandAccent`, `ThemeScope`):** `applyTheme(root?, options)` sets `data-ax-scheme` (`light`, `dark`, `auto`) and `data-ax-density` (`comfortable`, `compact`), returns a tagged result (`applied` / `skipped` / `refused`), and is SSR-safe (`theme-ssr.test.ts`). Its optional `tokens` map restates individual `--ax-*` roles behind a fail-closed allow-list (`token-overrides.ts`, `theme-override.test.tsx`); `ThemeScope` is the same contract as a scoped React element. `applyBrandAccent(root, brand)` applies contrast-checked brand overrides (rejecting pairs below 4.5:1 AA). `./tokens.css` defines custom properties only; `./styles.css` styles `.ax-*` hooks with zero hardcoded colors (`theme-contract.test.ts`).
 - **Stable CSS hooks:** `.ax-form`, `.ax-section`, `.ax-group`, `.ax-grid`, `.ax-checklist`, `.ax-check`, `.ax-field`, `.ax-control--<kind>`, `.ax-label`, `.ax-hint`, `.ax-error`, `.ax-rows`, `.ax-row`, `.ax-row-key`, `.ax-actions`, `.ax-summary`, `.ax-summary-item`, `.ax-wizard`, `.ax-step`, `.ax-readout`, `.ax-rank*`, `.ax-callout`, `.ax-sop`, `.ax-visually-hidden`, plus `data-invalid`, `data-required`, `data-readonly`, `data-deferred`, `data-withheld`, `data-density`.
 - **Custom slot guidelines:** Keep control slots controlled via `value`/`setValue`; attach `controlId` and `aria-describedby` (`errorId`, `descriptionId`) to the focusable element; let the adapter render `<label>`; always render `props.children` in `LayoutComponents` slots.
 

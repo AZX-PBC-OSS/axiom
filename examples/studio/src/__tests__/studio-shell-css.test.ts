@@ -10,6 +10,11 @@ import { describe, expect, it } from 'vitest';
  * the palette own.
  */
 const CSS = readFileSync(new URL('../studio.css', import.meta.url), 'utf8');
+/** The shared colour contract the shell reads its colours from. */
+const CONTRACT_CSS = readFileSync(
+  new URL('../../../../packages/web/src/theme/tokens.css', import.meta.url),
+  'utf8',
+);
 
 /** The declaration block that follows the first rule whose selector list contains `selector`. */
 function blockFor(selector: string): string | undefined {
@@ -122,12 +127,19 @@ describe('the shell stylesheet', () => {
   });
 
   it('resolves every --ax-* token reference to a declared token', () => {
+    // The shell states its own scale and reads the shared colour contract, so a reference either
+    // names a token this sheet declares or one the contract `@azx-pbc/axiom-web` ships (which the
+    // Studio imports through the builder's stylesheet). Reading both is what keeps the check
+    // meaningful now that the shell no longer shadows the colours.
     const declared = new Set<string>([
       // Provided by `@azx-pbc/axiom-form-builder/styles.css` (inlined from `@azx-pbc/axiom-web`).
       '--ax-text-label',
       '--ax-leading-body',
     ]);
     for (const match of CSS.matchAll(/(--ax-[a-z0-9-]+)\s*:/gu)) {
+      if (match[1] !== undefined) declared.add(match[1]);
+    }
+    for (const match of CONTRACT_CSS.matchAll(/(--ax-[a-z0-9-]+)\s*:/gu)) {
       if (match[1] !== undefined) declared.add(match[1]);
     }
     const referenced = new Set<string>();

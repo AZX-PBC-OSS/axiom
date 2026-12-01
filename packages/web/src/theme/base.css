@@ -505,7 +505,9 @@ input.ax-control--radio:checked::after,
   transform: scale(1);
 }
 
-/* A switch is a 36×20 track with a 16px thumb; the label is the row, not the track. */
+/* A switch is a 36×20 track with a 16px thumb; the label is the row, not the track.
+ * The unchecked thumb is ink, not a surface: a surface-on-surface thumb measures ~1.1:1 in
+ * both schemes, which is an invisible control for anyone reading it on a dim screen. */
 input.ax-control--switch {
   appearance: none;
   position: relative;
@@ -529,7 +531,7 @@ input.ax-control--switch::after {
   inline-size: var(--ax-control-switch-thumb);
   block-size: var(--ax-control-switch-thumb);
   border-radius: var(--ax-radius-0);
-  background: var(--ax-surface);
+  background: var(--ax-fg-subtle);
   transition: inset-inline-start var(--ax-duration-fast) var(--ax-ease);
 }
 
@@ -594,6 +596,13 @@ input.ax-control--switch:checked:disabled,
 select.ax-control {
   padding-block: var(--ax-space-1);
   cursor: pointer;
+}
+
+/* A native option list is drawn by the platform, so it does not inherit the select's own
+ * painting: name the surface and the ink or a host's override stops at the closed control. */
+select.ax-control option {
+  background-color: var(--ax-surface);
+  color: var(--ax-fg);
 }
 
 select.ax-control[multiple] {
@@ -842,12 +851,14 @@ output.ax-control {
   outline-offset: 2px;
 }
 
+/* A live viewfinder paints video over this box, so it is a neutral recess rather than ink:
+ * `--ax-fg` is near-white in the dark scheme and would flash a white rectangle. */
 .ax-capture__live {
   inline-size: 100%;
   max-inline-size: 32rem;
   aspect-ratio: 4 / 3;
   border: 1px solid var(--ax-border);
-  background: var(--ax-fg);
+  background: var(--ax-surface-2);
   object-fit: cover;
 }
 
@@ -1169,15 +1180,15 @@ output.ax-control {
   inline-size: 100%;
 }
 
-.ax-schedule .rdp-nav {
+:is(.ax-schedule, .ax-date-popover) .rdp-nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--ax-space-2);
 }
 
-.ax-schedule .rdp-button_previous,
-.ax-schedule .rdp-button_next {
+:is(.ax-schedule, .ax-date-popover) .rdp-button_previous,
+:is(.ax-schedule, .ax-date-popover) .rdp-button_next {
   min-block-size: var(--ax-control-height);
   min-inline-size: var(--ax-control-height);
   border: 1px solid var(--ax-border);
@@ -1187,7 +1198,7 @@ output.ax-control {
   cursor: pointer;
 }
 
-.ax-schedule .rdp-month_caption {
+:is(.ax-schedule, .ax-date-popover) .rdp-month_caption {
   font-size: var(--ax-text-body);
   font-weight: var(--ax-weight-semibold);
 }
@@ -1198,7 +1209,7 @@ output.ax-control {
   table-layout: fixed;
 }
 
-.ax-schedule .rdp-weekday {
+:is(.ax-schedule, .ax-date-popover) .rdp-weekday {
   padding-block: var(--ax-space-1);
   color: var(--ax-fg-muted);
   font-size: var(--ax-text-xs);
@@ -1221,7 +1232,7 @@ output.ax-control {
   cursor: pointer;
 }
 
-.ax-schedule .rdp-day_button:hover {
+:is(.ax-schedule, .ax-date-popover) .rdp-day_button:hover {
   border-color: var(--ax-border-strong);
   background: var(--ax-surface-2);
 }
@@ -1243,7 +1254,7 @@ output.ax-control {
   text-decoration: line-through;
 }
 
-.ax-schedule .rdp-outside {
+:is(.ax-schedule, .ax-date-popover) .rdp-outside {
   visibility: hidden;
 }
 
@@ -1677,7 +1688,7 @@ output.ax-control {
 .ax-checkpoint__item[aria-current="step"] .ax-checkpoint__marker {
   border-color: var(--ax-accent);
   background: var(--ax-accent);
-  color: var(--ax-surface);
+  color: var(--ax-fg-on-accent);
 }
 
 .ax-checkpoint__item[aria-current="step"] .ax-checkpoint__label {

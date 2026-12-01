@@ -23,7 +23,7 @@ main {
 }
 
 [data-dev-aid] {
-  border-inline-start: 4px solid #b26a00;
+  border-inline-start: 4px solid light-dark(#b26a00, #e0b86a);
   background: light-dark(#fff7e6, #3a2a10);
   padding: 0.5rem 0.75rem;
   margin-block: 0 1rem;
@@ -117,7 +117,7 @@ nav[aria-label="Language"] button {
 }
 
 [data-error-summary] {
-  border: 2px solid #b3261e;
+  border: 2px solid light-dark(#b3261e, #ff8a80);
   padding: 0.5rem 0.75rem;
   margin-block-end: 1rem;
 }
@@ -180,7 +180,7 @@ nav[aria-label="Language"] button[aria-pressed="true"] {
 }
 
 :focus-visible {
-  outline: 3px solid #0067c0;
+  outline: 3px solid light-dark(#0067c0, #7fb0ff);
   outline-offset: 2px;
 }
 

@@ -148,13 +148,13 @@
     },
     {
       "file": "docs/integration/host-a-form.md",
-      "line": 776,
+      "line": 780,
       "source": "import type { ReactElement } from 'react';\nimport type { CompiledSchema } from '@azx-pbc/axiom-runtime';\nimport { RenderedForm } from '@azx-pbc/axiom-web';\nimport type { ControlComponentProps } from '@azx-pbc/axiom-web';\n\ndeclare const artifact: CompiledSchema;\ndeclare const translate: (key: string) => string;\n\nfunction CustomDate({\n  controlId,\n  descriptionId,\n  errorId,\n  field,\n  required,\n  value,\n  setValue,\n}: ControlComponentProps): ReactElement {\n  const invalid = field.a11y.invalid;\n  return (\n    <input\n      id={controlId}\n      type=\"text\"\n      aria-required={required}\n      aria-invalid={invalid}\n      aria-describedby={[descriptionId, invalid ? errorId : undefined].filter(Boolean).join(' ')}\n      value={typeof value === 'string' ? value : ''}\n      onChange={(event) => setValue(event.currentTarget.value)}\n    />\n  );\n}\n\nexport function FormBody(): ReactElement {\n  return (\n    <RenderedForm\n      fields={artifact.fields}\n      translate={translate}\n      components={{ date: CustomDate }}\n    />\n  );\n}"
     },
     {
       "file": "docs/integration/host-a-form.md",
-      "line": 896,
-      "source": "import { applyBrandAccent } from '@azx-pbc/axiom-web';\n\nexport function mountBrandAccent(panel: HTMLElement): void {\n  const result = applyBrandAccent(panel, {\n    accent: '#1f46cc',\n    accentHover: '#1a3aa8',\n    accentSoft: '#e4e9fb',\n    accentContrast: '#1b2f6e',\n    onAccent: '#ffffff',\n  });\n  if (result.kind === 'refused') {\n    console.warn(result.reason);\n  }\n}"
+      "line": 900,
+      "source": "import { applyBrandAccent } from '@azx-pbc/axiom-web';\n\nexport function mountBrandAccent(panel: HTMLElement): void {\n  const result = applyBrandAccent(panel, {\n    accent: '#1f46cc',\n    accentHover: '#1a3aa8',\n    accentSoft: '#eef2ff',\n    accentContrast: '#1b2f6e',\n    onAccent: '#ffffff',\n  });\n  if (result.kind === 'refused') {\n    console.warn(result.reason);\n  }\n}"
     },
     {
       "file": "docs/integration/host-a-workflow.md",

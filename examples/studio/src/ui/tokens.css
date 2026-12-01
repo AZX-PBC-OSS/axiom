@@ -2,35 +2,42 @@
  * The Studio UI kit's single source of design values.
  *
  * Roles, not shades: a component asks for the surface it sits on, the line that separates it and
- * the one accent that marks the active thing, never for "grey 300". The palette is warm neutral so
- * the product does not read as another blue-grey admin panel, and the accent is a deep pine used
- * only for the primary action, the selected tab underline and the focus ring.
+ * the one accent that marks the active thing, never for "grey 300". The kit keeps its own type,
+ * spacing and geometry scale; its **colour** roles are aliases of the shared `--ax-*` contract in
+ * `@azx-pbc/axiom-web/tokens.css`, which the Studio imports through the builder's stylesheet.
  *
- * Light is the default. Dark arrives two ways, because a page can follow the host and a page can
- * be forced (the gallery's dark specimen): `prefers-color-scheme` and `.theme-dark`.
+ * The alias is what makes one palette: a `--ui-*` colour is never a second opinion about the
+ * product's colours, so the kit, the embedded form and the preview all paint the same surface, and
+ * a host that restates an `--ax-*` token restates the kit with it. Scheme is `data-ax-scheme` on
+ * the element that owns the subtree — the kit declares no scheme of its own.
  */
 
-:root {
-  color-scheme: light;
+:root,
+:where(.studio-app, .ui-gallery),
+:where(.studio-app, .ui-gallery) * {
+  /* Colour roles: the shared contract, under the kit's own names --------- */
+  --ui-bg: var(--ax-bg);
+  --ui-surface: var(--ax-surface);
+  --ui-sunken: var(--ax-surface-2);
+  --ui-line: var(--ax-divider);
+  --ui-control-line: var(--ax-border);
+  --ui-text: var(--ax-fg);
+  --ui-text-muted: var(--ax-fg-muted);
+  --ui-accent: var(--ax-accent);
+  --ui-accent-hover: var(--ax-accent-hover);
+  --ui-accent-soft: var(--ax-accent-soft);
+  --ui-on-accent: var(--ax-fg-on-accent);
+  --ui-danger: var(--ax-danger);
+  --ui-danger-soft: var(--ax-danger-soft);
+  --ui-warn: var(--ax-warn);
+  --ui-warn-soft: var(--ax-warn-soft);
+  --ui-scrim: var(--ax-overlay-scrim);
+  --ui-focus: 2px solid var(--ax-focus-ring);
+}
 
-  /* Colour roles ------------------------------------------------------- */
-  --ui-bg: #f5f2ec;
-  --ui-surface: #fffdf8;
-  --ui-sunken: #ebe6dd;
-  --ui-line: #d6cfc3;
-  --ui-control-line: #938878;
-  --ui-text: #211d18;
-  --ui-text-muted: #6d6458;
-  --ui-accent: #2b5c47;
-  --ui-accent-hover: #1f4937;
-  --ui-accent-soft: #e4ebe4;
-  --ui-on-accent: #fbfaf5;
-  --ui-danger: #9a3227;
-  --ui-danger-soft: #f4e4e0;
-  --ui-warn: #7a5309;
-  --ui-warn-soft: #f4ead4;
-  --ui-scrim: rgb(33 29 24 / 46%);
-  --ui-focus: 2px solid var(--ui-accent);
+/* Aliases are restated within the kit because a custom property inherits its resolved value:
+ * declaring them only on :root would freeze the root scheme and ignore a nested --ax-* override. */
+:root {
   --ui-focus-offset: 2px;
 
   /* Type ramp: size and the line-height that pairs with it ------------- */
@@ -94,48 +101,4 @@
   /* Layering ---------------------------------------------------------- */
   --ui-z-overlay: 40;
   --ui-z-popover: 50;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not(.theme-light) {
-    color-scheme: dark;
-
-    --ui-bg: #17140f;
-    --ui-surface: #201c16;
-    --ui-sunken: #2b261f;
-    --ui-line: #3d362d;
-    --ui-control-line: #7d7466;
-    --ui-text: #f2ede4;
-    --ui-text-muted: #b3a998;
-    --ui-accent: #8fc9a8;
-    --ui-accent-hover: #a9d9bd;
-    --ui-accent-soft: #23332a;
-    --ui-on-accent: #142018;
-    --ui-danger: #f0a094;
-    --ui-danger-soft: #3a211d;
-    --ui-warn: #e0b86a;
-    --ui-warn-soft: #352a16;
-    --ui-scrim: rgb(8 6 4 / 68%);
-  }
-}
-
-.theme-dark {
-  color-scheme: dark;
-
-  --ui-bg: #17140f;
-  --ui-surface: #201c16;
-  --ui-sunken: #2b261f;
-  --ui-line: #3d362d;
-  --ui-control-line: #7d7466;
-  --ui-text: #f2ede4;
-  --ui-text-muted: #b3a998;
-  --ui-accent: #8fc9a8;
-  --ui-accent-hover: #a9d9bd;
-  --ui-accent-soft: #23332a;
-  --ui-on-accent: #142018;
-  --ui-danger: #f0a094;
-  --ui-danger-soft: #3a211d;
-  --ui-warn: #e0b86a;
-  --ui-warn-soft: #352a16;
-  --ui-scrim: rgb(8 6 4 / 68%);
 }

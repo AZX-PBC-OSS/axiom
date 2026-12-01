@@ -64,7 +64,7 @@ export function Page(props: {
 ## Key exports
 
 - **Form rendering**: `RenderedForm`, `LayoutTree` (renders the layout tree directly inside custom page chrome), and `ErrorSummary` (accessible jump-link list of blocking errors).
-- **Theming**: `applyTheme(options)` sets color scheme (`light`, `dark`, `system`) and density attributes on the document root (safe no-op during SSR). `applyBrandAccent(accent)` generates an accessible accent palette that enforces at least 4.5:1 contrast.
+- **Theming**: `applyTheme(root?, options)` sets color scheme (`light`, `dark`, `auto`), density, and validated token overrides on any subtree (returning `skipped` during SSR when no root exists). `ThemeScope` provides the same controlled contract as a scoped React element. `applyBrandAccent(root, brand)` applies a brand palette only when every text-bearing pair meets at least 4.5:1 contrast.
 - **Capture panels**: `MediaCapture` and `SignatureCapture` provide interactive browser capture UI that emits typed metadata while keeping file uploads and binary storage in your app.
 - **Scheduling helpers**: `ScheduleField`, `SchedulePicker`, `slotOf`, and `rangeLabel` render `timeslot` fields and format civil slot ranges deterministically.
 - **Formatting subpath (`@azx-pbc/axiom-web/format`)**: `resolveLocale`, `formatDecimal`, `formatMoney`, `formatCivilDate`, and digit policies backed by bundled locale tables with zero `Intl` calls.

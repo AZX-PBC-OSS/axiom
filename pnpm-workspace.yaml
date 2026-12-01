@@ -74,6 +74,9 @@ catalog:
   # The device's SQLite store. Expo ships the SDK-matched build of expo-sqlite, so the
   # native module and the JS API are one release; MIT.
   expo-sqlite: 58.0.18
+  # `expo.userInterfaceStyle: "automatic"` is the manifest setting that lets a device report a dark
+  # appearance, and on Android Expo backs it with this module; MIT, SDK-matched like expo-sqlite.
+  expo-system-ui: 58.0.7
   # Web target tooling
   "@rolldown/plugin-babel": 0.3.1
   "@vitejs/plugin-react": 6.3.0

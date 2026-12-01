@@ -2482,7 +2482,7 @@ main {
 
 .segmented button[aria-pressed="true"] {
   background: var(--ax-accent-soft);
-  color: var(--ax-accent);
+  color: var(--ax-accent-contrast);
   font-weight: var(--ax-weight-semibold);
 }
 
@@ -4035,13 +4035,15 @@ a[href] {
   padding: var(--ax-space-5);
   border: 1px solid var(--ax-border);
   border-radius: var(--ax-radius-0);
-  background: var(--ax-surface);
+  background: var(--ax-dialog-surface);
   color: var(--ax-fg);
   overflow: auto;
 }
 
+/* The scrim is the one translucent fill in the system. A mix of `--ax-fg` was a white haze over a
+ * dark page: the token follows the scheme. */
 .capture-dialog::backdrop {
-  background: color-mix(in srgb, var(--ax-fg) 55%, transparent);
+  background: var(--ax-overlay-scrim);
 }
 
 .capture-dialog__title {

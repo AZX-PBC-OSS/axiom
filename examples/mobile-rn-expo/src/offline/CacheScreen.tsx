@@ -9,10 +9,11 @@ import type {
   PublishRefusal,
 } from '@azx-pbc/axiom-runtime/cache';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
-import type { ReactElement } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import type { ReactElement, ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { HostCopyContext, RenderedForm, hostCopy } from '@azx-pbc/axiom-native';
+import { HostCopyContext, RenderedForm, hostCopy, useNativeTheme } from '@azx-pbc/axiom-native';
+import type { NativeTheme } from '@azx-pbc/axiom-native';
 import { FIXTURES } from '../artifacts';
 import { readArtifact, readArtifactPin, readTables, readVector } from '../schema';
 import type { VectorDocument } from '../schema';
@@ -288,7 +289,7 @@ function CacheSession({
 
   if (state.kind === 'loading') {
     const copy = hostCopy(hostLocale);
-    return <Text>{copy.cacheLoading()}</Text>;
+    return <ThemedText>{copy.cacheLoading()}</ThemedText>;
   }
   if (state.kind === 'failed') {
     const copy = hostCopy(state.locale);
@@ -303,14 +304,14 @@ function CacheSession({
           state.publish === undefined ? 'cache-failure' : `cache-failure:${state.publish.reason}`
         }
       >
-        <Text>{copy.cacheOpenFailed()}</Text>
-        <Text>{body}</Text>
+        <ThemedText>{copy.cacheOpenFailed()}</ThemedText>
+        <ThemedText>{body}</ThemedText>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={copy.cacheRetry()}
           onPress={onRetry}
         >
-          <Text>{copy.cacheRetry()}</Text>
+          <ThemedText>{copy.cacheRetry()}</ThemedText>
         </Pressable>
       </View>
     );
@@ -319,14 +320,14 @@ function CacheSession({
     const copy = hostCopy(state.locale);
     return (
       <View accessibilityRole="alert" testID={`cache-refusal:${state.refusal.reason}`}>
-        <Text>{copy.cacheOffline()}</Text>
-        <Text>{copy.cacheRefusal(state.refusal)}</Text>
+        <ThemedText>{copy.cacheOffline()}</ThemedText>
+        <ThemedText>{copy.cacheRefusal(state.refusal)}</ThemedText>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={copy.cacheRetry()}
           onPress={onRetry}
         >
-          <Text>{copy.cacheRetry()}</Text>
+          <ThemedText>{copy.cacheRetry()}</ThemedText>
         </Pressable>
       </View>
     );
@@ -382,14 +383,14 @@ function DraftChoice({
   const [discarding, setDiscarding] = useState(false);
   return (
     <View accessibilityRole="alert">
-      <Text>{copy.cacheDraftTitle()}</Text>
-      <Text>{copy.cacheDraftBody(draft.updatedAt)}</Text>
+      <ThemedText>{copy.cacheDraftTitle()}</ThemedText>
+      <ThemedText>{copy.cacheDraftBody(draft.updatedAt)}</ThemedText>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={copy.cacheDraftResume()}
         onPress={onResume}
       >
-        <Text>{copy.cacheDraftResume()}</Text>
+        <ThemedText>{copy.cacheDraftResume()}</ThemedText>
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -401,7 +402,7 @@ function DraftChoice({
           onDiscard();
         }}
       >
-        <Text>{copy.cacheDraftDiscard()}</Text>
+        <ThemedText>{copy.cacheDraftDiscard()}</ThemedText>
       </Pressable>
     </View>
   );
@@ -421,6 +422,7 @@ function CachedForm({
   const chosenRowKeys =
     state.choice === 'draft' && state.draft !== undefined ? state.draft.rowKeys : undefined;
   const copy = hostCopy(state.locale);
+  const styles = useCacheStyles();
   return (
     <HostCopyContext.Provider value={copy}>
       <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
@@ -456,6 +458,7 @@ function CachedBody({
   readonly initialRowKeys: Readonly<Record<string, readonly (string | number)[]>> | undefined;
 }): ReactElement {
   const translate = useFormatMessage(state.artifact.defaultLocale ?? undefined);
+  const styles = useCacheStyles();
   return (
     <>
       <Text style={styles.heading}>
@@ -484,6 +487,7 @@ function CachedSubmit({
 }): ReactElement {
   const copy = hostCopy(state.locale);
   const form = useForm();
+  const styles = useCacheStyles();
   const [submitting, setSubmitting] = useState(false);
   const inFlight = useRef(false);
   const [status, setStatus] = useState<
@@ -562,20 +566,20 @@ function CachedSubmit({
         }}
         style={styles.submit}
       >
-        <Text>{copy.cacheSubmit()}</Text>
+        <Text style={styles.submitText}>{copy.cacheSubmit()}</Text>
       </Pressable>
       {failure === undefined ? null : (
         <View
           accessibilityRole="alert"
           testID={failure === 'write' ? 'cache-submit-failure' : 'cache-submit-invalid'}
         >
-          <Text>
+          <ThemedText>
             {failure === 'write' ? copy.cacheSubmitWriteFailed() : copy.cacheSubmitInvalid()}
-          </Text>
+          </ThemedText>
         </View>
       )}
       {status === undefined ? null : (
-        <Text testID={`cache-status:${status.hash}`}>
+        <Text testID={`cache-status:${status.hash}`} style={styles.text}>
           {status.outcome === 'queued' ? copy.cacheSavedQueued() : copy.cacheSavedExisting()}
         </Text>
       )}
@@ -583,8 +587,50 @@ function CachedSubmit({
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { padding: 24, gap: 8 },
-  heading: { fontSize: 22, fontWeight: '700' },
-  submit: { marginTop: 16, paddingVertical: 10, alignItems: 'center', borderWidth: 1 },
-});
+/**
+ * The screen's stylesheet for the active palette.
+ *
+ * These numbers were literals before — `padding: 24`, a heading with no ink at all, a submit
+ * button with no surface — and a literal palette is invisible on the other scheme: unstyled text
+ * is black, which is black-on-black in dark mode. Every value below is the provider's token, so a
+ * scheme switch repaints the screen.
+ */
+function createStyles(active: NativeTheme) {
+  return StyleSheet.create({
+    screen: { padding: active.space.section, gap: active.space.small },
+    text: { fontSize: active.text.body, color: active.color.ink },
+    heading: {
+      fontSize: active.text.title,
+      fontWeight: active.weight.bold,
+      color: active.color.ink,
+    },
+    submit: {
+      marginTop: active.space.medium,
+      minHeight: active.size.target,
+      paddingVertical: active.space.small,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: active.color.accent,
+      backgroundColor: active.color.accent,
+      borderRadius: active.radius.chip,
+    },
+    submitText: {
+      fontSize: active.text.body,
+      fontWeight: active.weight.semibold,
+      color: active.color.onAccent,
+    },
+  });
+}
+
+/** The screen's stylesheet for the active palette, recomputed only when the palette changes. */
+function useCacheStyles() {
+  const active = useNativeTheme();
+  return useMemo(() => createStyles(active), [active]);
+}
+
+/** One sentence of body text in the active palette, which is what every leaf node here is. */
+function ThemedText({ children }: { readonly children: ReactNode }): ReactElement {
+  const styles = useCacheStyles();
+  return <Text style={styles.text}>{children}</Text>;
+}

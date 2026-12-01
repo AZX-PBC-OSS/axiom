@@ -68,13 +68,15 @@
   padding: var(--ax-space-5);
   border: 1px solid var(--ax-border);
   border-radius: var(--ax-radius-0);
-  background: var(--ax-surface);
+  background: var(--ax-dialog-surface);
   color: var(--ax-fg);
   overflow: auto;
 }
 
+/* The scrim is the one translucent fill in the system, and it follows the scheme: a mix of
+ * `--ax-fg` is a white haze over a dark page. */
 .ax-configurator__dialog::backdrop {
-  background: color-mix(in srgb, var(--ax-fg) 55%, transparent);
+  background: var(--ax-overlay-scrim);
 }
 
 .ax-configurator__dialog h2:focus-visible {

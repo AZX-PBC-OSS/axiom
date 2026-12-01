@@ -37,6 +37,8 @@ export {
   NativeThemeContext,
   NativeThemeProvider,
   createNativeTheme,
+  darkTheme,
+  NATIVE_THEME_SCHEMES,
   theme,
   useNativeTheme,
 } from './theme.js';
@@ -47,6 +49,7 @@ export type {
   NativeThemeOverrides,
   NativeThemeProviderProps,
   NativeThemeRadius,
+  NativeThemeScheme,
   NativeThemeSize,
   NativeThemeSpace,
   NativeThemeText,

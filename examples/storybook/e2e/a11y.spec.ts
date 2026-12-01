@@ -54,6 +54,25 @@ test.describe('@a11y story sweep', () => {
     expect(failures, 'axe violations across the built storybook').toEqual([]);
   });
 
+  test('the scheme global paints a story dark and keeps it axe-clean', async ({
+    page,
+    request,
+  }) => {
+    const stories = await storyEntries(request);
+    const text = stories.find((entry) => entry.title === 'Controls' && entry.name === 'Text');
+    expect(text, 'the Controls/Text story is in the built index').toBeDefined();
+    if (text === undefined) return;
+
+    await page.goto(`${storyUrl(text.id)}&globals=scheme:dark`, { waitUntil: 'load' });
+    await waitForStory(page, text.id);
+    await expect(page.locator('html')).toHaveAttribute('data-ax-scheme', 'dark');
+    const accent = await page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue('--ax-accent').trim(),
+    );
+    expect(accent).toBe('#6d8bff');
+    expect(await violationsOf(page)).toEqual([]);
+  });
+
   test('the control state matrix has no axe violation', async ({ page, request }) => {
     const stories = await storyEntries(request);
     const text = stories.find((entry) => entry.title === 'Controls' && entry.name === 'Text');

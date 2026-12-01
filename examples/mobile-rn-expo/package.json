@@ -18,6 +18,7 @@
     "@azx-pbc/axiom-runtime": "workspace:*",
     "expo": "catalog:",
     "expo-sqlite": "catalog:",
+    "expo-system-ui": "catalog:",
     "react": "catalog:",
     "react-native": "catalog:"
   },

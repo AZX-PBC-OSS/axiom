@@ -80,12 +80,6 @@
   --ax-width-fill: 72rem;
   --ax-width-narrow: 390px;
 
-  /* Dialog, overlay and scrim: reserved for the configurator's choice list and dialogs.
-   * The names below are the contract before the markup exists; `base.css` gives each its
-   * first paint so a surface built on them is born themed. The scrim is the one
-   * translucent fill in the system; everything else stays flat. */
-  --ax-overlay-scrim: rgb(17 17 19 / 0.5);
-  --ax-dialog-surface: #ffffff;
   --ax-dialog-width: 32rem;
 
   /* Rhythm. A row is 36px, a form control 40px, a touch target 44px, editor chrome 32px. */
@@ -100,10 +94,24 @@
   --ax-duration-fast: 120ms;
   --ax-duration-base: 200ms;
   --ax-ease: cubic-bezier(0.2, 0, 0, 1);
+}
 
+/*
+ * The light scheme, on the root and on any subtree that asks for light or follows the system.
+ * Custom properties inherit, so a nested light panel in a dark page would otherwise paint dark.
+ */
+[data-ax-scheme="light"],
+[data-ax-scheme="auto"],
+:root {
   color-scheme: light;
 
-  /* Light scheme. */
+  /* Dialog, overlay and scrim: reserved for the configurator's choice list and dialogs.
+   * The names below are the contract before the markup exists; `base.css` gives each its
+   * first paint so a surface built on them is born themed. The scrim is the one
+   * translucent fill in the system; everything else stays flat. */
+  --ax-overlay-scrim: rgb(17 17 19 / 0.5);
+  --ax-dialog-surface: #ffffff;
+
   --ax-bg: #f7f7f8;
   --ax-surface: #ffffff;
   --ax-surface-2: #f2f2f4;
@@ -130,8 +138,10 @@
   --ax-focus-ring: #2b5cff;
 }
 
-[data-ax-scheme="light"] {
-  color-scheme: light;
+/* `auto` is the light block above plus the system's answer: the UA picks between the two schemes
+ * it is told about, and the block below replaces the palette when the system asks for dark. */
+[data-ax-scheme="auto"] {
+  color-scheme: light dark;
 }
 
 [data-ax-scheme="dark"] {
@@ -163,18 +173,10 @@
   --ax-focus-ring: #6d8bff;
   --ax-overlay-scrim: rgb(0 0 0 / 0.6);
   --ax-dialog-surface: #161618;
-  --ax-dialog-width: 32rem;
 }
 
-/*
- * `auto` takes the light values declared on `:root` and the dark values below when the operating
- * system asks for dark. The two blocks are kept identical to `[data-ax-scheme="dark"]`; a test
- * compares them so the copy cannot drift.
- */
-[data-ax-scheme="auto"] {
-  color-scheme: light dark;
-}
-
+/* The dark values `auto` takes when the system asks for dark; kept identical to the dark block
+ * above, and a test compares them so the copy cannot drift. */
 @media (prefers-color-scheme: dark) {
   [data-ax-scheme="auto"] {
     --ax-bg: #0f0f11;
@@ -203,7 +205,6 @@
     --ax-focus-ring: #6d8bff;
     --ax-overlay-scrim: rgb(0 0 0 / 0.6);
     --ax-dialog-surface: #161618;
-    --ax-dialog-width: 32rem;
   }
 }
 

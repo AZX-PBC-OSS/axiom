@@ -752,7 +752,11 @@ import { applyTheme } from '@azx-pbc/axiom-web';
 applyTheme(document.documentElement, { scheme: 'auto', density: 'comfortable' });
 ```
 
-`applyTheme(root?, options)` sets `data-ax-scheme` (`light`, `dark`, `auto`), sets `data-ax-density` (`comfortable`, `compact`) mirrored to `data-density`, and cleans up legacy inline radius styles. It safely no-ops during SSR when `document` is undefined, and preserves any scoped brand accent applied via `applyBrandAccent`.
+`applyTheme(root?, options)` sets `data-ax-scheme` (`light`, `dark`, `auto`), sets `data-ax-density` (`comfortable`, `compact`) mirrored to `data-density`, and cleans up legacy inline radius styles. It returns a tagged result — `{ kind: 'applied' }`, `{ kind: 'skipped' }` when there is no root and no `document` (a server render), or `{ kind: 'refused', token, reason }` — and it preserves any scoped brand accent applied via `applyBrandAccent`.
+
+A host that owns its palette passes `tokens`, a typed partial map of the active `--ax-*` tokens. The map is validated as a whole before anything is written: an unknown key, a retired radius placeholder or a value that is not the token's own grammar refuses the map atomically, leaving the element untouched. Omitting `tokens` leaves every inline token alone; a later call that stops restating a key (`tokens: {}` clears them all) restores what stood there before — the host's own inline value, or a brand written after it. `ThemeScope` is the same contract as a component: it writes the axes and the validated tokens onto its own element, reports a refusal to an optional `onRefused` callback from an effect, and never touches `document.documentElement`.
+
+When a scheme's surface and a brand are both restated, apply the surface first: `applyTheme(root, { scheme, tokens })` then `applyBrandAccent(root, brand)`, because the brand is measured against the live `--ax-surface`.
 
 To customize the brand accent color, call `applyBrandAccent(element, brand)` from `@azx-pbc/axiom-web` (shown in "Example: a brand accent" below). `RenderedForm` reads theme settings from those DOM attributes and CSS custom properties.
 
@@ -900,7 +904,7 @@ export function mountBrandAccent(panel: HTMLElement): void {
   const result = applyBrandAccent(panel, {
     accent: '#1f46cc',
     accentHover: '#1a3aa8',
-    accentSoft: '#e4e9fb',
+    accentSoft: '#eef2ff',
     accentContrast: '#1b2f6e',
     onAccent: '#ffffff',
   });

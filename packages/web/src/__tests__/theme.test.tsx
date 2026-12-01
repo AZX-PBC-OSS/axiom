@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest';
  * The typed theme call, on a fake root.
  *
  * `applyTheme` is the only JavaScript in the design system: it must write the two axis
- * attributes, mirror the density for host CSS, and drop any inline accent or radius an older
- * build left behind. It is the reference host's `useEffect` body, so a mistake here is a form
+ * attributes, mirror the density for host CSS, and drop retired inline radii without touching
+ * an accent the host owns. It is the reference host's `useEffect` body, so a mistake here is a form
  * that paints in the wrong scheme on one route.
  */
 

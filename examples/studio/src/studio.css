@@ -16,39 +16,13 @@
 
 /* ------------------------------------------------------------------ tokens */
 
+/*
+ * The Studio's own scale: spacing, type, rhythm and motion. Its colours are not here — they are
+ * the shared `--ax-*` contract the Studio imports through the builder's stylesheet, so there is
+ * exactly one palette on the page and a host override reaches the shell, the kit and the embedded
+ * form at once. Declaring a colour here would shadow that contract.
+ */
 :root {
-  color-scheme: light;
-
-  --ax-bg: #f4f6fa;
-  --ax-surface: #ffffff;
-  --ax-surface-2: #eef1f6;
-  --ax-surface-3: #e3e8ef;
-  --ax-fg: #161b22;
-  --ax-fg-muted: #47505f;
-  --ax-fg-subtle: #5c6675;
-  --ax-fg-on-accent: #ffffff;
-  --ax-border: #79839a;
-  --ax-border-strong: #5b6675;
-  --ax-divider: #d9dfe8;
-  --ax-accent: #1a5fd0;
-  --ax-accent-hover: #154fae;
-  --ax-accent-soft: #e8f0fd;
-  --ax-accent-contrast: #0f3b7d;
-  --ax-ok: #1a7a4a;
-  --ax-ok-soft: #e3f5ea;
-  --ax-warn: #8a5a00;
-  --ax-warn-soft: #fdf2d8;
-  --ax-danger: #b42318;
-  --ax-danger-soft: #fdeceb;
-  --ax-info: #0b5fa8;
-  --ax-info-soft: #e5f1fb;
-  --ax-focus-ring: #001b4d;
-
-  --ax-radius-sm: 0.375rem;
-  --ax-radius-md: 0.625rem;
-  --ax-radius-lg: 0.875rem;
-  --ax-radius-full: 9999px;
-
   --ax-space-1: 0.25rem;
   --ax-space-2: 0.5rem;
   --ax-space-3: 0.75rem;
@@ -75,50 +49,11 @@
 
   --ax-control-height: 2.75rem;
 
-  --ax-shadow-1: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 8%);
-  --ax-shadow-2: 0 8px 24px rgb(16 24 40 / 12%), 0 2px 6px rgb(16 24 40 / 8%);
-
   --ax-duration-fast: 120ms;
   --ax-duration-base: 200ms;
   --ax-ease: cubic-bezier(0.2, 0, 0, 1);
 
   --ax-sticky-offset: 0px;
-}
-
-[data-ax-scheme="light"] {
-  color-scheme: light;
-}
-
-[data-ax-scheme="dark"] {
-  color-scheme: dark;
-
-  --ax-bg: #0e1116;
-  --ax-surface: #161a21;
-  --ax-surface-2: #1e242d;
-  --ax-surface-3: #29303b;
-  --ax-fg: #eef2f8;
-  --ax-fg-muted: #b7c1d0;
-  --ax-fg-subtle: #98a4b5;
-  --ax-fg-on-accent: #08111f;
-  --ax-border: #6b7a90;
-  --ax-border-strong: #8b99ac;
-  --ax-divider: #2b333f;
-  --ax-accent: #7fb0ff;
-  --ax-accent-hover: #a3c8ff;
-  --ax-accent-soft: #1b2a44;
-  --ax-accent-contrast: #cfe2ff;
-  --ax-ok: #6fd39b;
-  --ax-ok-soft: #12301f;
-  --ax-warn: #f0c36a;
-  --ax-warn-soft: #33260f;
-  --ax-danger: #ff9b93;
-  --ax-danger-soft: #3a1a18;
-  --ax-info: #8ec8ff;
-  --ax-info-soft: #132a40;
-  --ax-focus-ring: #f5f9ff;
-
-  --ax-shadow-1: 0 1px 2px rgb(0 0 0 / 40%), 0 1px 3px rgb(0 0 0 / 32%);
-  --ax-shadow-2: 0 8px 24px rgb(0 0 0 / 48%), 0 2px 6px rgb(0 0 0 / 36%);
 }
 
 [data-ax-density="comfortable"] {
@@ -307,8 +242,7 @@ textarea {
   border-radius: 0;
   padding: 0 var(--ax-space-3);
   min-height: var(--ax-control-height);
-  transition:
-    border-color var(--ax-duration-fast) var(--ax-ease),;
+  transition: border-color var(--ax-duration-fast) var(--ax-ease);
 }
 
 textarea {
@@ -400,6 +334,19 @@ button:not(
 .ax-switch > span {
   min-width: 0;
   flex: 1 1 auto;
+}
+
+/* The scheme choice is the one setting with three states; a select states all three without
+ * implying that "off" means light. */
+.ax-settings__scheme {
+  flex: 0 0 auto;
+  min-height: var(--ax-touch-height);
+  padding-inline: var(--ax-space-2);
+  border: 1px solid var(--ax-border-strong);
+  border-radius: 0;
+  background: var(--ax-surface);
+  color: var(--ax-fg);
+  font: inherit;
 }
 
 .ax-switch__input[type="checkbox"] {
@@ -762,6 +709,7 @@ button:not(
 
 .ax-jump:hover {
   background: var(--ax-accent-soft);
+  color: var(--ax-accent-contrast);
 }
 
 .ax-jump-missing {
@@ -1518,8 +1466,8 @@ aside[role="note"] {
 /* ============================================================ editorial flat */
 
 .studio-app {
-  background: #f7f7f8;
-  color: #111113;
+  background: var(--ui-bg);
+  color: var(--ui-text);
   font-size: var(--ui-text-base);
   line-height: 1.45;
 }
@@ -1558,8 +1506,8 @@ aside[role="note"] {
 .studio-app .ax-machine-text,
 .studio-app .ax-changes {
   border: 0;
-  border-bottom: 1px solid #e4e4e7;
-  background: #ffffff;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-surface);
   box-shadow: none;
 }
 
@@ -1580,11 +1528,11 @@ aside[role="note"] {
 }
 
 .studio-app .ax-template-grid > li {
-  border-top: 1px solid #e4e4e7;
+  border-top: 1px solid var(--ui-line);
 }
 
 .studio-app .ax-template-grid > li:last-child {
-  border-bottom: 1px solid #e4e4e7;
+  border-bottom: 1px solid var(--ui-line);
 }
 
 .studio-app .ax-template {
@@ -1602,26 +1550,26 @@ aside[role="note"] {
 }
 
 .studio-app .ax-template:hover {
-  background: #f4f4f5;
+  background: var(--ui-sunken);
 }
 
 .studio-app .ax-template__title {
   font-size: var(--ui-text-md);
   font-weight: 600;
-  color: #111113;
+  color: var(--ui-text);
 }
 
 .studio-app .ax-template__description {
   display: block;
   margin: 0;
-  color: #6c6c74;
+  color: var(--ui-text-muted);
   font-size: var(--ui-text-base);
   line-height: 1.45;
 }
 
 .studio-app .ax-template__meta {
   margin: 0;
-  color: #6c6c74;
+  color: var(--ui-text-muted);
   font-size: var(--ui-text-sm);
   white-space: nowrap;
 }
@@ -1633,7 +1581,7 @@ aside[role="note"] {
   gap: 24px;
   padding: 16px 0 0;
   border: 0;
-  border-top: 1px solid #e4e4e7;
+  border-top: 1px solid var(--ui-line);
   background: transparent;
 }
 
@@ -1643,7 +1591,7 @@ aside[role="note"] {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #111113;
+  color: var(--ui-text);
   text-decoration: underline;
 }
 
@@ -1652,14 +1600,10 @@ aside[role="note"] {
   align-items: center;
   height: 32px;
   padding: 0 12px;
-  border: 1px solid #e4e4e7;
+  border: 1px solid var(--ui-line);
   border-radius: 0;
   background: transparent;
   font-size: var(--ui-text-base);
-}
-
-.studio-app .ax-template:hover {
-  background: #f7f7f8;
 }
 
 @media (max-width: 640px) {
@@ -2530,7 +2474,7 @@ body {
 }
 
 .ax-switch__input[type="checkbox"]::after {
-  background: var(--ui-surface);
+  background: var(--ui-text-muted);
 }
 
 .ax-switch__input[type="checkbox"]:checked {

@@ -132,28 +132,14 @@ export function SubmitButton(props: {
 
 ## 3. Customize brand and dark-mode themes
 
-`@azx-pbc/axiom-native` includes a default light `theme` object organized into six token groups: `color`, `space`, `radius`, `size`, `text`, and `weight`. Every built-in control, layout container, and `NativeConfigurator` panel reads the active theme from `NativeThemeContext` via `useNativeTheme()`.
+`@azx-pbc/axiom-native` includes light `theme` and `darkTheme` presets organized into six token groups: `color`, `space`, `radius`, `size`, `text`, and `weight`. Every built-in control, layout container, and `NativeConfigurator` panel reads the active theme from `NativeThemeContext` via `useNativeTheme()`.
 
-Use `createNativeTheme` to build reusable palettes without mutating `theme`, and wrap your app or screen in `NativeThemeProvider`. Nested `NativeThemeProvider` components merge partial overrides on top of the inherited theme:
+Set `NativeThemeProvider`'s controlled `scheme` prop to `'light'`, `'dark'`, or `'auto'`; `auto` follows the system appearance reported by React Native and repaints when it changes. Partial `theme` overrides compose over the selected preset, and removing an override restores that preset's value. Omit `scheme` to inherit and extend the nearest parent provider instead. Use `createNativeTheme(overrides, base)` when a reusable custom palette needs a base other than the default light theme:
 
 ```tsx no-extract
 import type { ReactElement, ReactNode } from 'react';
-import { useColorScheme } from 'react-native';
-import { NativeThemeProvider, createNativeTheme, theme } from '@azx-pbc/axiom-native';
-import type { NativeTheme, NativeThemeOverrides } from '@azx-pbc/axiom-native';
-
-const darkTheme: NativeTheme = createNativeTheme({
-  color: {
-    background: '#101216',
-    surface: '#1c2026',
-    ink: '#f5f7fa',
-    muted: '#9aa4b2',
-    border: '#323842',
-    accent: '#4dabf7',
-    onAccent: '#0b0e14',
-    danger: '#ff6b6b',
-  },
-});
+import { NativeThemeProvider } from '@azx-pbc/axiom-native';
+import type { NativeThemeOverrides } from '@azx-pbc/axiom-native';
 
 const brandAccent: NativeThemeOverrides = {
   color: { accent: '#0f766e' },
@@ -161,10 +147,8 @@ const brandAccent: NativeThemeOverrides = {
 };
 
 export function AppTheme({ children }: { readonly children: ReactNode }): ReactElement {
-  const scheme = useColorScheme();
-  const baseTheme = scheme === 'dark' ? darkTheme : theme;
   return (
-    <NativeThemeProvider theme={baseTheme}>
+    <NativeThemeProvider scheme="auto">
       <NativeThemeProvider theme={brandAccent}>{children}</NativeThemeProvider>
     </NativeThemeProvider>
   );

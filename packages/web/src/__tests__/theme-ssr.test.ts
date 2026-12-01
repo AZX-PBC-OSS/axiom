@@ -11,7 +11,16 @@ import { describe, expect, it } from 'vitest';
  */
 
 describe('applyTheme without a document', () => {
-  it('is a no-op rather than a crash', () => {
-    expect(() => applyTheme()).not.toThrow();
+  it('reports that it painted nothing rather than throwing', () => {
+    expect(applyTheme()).toEqual({ kind: 'skipped' });
+  });
+
+  it('reports that a refused map painted nothing', () => {
+    const tokens = { '--ax-bg': 'not-a-colour' };
+    expect(applyTheme(null, { tokens })).toEqual({
+      kind: 'refused',
+      token: '--ax-bg',
+      reason: expect.stringContaining('--ax-bg'),
+    });
   });
 });

@@ -233,10 +233,10 @@ export function Gallery(): ReactElement {
                 <h3 className="ui-gallery__panel-title">Colour roles · dark</h3>
                 <p className="ui-gallery__text">
                   The same names, a different scheme. The wrapper below carries{' '}
-                  <code>.theme-dark</code>, so a forced dark region works even when the host prefers
-                  light.
+                  <code>data-ax-scheme="dark"</code>, so a forced dark region works even when the
+                  host prefers light.
                 </p>
-                <div className="ui-gallery__theme theme-dark">
+                <div className="ui-gallery__theme" data-ax-scheme="dark">
                   <div className="ui-gallery__row">
                     <Button variant="primary">Primary</Button>
                     <Button variant="secondary">Secondary</Button>
