@@ -1,11 +1,17 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from '@babel/parser';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as compilerRoot from '@azx-pbc/axiom-compiler';
 import * as formBuilderRoot from '@azx-pbc/axiom-form-builder';
+import type {
+  NativeSizeClass as NativeRootSizeClass,
+  NativeViewport,
+  NativeViewportProviderProps,
+} from '@azx-pbc/axiom-native';
 import * as nativeCopyDoor from '@azx-pbc/axiom-native/copy';
 import * as nativeProjectionDoor from '@azx-pbc/axiom-native/projection';
+import type { NativeSizeClass as NativeProjectionSizeClass } from '@azx-pbc/axiom-native/projection';
 import * as reactRoot from '@azx-pbc/axiom-react';
 import * as webRoot from '@azx-pbc/axiom-web';
 import * as compilerTesting from '@azx-pbc/axiom-compiler/testing';
@@ -265,17 +271,22 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'HostCopyContext',
   'LayoutComponentsContext',
   'LayoutTree',
+  'NATIVE_BREAKPOINTS',
   'NATIVE_THEME_SCHEMES',
   'NativeConfigurator',
   'NativeThemeContext',
   'NativeThemeProvider',
+  'NativeViewportContext',
+  'NativeViewportProvider',
   'RenderedForm',
   'columnStyle',
   'controlA11yProps',
   'createNativeTheme',
   'darkTheme',
   'declaresAlternatives',
+  'effectiveColumns',
   'hostCopy',
+  'sizeClassForWidth',
   'theme',
   'toNativeProps',
   'useConfirmationStage',
@@ -283,6 +294,7 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'useHostActions',
   'useHostCopy',
   'useLayoutComponents',
+  'useNativeSizeClass',
   'useNativeTheme',
 ];
 
@@ -294,8 +306,11 @@ const NATIVE_COPY_EXPORTS: readonly string[] = [
 ];
 
 const NATIVE_PROJECTION_EXPORTS: readonly string[] = [
+  'NATIVE_BREAKPOINTS',
   'columnStyle',
   'controlA11yProps',
+  'effectiveColumns',
+  'sizeClassForWidth',
   'toNativeProps',
 ];
 
@@ -456,6 +471,17 @@ describe('the native host doors', () => {
     for (const name of INSTRUMENTATION) {
       expect(rootExported).not.toContain(name);
     }
+  });
+
+  it('publishes the responsive layout types on root and ./projection', () => {
+    expectTypeOf<NativeRootSizeClass>().toEqualTypeOf<NativeProjectionSizeClass>();
+    expectTypeOf<NativeRootSizeClass>().toEqualTypeOf<'compact' | 'medium' | 'expanded'>();
+    expectTypeOf<NativeViewport['width']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<NativeViewport['sizeClass']>().toEqualTypeOf<NativeRootSizeClass | undefined>();
+    expectTypeOf<NativeViewportProviderProps['width']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<NativeViewportProviderProps['sizeClass']>().toEqualTypeOf<
+      NativeRootSizeClass | undefined
+    >();
   });
 
   it('planted extra export: a helper added to the native door is reported by name', () => {

@@ -519,6 +519,7 @@ function Entry({
             aria-checked={field.value === true}
             aria-disabled={!field.enabled}
             disabled={!field.enabled}
+            style={styles.toggle}
             trackColor={{ false: activeTheme.color.border, true: activeTheme.color.accent }}
             thumbColor={activeTheme.color.onAccent}
             value={field.value === true}
@@ -2785,6 +2786,9 @@ function createFieldStyles(activeTheme: NativeTheme) {
       fontSize: activeTheme.text.body,
     },
     row: { flexDirection: 'row', flexWrap: 'wrap', gap: activeTheme.space.small },
+    // A switch's platform track is shorter than a fingertip on iOS, so the control's own box
+    // carries the theme's target size and the platform draws its track inside it.
+    toggle: { minHeight: activeTheme.size.target, minWidth: activeTheme.size.target },
     stack: { gap: activeTheme.space.tight },
     // Every chip shares one floor: a pressable smaller than the target size in both dimensions is
     // a mis-tap on a phone, and the unit chips below ride the same two styles.

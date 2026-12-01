@@ -51,8 +51,9 @@ import { NativeThemeProvider, useNativeTheme } from '../theme.js';
 import type { NativeTheme, NativeThemeOverrides } from '../theme.js';
 import { LayoutComponentsContext, useLayoutComponents } from './layout.js';
 import type { LayoutComponents } from './layout.js';
-import { columnStyle, toNativeProps } from './native.js';
-import type { NativeNodeProps } from './native.js';
+import { columnStyle, effectiveColumns, toNativeProps } from './native.js';
+import type { NativeNodeProps, NativeSizeClass } from './native.js';
+import { NativeViewportProvider, useNativeSizeClass } from './viewport.js';
 
 /**
  * Projects heading accessibility props onto a `View`.
@@ -112,6 +113,13 @@ export interface LayoutTreeProps {
   readonly layout?: LayoutComponents | undefined;
   /** Complete or partial theme overrides; composes over outer `NativeThemeProvider` when supplied. */
   readonly theme?: NativeTheme | NativeThemeOverrides | undefined;
+  /**
+   * The width of the container this tree is painted in, in points, for a pane narrower than the
+   * device window. Supplying either this or `sizeClass` wraps the tree in `NativeViewportProvider`.
+   */
+  readonly viewportWidth?: number | undefined;
+  /** The width band to paint at, when the host already decided it rather than measured it. */
+  readonly sizeClass?: NativeSizeClass | undefined;
 }
 
 function LayoutTreeBody({
@@ -159,6 +167,8 @@ export function LayoutTree({
   components,
   layout,
   theme: themeOverride,
+  viewportWidth,
+  sizeClass,
 }: LayoutTreeProps): ReactElement {
   const outerComponents = useControlComponents();
   const outerLayout = useLayoutComponents();
@@ -198,7 +208,13 @@ export function LayoutTree({
   if (themeOverride !== undefined) {
     tree = <NativeThemeProvider theme={themeOverride}>{tree}</NativeThemeProvider>;
   }
-  return tree;
+  // A pane's measured width often arrives after the first paint. Keeping this wrapper stable
+  // prevents that measurement from remounting the form and discarding component-local UI state.
+  return (
+    <NativeViewportProvider width={viewportWidth} sizeClass={sizeClass}>
+      {tree}
+    </NativeViewportProvider>
+  );
 }
 
 function NodeView({
@@ -366,6 +382,8 @@ function SectionView({
 }): ReactElement {
   const activeTheme = useNativeTheme();
   const styles = treeStylesFor(activeTheme);
+  const sizeClass = useNativeSizeClass();
+  const columns = effectiveColumns(node.columns, sizeClass);
   const props = toNativeProps(node);
   const wizardUi = useContext(WizardUiContext);
   const [localExpanded, setLocalExpanded] = useState(node.defaultExpanded ?? true);
@@ -395,7 +413,7 @@ function SectionView({
       {shown ? (
         <View style={styles.grid}>
           {node.children.map((child, index) => (
-            <View key={child.nodeId} style={columnStyle(node.columns, spanOf(child))}>
+            <View key={child.nodeId} style={[columnStyle(columns, spanOf(child)), styles.cell]}>
               <NodeView
                 node={child}
                 translate={translate}
@@ -528,6 +546,8 @@ function StepView({
 }): ReactElement {
   const activeTheme = useNativeTheme();
   const styles = treeStylesFor(activeTheme);
+  const sizeClass = useNativeSizeClass();
+  const columns = effectiveColumns(node.columns, sizeClass);
   const props = toNativeProps(node);
   return (
     <View {...headingViewProps(props, `step:${node.stepId}`)}>
@@ -535,7 +555,7 @@ function StepView({
       {node.description === undefined ? null : <Text style={styles.muted}>{node.description}</Text>}
       <View style={styles.grid}>
         {node.children.map((child, index) => (
-          <View key={child.nodeId} style={columnStyle(node.columns, spanOf(child))}>
+          <View key={child.nodeId} style={[columnStyle(columns, spanOf(child)), styles.cell]}>
             <NodeView
               node={child}
               translate={translate}
@@ -998,6 +1018,13 @@ export interface RenderedFormProps {
   readonly layout?: LayoutComponents | undefined;
   /** Complete or partial theme overrides; composes over outer `NativeThemeProvider` when supplied. */
   readonly theme?: NativeTheme | NativeThemeOverrides | undefined;
+  /**
+   * The width of the container this form is painted in, in points, for a pane narrower than the
+   * device window. Supplying either this or `sizeClass` wraps the form in `NativeViewportProvider`.
+   */
+  readonly viewportWidth?: number | undefined;
+  /** The width band to paint at, when the host already decided it rather than measured it. */
+  readonly sizeClass?: NativeSizeClass | undefined;
 }
 
 /**
@@ -1013,6 +1040,8 @@ export function RenderedForm({
   components,
   layout: layoutOverride,
   theme: themeOverride,
+  viewportWidth,
+  sizeClass,
 }: RenderedFormProps): ReactElement {
   const layout = useLayout();
   const nodes = useMemo(
@@ -1026,6 +1055,8 @@ export function RenderedForm({
       {...(components === undefined ? {} : { components })}
       {...(layoutOverride === undefined ? {} : { layout: layoutOverride })}
       {...(themeOverride === undefined ? {} : { theme: themeOverride })}
+      {...(viewportWidth === undefined ? {} : { viewportWidth })}
+      {...(sizeClass === undefined ? {} : { sizeClass })}
     />
   );
 }
@@ -1240,7 +1271,15 @@ function createTreeStyles(activeTheme: NativeTheme) {
       marginVertical: activeTheme.space.medium,
     },
     row: { flexDirection: 'row', flexWrap: 'wrap', gap: activeTheme.space.small },
-    grid: { flexDirection: 'row', flexWrap: 'wrap' },
+    // Cells carry half the gutter as padding and the grid cancels it with a negative margin, so
+    // a percentage-width cell keeps its whole share of the row: React Native has no unit that
+    // subtracts a gap from a percentage, and a plain `gap` would push the second column down.
+    grid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      marginHorizontal: -activeTheme.space.small / 2,
+    },
+    cell: { paddingHorizontal: activeTheme.space.small / 2 },
     option: {
       paddingHorizontal: activeTheme.space.medium,
       paddingVertical: activeTheme.space.tight,

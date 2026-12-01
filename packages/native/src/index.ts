@@ -24,13 +24,27 @@ export type {
   LayoutComponents,
   LayoutSlotProps,
 } from './render/layout.js';
-export { columnStyle, controlA11yProps, toNativeProps } from './render/native.js';
+export {
+  columnStyle,
+  controlA11yProps,
+  effectiveColumns,
+  NATIVE_BREAKPOINTS,
+  sizeClassForWidth,
+  toNativeProps,
+} from './render/native.js';
 export type {
   ControlA11yProps,
   NativeFieldState,
   NativeNodeProps,
   NativeRole,
+  NativeSizeClass,
 } from './render/native.js';
+export {
+  NativeViewportContext,
+  NativeViewportProvider,
+  useNativeSizeClass,
+} from './render/viewport.js';
+export type { NativeViewport, NativeViewportProviderProps } from './render/viewport.js';
 export { ErrorSummary, LayoutTree, RenderedForm } from './render/tree.js';
 export type { LayoutTreeProps, RenderedFormProps } from './render/tree.js';
 export {

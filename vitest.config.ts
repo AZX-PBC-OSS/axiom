@@ -122,7 +122,7 @@ export default defineConfig({
         // React Native component modules import `react-native` (Flow syntax) and cannot be
         // executed without the `react-native-web` alias owned by
         // `examples/mobile-rn-expo/vitest.config.mts`. `pnpm coverage` runs that native pass
-        // right after this one with dedicated thresholds over these eight modules, while the pure
+        // right after this one with dedicated thresholds over these nine modules, while the pure
         // native modules (`copy.js`, `render/native.js`) remain measured here.
         'packages/native/dist/configurator.js',
         'packages/native/dist/controls.js',
@@ -132,6 +132,7 @@ export default defineConfig({
         'packages/native/dist/theme.js',
         'packages/native/dist/render/layout.js',
         'packages/native/dist/render/tree.js',
+        'packages/native/dist/render/viewport.js',
       ],
       // Floors sit at least 1.5 points under the baseline measured on the 0.0.1 release tree
       // (2026-11-27), never lowered where an earlier floor was already tighter:
