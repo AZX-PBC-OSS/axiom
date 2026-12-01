@@ -5,6 +5,8 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as compilerRoot from '@azx-pbc/axiom-compiler';
 import * as formBuilderRoot from '@azx-pbc/axiom-form-builder';
 import type {
+  BarcodeScanRequest as NativeBarcodeScanRequest,
+  HostActions as NativeHostActions,
   NativeSizeClass as NativeRootSizeClass,
   NativeViewport,
   NativeViewportProviderProps,
@@ -489,6 +491,14 @@ describe('the native host doors', () => {
     expectTypeOf<NativeViewportProviderProps['width']>().toEqualTypeOf<number | undefined>();
     expectTypeOf<NativeViewportProviderProps['sizeClass']>().toEqualTypeOf<
       NativeRootSizeClass | undefined
+    >();
+  });
+
+  it('publishes the scan request and the optional scan capability as types', () => {
+    expectTypeOf<NativeBarcodeScanRequest>().toEqualTypeOf<{ readonly label?: string }>();
+    expectTypeOf<NativeHostActions['scanBarcode']>().toEqualTypeOf<
+      | ((fieldId: string, request?: NativeBarcodeScanRequest) => Promise<string | undefined>)
+      | undefined
     >();
   });
 

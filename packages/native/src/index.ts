@@ -12,6 +12,7 @@ export type { BufferParams, ExtraBufferReason, HostCopy, HostCopyLocale } from '
 export { Control } from './fields.js';
 export { HostActionsContext, useHostActions } from './host.js';
 export type {
+  BarcodeScanRequest,
   HostActions,
   HostPositionResult,
   MediaCaptureRequest,

@@ -41,7 +41,12 @@ import type { NativeTheme } from './theme.js';
 import { useHostCopy } from './copy.js';
 import type { HostCopy } from './copy.js';
 import { useHostActions } from './host.js';
-import type { HostActions, HostPositionResult, MediaCaptureRequest } from './host.js';
+import type {
+  BarcodeScanRequest,
+  HostActions,
+  HostPositionResult,
+  MediaCaptureRequest,
+} from './host.js';
 
 /**
  * One control, painted with React Native primitives.
@@ -64,6 +69,7 @@ type ControlPlan =
   | { readonly family: 'rank' }
   | { readonly family: 'signature' }
   | { readonly family: 'media' }
+  | { readonly family: 'barcode' }
   | { readonly family: 'position' }
   | { readonly family: 'duration' }
   | { readonly family: 'address' };
@@ -102,8 +108,11 @@ function planOf(node: RenderControlNode): ControlPlan {
     case 'email':
     case 'url':
     case 'datetime':
-    case 'barcode':
       return { family: 'text' };
+    case 'barcode':
+      // A barcode is manual text entry plus the host's scan action. The value is the string the
+      // scanner decoded or the reader typed, so the hint never changes the entry's domain.
+      return { family: 'barcode' };
     case 'password':
       return { family: 'secure' };
     case 'phone':
@@ -588,6 +597,21 @@ function Entry({
             field={field}
             write={write}
             styles={styles}
+            translate={translate}
+          />
+        );
+      case 'barcode':
+        // Rebinding retires the old entry's pending scan through its unmount guard.
+        return (
+          <BarcodeEntry
+            key={field.bindingKey}
+            node={node}
+            field={field}
+            a11y={a11y}
+            write={write}
+            styles={styles}
+            activeTheme={activeTheme}
+            {...(rowKey === undefined ? {} : { rowKey })}
             translate={translate}
           />
         );
@@ -1295,6 +1319,208 @@ function MediaEntry({
           <Text style={styles.danger} accessibilityRole="alert">
             {copy.mediaFailed()}
           </Text>
+          {failure.detail === undefined ? null : (
+            <Text style={styles.danger}>{failure.detail}</Text>
+          )}
+        </View>
+      )}
+    </>
+  );
+}
+
+/**
+ * A scan that failed, and the host's own reason when it stated one.
+ *
+ * An empty object is a stated failure the host gave no reason for, which is not the same as no
+ * failure at all.
+ */
+interface BarcodeFailure {
+  readonly detail?: string;
+}
+
+/**
+ * Invokes the host's `scanBarcode` port outside the component body so both synchronous throws and
+ * asynchronous rejections settle through one error callback while keeping `BarcodeEntry` React
+ * Compiler eligible with zero bailouts.
+ */
+function invokeBarcodeScan(
+  scanBarcode: NonNullable<HostActions['scanBarcode']>,
+  fieldId: string,
+  request: BarcodeScanRequest,
+  onSuccess: (scanned: unknown) => void,
+  onError: (error: unknown) => void,
+): void {
+  try {
+    void scanBarcode(fieldId, request).then(onSuccess, onError);
+  } catch (error) {
+    onError(error);
+  }
+}
+
+/**
+ * A barcode entry: the manual code, plus the host's scan action when the host has one.
+ *
+ * The text entry is the control, not a fallback: a device with no scanner, a denied camera or a
+ * damaged label still leaves the reader a way to answer, and a host that supplies no `scanBarcode`
+ * gets exactly that entry with no button to press. A host that can scan returns the decoded
+ * string, and the adapter writes it through the same path a keystroke uses.
+ *
+ * The scan is host code on the other side of a boundary, so a synchronous throw and a rejected
+ * promise are the same failure, and neither may escape a press handler unhandled. Two guards are
+ * refs rather than state because neither may wait for a render: a second trigger that arrives
+ * while one scan is in flight is ignored, and a settlement that arrives after the control is gone
+ * touches neither the state nor the record.
+ */
+function BarcodeEntry({
+  node,
+  field,
+  a11y,
+  write,
+  styles,
+  activeTheme,
+  rowKey,
+  translate,
+}: {
+  readonly node: RenderControlNode;
+  readonly field: FieldProps;
+  readonly a11y: EntryA11y;
+  readonly write: (value: WireValue) => void;
+  readonly styles: FieldStyles;
+  readonly activeTheme: NativeTheme;
+  readonly rowKey?: string | number;
+  readonly translate: RenderTranslate;
+}): ReactElement {
+  const { scanBarcode } = useHostActions();
+  const copy = useHostCopy();
+  const [scanning, setScanning] = useState(false);
+  const [failure, setFailure] = useState<BarcodeFailure | undefined>(undefined);
+  const inFlight = useRef(false);
+  const manualEditVersion = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      inFlight.current = false;
+    };
+  }, []);
+  const label = translate(field.descriptor.labelKey ?? field.fieldId);
+  const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
+  const failureId = `${field.a11y.errorId}-barcode`;
+  const failureText =
+    failure === undefined ? undefined : joinTokens(copy.barcodeFailed(), failure.detail);
+  const mergedHint = joinTokens(a11y.errorHint, failureText);
+  const mergedDescribedBy = joinTokens(
+    a11y.describedBy,
+    failure === undefined ? undefined : failureId,
+  );
+  const controlA11y = controlA11yProps(a11y.props, {
+    ...(mergedHint === undefined ? {} : { errorHint: mergedHint }),
+    ...(mergedDescribedBy === undefined ? {} : { describedBy: mergedDescribedBy }),
+    invalid: a11y.invalid === true || failure !== undefined,
+  });
+  // A scan is a write, so it is offered only where a write would be accepted: not on a computed
+  // binding, a read-only or disabled one, or a value the record withholds from replacement.
+  const canScan = scanBarcode !== undefined && field.mayWrite;
+  const scan = (): void => {
+    if (scanBarcode === undefined || inFlight.current) return;
+    inFlight.current = true;
+    setScanning(true);
+    const editVersion = manualEditVersion.current;
+    invokeBarcodeScan(
+      scanBarcode,
+      field.fieldId,
+      { label },
+      (scanned) => {
+        inFlight.current = false;
+        if (!mounted.current) return;
+        setScanning(false);
+        // A newer manual answer owns the field. The old scan still settles its pending state, but
+        // neither its value nor its failure may replace what the reader has since typed.
+        if (editVersion !== manualEditVersion.current) return;
+        // The host is a runtime boundary too: JavaScript can answer outside the promise's type.
+        // Only a string is a decoded code, and in particular `null` must not become the authored
+        // empty value; anything else is a failed scan rather than a decode to commit.
+        if (typeof scanned !== 'string') {
+          if (scanned !== undefined) setFailure({});
+          return;
+        }
+        // A cancel keeps the code the reader already has; only a decode replaces it.
+        if (scanned === '') return;
+        write(scanned);
+        setFailure(undefined);
+      },
+      (error) => {
+        inFlight.current = false;
+        if (!mounted.current) return;
+        setScanning(false);
+        if (editVersion !== manualEditVersion.current) return;
+        const detail = error instanceof Error && error.message !== '' ? error.message : undefined;
+        setFailure(detail === undefined ? {} : { detail });
+      },
+    );
+  };
+  return (
+    <>
+      <View style={styles.row}>
+        <TextInput
+          {...controlA11y}
+          style={styles.input}
+          placeholderTextColor={activeTheme.color.muted}
+          editable={field.mayWrite}
+          keyboardType={node.hints.native.keyboardType}
+          textContentType={node.hints.native.textContentType}
+          // A decoded code is exact text: the platform may neither capitalise nor correct it.
+          autoCapitalize="none"
+          autoCorrect={false}
+          {...(node.placeholder === undefined ? {} : { placeholder: node.placeholder })}
+          value={typeof field.value === 'string' ? field.value : ''}
+          onChangeText={(text) => {
+            manualEditVersion.current += 1;
+            // Typing is the manual path the failure sentence points at, so an accepted edit
+            // retires it rather than leaving the reader told to do what they just did.
+            write(text === '' ? null : text);
+            setFailure(undefined);
+          }}
+          onBlur={field.onBlur}
+          returnKeyType="next"
+          blurOnSubmit={false}
+          onSubmitEditing={() => focusNext()}
+          ref={setInputRef}
+        />
+        {canScan ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={copy.scanBarcode(label)}
+            accessibilityState={{ disabled: scanning, busy: scanning }}
+            aria-disabled={scanning}
+            aria-busy={scanning}
+            disabled={scanning}
+            onPress={scan}
+            style={styles.option}
+          >
+            <Text style={styles.body}>{copy.scanBarcode(label)}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {canScan ? (
+        // The node stays mounted so the pending sentence is announced: a live region that
+        // arrives together with its text is silent in some readers.
+        <Text
+          style={styles.description}
+          accessibilityLiveRegion="polite"
+          testID={`barcode-scanning:${node.fieldId}:${String(rowKey ?? '')}`}
+        >
+          {scanning ? copy.barcodeScanning() : ''}
+        </Text>
+      ) : null}
+      {failure === undefined ? null : (
+        <View
+          accessibilityRole="alert"
+          nativeID={failureId}
+          testID={`barcode-failure:${node.fieldId}:${String(rowKey ?? '')}`}
+        >
+          <Text style={styles.danger}>{copy.barcodeFailed()}</Text>
           {failure.detail === undefined ? null : (
             <Text style={styles.danger}>{failure.detail}</Text>
           )}
