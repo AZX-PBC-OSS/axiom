@@ -55,6 +55,7 @@ describe('the sources a declaration admits', () => {
     // A type is matched whatever case the declaration wrote it in.
     [['IMAGE/PNG'], ['image', 'file']],
     [['.mp3'], ['audio', 'file']],
+    [['.m4a'], ['audio', 'file']],
     [['.mp4'], ['video', 'file']],
     // An extension the closed table does not carry admits nothing but the file picker.
     [['.zzz'], ['file']],

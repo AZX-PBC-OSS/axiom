@@ -48,6 +48,7 @@ import { scheduleText } from './schedule/timeslot.js';
 import {
   friendlyMediaType,
   humanSize,
+  isAudioMedia,
   isImageMedia,
   mediaBytes,
   mediaDisplayLine,
@@ -468,17 +469,22 @@ export function Control({
   // choice's own `<label>`, so no second label above it is painted unless the entry is read-only
   // or replaced by a host slot.
   const labelBeside = !readOnlyLike && plan.family === 'boolean';
+  const readableMediaList =
+    plan.family === 'list' &&
+    node.declaration.items?.primitive === 'media_ref' &&
+    field.computation.kind === 'none' &&
+    !settled;
   const labelInGroup =
-    !readOnlyLike &&
-    ((plan.family === 'radio-group' && node.declaration.options !== undefined) ||
-      plan.family === 'rating' ||
-      plan.family === 'address' ||
-      plan.family === 'coordinate' ||
-      checkboxGroup ||
-      choiceListSource(node, field) !== undefined ||
-      node.control === 'rank' ||
-      (plan.family === 'list' && node.declaration.items?.primitive === 'media_ref') ||
-      (plan.family === 'boolean-choice' && node.control === 'radio'));
+    readableMediaList ||
+    (!readOnlyLike &&
+      ((plan.family === 'radio-group' && node.declaration.options !== undefined) ||
+        plan.family === 'rating' ||
+        plan.family === 'address' ||
+        plan.family === 'coordinate' ||
+        checkboxGroup ||
+        choiceListSource(node, field) !== undefined ||
+        node.control === 'rank' ||
+        (plan.family === 'boolean-choice' && node.control === 'radio')));
   const customPaint = canCustom && Custom !== undefined;
   return (
     <div
@@ -2032,19 +2038,43 @@ function mediaSrcOf(
 }
 
 /**
- * A media reference's thumbnail: the host's object URL for an image, or a neutral glyph and the
- * media type. A missing preview is a capability answer, never a broken image frame.
+ * A media reference's preview: the host's object URL for an image, an inline player for audio, or a
+ * neutral glyph and the media type. A missing preview is a capability answer, never a broken image
+ * frame. `name` is the localized field or item name, so several players in a list stay distinct.
  */
 function MediaPreview({
   value,
   src,
+  name,
 }: {
   readonly value: WireValue;
   readonly src: string | undefined;
+  readonly name: string;
 }): ReactElement {
+  const copy = useHostCopy();
+  const locale = useLocale();
   const mime = mediaMime(value);
   if (src !== undefined && isImageMedia(value)) {
     return <img className="ax-media-thumb" src={src} alt="" loading="lazy" />;
+  }
+  if (src !== undefined && isAudioMedia(value)) {
+    // The visible file line keeps an admitted type the noun table does not know truthful; its
+    // unknown-type phrase is refusal copy. `controls` enables playback and `preload` avoids
+    // downloading the recording before the reader asks for it.
+    const typeName = copy.mediaTypeName(mime);
+    const description =
+      typeName === copy.mediaTypeName('application/x-unknown')
+        ? mediaLine(value, locale)
+        : typeName;
+    return (
+      <audio
+        className="ax-media-audio"
+        src={src}
+        controls
+        preload="metadata"
+        aria-label={`${name}: ${description}`}
+      />
+    );
   }
   return (
     <span className="ax-media-thumb ax-media-thumb--glyph" data-media-glyph="">
@@ -2274,7 +2304,7 @@ function MediaEntry({
           aria-invalid={invalid}
           aria-describedby={describedAttr}
         >
-          <MediaPreview value={value} src={src} />
+          <MediaPreview value={value} src={src} name={label} />
           <span className="ax-media-body">
             <span className="ax-media-line ax-row-key" title={mediaLine(value, locale)}>
               {mediaDisplayLine(value, 28, locale)}
@@ -2427,7 +2457,7 @@ function MediaListEntry({
                 key={`${String(index)}:${canonicalizeRestricted(value)}`}
                 className="ax-row ax-media-item"
               >
-                <MediaPreview value={value} src={mediaSrcOf(mediaSrc, value)} />
+                <MediaPreview value={value} src={mediaSrcOf(mediaSrc, value)} name={name} />
                 <span className="ax-media-body">
                   <span className="ax-media-line ax-row-key" title={mediaLine(value, locale)}>
                     {mediaDisplayLine(value, 28, locale)}
@@ -3032,7 +3062,8 @@ function CheckboxGroup({
  *
  * `rank` is not a multiple selection: a native multi-select reports which options are chosen,
  * never the order the user chose them in. It gets an ordered list whose writes are the order on
- * screen (`MODEL-3.1.6`).
+ * screen (`MODEL-3.1.6`). A readable media list keeps its previews when read-only: playing an
+ * attachment writes nothing, so its rows precede the static fallback.
  */
 function ListEntry({
   node,
@@ -3051,6 +3082,18 @@ function ListEntry({
   const { nativeMultiSelect } = useHostActions();
   const options = node.declaration.options;
   const source = node.declaration.optionSource;
+  if (node.declaration.items?.primitive === 'media_ref') {
+    return (
+      <MediaListEntry
+        field={field}
+        id={shared.id}
+        translate={translate}
+        accept={node.declaration.accept}
+        minBytes={node.declaration.minBytes}
+        maxBytes={node.declaration.maxBytes}
+      />
+    );
+  }
   if (field.readOnly) return <ReadOnlyValue field={field} id={shared.id} control={node.control} />;
   if (node.control === 'rank') {
     if (options !== undefined)
@@ -3094,18 +3137,6 @@ function ListEntry({
         shared={shared}
         {...(rowKey === undefined ? {} : { rowKey })}
         translate={translate}
-      />
-    );
-  }
-  if (node.declaration.items?.primitive === 'media_ref') {
-    return (
-      <MediaListEntry
-        field={field}
-        id={shared.id}
-        translate={translate}
-        accept={node.declaration.accept}
-        minBytes={node.declaration.minBytes}
-        maxBytes={node.declaration.maxBytes}
       />
     );
   }

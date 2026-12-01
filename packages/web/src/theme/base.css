@@ -1500,6 +1500,19 @@ output.ax-control {
   min-inline-size: 0;
 }
 
+/* An attached audio reference plays inline. The player spans the row its thumbnail would have
+ * filled, so its controls have the width a touch target needs, and the media line beneath it
+ * keeps naming the file. */
+.ax-media-audio {
+  grid-column: 1 / -1;
+  max-inline-size: 100%;
+  min-block-size: var(--ax-touch-height);
+}
+
+.ax-media-audio + .ax-media-body {
+  grid-column: 1 / -1;
+}
+
 .ax-media-line {
   font-family: var(--ax-font-mono);
   font-size: var(--ax-text-xs);

@@ -1454,3 +1454,70 @@ describe('the studio copy', () => {
     }
   });
 });
+
+/**
+ * The audio extensions a phone or a field recorder produces, and the media type each denotes.
+ *
+ * A capture field states one of these as an extension, a host reports the media type, and both
+ * surfaces must name it as a noun phrase. A type the table does not carry reads as the generic
+ * "a type this field does not take", which is how a missing entry hides rather than crashes.
+ */
+const AUDIO_MEDIA = [
+  ['.aac', 'audio/aac'],
+  ['.flac', 'audio/flac'],
+  ['.m4a', 'audio/mp4'],
+  ['.ogg', 'audio/ogg'],
+  ['.opus', 'audio/opus'],
+] as const;
+
+describe('the audio media type labels', () => {
+  it.each(AUDIO_MEDIA)(
+    '%s states a noun phrase in every locale rather than its wire spelling',
+    (extension, mime) => {
+      for (const locale of FORM_COPY_LOCALES) {
+        const copy = formCopy(locale);
+        const fallback = copy.mediaTypeName('application/x-unknown');
+        const named = copy.mediaTypeName(extension);
+        expect(named, `${locale}:${extension} falls back to the unknown type`).not.toBe(fallback);
+        expect(named, `${locale}:${extension} leaks the wire spelling`).not.toContain('/');
+        expect(copy.mediaTypeName(mime), `${locale}:${mime}`).toBe(named);
+        expect(
+          hostCopy(locale).mediaConstraint('Recording', 'accept', [extension], mime),
+          `${locale}:${extension} native`,
+        ).toBe(copy.mediaConstraint('Recording', 'accept', [extension], mime));
+      }
+    },
+  );
+
+  it('names audio/aac and audio/opus, the two types the table used to lack', () => {
+    for (const locale of FORM_COPY_LOCALES) {
+      const copy = formCopy(locale);
+      const fallback = copy.mediaTypeName('application/x-unknown');
+      for (const mime of ['audio/aac', 'audio/opus'] as const) {
+        expect(copy.mediaTypeName(mime), `${locale}:${mime}`).not.toBe(fallback);
+        expect(
+          hostCopy(locale).mediaConstraint('Recording', 'accept', [mime], mime),
+          `${locale}:${mime} native`,
+        ).toBe(copy.mediaConstraint('Recording', 'accept', [mime], mime));
+      }
+    }
+  });
+
+  it.each(FORM_COPY_LOCALES)(
+    '%s states an accepted audio extension and the captured type as words',
+    (locale) => {
+      const sentence = formCopy(locale).mediaConstraint(
+        'Recording',
+        'accept',
+        ['.m4a', '.opus'],
+        'audio/aac',
+      );
+      expect(sentence).not.toContain('.m4a');
+      expect(sentence).not.toContain('audio/aac');
+      expect(
+        hostCopy(locale).mediaConstraint('Recording', 'accept', ['.m4a', '.opus'], 'audio/aac'),
+        `${locale}:native`,
+      ).toBe(sentence);
+    },
+  );
+});

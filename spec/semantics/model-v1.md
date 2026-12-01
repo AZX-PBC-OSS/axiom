@@ -232,19 +232,24 @@ open-ended guess to apply and a declaration it cannot decide would be a constrai
 
 | Extension | Media type                                                                |
 | --------- | ------------------------------------------------------------------------- |
+| `.aac`    | `audio/aac`                                                               |
 | `.bmp`    | `image/bmp`                                                               |
 | `.csv`    | `text/csv`                                                                |
 | `.doc`    | `application/msword`                                                      |
 | `.docx`   | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` |
+| `.flac`   | `audio/flac`                                                              |
 | `.gif`    | `image/gif`                                                               |
 | `.heic`   | `image/heic`                                                              |
 | `.heif`   | `image/heif`                                                              |
 | `.jpeg`   | `image/jpeg`                                                              |
 | `.jpg`    | `image/jpeg`                                                              |
 | `.json`   | `application/json`                                                        |
+| `.m4a`    | `audio/mp4`                                                               |
 | `.mov`    | `video/quicktime`                                                         |
 | `.mp3`    | `audio/mpeg`                                                              |
 | `.mp4`    | `video/mp4`                                                               |
+| `.ogg`    | `audio/ogg`                                                               |
+| `.opus`   | `audio/opus`                                                              |
 | `.pdf`    | `application/pdf`                                                         |
 | `.png`    | `image/png`                                                               |
 | `.svg`    | `image/svg+xml`                                                           |

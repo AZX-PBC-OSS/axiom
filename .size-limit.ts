@@ -43,6 +43,11 @@ import type { SizeLimitConfig } from 'size-limit';
  *    form-builder document-bridge & localization overrides, native runtime theming / component
  *    seams / 9-locale `displayFor` parity, and ReDoS / engine / compiler hardening) and recorded
  *    each door's exact `measuredBytes` seed beside its derived +3% ceiling below.
+ * 7. Audio media extensions and inline Web audio: re-measured only `web-styles` (9,928 to
+ *    10,310 B) for the `.ax-media-audio` rules. The ceiling is again the measured bytes plus the
+ *    same 3% tripwire rather than a chosen number, and the global `SIZE_SEED_COMMIT` /
+ *    `SIZE_SEED_DATE` stay at the last full-tree measurement; the assembled workspace re-seed
+ *    happens with the release alignment pass.
  */
 
 export const SIZE_SEED_COMMIT = '538c8e5';
@@ -208,8 +213,10 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'web-styles',
     path: 'packages/web/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 9_928,
-    limitKb: 10.3,
+    // Re-measured after the inline audio player rules, so this door's seed is newer than
+    // `SIZE_SEED_COMMIT`, which dates the last full-tree measurement.
+    measuredBytes: 10_310,
+    limitKb: 10.7,
   },
   {
     name: 'web-tokens',

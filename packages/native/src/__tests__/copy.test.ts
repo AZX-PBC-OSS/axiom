@@ -111,6 +111,12 @@ describe('the shipped nine-locale native host copy catalogue', () => {
       copy.mediaConstraint('Photo', 'accept', ['image/jpeg'], 'application/octet-stream').length,
     ).toBeGreaterThan(0);
     expect(copy.mediaConstraint('Photo', 'accept', 100, 'audio/wav').length).toBeGreaterThan(0);
+    // Every audio extension a capture field states names its media type rather than echoing the
+    // extension, and the two types the label table used to lack read as words too.
+    for (const entry of ['.aac', '.flac', '.m4a', '.ogg', '.opus', 'audio/aac', 'audio/opus']) {
+      const sentence = copy.mediaConstraint('Recording', 'accept', [entry], 'audio/mp4');
+      expect(sentence, `${locale}:${entry}`).not.toContain(entry);
+    }
     expect(copy.mediaConstraint('Photo', 'minBytes', 512, 128).length).toBeGreaterThan(0);
     expect(copy.mediaConstraint('Photo', 'minBytes', 2_500, 1_000).length).toBeGreaterThan(0);
     expect(copy.mediaConstraint('Photo', 'maxBytes', 5_000_000, 12_500_000).length).toBeGreaterThan(

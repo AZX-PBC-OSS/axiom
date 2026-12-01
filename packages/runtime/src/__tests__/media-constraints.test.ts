@@ -242,3 +242,88 @@ describe('an array of captured media_ref', () => {
     expect(state.blockers).toEqual([]);
   });
 });
+
+/** The audio extensions a phone or a field recorder produces, and the type each one denotes. */
+const AUDIO_EXTENSIONS = [
+  ['.aac', 'audio/aac'],
+  ['.flac', 'audio/flac'],
+  ['.m4a', 'audio/mp4'],
+  ['.ogg', 'audio/ogg'],
+  ['.opus', 'audio/opus'],
+] as const;
+
+describe('an audio capture declared by extension', () => {
+  const AUDIO: CompiledSchema = {
+    ...COMPILED,
+    fields: [
+      {
+        fieldId: 'f_voice',
+        primitive: 'media_ref',
+        control: 'media_capture',
+        accept: AUDIO_EXTENSIONS.map(([extension]) => extension),
+        minBytes: 1024,
+        maxBytes: 5_000_000,
+      },
+    ],
+  };
+
+  function audioState(value: WireValue) {
+    return describeFormState(AUDIO, { values: { f_voice: value }, overlay: OVERLAY });
+  }
+
+  it.each(AUDIO_EXTENSIONS)('admits what %s denotes (%s)', (_extension, mime) => {
+    const state = audioState(media(mime, 2048));
+    expect(fieldOf(state.fields, 'f_voice').media).toEqual({ kind: 'within' });
+    expect(state.blockers).toEqual([]);
+    expect(state.verdict).toBe('SUBMIT');
+  });
+
+  it('blocks a media type no declared extension denotes', () => {
+    // `.m4a` denotes `audio/mp4`, so a video with the same subtype is not the type the extension
+    // names and an extension entry stays an exact match rather than a subtype guess.
+    const state = audioState(media('video/mp4', 2048));
+    expect(state.blockers).toEqual([
+      {
+        kind: 'media',
+        fieldId: 'f_voice',
+        member: 'accept',
+        limit: AUDIO_EXTENSIONS.map(([extension]) => extension),
+        value: 'video/mp4',
+      },
+    ]);
+  });
+
+  it('blocks a capture outside the byte ceilings whatever its type', () => {
+    const small = audioState(media('audio/opus', 100));
+    expect(fieldOf(small.fields, 'f_voice').media).toEqual({
+      kind: 'violated',
+      violations: [{ kind: 'minBytes', byteSize: 100, limit: 1024 }],
+    });
+    const large = audioState(media('audio/flac', 6_000_000));
+    expect(fieldOf(large.fields, 'f_voice').media).toEqual({
+      kind: 'violated',
+      violations: [{ kind: 'maxBytes', byteSize: 6_000_000, limit: 5_000_000 }],
+    });
+  });
+
+  it('admits every audio type when the declaration states only audio/*', () => {
+    const wildcard: CompiledSchema = {
+      ...COMPILED,
+      fields: [
+        {
+          fieldId: 'f_voice',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          accept: ['audio/*'],
+        },
+      ],
+    };
+    for (const [, mime] of AUDIO_EXTENSIONS) {
+      const state = describeFormState(wildcard, {
+        values: { f_voice: media(mime, 2048) },
+        overlay: OVERLAY,
+      });
+      expect(fieldOf(state.fields, 'f_voice').media, mime).toEqual({ kind: 'within' });
+    }
+  });
+});
