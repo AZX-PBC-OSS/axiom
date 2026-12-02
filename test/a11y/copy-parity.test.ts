@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderValueText } from '@azx-pbc/axiom-react';
 import type { Primitive, WireValue } from '@azx-pbc/axiom-runtime';
+import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
 import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
 import { FORM_COPY_LOCALES, formCopy } from '@azx-pbc/axiom-web';
 import type { FormCopy } from '@azx-pbc/axiom-web';
@@ -1478,6 +1479,32 @@ describe('the studio copy', () => {
  * surfaces must name it as a noun phrase. A type the table does not carry reads as the generic
  * "a type this field does not take", which is how a missing entry hides rather than crashes.
  */
+describe('every declared media extension names its type', () => {
+  // The runtime's extension map is the authority an `accept` list is written against, so the
+  // invariant is stated over the map itself rather than a hand-copied list: an extension the
+  // compiler admits but these catalogues cannot name formats its constraint sentence as refusal
+  // copy, which is the defect `.xml` shipped as.
+  it.each([...MEDIA_EXTENSION_TYPES])(
+    '%s (%s) states a noun phrase in every locale, web and native',
+    (extension, mime) => {
+      for (const locale of FORM_COPY_LOCALES) {
+        const copy = formCopy(locale);
+        const fallback = copy.mediaTypeName('application/x-unknown');
+        const named = copy.mediaTypeName(mime);
+        expect(named, `${locale}:${mime} falls back to the unknown type`).not.toBe(fallback);
+        expect(named, `${locale}:${mime} leaks the wire spelling`).not.toContain('/');
+        expect(named, `${locale}:${mime} leaks the extension`).not.toContain(extension);
+        // The native table has no standalone type-name key; its constraint sentence names the
+        // value through the same mirror, so sentence equality carries the parity.
+        expect(
+          hostCopy(locale).mediaConstraint('Recording', 'accept', [extension], mime),
+          `${locale}:${extension} native sentence`,
+        ).toBe(copy.mediaConstraint('Recording', 'accept', [extension], mime));
+      }
+    },
+  );
+});
+
 const AUDIO_MEDIA = [
   ['.aac', 'audio/aac'],
   ['.flac', 'audio/flac'],

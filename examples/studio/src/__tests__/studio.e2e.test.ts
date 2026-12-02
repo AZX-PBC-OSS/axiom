@@ -9,6 +9,7 @@ import {
 } from '@azx-pbc/axiom-builder';
 import type {
   AuthoringDocument,
+  AuthoringField,
   AuthoringStore,
   MissingTranslation,
   VisualExpr,
@@ -285,6 +286,46 @@ describe('the media tray tiles', () => {
       .document.fields.find((entry) => entry.fieldId === added.fieldId);
     expect(extensionDeclared === undefined ? '' : fieldTypeLabel(extensionDeclared)).toBe('Audio');
   });
+
+  it.each([
+    [
+      'a mixed-case MIME type',
+      {
+        fieldId: 'f_audio',
+        primitive: 'media_ref',
+        control: 'media_capture',
+        accept: ['AUDIO/OPUS'],
+      },
+    ],
+    [
+      'a mixed-case extension',
+      {
+        fieldId: 'f_audio',
+        primitive: 'media_ref',
+        control: 'media_capture',
+        accept: ['.OPUS'],
+      },
+    ],
+    [
+      'an audio attachment array',
+      {
+        fieldId: 'f_audio',
+        primitive: 'array',
+        control: 'tags',
+        items: { primitive: 'media_ref' },
+        rowKey: { mode: 'assigned' },
+        accept: ['audio/*'],
+      },
+    ],
+  ] satisfies readonly (readonly [string, AuthoringField])[])(
+    'labels %s as Audio',
+    (_name, field) => {
+      // The draft keeps the author's spelling and the compiler canonicalises it later. A valid
+      // declaration must not change from Audio to Photo merely because it was imported mixed-case
+      // or captures a list rather than one reference.
+      expect(fieldTypeLabel(field)).toBe('Audio');
+    },
+  );
 });
 
 describe('the feedback capability fixture', () => {

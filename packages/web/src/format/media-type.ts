@@ -48,6 +48,7 @@ const MEDIA_TYPES: Readonly<Record<string, MediaTypeName>> = {
   'application/pdf': { name: 'PDF', noun: 'file' },
   'application/zip': { name: 'ZIP', noun: 'file' },
   'application/json': { name: 'JSON', noun: 'file' },
+  'application/xml': { name: 'XML', noun: 'file' },
   'text/plain': { name: 'plain-text', noun: 'file' },
   'text/csv': { name: 'CSV', noun: 'file' },
   'application/msword': { name: 'Word', noun: 'file' },
@@ -240,7 +241,10 @@ const GENDER: Readonly<Record<CountryLocale, Readonly<Record<MediaNoun, 'f' | 'm
 function articleOf(locale: CountryLocale, noun: MediaNoun, name: string): string {
   switch (locale) {
     case 'en':
-      return /^[aeiou]/iu.test(name) ? 'an' : 'a';
+      // An initialism spoken as letters with a leading vowel sound takes `an` (`an MP3`,
+      // `an SVG`, `an XML`); the vowel-letter check alone misses every one of them. A name the
+      // table spells as a word is still read as a word, so its first letter decides (`an Opus`).
+      return /^[aeiou]/iu.test(name) || /^[EFILMNORSX][A-Z0-9]*$/u.test(name) ? 'an' : 'a';
     case 'es':
       return GENDER.es[noun] === 'f' ? 'una' : 'un';
     case 'pt':

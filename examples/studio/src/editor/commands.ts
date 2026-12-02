@@ -10,7 +10,7 @@ import type {
 } from '@azx-pbc/axiom-builder';
 import { layoutIndex, suggestFieldId } from '@azx-pbc/axiom-builder';
 import type { IndexedLayoutNode, LayoutKind } from '@azx-pbc/axiom-builder';
-import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
+import { MEDIA_EXTENSION_TYPES, canonicalMediaAcceptEntry } from '@azx-pbc/axiom-runtime';
 import type { EditorSelection } from './selection.js';
 import type { TrayContainerItem, TrayFieldItem, TrayTableItem } from './tray-items.js';
 import { memberForColumn, idsTaken } from './table-columns.js';
@@ -126,18 +126,21 @@ function locationOf(
 function declaresOnlyAudio(field: AuthoringField): boolean {
   const accept = field.accept;
   if (accept === undefined || accept.length === 0) return false;
-  return accept.every((entry) =>
-    entry.startsWith('.')
-      ? MEDIA_EXTENSION_TYPES.get(entry)?.startsWith('audio/') === true
-      : entry.startsWith('audio/'),
-  );
+  return accept.every((entry) => {
+    const canonical = canonicalMediaAcceptEntry(entry);
+    const mime =
+      canonical !== undefined && canonical.startsWith('.')
+        ? MEDIA_EXTENSION_TYPES.get(canonical)
+        : canonical;
+    return mime?.startsWith('audio/') === true;
+  });
 }
 
 /** The human name of a field's shape, as the type chip and the read-only type row state it. */
 export function fieldTypeLabel(field: AuthoringField): string {
   if (field.primitive === 'array') {
     const items = field.items?.primitive;
-    if (items === 'media_ref') return 'Photos';
+    if (items === 'media_ref') return declaresOnlyAudio(field) ? 'Audio' : 'Photos';
     if (field.control === 'multiselect') return 'Multiple choice';
     if (field.control === 'rank') return 'Ranking';
     if (items === undefined) {

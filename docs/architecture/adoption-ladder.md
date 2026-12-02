@@ -68,24 +68,24 @@ L4 measures 51 bytes smaller than L2 because `@azx-pbc/axiom` is a pure re-expor
 
 | Package entry point                                  | Measured (gzip)  | Limit (gzip)     | Contents                                                       |
 | ---------------------------------------------------- | ---------------- | ---------------- | -------------------------------------------------------------- |
-| `@azx-pbc/axiom-runtime` (`.`)                       | 142.6 kB         | 146.9 kB         | Full runtime root (wire readers, evaluator, canonical hashing) |
-| `@azx-pbc/axiom-runtime/evaluate`                    | 112.5 kB         | 115.9 kB         | Narrow evaluator subpath export                                |
+| `@azx-pbc/axiom-runtime` (`.`)                       | 142.5 kB         | 146.8 kB         | Full runtime root (wire readers, evaluator, canonical hashing) |
+| `@azx-pbc/axiom-runtime/evaluate`                    | 112.4 kB         | 115.9 kB         | Narrow evaluator subpath export                                |
 | `@azx-pbc/axiom-runtime/lookup`                      | 28.2 kB          | 29.1 kB          | `MemoryLookupStore` and lookup helpers                         |
 | `@azx-pbc/axiom-runtime/cache`                       | 23.6 kB          | 24.3 kB          | Offline admission and store helpers                            |
 | `@azx-pbc/axiom-runtime/messages`                    | 19.1 kB          | 19.7 kB          | ICU MF1 formatter and vendored CLDR plural rules               |
 | `@azx-pbc/axiom-runtime/messages/categories`         | 2.2 kB           | 2.3 kB           | CLDR plural category lookup only                               |
-| `@azx-pbc/axiom-runtime/docs`                        | 46.1 kB          | 47.5 kB          | Built-in operator reference metadata                           |
+| `@azx-pbc/axiom-runtime/docs`                        | 45.3 kB          | 46.7 kB          | Built-in operator reference metadata                           |
 | `@azx-pbc/axiom-compiler` (`.`)                      | 304.0 kB         | 313.2 kB         | Build-time and authoring studio compiler                       |
-| `@azx-pbc/axiom-react` (`.`)                         | 165.5 kB         | 170.5 kB         | Headless React 19 bindings                                     |
-| `@azx-pbc/axiom-web` (`.`)                           | 171.7 kB         | 176.9 kB         | Reference web renderer (32 controls, 9-locale copy, pickers)   |
+| `@azx-pbc/axiom-react` (`.`)                         | 165.4 kB         | 170.4 kB         | Headless React 19 bindings                                     |
+| `@azx-pbc/axiom-web` (`.`)                           | 175.4 kB         | 180.7 kB         | Reference web renderer (32 controls, 9-locale copy, pickers)   |
 | `@azx-pbc/axiom-web/format`                          | 17.9 kB          | 18.5 kB          | Standalone 9-locale formatting tables (no `Intl`)              |
-| `@azx-pbc/axiom-web/styles.css` + `./tokens.css`     | 10.3 kB + 2.5 kB | 10.7 kB + 2.6 kB | Opt-in CSS component sheet and `--ax-*` token sheet            |
-| `@azx-pbc/axiom-native` (`.`)                        | 81.9 kB          | 84.4 kB          | Reference React Native renderer (`react-native` externalized)  |
-| `@azx-pbc/axiom-native/copy`                         | 35.3 kB          | 36.4 kB          | 9-locale native `HostCopy` catalog (no RN import)              |
+| `@azx-pbc/axiom-web/styles.css` + `./tokens.css`     | 10.5 kB + 2.6 kB | 10.8 kB + 2.7 kB | Opt-in CSS component sheet and `--ax-*` token sheet            |
+| `@azx-pbc/axiom-native` (`.`)                        | 83.5 kB          | 86.0 kB          | Reference React Native renderer (`react-native` externalized)  |
+| `@azx-pbc/axiom-native/copy`                         | 35.8 kB          | 36.9 kB          | 9-locale native `HostCopy` catalog (no RN import)              |
 | `@azx-pbc/axiom-native/projection`                   | 0.9 kB           | 1.0 kB           | Accessibility projection and breakpoint helpers (no RN import) |
-| `@azx-pbc/axiom-builder` (`.`)                       | 329.7 kB         | 339.7 kB         | Headless authoring store (host-side only)                      |
-| `@azx-pbc/axiom-form-builder` (`.` + `./styles.css`) | 91.6 kB + 5.1 kB | 94.4 kB + 5.3 kB | Controlled authoring surfaces and opt-in stylesheet            |
-| `@azx-pbc/axiom` (`.`)                               | 181.6 kB         | 187.1 kB         | Runtime and React bindings umbrella                            |
+| `@azx-pbc/axiom-builder` (`.`)                       | 329.7 kB         | 339.6 kB         | Headless authoring store (host-side only)                      |
+| `@azx-pbc/axiom-form-builder` (`.` + `./styles.css`) | 91.5 kB + 5.3 kB | 94.3 kB + 5.5 kB | Controlled authoring surfaces and opt-in stylesheet            |
+| `@azx-pbc/axiom` (`.`)                               | 181.5 kB         | 187.0 kB         | Runtime and React bindings umbrella                            |
 
 Architectural properties by level:
 
