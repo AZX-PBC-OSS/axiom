@@ -141,7 +141,7 @@ code {
   font-family: var(--ax-font-mono);
   font-size: var(--ui-text-sm);
   padding: 0.05em 0.3em;
-  border-radius: 0;
+  border-radius: var(--ax-radius-xs);
   background: var(--ax-surface-2);
 }
 
@@ -157,16 +157,16 @@ svg {
 }
 
 :focus-visible {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 /* A jump lands on a node focused programmatically; it must still show where it landed. */
 section:focus,
 li[tabindex="-1"]:focus,
 [tabindex="-1"]:focus {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 /* The document bar is sticky, so a section scrolled to the top must not hide beneath it. */
@@ -211,7 +211,7 @@ li[tabindex="-1"]:focus,
   margin: 0 var(--ax-space-4) var(--ax-space-3);
   padding: var(--ax-space-2) var(--ax-space-3);
   border-left: 3px solid var(--ax-warn);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-warn-soft);
   color: var(--ax-fg);
   font-size: var(--ax-text-sm);
@@ -238,11 +238,19 @@ input,
 select,
 textarea {
   background: var(--ax-surface);
-  border: 1px solid var(--ax-border-strong);
-  border-radius: 0;
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-sm);
   padding: 0 var(--ax-space-3);
   min-height: var(--ax-control-height);
-  transition: border-color var(--ax-duration-fast) var(--ax-ease);
+  transition:
+    border-color var(--ax-duration-fast) var(--ax-ease),
+    background var(--ax-duration-fast) var(--ax-ease);
+}
+
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--ax-border-strong);
 }
 
 textarea {
@@ -251,12 +259,12 @@ textarea {
   resize: vertical;
 }
 
-input:focus,
-select:focus,
-textarea:focus {
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
   border-color: var(--ax-accent);
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 input[aria-invalid="true"],
@@ -274,7 +282,7 @@ input[type="checkbox"] {
 
 fieldset {
   border: 1px solid var(--ax-border);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
   margin: 0 0 var(--ax-space-4);
   padding: var(--ax-space-3) var(--ax-space-4);
 }
@@ -302,7 +310,7 @@ button:not(
   min-height: var(--ax-control-height);
   padding: 0 var(--ax-space-3);
   border: 1px solid var(--ax-border-strong);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
   color: var(--ax-fg);
   font-size: var(--ax-text-sm);
@@ -342,8 +350,8 @@ button:not(
   flex: 0 0 auto;
   min-height: var(--ax-touch-height);
   padding-inline: var(--ax-space-2);
-  border: 1px solid var(--ax-border-strong);
-  border-radius: 0;
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
   color: var(--ax-fg);
   font: inherit;
@@ -357,7 +365,7 @@ button:not(
   min-height: 0;
   padding: 0;
   border: 1px solid var(--ax-border-strong);
-  border-radius: 0;
+  border-radius: var(--ax-radius-full);
   background: var(--ax-surface-3);
   position: relative;
   cursor: pointer;
@@ -374,7 +382,7 @@ button:not(
   width: 1rem;
   height: 1rem;
   transform: translateY(-50%);
-  border-radius: 0;
+  border-radius: var(--ax-radius-full);
   background: var(--ax-surface);
   transition: left var(--ax-duration-fast) var(--ax-ease);
 }
@@ -383,8 +391,8 @@ button:not(
    keyboard control, so it states the ring again at its own specificity. */
 .ax-switch__input[type="checkbox"]:focus-visible,
 .ax-settings__summary:focus-visible {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: 2px;
+  outline: var(--ui-focus);
+  outline-offset: var(--ui-focus-offset);
 }
 
 .ax-switch__input[type="checkbox"]:checked {
@@ -471,7 +479,7 @@ button:not(
   padding: 2px;
   overflow: hidden;
   border: 1px solid var(--ax-border);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
 }
 
@@ -481,6 +489,7 @@ button:not(
   min-height: calc(var(--ax-control-height) - 4px);
   padding: 0 var(--ax-space-3);
   border: 0;
+  /* An inner join: the segmented group around it owns the corner. */
   border-radius: 0;
   background: transparent;
   color: var(--ax-fg-muted);
@@ -517,7 +526,7 @@ button:not(
   min-height: var(--ax-control-height);
   padding: 0 var(--ax-space-4);
   border: 1px solid var(--ax-border);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
   color: var(--ax-fg-muted);
   font-size: var(--ax-text-sm);
@@ -562,14 +571,23 @@ button:not(
   width: min(22rem, calc(100vw - 2rem));
   padding: var(--ax-space-4);
   border: 1px solid var(--ax-border);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
   background: var(--ax-surface);
 }
 
 .ax-inline-panel {
   display: grid;
-  gap: var(--ax-space-3);
+  gap: var(--ax-space-4);
   min-width: 0;
+}
+
+/* The permission card is a form row: each control gets its own column, and the Apply action
+ * sits on the same baseline as the fields it reads. */
+.studio-capability {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: end;
+  gap: var(--ax-space-3);
 }
 
 .ax-toolbar {
@@ -580,11 +598,10 @@ button:not(
   min-width: 0;
 }
 
-.ax-field-note {
+/* The imported test file's controls are fields, so the disclosure gives them the form's rhythm. */
+[data-scenario-import] {
   display: grid;
-  gap: var(--ax-space-1);
-  color: var(--ax-fg-muted);
-  font-size: var(--ax-text-sm);
+  gap: var(--ax-space-3);
 }
 
 .ax-publish {
@@ -594,7 +611,7 @@ button:not(
 
 [data-diff] {
   padding: var(--ax-space-1) var(--ax-space-2);
-  border-radius: 0;
+  border-radius: var(--ax-radius-xs);
   background: var(--ax-surface-2);
   color: var(--ax-fg-muted);
   font-family: var(--ax-font-mono);
@@ -612,7 +629,7 @@ button:not(
   gap: var(--ax-space-1);
   padding: var(--ax-space-2) var(--ax-space-3);
   border-left: 3px solid var(--ax-ok);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-ok-soft);
   color: var(--ax-fg);
   font-size: var(--ax-text-sm);
@@ -632,7 +649,7 @@ button:not(
   padding: var(--ax-space-3);
   border: 1px solid var(--ax-danger);
   border-left-width: 4px;
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-danger-soft);
   color: var(--ax-fg);
   font-size: var(--ax-text-sm);
@@ -699,7 +716,7 @@ button:not(
   min-height: var(--ax-control-height);
   padding: 0 var(--ax-space-3);
   border: 1px solid currentColor;
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: transparent;
   color: var(--ax-accent);
   font-size: var(--ax-text-xs);
@@ -732,7 +749,7 @@ button:not(
   gap: var(--ax-space-2);
   padding: var(--ax-space-3);
   border: 1px solid var(--ax-border);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
   background: var(--ax-surface-2);
 }
 
@@ -758,7 +775,7 @@ button:not(
   align-items: start;
   gap: var(--ax-space-2);
   padding: var(--ax-space-2);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
 }
 
@@ -795,7 +812,7 @@ button:not(
   gap: var(--ax-space-2);
   padding: var(--ax-space-3);
   border: 1px solid var(--ax-border);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
 }
 
 .ax-change-list {
@@ -837,7 +854,7 @@ button:not(
   min-width: 0;
   padding: var(--ax-space-2);
   border: 1px solid transparent;
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
 }
 
 .ax-field-row:hover {
@@ -885,7 +902,7 @@ button:not(
   margin: var(--ax-space-3) 0;
   padding: var(--ax-space-3);
   border: 1px solid var(--ax-border);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
   background: var(--ax-surface-2);
 }
 
@@ -908,7 +925,7 @@ button:not(
   min-width: 0;
   padding: var(--ax-space-1) var(--ax-space-2);
   border: 1px solid transparent;
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
 }
 
 .ax-rule-list li.is-selected {
@@ -939,7 +956,7 @@ button:not(
   gap: var(--ax-space-2);
   padding: var(--ax-space-3);
   border: 1px solid var(--ax-border);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
   background: var(--ax-surface-2);
 }
 
@@ -965,7 +982,7 @@ button:not(
   gap: var(--ax-space-1);
   padding: var(--ax-space-2);
   border: 1px solid var(--ax-border);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
 }
 
@@ -977,7 +994,7 @@ button:not(
   font-family: var(--ax-font-mono);
   font-size: var(--ax-text-xs);
   padding: var(--ax-space-1) var(--ax-space-2);
-  border-radius: 0;
+  border-radius: var(--ax-radius-xs);
   background: var(--ax-surface-2);
 }
 
@@ -1004,7 +1021,7 @@ button:not(
   min-width: 0;
   max-width: 100%;
   border: 1px solid var(--ax-border-strong);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface-2);
   overflow: hidden;
 }
@@ -1013,6 +1030,7 @@ button:not(
 .ax-code-input {
   margin: 0;
   border: 0;
+  /* The gutter, the code area and the frame are one control: only the frame has a corner. */
   border-radius: 0;
   font-family: var(--ax-font-mono);
   font-size: var(--ax-text-sm);
@@ -1042,9 +1060,9 @@ button:not(
   resize: vertical;
 }
 
-.ax-code-input:focus {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: -2px;
+.ax-code-input:focus-visible {
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: calc(var(--ax-focus-ring-offset) * -1);
 }
 
 /* -------------------------------------------------------------- form layout */
@@ -1084,7 +1102,7 @@ button:not(
   min-block-size: var(--ax-control-height);
   padding-inline: var(--ax-space-2);
   border: 1px solid var(--ax-border);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
   color: var(--ax-fg);
   font: inherit;
@@ -1106,8 +1124,8 @@ button:not(
 [data-studio-preview] input:focus-visible,
 [data-studio-preview] select:focus-visible,
 [data-studio-preview] textarea:focus-visible {
-  outline: 3px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 [data-render-tree] {
@@ -1133,7 +1151,7 @@ button:not(
   min-width: 0;
   padding: var(--ax-space-3);
   border: 1px solid var(--ax-divider);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
 }
 
 [data-layout-kind="group"] {
@@ -1185,7 +1203,7 @@ button:not(
   margin: 0;
   padding: var(--ax-space-2);
   border: 1px dashed var(--ax-border-strong);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
   color: var(--ax-fg-muted);
   font-size: var(--ax-text-sm);
 }
@@ -1214,7 +1232,7 @@ button:not(
 aside[role="note"] {
   padding: var(--ax-space-2) var(--ax-space-3);
   border-left: 3px solid var(--ax-info);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-info-soft);
 }
 
@@ -1225,7 +1243,7 @@ aside[role="note"] {
   gap: var(--ax-space-5);
   padding: var(--ax-space-5);
   border: 1px solid var(--ax-border);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
   background: var(--ax-surface);
 }
 
@@ -1270,7 +1288,7 @@ aside[role="note"] {
   min-height: 9rem;
   padding: var(--ax-space-4);
   border: 1px solid var(--ax-border);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
   background: var(--ax-surface-2);
   color: var(--ax-fg);
   text-align: left;
@@ -1319,7 +1337,7 @@ aside[role="note"] {
   padding: var(--ax-space-3);
   border: 1px solid var(--ax-border);
   border-left: 3px solid var(--ax-warn);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
   background: var(--ax-surface);
 }
 
@@ -1336,7 +1354,7 @@ aside[role="note"] {
   gap: var(--ax-space-1);
   padding: var(--ax-space-2);
   border: 1px solid var(--ax-divider);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
 }
 
 .ax-machine-list > li[data-machine-state="waived"] {
@@ -1501,7 +1519,6 @@ aside[role="note"] {
 .studio-app .ax-eyebrow,
 .studio-app .ax-masthead,
 .studio-app .ax-gallery,
-.studio-app .ax-inline-panel,
 .studio-app .ax-readiness,
 .studio-app .ax-machine-text,
 .studio-app .ax-changes {
@@ -1509,6 +1526,15 @@ aside[role="note"] {
   border-bottom: 1px solid var(--ui-line);
   background: var(--ui-surface);
   box-shadow: none;
+}
+
+/* A card, not a band: the new-check form and the page-permission form are framed surfaces of
+ * their own, so the author reads the two actions as separate things on the page. */
+.studio-app .ax-inline-panel {
+  padding: var(--ax-space-5);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ax-radius-md);
+  background: var(--ui-surface);
 }
 
 .studio-app .ax-masthead {
@@ -1601,7 +1627,7 @@ aside[role="note"] {
   height: 32px;
   padding: 0 12px;
   border: 1px solid var(--ui-line);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: transparent;
   font-size: var(--ui-text-base);
 }
@@ -2053,7 +2079,7 @@ body {
 
 .studio-row__caret:focus-visible {
   outline: var(--ui-focus);
-  outline-offset: -2px;
+  outline-offset: calc(var(--ui-focus-offset) * -1);
 }
 
 .studio-row__grip {
@@ -2095,7 +2121,7 @@ body {
 
 .studio-row__label:focus-visible {
   outline: var(--ui-focus);
-  outline-offset: -2px;
+  outline-offset: calc(var(--ui-focus-offset) * -1);
 }
 
 .studio-row__count {

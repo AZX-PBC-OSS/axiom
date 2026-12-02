@@ -103,16 +103,20 @@ describe('the shell stylesheet', () => {
     expect(row).toMatch(/max-height:\s*40px/u);
   });
 
-  it('keeps a visible focus ring on form controls, never outline none alone', () => {
+  it('keeps token-driven focus rings on form controls, never outline none alone', () => {
     // The focus rule for native controls states the ring again at its own specificity: a border
     // shift alone is not a focus indicator on a projector.
-    const control = blockFor('input:focus');
-    expect(control, 'input:focus has a rule').toBeDefined();
+    const control = blockFor('input:focus-visible');
+    expect(control, 'input:focus-visible has a rule').toBeDefined();
     expect(control).not.toMatch(/outline:\s*none/u);
-    expect(control).toMatch(/outline:\s*2px solid/u);
-    const code = blockFor('.ax-code-input:focus');
-    expect(code, '.ax-code-input:focus has a rule').toBeDefined();
-    expect(code).toMatch(/outline:\s*2px solid/u);
+    expect(control).toMatch(
+      /outline:\s*var\(--ax-focus-ring-width\)\s+solid\s+var\(--ax-focus-ring\)/u,
+    );
+    const code = blockFor('.ax-code-input:focus-visible');
+    expect(code, '.ax-code-input:focus-visible has a rule').toBeDefined();
+    expect(code).toMatch(
+      /outline:\s*var\(--ax-focus-ring-width\)\s+solid\s+var\(--ax-focus-ring\)/u,
+    );
   });
 
   it('marks a failing checklist row by shape as well as hue', () => {

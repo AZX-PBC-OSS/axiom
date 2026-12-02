@@ -1,8 +1,8 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import type { ReactElement } from 'react';
 import { ReferencePicker } from '../reference/ReferencePicker.js';
 import type { ReferencePickerLabels } from '../reference/ReferencePicker.js';
-import { compileSource } from './expression.js';
+import { compileSource, operandNode } from './expression.js';
 import {
   operandFieldCompatible,
   operatorsForField,
@@ -139,6 +139,44 @@ export function ValidationEditor(props: ValidationEditorProps): ReactElement {
   const field = props.context.fields.find((candidate) => candidate.fieldId === props.value.fieldId);
   const build = validationExpression(props.value, props.context);
   const check = build.ok ? compileSource(build.source, props.context) : undefined;
+  // A freshly mounted draft is not red. A control becomes invalid only after the author has
+  // left it with the problem still present, so the summary below explains why commit is
+  // unavailable before any control accuses the author of a mistake.
+  const [touched, setTouched] = useState<readonly string[]>([]);
+  const markTouched = (control: string): void => {
+    setTouched((current) => (current.includes(control) ? current : [...current, control]));
+  };
+  const problem = build.ok ? undefined : build.problem;
+  const listInvalid = touched.includes('list') && problem?.code === 'empty-list';
+  const fieldInvalid =
+    touched.includes('field') &&
+    problem?.code === 'missing-field' &&
+    problem.fieldId === props.value.fieldId;
+  const changeValidation = (next: ValidationDraft): void => {
+    const previous = props.value;
+    if (
+      next.operator !== previous.operator ||
+      operandModeSignature(next) !== operandModeSignature(previous)
+    ) {
+      // A new operator or operand mode starts a new draft, so no blur record from the old arity
+      // or mode belongs to the controls it mounts.
+      setTouched([]);
+      props.onChange(next);
+      return;
+    }
+    if (
+      (previous.operator === 'one_of' || previous.operator === 'not_one_of') &&
+      previous.operand.kind === 'list' &&
+      (next.operator === 'one_of' || next.operator === 'not_one_of') &&
+      next.operand.kind === 'list' &&
+      next.operand.items.length < previous.operand.items.length
+    ) {
+      // Positions are not item identity. Removal starts a fresh touch cycle rather than accusing
+      // the item that moved into a touched position it never occupied before.
+      setTouched((current) => current.filter((control) => !control.startsWith('item-')));
+    }
+    props.onChange(next);
+  };
 
   return (
     <div className={['axb-validation', props.className].filter(Boolean).join(' ')}>
@@ -150,11 +188,13 @@ export function ValidationEditor(props: ValidationEditorProps): ReactElement {
             fields={props.context.fields}
             value={props.value.fieldId}
             disabled={props.disabled === true}
+            invalid={fieldInvalid}
             labels={labels}
+            onBlur={() => markTouched('field')}
             onChange={(fieldId) => {
               const next = props.context.fields.find((candidate) => candidate.fieldId === fieldId);
               if (next === undefined) return;
-              props.onChange(withValidationField(props.value, next));
+              changeValidation(withValidationField(props.value, next));
             }}
           />
         </label>
@@ -167,7 +207,7 @@ export function ValidationEditor(props: ValidationEditorProps): ReactElement {
             disabled={props.disabled === true || field === undefined}
             onChange={(event) => {
               const operator = event.currentTarget.value as ValidationOperator;
-              props.onChange(withValidationOperator(props.value, operator));
+              changeValidation(withValidationOperator(props.value, operator));
             }}
           >
             {operatorsFor(field, props.value.operator).map((operator) => (
@@ -187,7 +227,10 @@ export function ValidationEditor(props: ValidationEditorProps): ReactElement {
           referencePickerLabels={props.referencePickerLabels}
           disabled={props.disabled === true}
           baseId={baseId}
-          onChange={props.onChange}
+          touched={touched}
+          listInvalid={listInvalid}
+          onTouched={markTouched}
+          onChange={changeValidation}
         />
       </div>
       {props.showExpression === false ? null : (
@@ -245,6 +288,9 @@ interface OperandEditorProps {
   readonly referencePickerLabels: Partial<ReferencePickerLabels> | undefined;
   readonly disabled: boolean;
   readonly baseId: string;
+  readonly touched: readonly string[];
+  readonly listInvalid: boolean;
+  readonly onTouched: (control: string) => void;
   readonly onChange: (draft: ValidationDraft) => void;
 }
 
@@ -265,7 +311,7 @@ function OperandEditor(props: OperandEditorProps): ReactElement {
     case 'starts_with':
     case 'ends_with':
       return (
-        <div className="axb-operand">
+        <div className="axb-operand axb-operand__row">
           <ModeSelect
             id={`${props.baseId}-mode`}
             value={draft.operand.kind}
@@ -283,6 +329,7 @@ function OperandEditor(props: OperandEditorProps): ReactElement {
             }}
           />
           <SingleOperand
+            valueId={`${props.baseId}-value`}
             operand={draft.operand}
             field={field}
             operator={draft.operator}
@@ -291,6 +338,8 @@ function OperandEditor(props: OperandEditorProps): ReactElement {
             explicitChooseFieldLabel={props.explicitLabels?.chooseField}
             referencePickerLabels={props.referencePickerLabels}
             disabled={props.disabled}
+            invalid={operandInvalid('value', draft.operand, field, props.context, props.touched)}
+            onBlur={() => props.onTouched('value')}
             onChange={(operand) => props.onChange(setOperand(draft, operand))}
           />
         </div>
@@ -308,13 +357,16 @@ function OperandEditor(props: OperandEditorProps): ReactElement {
           referencePickerLabels={props.referencePickerLabels}
           disabled={props.disabled}
           baseId={props.baseId}
+          touched={props.touched}
+          listInvalid={props.listInvalid}
+          onTouched={props.onTouched}
           onChange={(operand) => props.onChange(setListOperand(draft, operand))}
         />
       );
     case 'between':
       return (
         <div className="axb-between">
-          <div className="axb-operand">
+          <div className="axb-operand axb-operand__row">
             <ModeSelect
               id={`${props.baseId}-lower-mode`}
               value={draft.lower.kind}
@@ -330,6 +382,7 @@ function OperandEditor(props: OperandEditorProps): ReactElement {
               }}
             />
             <SingleOperand
+              valueId={`${props.baseId}-lower-value`}
               operand={draft.lower}
               field={field}
               operator={draft.operator}
@@ -338,10 +391,12 @@ function OperandEditor(props: OperandEditorProps): ReactElement {
               explicitChooseFieldLabel={props.explicitLabels?.chooseField}
               referencePickerLabels={props.referencePickerLabels}
               disabled={props.disabled}
+              invalid={operandInvalid('lower', draft.lower, field, props.context, props.touched)}
+              onBlur={() => props.onTouched('lower')}
               onChange={(lower) => props.onChange({ ...draft, lower })}
             />
           </div>
-          <div className="axb-operand">
+          <div className="axb-operand axb-operand__row">
             <ModeSelect
               id={`${props.baseId}-upper-mode`}
               value={draft.upper.kind}
@@ -357,6 +412,7 @@ function OperandEditor(props: OperandEditorProps): ReactElement {
               }}
             />
             <SingleOperand
+              valueId={`${props.baseId}-upper-value`}
               operand={draft.upper}
               field={field}
               operator={draft.operator}
@@ -365,6 +421,8 @@ function OperandEditor(props: OperandEditorProps): ReactElement {
               explicitChooseFieldLabel={props.explicitLabels?.chooseField}
               referencePickerLabels={props.referencePickerLabels}
               disabled={props.disabled}
+              invalid={operandInvalid('upper', draft.upper, field, props.context, props.touched)}
+              onBlur={() => props.onTouched('upper')}
               onChange={(upper) => props.onChange({ ...draft, upper })}
             />
           </div>
@@ -372,9 +430,12 @@ function OperandEditor(props: OperandEditorProps): ReactElement {
       );
     case 'matches_pattern':
       return (
-        <label className="axb-field">
-          <span className="axb-field__label">{props.labels.pattern}</span>
+        <div className="axb-field">
+          <label className="axb-field__label" htmlFor={`${props.baseId}-pattern`}>
+            {props.labels.pattern}
+          </label>
           <input
+            id={`${props.baseId}-pattern`}
             className="axb-input axb-input--mono"
             type="text"
             value={draft.pattern}
@@ -382,7 +443,7 @@ function OperandEditor(props: OperandEditorProps): ReactElement {
             placeholder={props.labels.patternPlaceholder}
             onChange={(event) => props.onChange({ ...draft, pattern: event.currentTarget.value })}
           />
-        </label>
+        </div>
       );
   }
 }
@@ -433,6 +494,7 @@ function ModeSelect(props: {
 }
 
 function SingleOperand(props: {
+  readonly valueId: string;
   readonly operand: ValueOperand;
   readonly field: RuleField | undefined;
   readonly operator: ValidationOperator;
@@ -441,6 +503,8 @@ function SingleOperand(props: {
   readonly explicitChooseFieldLabel: string | undefined;
   readonly referencePickerLabels: Partial<ReferencePickerLabels> | undefined;
   readonly disabled: boolean;
+  readonly invalid: boolean;
+  readonly onBlur: () => void;
   readonly onChange: (operand: ValueOperand) => void;
 }): ReactElement {
   const operand = props.operand;
@@ -464,7 +528,9 @@ function SingleOperand(props: {
           fields={fieldsForOperand(props.operator, props.field, props.context.fields)}
           tokenFields={props.context.fields}
           disabled={props.disabled}
+          invalid={props.invalid}
           labels={pickerLabels}
+          onBlur={props.onBlur}
           onPick={(reference) => props.onChange({ kind: 'field', fieldId: reference.fieldId })}
         />
       </div>
@@ -472,40 +538,51 @@ function SingleOperand(props: {
   }
   return (
     <ValueTextInput
+      id={props.valueId}
       field={props.field}
       value={operand.text}
       disabled={props.disabled}
       label={props.labels.value}
       labels={props.labels}
+      invalid={props.invalid}
+      onBlur={props.onBlur}
       onChange={(text) => props.onChange({ kind: 'value', text })}
     />
   );
 }
 
 function ValueTextInput(props: {
+  readonly id: string;
   readonly field: RuleField | undefined;
   readonly value: string;
   readonly disabled: boolean;
   readonly label: string;
   readonly labels: ValidationEditorLabels;
+  readonly invalid: boolean;
+  readonly onBlur: () => void;
   readonly onChange: (text: string) => void;
 }): ReactElement {
   const primitive = props.field?.primitive ?? 'string';
   if (primitive === 'boolean') {
     return (
-      <label className="axb-field">
-        <span className="axb-field__label">{props.label}</span>
+      <div className="axb-field">
+        <label className="axb-field__label" htmlFor={props.id}>
+          {props.label}
+        </label>
         <select
+          id={props.id}
           className="axb-select"
           value={props.value}
           disabled={props.disabled}
+          aria-invalid={props.invalid ? true : undefined}
+          onBlur={props.onBlur}
           onChange={(event) => props.onChange(event.currentTarget.value)}
         >
           <option value="">{props.labels.chooseValue}</option>
           <option value="true">{props.labels.yes}</option>
           <option value="false">{props.labels.no}</option>
         </select>
-      </label>
+      </div>
     );
   }
   const inputMode: 'decimal' | undefined =
@@ -513,18 +590,23 @@ function ValueTextInput(props: {
       ? 'decimal'
       : undefined;
   return (
-    <label className="axb-field">
-      <span className="axb-field__label">{props.label}</span>
+    <div className="axb-field">
+      <label className="axb-field__label" htmlFor={props.id}>
+        {props.label}
+      </label>
       <input
+        id={props.id}
         className="axb-input"
         type={primitive === 'date' ? 'date' : 'text'}
         inputMode={inputMode}
         value={props.value}
         disabled={props.disabled}
+        aria-invalid={props.invalid ? true : undefined}
         placeholder={props.labels.placeholder(primitive)}
+        onBlur={props.onBlur}
         onChange={(event) => props.onChange(event.currentTarget.value)}
       />
-    </label>
+    </div>
   );
 }
 
@@ -555,6 +637,9 @@ function ListOperandEditor(props: {
   readonly referencePickerLabels: Partial<ReferencePickerLabels> | undefined;
   readonly disabled: boolean;
   readonly baseId: string;
+  readonly touched: readonly string[];
+  readonly listInvalid: boolean;
+  readonly onTouched: (control: string) => void;
   readonly onChange: (operand: ListOperand) => void;
 }): ReactElement {
   const hasFieldCandidate =
@@ -588,15 +673,24 @@ function ListOperandEditor(props: {
       />
       {props.operand.kind === 'list' ? (
         props.field === undefined ? null : (
-          <div className="axb-list-editor">
+          <div className="axb-list-editor" aria-invalid={props.listInvalid ? true : undefined}>
             {props.operand.items.map((item, index) => (
               <div key={String(index)} className="axb-list-editor__row">
                 <ValueTextInput
+                  id={`${props.baseId}-item-${String(index)}`}
                   field={props.field}
                   value={item}
                   disabled={props.disabled}
                   label={`${props.labels.value} ${String(index + 1)}`}
                   labels={props.labels}
+                  invalid={operandInvalid(
+                    `item-${String(index)}`,
+                    { kind: 'value', text: item },
+                    props.field,
+                    props.context,
+                    props.touched,
+                  )}
+                  onBlur={() => props.onTouched(`item-${String(index)}`)}
                   onChange={(text) => {
                     const items = props.operand.kind === 'list' ? [...props.operand.items] : [];
                     items[index] = text;
@@ -624,6 +718,7 @@ function ListOperandEditor(props: {
               type="button"
               className="axb-button"
               disabled={props.disabled}
+              onBlur={() => props.onTouched('list')}
               onClick={() => {
                 const items = props.operand.kind === 'list' ? [...props.operand.items] : [];
                 props.onChange({ kind: 'list', items: [...items, ''] });
@@ -642,6 +737,14 @@ function ListOperandEditor(props: {
           fields={fieldsForOperand(props.operator, props.field, props.context.fields)}
           tokenFields={props.context.fields}
           disabled={props.disabled}
+          invalid={operandInvalid(
+            'list-field',
+            props.operand,
+            props.field,
+            props.context,
+            props.touched,
+          )}
+          onBlur={() => props.onTouched('list-field')}
           labels={{
             ...props.referencePickerLabels,
             label:
@@ -653,9 +756,12 @@ function ListOperandEditor(props: {
         />
       ) : null}
       {props.operand.kind === 'table' ? (
-        <label className="axb-field">
-          <span className="axb-field__label">{props.labels.chooseTable}</span>
+        <div className="axb-field">
+          <label className="axb-field__label" htmlFor={`${props.baseId}-table`}>
+            {props.labels.chooseTable}
+          </label>
           <select
+            id={`${props.baseId}-table`}
             className="axb-select"
             value={props.operand.tableId}
             disabled={props.disabled}
@@ -669,10 +775,56 @@ function ListOperandEditor(props: {
               </option>
             ))}
           </select>
-        </label>
+        </div>
       ) : null}
     </div>
   );
+}
+
+/** The operand kinds whose replacement starts a fresh touched-state lifetime. */
+function operandModeSignature(draft: ValidationDraft): string {
+  switch (draft.operator) {
+    case 'equals':
+    case 'not_equals':
+    case 'greater_than':
+    case 'less_than':
+    case 'greater_or_equal':
+    case 'less_or_equal':
+    case 'contains':
+    case 'starts_with':
+    case 'ends_with':
+    case 'one_of':
+    case 'not_one_of':
+      return draft.operand.kind;
+    case 'between':
+      return `${draft.lower.kind}:${draft.upper.kind}`;
+    case 'is_empty':
+    case 'is_not_empty':
+    case 'matches_pattern':
+      return '';
+  }
+}
+
+/** Whether this operand is itself invalid and the author has left that control. */
+function operandInvalid(
+  control: string,
+  operand: ValueOperand,
+  field: RuleField | undefined,
+  context: RuleContext,
+  touched: readonly string[],
+): boolean {
+  if (!touched.includes(control) || field === undefined) return false;
+  const built = operandNode(operand, field, context);
+  if (built.ok) return false;
+  switch (built.problem.code) {
+    case 'missing-field':
+    case 'invalid-literal':
+    case 'missing-operand':
+    case 'unsupported-primitive':
+      return true;
+    default:
+      return false;
+  }
 }
 
 function fieldsForOperand(
@@ -739,7 +891,9 @@ function GroupedFieldSelect(props: {
   readonly fields: readonly RuleField[];
   readonly value: string;
   readonly disabled: boolean;
+  readonly invalid: boolean;
   readonly labels: ValidationEditorLabels;
+  readonly onBlur: () => void;
   readonly onChange: (fieldId: string) => void;
 }): ReactElement {
   if (props.fields.length === 0) {
@@ -758,6 +912,8 @@ function GroupedFieldSelect(props: {
       className="axb-select"
       value={props.value}
       disabled={props.disabled}
+      aria-invalid={props.invalid ? true : undefined}
+      onBlur={props.onBlur}
       onChange={(event) => props.onChange(event.currentTarget.value)}
     >
       <option value="">{props.labels.chooseValue}</option>

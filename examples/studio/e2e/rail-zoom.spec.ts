@@ -61,7 +61,9 @@ test('the rail identity line takes every line at 200 percent', async ({ page }) 
   await page.setViewportSize({ width: 640, height: 400 });
   await openSiteName(page);
 
-  const question = page.getByLabel('Question', { exact: true });
+  // The question field belongs to the rail. The Checks panel stays mounted behind another tab
+  // and its own "Question" control would answer a page-wide label lookup.
+  const question = page.locator('[data-region="rail"]').getByLabel('Question', { exact: true });
   await question.fill(LONG_NAME);
   await question.press('Enter');
   await expect(page.locator('.studio-rail__title')).toHaveText(LONG_NAME);
@@ -98,4 +100,137 @@ test('a write row falls back to one column in a narrow rail', async ({ page }) =
   await page.setViewportSize({ width: 640, height: 400 });
   await openWriteRow(page);
   expect(await writeTracks(page)).toBe(1);
+});
+
+test('a row action menu stays inside the canvas scrollport', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.locator('[data-fixture="site_audit"]').click();
+
+  const trigger = page.locator('[data-question-row] button[aria-label^="Actions for"]').last();
+  await trigger.scrollIntoViewIfNeeded();
+  await trigger.click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+
+  const geometry = await page.evaluate(() => {
+    const menuElement = document.querySelector('.ui-menu-content');
+    const scrollport = document.querySelector('.studio-canvas__scroll');
+    if (!(menuElement instanceof HTMLElement) || !(scrollport instanceof HTMLElement)) {
+      return null;
+    }
+    const menuRect = menuElement.getBoundingClientRect();
+    const scrollRect = scrollport.getBoundingClientRect();
+    return {
+      menu: {
+        left: menuRect.left,
+        top: menuRect.top,
+        right: menuRect.right,
+        bottom: menuRect.bottom,
+      },
+      scrollport: {
+        left: scrollRect.left,
+        top: scrollRect.top,
+        right: scrollRect.right,
+        bottom: scrollRect.bottom,
+      },
+    };
+  });
+  expect(geometry).not.toBeNull();
+  if (geometry === null) throw new Error('the menu or canvas scrollport is missing');
+  expect(geometry.menu.top).toBeGreaterThanOrEqual(geometry.scrollport.top);
+  expect(geometry.menu.bottom).toBeLessThanOrEqual(geometry.scrollport.bottom);
+  expect(geometry.menu.left).toBeGreaterThanOrEqual(geometry.scrollport.left);
+  expect(geometry.menu.right).toBeLessThanOrEqual(geometry.scrollport.right);
+  expect(geometry.menu.top).toBeGreaterThanOrEqual(0);
+  expect(geometry.menu.bottom).toBeLessThanOrEqual(800);
+});
+
+test('a tray tooltip remains visible beyond its scrollport', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.locator('[data-fixture="site_audit"]').click();
+  await page.waitForLoadState('networkidle');
+
+  const trigger = page.locator('[data-tray-item="list_text"]');
+  await trigger.scrollIntoViewIfNeeded();
+  // Finish the pointer interaction before proving focus opens the tooltip. Radix deliberately
+  // suppresses focus opening while its trigger's pointer-down latch is set.
+  await page.mouse.move(0, 0);
+  await trigger.focus();
+  await expect(trigger).toBeFocused();
+  const tooltip = page.getByRole('tooltip');
+  await expect(tooltip).toBeVisible();
+
+  const geometry = await page.evaluate(() => {
+    const tooltipElement = document.querySelector('.ui-tooltip-content');
+    const scrollport = document.querySelector('.studio-tray__scroll');
+    if (!(tooltipElement instanceof HTMLElement) || !(scrollport instanceof HTMLElement)) {
+      return null;
+    }
+    const tooltipRect = tooltipElement.getBoundingClientRect();
+    return {
+      tooltip: {
+        left: tooltipRect.left,
+        top: tooltipRect.top,
+        right: tooltipRect.right,
+        bottom: tooltipRect.bottom,
+      },
+      scrollportRight: scrollport.getBoundingClientRect().right,
+      visibleAtOuterEdge: tooltipElement.contains(
+        document.elementFromPoint(tooltipRect.right - 4, tooltipRect.top + 4),
+      ),
+    };
+  });
+  expect(geometry).not.toBeNull();
+  if (geometry === null) throw new Error('the tooltip or tray scrollport is missing');
+  // The tooltip is allowed to overflow the tray. What matters is that the overflow is painted,
+  // not clipped, and remains inside the viewport where the author can read it.
+  expect(geometry.tooltip.right).toBeGreaterThan(geometry.scrollportRight);
+  expect(geometry.visibleAtOuterEdge).toBe(true);
+  expect(geometry.tooltip.left).toBeGreaterThanOrEqual(0);
+  expect(geometry.tooltip.right).toBeLessThanOrEqual(1280);
+  expect(geometry.tooltip.top).toBeGreaterThanOrEqual(0);
+  expect(geometry.tooltip.bottom).toBeLessThanOrEqual(800);
+});
+
+test('a container dialog covers the viewport rather than the rail that opened it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.locator('[data-fixture="site_audit"]').click();
+  await page.locator('[data-container-row="section"] .studio-row__label').first().click();
+
+  const rail = page.locator('[data-region="rail"]');
+  await rail.getByRole('button', { name: /^Remove /u }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+
+  const geometry = await page.evaluate(() => {
+    const overlay = document.querySelector('.ui-dialog-overlay');
+    const content = document.querySelector('.ui-dialog-content');
+    if (!(overlay instanceof HTMLElement) || !(content instanceof HTMLElement)) return null;
+    const overlayRect = overlay.getBoundingClientRect();
+    const contentRect = content.getBoundingClientRect();
+    return {
+      overlay: {
+        left: overlayRect.left,
+        top: overlayRect.top,
+        right: overlayRect.right,
+        bottom: overlayRect.bottom,
+      },
+      content: {
+        left: contentRect.left,
+        right: contentRect.right,
+        center: contentRect.left + contentRect.width / 2,
+      },
+    };
+  });
+  expect(geometry).not.toBeNull();
+  if (geometry === null) throw new Error('the dialog has no geometry');
+  expect(geometry.overlay).toEqual({ left: 0, top: 0, right: 1280, bottom: 800 });
+  expect(geometry.content.center).toBeCloseTo(640, 0);
+  expect(geometry.content.left).toBeGreaterThanOrEqual(0);
+  expect(geometry.content.right).toBeLessThanOrEqual(1280);
 });

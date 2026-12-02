@@ -301,6 +301,379 @@ describe('controlled localisation across every form-builder surface', () => {
   });
 });
 
+describe('accessible names, descriptions, and required markers', () => {
+  it('keeps the exact accessible names hosts already query', () => {
+    const draft = defaultRuleTemplateDraft('no-duplicate', CONTEXT);
+    render(<RuleBuilder value={draft} context={CONTEXT} onChange={() => undefined} />);
+    expect(screen.getByLabelText('What it does')).toBeDefined();
+    expect(screen.getByLabelText('Check name (optional)')).toBeDefined();
+    expect(screen.getByLabelText('Table')).toBeDefined();
+    expect(screen.getByLabelText('Column')).toBeDefined();
+
+    const check = defaultRuleTemplateDraft('check', CONTEXT);
+    cleanup();
+    render(<RuleBuilder value={check} context={CONTEXT} onChange={() => undefined} />);
+    expect(screen.getByLabelText('Question')).toBeDefined();
+    // The standalone catalogue key keeps its exact name even though it is no longer wrapped.
+    expect(screen.getByLabelText('Message name')).toBeDefined();
+  });
+
+  it('renders template and check-name descriptions as describedby siblings outside the label', () => {
+    const draft = defaultRuleTemplateDraft('calculate-formula', CONTEXT);
+    render(
+      <RuleBuilder id="new-rule" value={draft} context={CONTEXT} onChange={() => undefined} />,
+    );
+    const template = screen.getByLabelText('What it does');
+    expect(template.getAttribute('aria-describedby')).toBe('new-rule-template-description');
+    expect(document.getElementById('new-rule-template-description')?.textContent).toBe(
+      'A calculation you write as a formula.',
+    );
+    const ruleId = screen.getByLabelText('Check name (optional)');
+    expect(ruleId.getAttribute('aria-describedby')).toBe('new-rule-rule-id-help');
+    expect(ruleId.getAttribute('placeholder')).toBe('ambient_co_limit');
+    for (const label of document.querySelectorAll('label')) {
+      expect(label.textContent).not.toContain('A short name you can use to find this check again.');
+      expect(label.textContent).not.toContain('A calculation you write as a formula.');
+    }
+  });
+
+  it('names the show-or-hide action and offers a spelled-out empty output column', () => {
+    const show = defaultRuleTemplateDraft('show-hide', CONTEXT);
+    render(<RuleBuilder value={show} context={CONTEXT} onChange={() => undefined} />);
+    expect(screen.getByLabelText('Action')).toBeDefined();
+    // The control chooses Show vs Hide, so calling its label "Show" named only one option.
+    expect(screen.queryByLabelText('Show')).toBeNull();
+    cleanup();
+
+    const choose = defaultRuleTemplateDraft('choose-from-table', CONTEXT);
+    render(<RuleBuilder value={choose} context={CONTEXT} onChange={() => undefined} />);
+    const output = screen.getByLabelText('Output column (optional)') as HTMLSelectElement;
+    const options = [...output.options].map((option) => option.textContent ?? '');
+    expect(options).toContain('No output column');
+    expect(options).not.toContain('—');
+  });
+
+  it('marks a required message field while a fresher draft stays calm', () => {
+    const draft = defaultRuleTemplateDraft('check', CONTEXT);
+    render(
+      <RuleBuilder id="new-rule" value={draft} context={CONTEXT} onChange={() => undefined} />,
+    );
+    const field = screen.getByLabelText('Message name');
+    expect(field.getAttribute('aria-required')).toBe('true');
+    expect(field.closest('.axb-field--required')).not.toBeNull();
+    expect(field.getAttribute('aria-invalid')).toBeNull();
+    fireEvent.blur(field);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(document.querySelector('.axb-field__error')?.textContent).toBe(
+      'Give this check a message.',
+    );
+  });
+
+  it('does not accuse a standalone key the author filled', () => {
+    function StandaloneKeyHarness(): ReactElement {
+      const [draft, setDraft] = useState<RuleTemplateDraft>(() =>
+        defaultRuleTemplateDraft('check', CONTEXT),
+      );
+      return (
+        <RuleBuilder
+          id="new-rule"
+          value={draft}
+          context={CONTEXT}
+          onChange={setDraft}
+          onCommit={() => undefined}
+        />
+      );
+    }
+    render(<StandaloneKeyHarness />);
+    fireEvent.change(screen.getByLabelText('Message name'), {
+      target: { value: 'rule.r_name' },
+    });
+    const filled = screen.getByLabelText('Message name');
+    fireEvent.blur(filled);
+    expect(screen.getByLabelText('Message name').getAttribute('aria-invalid')).toBeNull();
+    expect(document.querySelector('.axb-field__error')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add check' })).toHaveProperty('disabled', false);
+  });
+
+  it('keeps a whitespace-only standalone key uncommittable after blur', () => {
+    function WhitespaceKeyHarness(): ReactElement {
+      const [draft, setDraft] = useState<RuleTemplateDraft>(() =>
+        defaultRuleTemplateDraft('check', CONTEXT),
+      );
+      return (
+        <RuleBuilder
+          value={draft}
+          context={CONTEXT}
+          onChange={setDraft}
+          onCommit={() => undefined}
+        />
+      );
+    }
+    render(<WhitespaceKeyHarness />);
+    fireEvent.change(screen.getByLabelText('Message name'), { target: { value: '   ' } });
+    fireEvent.blur(screen.getByLabelText('Message name'));
+    expect(screen.getByLabelText('Message name').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Add check' })).toHaveProperty('disabled', true);
+  });
+
+  it('localises the template description and per-template condition guidance', () => {
+    const draft = defaultRuleTemplateDraft('block-submission', CONTEXT);
+    render(
+      <RuleBuilder
+        id="new-rule"
+        value={draft}
+        context={CONTEXT}
+        labels={{
+          templateDescription: (template) => `Description de ${template.id}`,
+          conditionHelp: { 'block-submission': 'La soumission est bloquee.' },
+        }}
+        onChange={() => undefined}
+      />,
+    );
+    expect(screen.getByText('Description de block-submission')).toBeDefined();
+    const group = screen.getByRole('group', { name: 'Condition' });
+    const describedBy = group.getAttribute('aria-describedby');
+    expect(describedBy === null ? null : document.getElementById(describedBy)?.textContent).toBe(
+      'La soumission est bloquee.',
+    );
+  });
+
+  it('states the gate template and its guidance in the allowed-only-when direction', () => {
+    const draft = defaultRuleTemplateDraft('block-submission', CONTEXT);
+    render(
+      <RuleBuilder id="new-rule" value={draft} context={CONTEXT} onChange={() => undefined} />,
+    );
+    expect(screen.getByRole('option', { name: 'Allow submission only when' })).toBeDefined();
+    expect(screen.getByText('Submission is blocked unless this condition is true.')).toBeDefined();
+    expect(
+      screen.getByText(
+        'Submission is allowed only when this condition is true. Submission is blocked while it is false.',
+      ),
+    ).toBeDefined();
+  });
+});
+
+describe('touched-aware validation editor errors', () => {
+  it('leaves a fresh value alone and marks it after blur', () => {
+    const value = {
+      fieldId: 'f_count',
+      operator: 'greater_than' as const,
+      operand: { kind: 'value' as const, text: '' },
+    };
+    const view = render(
+      <ValidationEditor value={value} context={CONTEXT} onChange={() => undefined} />,
+    );
+    const input = screen.getByLabelText('Value');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    fireEvent.blur(input);
+    expect(screen.getByLabelText('Value').getAttribute('aria-invalid')).toBe('true');
+    view.rerender(
+      <ValidationEditor
+        value={{ ...value, operand: { kind: 'value', text: '2' } }}
+        context={CONTEXT}
+        onChange={() => undefined}
+      />,
+    );
+    expect(screen.getByLabelText('Value').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('marks a literal the field cannot read after blur', () => {
+    render(
+      <ValidationEditor
+        value={{
+          fieldId: 'f_count',
+          operator: 'greater_than',
+          operand: { kind: 'value', text: 'two' },
+        }}
+        context={CONTEXT}
+        onChange={() => undefined}
+      />,
+    );
+    const input = screen.getByLabelText('Value');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    fireEvent.blur(input);
+    expect(screen.getByLabelText('Value').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('marks only the list item the field cannot read after blur', () => {
+    render(
+      <ValidationEditor
+        value={{
+          fieldId: 'f_count',
+          operator: 'one_of',
+          operand: { kind: 'list', items: ['2', 'two'] },
+        }}
+        context={CONTEXT}
+        onChange={() => undefined}
+      />,
+    );
+    expect(screen.getByLabelText('Value 2').getAttribute('aria-invalid')).toBeNull();
+    fireEvent.blur(screen.getByLabelText('Value 2'));
+    expect(screen.getByLabelText('Value 2').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText('Value 1').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('marks a later invalid list item even when an earlier item is also invalid', () => {
+    render(
+      <ValidationEditor
+        value={{
+          fieldId: 'f_count',
+          operator: 'one_of',
+          operand: { kind: 'list', items: ['one', 'two'] },
+        }}
+        context={CONTEXT}
+        onChange={() => undefined}
+      />,
+    );
+    fireEvent.blur(screen.getByLabelText('Value 2'));
+    expect(screen.getByLabelText('Value 2').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText('Value 1').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('does not move a blurred list item touch record to the next item after removal', () => {
+    function ListHarness(): ReactElement {
+      const [value, setValue] = useState<ValidationDraft>({
+        fieldId: 'f_count',
+        operator: 'one_of',
+        operand: { kind: 'list', items: ['2', 'two'] },
+      });
+      return <ValidationEditor value={value} context={CONTEXT} onChange={setValue} />;
+    }
+    render(<ListHarness />);
+    fireEvent.blur(screen.getByLabelText('Value 1'));
+    expect(screen.getByLabelText('Value 1').getAttribute('aria-invalid')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove value 1' }));
+    expect(screen.getByLabelText('Value 1')).toHaveProperty('value', 'two');
+    expect(screen.getByLabelText('Value 1').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('does not restore an old list item touch record after an operator round trip', () => {
+    function OperatorHarness(): ReactElement {
+      const [value, setValue] = useState<ValidationDraft>({
+        fieldId: 'f_count',
+        operator: 'one_of',
+        operand: { kind: 'list', items: ['two'] },
+      });
+      return <ValidationEditor value={value} context={CONTEXT} onChange={setValue} />;
+    }
+    render(<OperatorHarness />);
+    fireEvent.blur(screen.getByLabelText('Value 1'));
+    expect(screen.getByLabelText('Value 1').getAttribute('aria-invalid')).toBe('true');
+    fireEvent.change(screen.getByLabelText('Is'), { target: { value: 'equals' } });
+    fireEvent.change(screen.getByLabelText('Is'), { target: { value: 'one_of' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add another value' }));
+    expect(screen.getByLabelText('Value 1').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('does not restore a literal touch record after an operand mode round trip', () => {
+    function ModeHarness(): ReactElement {
+      const [value, setValue] = useState<ValidationDraft>({
+        fieldId: 'f_count',
+        operator: 'equals',
+        operand: { kind: 'value', text: 'two' },
+      });
+      return <ValidationEditor value={value} context={CONTEXT} onChange={setValue} />;
+    }
+    render(<ModeHarness />);
+    fireEvent.blur(screen.getByLabelText('Value'));
+    expect(screen.getByLabelText('Value').getAttribute('aria-invalid')).toBe('true');
+    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'field' } });
+    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'value' } });
+    expect(screen.getByLabelText('Value')).toHaveProperty('value', '');
+    expect(screen.getByLabelText('Value').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('attributes an invalid between bound to that bound only', () => {
+    render(
+      <ValidationEditor
+        value={{
+          fieldId: 'f_count',
+          operator: 'between',
+          lower: { kind: 'value', text: '2' },
+          upper: { kind: 'value', text: 'ten' },
+        }}
+        context={CONTEXT}
+        onChange={() => undefined}
+      />,
+    );
+    const lower = screen.getByLabelText('From');
+    const upper = screen.getByLabelText('To');
+    fireEvent.blur(lower);
+    expect(lower.getAttribute('aria-invalid')).toBeNull();
+    expect(upper.getAttribute('aria-invalid')).toBeNull();
+    fireEvent.blur(upper);
+    expect(upper.getAttribute('aria-invalid')).toBe('true');
+    expect(lower.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('marks the upper between bound when the lower bound is invalid too', () => {
+    render(
+      <ValidationEditor
+        value={{
+          fieldId: 'f_count',
+          operator: 'between',
+          lower: { kind: 'value', text: 'one' },
+          upper: { kind: 'value', text: 'ten' },
+        }}
+        context={CONTEXT}
+        onChange={() => undefined}
+      />,
+    );
+    fireEvent.blur(screen.getByLabelText('To'));
+    expect(screen.getByLabelText('To').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText('From').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('marks a missing comparison field on its picker, not on the present subject', () => {
+    render(
+      <ValidationEditor
+        value={{
+          fieldId: 'f_name',
+          operator: 'equals',
+          operand: { kind: 'field', fieldId: 'f_gone' },
+        }}
+        context={CONTEXT}
+        onChange={() => undefined}
+      />,
+    );
+    const subject = screen.getByLabelText('Question');
+    fireEvent.blur(subject);
+    expect(subject.getAttribute('aria-invalid')).toBeNull();
+    const picker = screen.getByRole('combobox', { name: 'Choose the question to compare with' });
+    fireEvent.blur(picker);
+    expect(picker.getAttribute('aria-invalid')).toBe('true');
+    expect(subject.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('marks the field select after blur when its question is gone', () => {
+    render(
+      <ValidationEditor
+        value={{ fieldId: 'f_gone', operator: 'equals', operand: { kind: 'value', text: 'A' } }}
+        context={CONTEXT}
+        onChange={() => undefined}
+      />,
+    );
+    const select = screen.getByLabelText('Question');
+    expect(select.getAttribute('aria-invalid')).toBeNull();
+    fireEvent.blur(select);
+    expect(select.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('marks the list editor after the author leaves it empty', () => {
+    render(
+      <ValidationEditor
+        value={{ fieldId: 'f_count', operator: 'one_of', operand: { kind: 'list', items: [] } }}
+        context={CONTEXT}
+        onChange={() => undefined}
+      />,
+    );
+    const editor = document.querySelector('.axb-list-editor');
+    expect(editor?.getAttribute('aria-invalid')).toBeNull();
+    fireEvent.blur(screen.getByRole('button', { name: 'Add another value' }));
+    expect(document.querySelector('.axb-list-editor')?.getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
 describe('ReferencePicker keyboard interaction and ARIA combobox contract', () => {
   it('navigates with ArrowDown/ArrowUp/Home/End, selects with Enter, and closes with Escape', () => {
     const picked: FieldReference[] = [];

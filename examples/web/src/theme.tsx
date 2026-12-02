@@ -5,9 +5,10 @@ import { applyTheme as applyRootTheme } from '@azx-pbc/axiom-web';
 /**
  * The demo's appearance contract.
  *
- * Scheme and density are attributes on the document root; the palette, the type scale and the
- * square shape are the shared token contract and cannot be edited from this panel. One accent
- * and one radius are the system, so there is nothing here to drift from it.
+ * Scheme and density are attributes on the document root; the palette, the type scale, the radius
+ * scale and the focus-ring geometry are the shared token contract. The panel sets the axes and
+ * prints the tokens a host can restate; it does not fork them, so what it shows is what the sheet
+ * and any host override actually paint.
  */
 
 export type Scheme = 'light' | 'dark' | 'auto';
@@ -76,9 +77,9 @@ function writeTheme(theme: Theme): void {
 /**
  * Paint one theme onto the document root.
  *
- * The axes and the retired-radius cleanup belong to `@azx-pbc/axiom-web`: a second copy here is
- * how this demo came to strip a host's inline `--ax-accent` and `--ax-focus-ring` on every scheme
- * switch. The shared call writes the two attributes and touches nothing else inline.
+ * The axes belong to `@azx-pbc/axiom-web`: a second copy here is how this demo came to strip a
+ * host's inline `--ax-accent` and `--ax-focus-ring` on every scheme switch. The shared call writes
+ * the two attributes and touches nothing else inline.
  */
 export function applyTheme(theme: Theme): void {
   applyRootTheme(document.documentElement, { scheme: theme.scheme, density: theme.density });
@@ -125,6 +126,7 @@ export function useTheme(): {
 const CANONICAL_TOKENS = {
   '--ax-accent': { light: '#2b5cff', dark: '#6d8bff' },
   '--ax-focus-ring': { light: '#2b5cff', dark: '#6d8bff' },
+  '--ax-radius-sm': { light: '4px', dark: '4px' },
 } as const;
 
 type ReadoutToken = keyof typeof CANONICAL_TOKENS;
@@ -198,6 +200,7 @@ export function ThemePanel({
   const dark = resolvesDark(theme.scheme, systemDark);
   const accent = useTokenReadout('--ax-accent', dark);
   const focusRing = useTokenReadout('--ax-focus-ring', dark);
+  const radius = useTokenReadout('--ax-radius-sm', dark);
   return (
     <section
       className="theme"
@@ -209,7 +212,8 @@ export function ThemePanel({
         Appearance
       </p>
       <p className="theme__hint">
-        Tokens on the document root. One accent, one shape, two weights.
+        Tokens on the document root. One accent, two weights; a host restates shape and focus
+        geometry through the token map.
       </p>
       <div className="field">
         <label htmlFor="theme-scheme">Scheme</label>
@@ -263,10 +267,10 @@ export function ThemePanel({
         </div>
         <div>
           <dt>
-            <code>--ax-radius-0</code>
+            <code>--ax-radius-sm</code>
           </dt>
           <dd>
-            <code data-token="radius">0px</code>
+            <code data-token="radius">{radius}</code>
           </dd>
         </div>
         <div>

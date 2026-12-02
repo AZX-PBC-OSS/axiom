@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { existsSync, readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Gallery } from './gallery.js';
+import { Button } from './Button.js';
+import { Menu } from './Menu.js';
+import { Spinner } from './Spinner.js';
 
 // The stylesheet scan reads the files rather than importing them: Vitest stubs CSS imports
 // (`?raw` included) when CSS processing is off, and an empty string would make every declaration
@@ -15,6 +18,16 @@ if (UI_DIR === undefined) throw new Error('the gallery test cannot locate the ki
 const tokensCss = readFileSync(`${UI_DIR}/tokens.css`, 'utf8');
 const componentsCss = readFileSync(`${UI_DIR}/components.css`, 'utf8');
 const galleryCss = readFileSync(`${UI_DIR}/gallery.css`, 'utf8');
+// The kit's geometry roles are aliases of the shared contract, so the specimen is only faithful
+// with that contract present: without it a `--ui-radius` resolves to nothing at all.
+const SHARED_TOKENS_CSS = [
+  'packages/web/src/theme/tokens.css',
+  '../../packages/web/src/theme/tokens.css',
+].find((candidate) => existsSync(candidate));
+if (SHARED_TOKENS_CSS === undefined) {
+  throw new Error('the gallery test cannot locate the shared token contract');
+}
+const sharedTokensCss = readFileSync(SHARED_TOKENS_CSS, 'utf8');
 
 /**
  * The gallery is the design review artefact, so its assertions are about invariants the whole kit
@@ -81,6 +94,16 @@ function blockFor(css: string, selector: string): string {
 
 const ALL_CSS = [tokensCss, componentsCss, galleryCss].join('\n');
 const TOKENS = customProperties(tokensCss);
+const SHARED_TOKENS = customProperties(sharedTokensCss);
+const SPECIMEN_CSS = [sharedTokensCss, tokensCss, componentsCss, galleryCss].join('\n');
+
+/** The corner each kit alias states once the shared contract resolves it. */
+const KIT_RADII = ['--ui-radius', '--ui-radius-md', '--ui-radius-sm'].map((name) =>
+  resolveVariables(TOKENS.get(name) ?? '', SHARED_TOKENS),
+);
+const KIT_RADIUS_PIXELS = KIT_RADII.map(pixelsOf).filter(
+  (value): value is number => value !== undefined,
+);
 
 /**
  * Platform stubs are installed once and removed when the file ends, and the viewport is put back
@@ -140,7 +163,7 @@ beforeAll(() => {
 beforeEach(() => {
   const style = document.createElement('style');
   style.setAttribute('data-ui-kit', 'true');
-  style.textContent = ALL_CSS;
+  style.textContent = SPECIMEN_CSS;
   document.head.append(style);
 });
 
@@ -156,30 +179,29 @@ afterAll(() => {
 });
 
 describe('the UI kit gallery', () => {
-  it('renders every control without a corner above 2px and without a shadow', () => {
+  it('draws every corner from the kit radius aliases and no shadow', () => {
     render(<Gallery />);
 
-    const radiusTokens = new Map(
-      declarationsOf(tokensCss)
-        .filter(
-          (declaration) =>
-            declaration.property === '--ui-radius' || declaration.property === '--ui-radius-sm',
-        )
-        .map((declaration) => [declaration.property, declaration.value]),
-    );
-    expect(radiusTokens.get('--ui-radius')).toBe('0');
-    expect(radiusTokens.get('--ui-radius-sm')).toBe('2px');
+    // The aliases are the whole point: a control asks for the kit's role, and a scope or scheme
+    // override of the shared radius reaches it without any component naming a pixel value.
+    expect(TOKENS.get('--ui-radius')).toBe('var(--ax-radius-sm)');
+    expect(TOKENS.get('--ui-radius-md')).toBe('var(--ax-radius-md)');
+    expect(TOKENS.get('--ui-radius-sm')).toBe('var(--ax-radius-xs)');
+    expect(KIT_RADIUS_PIXELS.length).toBe(KIT_RADII.length);
 
     const radiusDeclarations = declarationsOf(ALL_CSS).filter(
       (declaration) => declaration.property === 'border-radius',
     );
     expect(radiusDeclarations.length).toBeGreaterThan(0);
     for (const declaration of radiusDeclarations) {
-      expect(['var(--ui-radius)', 'var(--ui-radius-sm)', '0', '2px']).toContain(declaration.value);
+      expect(['var(--ui-radius)', 'var(--ui-radius-md)', 'var(--ui-radius-sm)', '0']).toContain(
+        declaration.value,
+      );
     }
 
     expect(declarationsOf(ALL_CSS).filter((entry) => entry.property === 'box-shadow')).toEqual([]);
 
+    const allowed = new Set([0, ...KIT_RADIUS_PIXELS]);
     const rendered = document.querySelectorAll<HTMLElement>('.ui-gallery, .ui-gallery *');
     expect(rendered.length).toBeGreaterThan(0);
     for (const element of rendered) {
@@ -193,13 +215,13 @@ describe('the UI kit gallery', () => {
 
       const radius =
         typeof computed.borderRadius === 'string' ? pixelsOf(computed.borderRadius) : undefined;
-      if (radius !== undefined && radius > 2) {
+      if (radius !== undefined && !allowed.has(radius)) {
         throw new Error(`a ${radius}px radius reached <${element.tagName.toLowerCase()}>`);
       }
 
       const inlineRadius = pixelsOf(element.style.borderRadius);
-      if (inlineRadius !== undefined && inlineRadius > 2) {
-        throw new Error(`an inline radius exceeded 2px on <${element.tagName.toLowerCase()}>`);
+      if (inlineRadius !== undefined && !allowed.has(inlineRadius)) {
+        throw new Error(`an inline radius left the scale on <${element.tagName.toLowerCase()}>`);
       }
 
       expect(element.style.boxShadow).toBe('');
@@ -290,6 +312,45 @@ describe('the UI kit gallery', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(trigger);
     });
+  });
+
+  it('keeps a loading button busy without adding a second status announcement', () => {
+    render(
+      <>
+        <Spinner label="Loading revisions" />
+        <Button loading>Saving</Button>
+      </>,
+    );
+
+    expect(screen.getByText('Loading revisions')).toBeDefined();
+    const button = screen.getByRole('button', { name: 'Saving' });
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect(button).toHaveProperty('disabled', true);
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+  });
+
+  it('keeps an uncontrolled menu checkbox checked across close and reopen', async () => {
+    render(
+      <Menu
+        label="Row actions"
+        items={[{ kind: 'checkbox', label: 'Show archived', defaultChecked: true }]}
+      />,
+    );
+    const trigger = screen.getByRole('button', { name: 'Row actions' });
+    fireEvent.keyDown(trigger, { key: 'Enter', code: 'Enter' });
+    const initial = await screen.findByRole('menuitemcheckbox', { name: 'Show archived' });
+    expect(initial.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(initial);
+    expect(initial.getAttribute('aria-checked')).toBe('false');
+    if (screen.queryByRole('menu') !== null) {
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape', code: 'Escape' });
+    }
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    fireEvent.keyDown(trigger, { key: 'Enter', code: 'Enter' });
+    const reopened = await screen.findByRole('menuitemcheckbox', { name: 'Show archived' });
+    expect(reopened.getAttribute('aria-checked')).toBe('false');
   });
 
   it('keeps its structure inside a 320px viewport', () => {

@@ -17,7 +17,7 @@ applyTheme(document.documentElement, { scheme: 'auto', density: 'comfortable' })
 
 `tokens.css` declares custom properties and no component rules. `styles.css` styles the `.ax-*`
 hooks; every colour, space, radius and type size it uses is read from a token, and the few
-literals it does carry are lengths the token scale does not name (a 1px hairline, a 2px ring).
+literals it does carry are lengths the token scale does not name (a 1px hairline).
 A host with its own design system can import neither sheet and still keep every class hook and
 state attribute.
 
@@ -25,21 +25,26 @@ state attribute.
 
 One flat, editorial surface:
 
-- **Square.** Every corner is `0`. The only 2px radius is a checkbox/radio tick or a focus chip;
-  there are no pill buttons.
+- **Rounded by tokens.** `--ax-radius-sm` (4px) rounds a control, `--ax-radius-md` (8px) a card
+  or popover, `--ax-radius-lg` (12px) a dialog, and `--ax-radius-full` (9999px) a pill, a switch
+  or a circle. `--ax-radius-xs` (2px) is a tick or a small focus chip; `--ax-radius-0` is a flush
+  join such as a compound control's inner seam. A host restates any of them through the token map.
 - **No shadows.** A 1px hairline plus a background step is the only elevation.
 - **One stack, two weights.** Body 13px/1.45, a control's answer 16px, labels 11px uppercase at
   0.06em in secondary ink, section titles 15px/600, the page title 24px/600. Weights: 400 and 600.
 - **The 4px scale.** `4 / 8 / 12 / 16 / 24 / 32 / 48 / 64`. Density moves the scale one step;
   a row is 36px, a form control 40px, a touch target 44px, editor chrome 32px.
-- **Five colour roles plus a step.** Canvas, surface, hairline, text, secondary text, one accent,
-  one danger. `--ax-border` is the one darker boundary, because WCAG 1.4.11 asks an input's edge
-  to reach 3:1.
+- **Neutral roles plus a status set.** Canvas, two surface steps, hairline, text and secondary
+  text; a distinct green, amber, danger and information role, each with a soft fill. Information
+  tracks the accent by design. `--ax-border` is the one darker boundary, because WCAG 1.4.11 asks
+  an input's edge to reach 3:1.
 - **One accent, restated through a call.** A host rebrands with `applyBrandAccent`, which writes
   the accent role as scoped overrides and refuses a pair below the AA threshold with the
-  measured ratio. Type is fixed by design: density re-scales spacing only, never type.
-- **Focus.** A 2px focus-ring outline at 2px offset, square. The ring follows `--ax-focus-ring`,
-  which defaults to the accent, so a brand restates it with the accent role.
+  measured ratio. The brand follows into `--ax-info`; success keeps its own semantic green. Type
+  is fixed by design: density re-scales spacing only, never type.
+- **Focus.** A focus ring whose width is `--ax-focus-ring-width` and whose offset is
+  `--ax-focus-ring-offset`, 2px each by default. The ring follows `--ax-focus-ring`, which
+  defaults to the accent, so a brand restates it with the accent role.
 
 ## Axes
 
@@ -49,13 +54,13 @@ One flat, editorial surface:
 | Density | `data-ax-density` | `comfortable`, `compact` | `comfortable`                                           |
 
 `applyTheme` writes the attributes on the element it is given (or on
-`document.documentElement`), mirrors the density onto `data-density`, removes any inline radius
-an older build left behind, and answers a tagged result: `{ kind: 'applied' }`,
-`{ kind: 'skipped' }` when there is no root and no document (a server render), or
-`{ kind: 'refused', token, reason }` for an override map it rejected. It writes nothing inline
-unless the call asks it to, so a host's own inline token and a brand `applyBrandAccent` wrote
-both survive it. The square shape is the system and has no option. The accent is an explicit
-option owned by a second call:
+`document.documentElement`), mirrors the density onto `data-density`, and answers a tagged
+result: `{ kind: 'applied' }`, `{ kind: 'skipped' }` when there is no root and no document (a
+server render), or `{ kind: 'refused', token, reason }` for an override map it rejected. It
+writes nothing inline unless the call asks it to, so a host's own inline token and a brand
+`applyBrandAccent` wrote both survive it. Shape and focus-ring geometry are tokens rather than
+options: a host restates them through the same validated map. The accent is an explicit option
+owned by a second call:
 
 ```ts
 import { applyBrandAccent } from '@azx-pbc/axiom-web';
@@ -76,8 +81,9 @@ if (panel !== null) {
 ```
 
 The brand is scoped overrides on the element it is given, so two forms on one page can carry
-two brands and a later `applyTheme` leaves them alone. Success and information follow the one
-accent. A pair below the AA minimum refuses the whole brand and writes nothing; the reason
+two brands and a later `applyTheme` leaves them alone. Information follows the one accent;
+success keeps its own semantic green. A pair below the AA minimum refuses the whole brand and
+writes nothing; the reason
 names the failing pair and the ratio it measured, for example `Brand accent refused: #777777
 on #ffffff measures 4.48:1, below the 4.5:1 AA minimum for accent text on the surface.`
 
@@ -89,9 +95,8 @@ surface.
 ## Controlled token overrides
 
 Pass `tokens` (a partial map of active `--ax-*` tokens) to override palette or layout tokens on a
-target element. Every entry is validated before any write; an unknown key, retired radius token, or
-invalid value refuses the map atomically with no DOM changes and returns the failing token and
-reason.
+target element. Every entry is validated before any write; an unknown key or an invalid value
+refuses the map atomically with no DOM changes and returns the failing token and reason.
 
 ```ts
 const result = applyTheme(panel, {
@@ -112,8 +117,16 @@ properties on its wrapper element without touching `document.documentElement`:
 </ThemeScope>
 ```
 
-Props are validated purely during render so removed tokens clear automatically on re-render;
-refusals are reported to the optional `onRefused` callback inside `useEffect`.
+`applyTheme` and `ThemeScope` validate grammar only. A map is refused for an unknown name or a
+value that does not match its token's grammar (a colour, a length, a unitless number, a duration,
+an easing, a font stack); it is never refused for how the colours look together. WCAG AA contrast
+is a separate boundary owned by `applyBrandAccent`, which measures the brand pairs before it
+writes, and by `tokens.css` itself, whose shipped pairings are the tested contract. A host that
+pairs a surface with a low-contrast ink through the token map gets exactly what it asked for.
+
+Token maps are validated during render; if any entry is invalid, no token overrides are written
+and the refusal is reported to the optional `onRefused` callback inside `useEffect`. Removing a
+token from the prop removes it from the wrapper's inline style on the next commit.
 
 ## Tokens
 
@@ -144,10 +157,10 @@ The light column applies to `:root`, `[data-ax-scheme="light"]`, and `[data-ax-s
 | `--ax-accent-hover`    | `#1f46cc`             | `#8ca4ff`          | Accent hover                                        |
 | `--ax-accent-soft`     | `#eef2ff`             | `#1a2240`          | Accent-tinted fill                                  |
 | `--ax-accent-contrast` | `#1b3575`             | `#cfe0ff`          | Accent text on `--ax-accent-soft`                   |
-| `--ax-ok`              | `#2b5cff`             | `#6d8bff`          | Success uses the accent, not a second colour        |
-| `--ax-ok-soft`         | `#eef2ff`             | `#1a2240`          | Success fill                                        |
-| `--ax-warn`            | `#111113`             | `#f4f4f5`          | A warning is stated in ink, not a hue               |
-| `--ax-warn-soft`       | `#f2f2f4`             | `#1d1d20`          | Warning fill                                        |
+| `--ax-ok`              | `#157347`             | `#4ade80`          | Success: a distinct semantic green                  |
+| `--ax-ok-soft`         | `#eaf7f0`             | `#12291c`          | Success fill                                        |
+| `--ax-warn`            | `#8a4b00`             | `#f5b841`          | A warning's ink                                     |
+| `--ax-warn-soft`       | `#fff4e5`             | `#2b2110`          | Warning fill                                        |
 | `--ax-danger`          | `#b42318`             | `#ff8a80`          | The one danger                                      |
 | `--ax-danger-soft`     | `#fdf1f0`             | `#2b1715`          | Danger fill                                         |
 | `--ax-info`            | `#2b5cff`             | `#6d8bff`          | Information uses the accent                         |
@@ -178,12 +191,14 @@ fixed, so a compact form on a touch device keeps its 44px target.
 
 | Token                        | Value                        | Role                                       |
 | ---------------------------- | ---------------------------- | ------------------------------------------ |
-| `--ax-radius-0`              | `0px`                        | Every corner                               |
-| `--ax-radius-xs`             | `2px`                        | A tick or a focus chip, and nothing else   |
-| `--ax-radius-sm`             | `0px`                        | An older radius name, declared square      |
-| `--ax-radius-md`             | `0px`                        | An older radius name, declared square      |
-| `--ax-radius-lg`             | `0px`                        | An older radius name, declared square      |
-| `--ax-radius-full`           | `0px`                        | Declared square like every corner          |
+| `--ax-radius-0`              | `0px`                        | A flush join, never a visible corner       |
+| `--ax-radius-xs`             | `2px`                        | A tick or a small focus chip               |
+| `--ax-radius-sm`             | `4px`                        | A control, a button, an option row         |
+| `--ax-radius-md`             | `8px`                        | A card, a callout, a popover, a summary    |
+| `--ax-radius-lg`             | `12px`                       | A dialog                                   |
+| `--ax-radius-full`           | `9999px`                     | A radio, a switch, a pill, a circle        |
+| `--ax-focus-ring-width`      | `2px`                        | The focus ring's thickness                 |
+| `--ax-focus-ring-offset`     | `2px`                        | The focus ring's distance from the edge    |
 | `--ax-measure`               | `46rem`                      | The reading column                         |
 | `--ax-width-fill`            | `72rem`                      | The widest `fill` column                   |
 | `--ax-width-narrow`          | `390px`                      | The phone column                           |
@@ -241,7 +256,7 @@ sheet has no rule of its own, the hook is still stable and a host may style it.
 | `.ax-required`               | The required marker beside a standalone boolean's label                                            | `aria-hidden`; the control carries `aria-required`                                                               |
 | `.ax-hint`                   | A declared description, a deferred note, an option status                                          | —                                                                                                                |
 | `.ax-error`                  | Each visible failure paragraph, a buffer refusal, an option failure                                | `role="alert"` where it appears live                                                                             |
-| `.ax-control`                | Every `input`, `select`, `textarea`, `output`                                                      | 40px, square, `aria-invalid`, `aria-busy`, `readonly`, `disabled`                                                |
+| `.ax-control`                | Every `input`, `select`, `textarea`, `output`                                                      | 40px, `--ax-radius-sm`, `aria-invalid`, `aria-busy`, `readonly`, `disabled`                                      |
 | `.ax-control--<kind>`        | Same element; `<kind>` is the declared control (`text`, `money`, `select`, `signature_capture`, …) | Lets a host size one affordance                                                                                  |
 | `.ax-checklist`              | A multi-pick fieldset (`legend` visible; the group names itself)                                   | One checkbox per option, each a 44 px target                                                                     |
 | `.ax-check`                  | One checkbox row in `.ax-checklist`                                                                | Wraps the input and its label text                                                                               |

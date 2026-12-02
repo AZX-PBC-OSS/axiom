@@ -12,8 +12,8 @@ import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
 /**
  * The restrained choice chrome and the quiet failure weight.
  *
- * A checkbox is a 20px box in a 44px row, not a filled card; a switch is a 36×20 track with a
- * 16px thumb. An inline failure is one small danger line, and the summary is text behind a left
+ * A checkbox is an 18px box in a 44px row, not a filled card; a switch is a 36×20 track with an
+ * 18px thumb. An inline failure is one small danger line, and the summary is text behind a left
  * rule. Both keep the focus ring and the disabled cue visible, and neither relies on colour.
  */
 
@@ -197,8 +197,14 @@ describe('the choice chrome', () => {
     expect(BASE).toContain('gap: var(--ax-space-3)');
     expect(BASE).toContain('inline-size: var(--ax-control-switch-inline)');
     expect(BASE).toContain('block-size: var(--ax-control-switch-block)');
-    // Focus and disabled are visible and not colour-only: a ring and a dashed border.
-    expect(BASE).toContain('outline: 2px solid var(--ax-focus-ring)');
+    // The switch track and its thumb take the full radius; the tick chip keeps the small one.
+    expect(BASE).toMatch(
+      /input\.ax-control--switch\s*\{[^}]*border-radius:\s*var\(--ax-radius-full\)/u,
+    );
+    expect(BASE).toMatch(/input\.ax-control--radio,[^}]*border-radius:\s*var\(--ax-radius-full\)/u);
+    // Focus and disabled are visible and not colour-only: a token-driven ring and a dashed border.
+    expect(BASE).toContain('outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring)');
+    expect(BASE).toContain('outline-offset: var(--ax-focus-ring-offset)');
     expect(BASE).toContain('border-style: dashed');
   });
 

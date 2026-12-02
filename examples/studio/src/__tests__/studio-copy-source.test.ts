@@ -61,6 +61,33 @@ describe('the studio copy', () => {
     }
   });
 
+  it('carries the rule builder’s chrome in every locale it speaks', () => {
+    // The builder renders these strings itself, so an English default in a translated page is the
+    // package's word where the host's should be. Each locale states its own for the parts a
+    // person reads while authoring a check.
+    const en = studioCopy('en');
+    for (const locale of ['es', 'pt', 'fr']) {
+      const builder = studioCopy(locale).rules.builder;
+      const english = en.rules.builder;
+      expect(builder.messageHelp, `${locale} builder.messageHelp`).not.toBe(english.messageHelp);
+      expect(builder.commit, `${locale} builder.commit`).not.toBe(english.commit);
+      expect(builder.templates.check, `${locale} builder.templates.check`).not.toBe(
+        english.templates.check,
+      );
+      expect(
+        builder.descriptions['block-submission'],
+        `${locale} builder.descriptions.block-submission`,
+      ).not.toBe(english.descriptions['block-submission']);
+      expect(builder.guidance.require, `${locale} builder.guidance.require`).not.toBe(
+        english.guidance.require,
+      );
+      expect(
+        studioCopy(locale).rules.restrictPermissionRequired,
+        `${locale} rules.restrictPermissionRequired`,
+      ).not.toBe(en.rules.restrictPermissionRequired);
+    }
+  });
+
   it('carries a chrome language for every language a committed fixture declares', () => {
     const declared = new Set<string>();
     for (const fixture of ALL_STUDIO_FIXTURES) {

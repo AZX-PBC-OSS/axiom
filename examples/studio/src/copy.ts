@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import { formCopy } from '@azx-pbc/axiom-web';
 import type { FormCopy } from '@azx-pbc/axiom-web';
 import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
+import type { RuleTemplateId } from '@azx-pbc/axiom-form-builder';
 import type { TemplateId } from './template-id.js';
 /**
  * The declaration editor's vocabulary.
@@ -170,87 +171,57 @@ export interface StudioCopy {
     booleanNo: string;
   }>;
   readonly rules: Readonly<{
-    validWhen: string;
-    whenField: string;
-    whenOperator: string;
-    whenValue: string;
-    saveVisual: string;
-    sourceNote: string;
-    ruleSource: string;
-    saveSource: string;
-    addValidation: string;
-    none: string;
-    unprintable: string;
     newRule: string;
-    ruleId: string;
-    kind: string;
-    scope: string;
-    field: string;
-    fieldIds: string;
-    target: string;
-    override: string;
-    severity: string;
-    message: string;
-    tier: string;
-    expression: string;
-    add: string;
-    mode: string;
-    visual: string;
-    source: string;
-    cannotVisual: (detail: string) => string;
-    gateItems: string;
-    addGateItem: string;
-    itemId: string;
-    itemExpression: string;
-    itemMessage: string;
-    hard: string;
-    activeWhen: string;
-    onReadOnlyError: string;
-    noPolicy: string;
-    reasons: string;
-    addReason: string;
-    reasonCode: string;
-    reasonWhen: string;
-    reasonMessage: string;
-    referWhen: string;
-    testCases: string;
-    addTestCase: string;
-    caseId: string;
-    caseValues: string;
-    caseExpected: string;
-    noCases: string;
-    problems: string;
-    /** The accessible name of the chips for the fields an expression names. */
-    referencedFields: string;
-    /** The compiler accepted the expression, and it names this many declared fields. */
-    expressionOk: (count: number) => string;
-    /** The compiler's own refusal of the expression as it is typed. */
-    expressionProblem: (code: string, path: string, detail: string) => string;
-    /** Editing an existing rule: the identity that is fixed, the members that are not. */
-    edit: Readonly<{
-      identity: string;
-      messageKey: string;
-      messageText: string;
-      severity: string;
-      hard: string;
-      onReadOnlyError: string;
-      itemCondition: (itemId: string) => string;
-      itemMessage: (itemId: string) => string;
-      save: string;
-      remove: string;
-      noMessage: string;
-      gateTitle: string;
-    }>;
     whatMustBeTrue: string;
-    anotherCheck: string;
     cannotShowCheck: string;
+    /** The defensive fallback for a template whose message is required and left empty. */
     defaultCheckFailed: string;
-    incompleteCheck: string;
-    defaultAnswerFailed: string;
     restrictPageHeading: string;
     restrictPage: string;
     restrictPermission: string;
+    /** The inline repair shown when the permission is left empty. */
+    restrictPermissionRequired: string;
     applyPermission: string;
+    /**
+     * The rule builder's own words.
+     *
+     * The builder renders every one of these; a host that carries more than one language states
+     * them here rather than letting the package's English defaults leak into a translated page.
+     * `guidance` covers the templates whose draft carries a nested condition tree.
+     */
+    builder: Readonly<{
+      template: string;
+      ruleId: string;
+      ruleIdHelp: string;
+      ruleIdPlaceholder: string;
+      message: string;
+      messagePlaceholder: string;
+      messageHelp: string;
+      messageRequiredError: string;
+      messagePreview: string;
+      noMessageYet: string;
+      visibility: string;
+      hard: string;
+      hardHelp: string;
+      problemsLabel: string;
+      diagnosticsLabel: string;
+      noOutputColumn: string;
+      commit: string;
+      ready: string;
+      notReady: string;
+      condition: string;
+      nested: string;
+      mode: string;
+      predicateMode: string;
+      andMode: string;
+      orMode: string;
+      notMode: string;
+      first: string;
+      second: string;
+      templates: Readonly<Record<RuleTemplateId, string>>;
+      descriptions: Readonly<Record<RuleTemplateId, string>>;
+      guidance: Readonly<Partial<Record<RuleTemplateId, string>>>;
+    }>;
   }>;
   /** The field-declaration editor: nine members, each with the rule it compiles into. */
   readonly declarations: Readonly<{
@@ -861,87 +832,80 @@ const EN: LocaleWords = {
     booleanNo: 'No',
   },
   rules: {
-    validWhen: 'Passes when',
-    whenField: 'Question',
-    whenOperator: 'Comparison',
-    whenValue: 'Value',
-    saveVisual: 'Save the check',
-    sourceNote:
-      'This check is written as code, so it is edited as code rather than with the form below.',
-    ruleSource: 'Check code',
-    saveSource: 'Save the code',
-    addValidation: 'Add a check',
-    none: 'This form has no checks yet.',
-    unprintable: 'This check is written in a way this editor cannot show.',
     newRule: 'New check',
-    ruleId: 'Check name (optional)',
-    kind: 'Kind of check',
-    scope: 'Where it applies',
-    field: 'Question',
-    fieldIds: 'Questions this check decides',
-    target: 'Question this check fills in',
-    override: 'Question to override',
-    severity: 'If it fails',
-    message: 'Message',
-    tier: 'When it runs',
-    expression: 'Condition',
-    add: 'Add the check',
-    mode: 'How to write it',
-    visual: 'Basic',
-    source: 'Code',
-    cannotVisual: (detail) => `This condition cannot be shown as a form: ${detail}`,
-    gateItems: 'Submit blockers',
-    addGateItem: 'Add a blocker',
-    itemId: 'Blocker name',
-    itemExpression: 'Blocker condition',
-    itemMessage: 'Blocker message',
-    hard: 'Hard blocker',
-    activeWhen: 'Blocker applies when',
-    onReadOnlyError: 'When the answer cannot be changed',
-    noPolicy: 'Block the form (recommended)',
-    reasons: 'Warning screens',
-    addReason: 'Add a warning',
-    reasonCode: 'Warning code',
-    reasonWhen: 'Warning condition',
-    reasonMessage: 'Warning message',
-    referWhen: 'Warn when',
-    testCases: 'Test cases',
-    addTestCase: 'Add the test case',
-    caseId: 'Test case name',
-    caseValues: 'Answers (JSON)',
-    caseExpected: 'Expected result',
-    noCases: 'This check has no test cases.',
-    problems: 'The new check still needs:',
-    referencedFields: 'Questions in this condition',
-    expressionOk: (count) =>
-      count === 0
-        ? 'Looks right.'
-        : `Mentions ${String(count)} ${count === 1 ? 'question' : 'questions'}.`,
-    expressionProblem: (_code, _path, detail) => detail,
-    edit: {
-      identity: 'Name (cannot be changed)',
-      messageKey: 'Message name',
-      messageText: 'Message',
-      severity: 'If it fails',
-      hard: 'This is a hard blocker',
-      onReadOnlyError: 'When the answer cannot be changed',
-      itemCondition: (itemId) => `Condition for ${itemId}`,
-      itemMessage: (itemId) => `Message for ${itemId}`,
-      save: 'Save the check',
-      remove: 'Delete this check',
-      noMessage: 'This check shows no message.',
-      gateTitle: 'Submit blockers',
-    },
     whatMustBeTrue: 'What must be true',
-    anotherCheck: 'Another check',
     cannotShowCheck: 'A check this editor cannot show',
     defaultCheckFailed: 'This check failed.',
-    incompleteCheck: 'The check is incomplete; choose a question, a comparison and a value.',
-    defaultAnswerFailed: 'This answer does not meet the check.',
     restrictPageHeading: 'Show a page only to a permission',
     restrictPage: 'Page',
     restrictPermission: 'Permission',
+    restrictPermissionRequired: 'Enter a permission.',
     applyPermission: 'Apply the permission',
+    builder: {
+      template: 'What it does',
+      ruleId: 'Check name (optional)',
+      ruleIdHelp: 'A short name you can use to find this check again.',
+      ruleIdPlaceholder: 'ambient_co_limit',
+      message: 'Message',
+      messagePlaceholder: 'Enter the message people will see.',
+      messageHelp: 'The words people will see when this check applies.',
+      messageRequiredError: 'Enter the message people will see.',
+      messagePreview: 'Message people will see',
+      noMessageYet: 'No message yet',
+      visibility: 'Action',
+      hard: 'A hard blocker cannot be overridden',
+      hardHelp: 'People cannot submit while this is false.',
+      problemsLabel: 'Why this check is not ready',
+      diagnosticsLabel: 'Problems with this check',
+      noOutputColumn: 'No output column',
+      commit: 'Add check',
+      ready: 'Ready to add.',
+      notReady: 'Not ready yet.',
+      condition: 'What must be true',
+      nested: 'Another check',
+      mode: 'Match',
+      predicateMode: 'One rule',
+      andMode: 'All of these',
+      orMode: 'Any of these',
+      notMode: 'Not this one',
+      first: 'First rule',
+      second: 'Second rule',
+      templates: {
+        require: 'Make a question required',
+        'show-hide': 'Show or hide a question',
+        'calculate-total': 'Add up a column',
+        'calculate-count': 'Count matching rows',
+        'calculate-any': 'At least one row matches',
+        'calculate-all': 'Every row matches',
+        'calculate-formula': 'Calculate from a formula',
+        check: 'Check a value',
+        'no-duplicate': 'No duplicate values',
+        'block-submission': 'Allow submission only when',
+        'choose-from-table': 'Choose a value from a table',
+      },
+      descriptions: {
+        require: 'Always, or only while another answer allows it.',
+        'show-hide': 'A question or a section, while another answer allows it.',
+        'calculate-total': 'The total of a column across a table.',
+        'calculate-count': 'How many rows match.',
+        'calculate-any': 'Whether any row matches.',
+        'calculate-all': 'Whether all rows match.',
+        'calculate-formula': 'A calculation you write as a formula.',
+        check: 'A check and the message it shows.',
+        'no-duplicate': 'A column in a table must be unique.',
+        'block-submission': 'Submission is blocked unless this is true.',
+        'choose-from-table': 'Look up a table and require a row.',
+      },
+      guidance: {
+        require: 'The question is required only while this is true.',
+        'show-hide': 'The question is shown or hidden while this is true.',
+        'calculate-count': 'Only rows that match this are counted.',
+        'calculate-any': 'At least one row must match this.',
+        'calculate-all': 'Every row must match this.',
+        'block-submission':
+          'Submission is allowed only while this is true. Submission is blocked while it is false.',
+      },
+    },
   },
   declarations: {
     pick: 'Question settings',
@@ -1555,88 +1519,80 @@ const ES: LocaleWords = {
     booleanNo: 'No',
   },
   rules: {
-    validWhen: 'Se cumple cuando',
-    whenField: 'Pregunta',
-    whenOperator: 'Comparación',
-    whenValue: 'Valor',
-    saveVisual: 'Guardar la comprobación',
-    sourceNote:
-      'Esta comprobación está escrita como código, así que se edita como código y no con el formulario de abajo.',
-    ruleSource: 'Código de la comprobación',
-    saveSource: 'Guardar el código',
-    addValidation: 'Añadir una comprobación',
-    none: 'Este formulario aún no tiene comprobaciones.',
-    unprintable: 'Esta comprobación está escrita de una forma que este editor no puede mostrar.',
     newRule: 'Comprobación nueva',
-    ruleId: 'Nombre de la comprobación (opcional)',
-    kind: 'Tipo de comprobación',
-    scope: 'Dónde se aplica',
-    field: 'Pregunta',
-    fieldIds: 'Preguntas que decide esta comprobación',
-    target: 'Pregunta que rellena esta comprobación',
-    override: 'Pregunta que se puede cambiar',
-    severity: 'Si falla',
-    message: 'Mensaje',
-    tier: 'Cuándo se ejecuta',
-    expression: 'Condición',
-    add: 'Añadir la comprobación',
-    mode: 'Cómo escribirla',
-    visual: 'Básica',
-    source: 'Código',
-    cannotVisual: (detail) => `Esta condición no se puede mostrar como formulario: ${detail}`,
-    gateItems: 'Bloqueos de envío',
-    addGateItem: 'Añadir un bloqueo',
-    itemId: 'Nombre del bloqueo',
-    itemExpression: 'Condición del bloqueo',
-    itemMessage: 'Mensaje del bloqueo',
-    hard: 'Bloqueo estricto',
-    activeWhen: 'El bloqueo se aplica cuando',
-    onReadOnlyError: 'Cuando la respuesta no se puede cambiar',
-    noPolicy: 'Bloquear el formulario (recomendado)',
-    reasons: 'Avisos',
-    addReason: 'Añadir un aviso',
-    reasonCode: 'Código del aviso',
-    reasonWhen: 'Condición del aviso',
-    reasonMessage: 'Mensaje del aviso',
-    referWhen: 'Avisar cuando',
-    testCases: 'Casos de prueba',
-    addTestCase: 'Añadir el caso de prueba',
-    caseId: 'Nombre del caso de prueba',
-    caseValues: 'Respuestas (JSON)',
-    caseExpected: 'Resultado esperado',
-    noCases: 'Esta comprobación no tiene casos de prueba.',
-    problems: 'A la comprobación nueva aún le falta:',
-    referencedFields: 'Preguntas de esta condición',
-    expressionOk: (count) =>
-      count === 0
-        ? 'Parece correcta.'
-        : `Menciona ${String(count)} ${count === 1 ? 'pregunta' : 'preguntas'}.`,
-    expressionProblem: (_code, _path, detail) => detail,
-    edit: {
-      identity: 'Nombre (no se puede cambiar)',
-      messageKey: 'Nombre del mensaje',
-      messageText: 'Mensaje',
-      severity: 'Si falla',
-      hard: 'Es un bloqueo estricto',
-      onReadOnlyError: 'Cuando la respuesta no se puede cambiar',
-      itemCondition: (itemId) => `Condición de ${itemId}`,
-      itemMessage: (itemId) => `Mensaje de ${itemId}`,
-      save: 'Guardar la comprobación',
-      remove: 'Eliminar esta comprobación',
-      noMessage: 'Esta comprobación no muestra ningún mensaje.',
-      gateTitle: 'Bloqueos de envío',
-    },
     whatMustBeTrue: 'Qué debe cumplirse',
-    anotherCheck: 'Otra comprobación',
     cannotShowCheck: 'Una comprobación que este editor no puede mostrar',
     defaultCheckFailed: 'Esta comprobación falló.',
-    incompleteCheck:
-      'La comprobación está incompleta; elige una pregunta, una comparación y un valor.',
-    defaultAnswerFailed: 'Esta respuesta no cumple la comprobación.',
     restrictPageHeading: 'Mostrar una página solo con un permiso',
     restrictPage: 'Página',
     restrictPermission: 'Permiso',
+    restrictPermissionRequired: 'Escribe un permiso.',
     applyPermission: 'Aplicar el permiso',
+    builder: {
+      template: 'Qué hace',
+      ruleId: 'Nombre de la comprobación (opcional)',
+      ruleIdHelp: 'Un nombre corto para volver a encontrar esta comprobación.',
+      ruleIdPlaceholder: 'ambient_co_limit',
+      message: 'Mensaje',
+      messagePlaceholder: 'Escribe el mensaje que verá la persona.',
+      messageHelp: 'Las palabras que verá la persona cuando se aplique esta comprobación.',
+      messageRequiredError: 'Escribe el mensaje que verá la persona.',
+      messagePreview: 'Mensaje que verá la persona',
+      noMessageYet: 'Aún no hay mensaje',
+      visibility: 'Acción',
+      hard: 'Un bloqueo estricto no se puede omitir',
+      hardHelp: 'La persona no puede enviar mientras esto sea falso.',
+      problemsLabel: 'Por qué esta comprobación aún no está lista',
+      diagnosticsLabel: 'Problemas de esta comprobación',
+      noOutputColumn: 'Sin columna de salida',
+      commit: 'Añadir la comprobación',
+      ready: 'Lista para añadir.',
+      notReady: 'Aún no está lista.',
+      condition: 'Qué debe cumplirse',
+      nested: 'Otra comprobación',
+      mode: 'Coincidencia',
+      predicateMode: 'Una regla',
+      andMode: 'Todas estas',
+      orMode: 'Alguna de estas',
+      notMode: 'No esta',
+      first: 'Primera regla',
+      second: 'Segunda regla',
+      templates: {
+        require: 'Hacer obligatoria una pregunta',
+        'show-hide': 'Mostrar u ocultar una pregunta',
+        'calculate-total': 'Sumar una columna',
+        'calculate-count': 'Contar las filas que coinciden',
+        'calculate-any': 'Al menos una fila coincide',
+        'calculate-all': 'Todas las filas coinciden',
+        'calculate-formula': 'Calcular con una fórmula',
+        check: 'Comprobar un valor',
+        'no-duplicate': 'Sin valores duplicados',
+        'block-submission': 'Permitir el envío solo cuando',
+        'choose-from-table': 'Elegir un valor de una tabla',
+      },
+      descriptions: {
+        require: 'Siempre, o solo mientras otra respuesta lo permita.',
+        'show-hide': 'Una pregunta o una sección, mientras otra respuesta lo permita.',
+        'calculate-total': 'El total de una columna de una tabla.',
+        'calculate-count': 'Cuántas filas coinciden.',
+        'calculate-any': 'Si alguna fila coincide.',
+        'calculate-all': 'Si todas las filas coinciden.',
+        'calculate-formula': 'Un cálculo que escribes como fórmula.',
+        check: 'Una comprobación y el mensaje que muestra.',
+        'no-duplicate': 'Una columna de una tabla debe ser única.',
+        'block-submission': 'El envío se bloquea salvo que esto sea cierto.',
+        'choose-from-table': 'Buscar en una tabla y exigir una fila.',
+      },
+      guidance: {
+        require: 'La pregunta es obligatoria solo mientras esto sea cierto.',
+        'show-hide': 'La pregunta se muestra u oculta mientras esto sea cierto.',
+        'calculate-count': 'Solo se cuentan las filas que coinciden con esto.',
+        'calculate-any': 'Al menos una fila debe coincidir con esto.',
+        'calculate-all': 'Todas las filas deben coincidir con esto.',
+        'block-submission':
+          'El envío se permite solo mientras esto sea cierto. Se bloquea mientras sea falso.',
+      },
+    },
   },
   declarations: {
     pick: 'Ajustes de la pregunta',
@@ -2248,88 +2204,80 @@ const PT: LocaleWords = {
     booleanNo: 'Não',
   },
   rules: {
-    validWhen: 'Cumpre-se quando',
-    whenField: 'Pergunta',
-    whenOperator: 'Comparação',
-    whenValue: 'Valor',
-    saveVisual: 'Guardar a verificação',
-    sourceNote:
-      'Esta verificação está escrita como código, por isso é editada como código e não com o formulário abaixo.',
-    ruleSource: 'Código da verificação',
-    saveSource: 'Guardar o código',
-    addValidation: 'Adicionar uma verificação',
-    none: 'Este formulário ainda não tem verificações.',
-    unprintable: 'Esta verificação está escrita de uma forma que este editor não consegue mostrar.',
     newRule: 'Verificação nova',
-    ruleId: 'Nome da verificação (opcional)',
-    kind: 'Tipo de verificação',
-    scope: 'Onde se aplica',
-    field: 'Pergunta',
-    fieldIds: 'Perguntas que esta verificação decide',
-    target: 'Pergunta que esta verificação preenche',
-    override: 'Pergunta que pode ser alterada',
-    severity: 'Se falhar',
-    message: 'Mensagem',
-    tier: 'Quando é executada',
-    expression: 'Condição',
-    add: 'Adicionar a verificação',
-    mode: 'Como escrever',
-    visual: 'Básica',
-    source: 'Código',
-    cannotVisual: (detail) => `Esta condição não pode ser mostrada como formulário: ${detail}`,
-    gateItems: 'Bloqueios de envio',
-    addGateItem: 'Adicionar um bloqueio',
-    itemId: 'Nome do bloqueio',
-    itemExpression: 'Condição do bloqueio',
-    itemMessage: 'Mensagem do bloqueio',
-    hard: 'Bloqueio rígido',
-    activeWhen: 'O bloqueio aplica-se quando',
-    onReadOnlyError: 'Quando a resposta não pode ser alterada',
-    noPolicy: 'Bloquear o formulário (recomendado)',
-    reasons: 'Avisos',
-    addReason: 'Adicionar um aviso',
-    reasonCode: 'Código do aviso',
-    reasonWhen: 'Condição do aviso',
-    reasonMessage: 'Mensagem do aviso',
-    referWhen: 'Avisar quando',
-    testCases: 'Casos de teste',
-    addTestCase: 'Adicionar o caso de teste',
-    caseId: 'Nome do caso de teste',
-    caseValues: 'Respostas (JSON)',
-    caseExpected: 'Resultado esperado',
-    noCases: 'Esta verificação não tem casos de teste.',
-    problems: 'À verificação nova ainda falta:',
-    referencedFields: 'Perguntas desta condição',
-    expressionOk: (count) =>
-      count === 0
-        ? 'Parece correta.'
-        : `Menciona ${String(count)} ${count === 1 ? 'pergunta' : 'perguntas'}.`,
-    expressionProblem: (_code, _path, detail) => detail,
-    edit: {
-      identity: 'Nome (não pode ser alterado)',
-      messageKey: 'Nome da mensagem',
-      messageText: 'Mensagem',
-      severity: 'Se falhar',
-      hard: 'É um bloqueio rígido',
-      onReadOnlyError: 'Quando a resposta não pode ser alterada',
-      itemCondition: (itemId) => `Condição de ${itemId}`,
-      itemMessage: (itemId) => `Mensagem de ${itemId}`,
-      save: 'Guardar a verificação',
-      remove: 'Eliminar esta verificação',
-      noMessage: 'Esta verificação não mostra nenhuma mensagem.',
-      gateTitle: 'Bloqueios de envio',
-    },
     whatMustBeTrue: 'O que deve cumprir-se',
-    anotherCheck: 'Outra verificação',
     cannotShowCheck: 'Uma verificação que este editor não consegue mostrar',
     defaultCheckFailed: 'Esta verificação falhou.',
-    incompleteCheck:
-      'A verificação está incompleta; escolhe uma pergunta, uma comparação e um valor.',
-    defaultAnswerFailed: 'Esta resposta não cumpre a verificação.',
     restrictPageHeading: 'Mostrar uma página apenas com uma permissão',
     restrictPage: 'Página',
     restrictPermission: 'Permissão',
+    restrictPermissionRequired: 'Escreva uma permissão.',
     applyPermission: 'Aplicar a permissão',
+    builder: {
+      template: 'O que faz',
+      ruleId: 'Nome da verificação (opcional)',
+      ruleIdHelp: 'Um nome curto para voltar a encontrar esta verificação.',
+      ruleIdPlaceholder: 'ambient_co_limit',
+      message: 'Mensagem',
+      messagePlaceholder: 'Escreva a mensagem que a pessoa vai ver.',
+      messageHelp: 'As palavras que a pessoa vai ver quando esta verificação se aplicar.',
+      messageRequiredError: 'Escreva a mensagem que a pessoa vai ver.',
+      messagePreview: 'Mensagem que a pessoa vai ver',
+      noMessageYet: 'Ainda não há mensagem',
+      visibility: 'Ação',
+      hard: 'Um bloqueio rígido não pode ser ignorado',
+      hardHelp: 'A pessoa não pode enviar enquanto isto for falso.',
+      problemsLabel: 'Porque esta verificação ainda não está pronta',
+      diagnosticsLabel: 'Problemas desta verificação',
+      noOutputColumn: 'Sem coluna de saída',
+      commit: 'Adicionar a verificação',
+      ready: 'Pronta a adicionar.',
+      notReady: 'Ainda não está pronta.',
+      condition: 'O que deve cumprir-se',
+      nested: 'Outra verificação',
+      mode: 'Correspondência',
+      predicateMode: 'Uma regra',
+      andMode: 'Todas estas',
+      orMode: 'Alguma destas',
+      notMode: 'Não esta',
+      first: 'Primeira regra',
+      second: 'Segunda regra',
+      templates: {
+        require: 'Tornar uma pergunta obrigatória',
+        'show-hide': 'Mostrar ou ocultar uma pergunta',
+        'calculate-total': 'Somar uma coluna',
+        'calculate-count': 'Contar as linhas que coincidem',
+        'calculate-any': 'Pelo menos uma linha coincide',
+        'calculate-all': 'Todas as linhas coincidem',
+        'calculate-formula': 'Calcular com uma fórmula',
+        check: 'Verificar um valor',
+        'no-duplicate': 'Sem valores duplicados',
+        'block-submission': 'Permitir o envio apenas quando',
+        'choose-from-table': 'Escolher um valor de uma tabela',
+      },
+      descriptions: {
+        require: 'Sempre, ou apenas enquanto outra resposta o permitir.',
+        'show-hide': 'Uma pergunta ou uma secção, enquanto outra resposta o permitir.',
+        'calculate-total': 'O total de uma coluna de uma tabela.',
+        'calculate-count': 'Quantas linhas coincidem.',
+        'calculate-any': 'Se alguma linha coincide.',
+        'calculate-all': 'Se todas as linhas coincidem.',
+        'calculate-formula': 'Um cálculo que escreve como fórmula.',
+        check: 'Uma verificação e a mensagem que mostra.',
+        'no-duplicate': 'Uma coluna de uma tabela tem de ser única.',
+        'block-submission': 'O envio é bloqueado a menos que isto seja verdadeiro.',
+        'choose-from-table': 'Procurar numa tabela e exigir uma linha.',
+      },
+      guidance: {
+        require: 'A pergunta é obrigatória apenas enquanto isto for verdadeiro.',
+        'show-hide': 'A pergunta é mostrada ou ocultada enquanto isto for verdadeiro.',
+        'calculate-count': 'Só são contadas as linhas que coincidem com isto.',
+        'calculate-any': 'Pelo menos uma linha tem de coincidir com isto.',
+        'calculate-all': 'Todas as linhas têm de coincidir com isto.',
+        'block-submission':
+          'O envio é permitido apenas enquanto isto for verdadeiro. É bloqueado enquanto for falso.',
+      },
+    },
   },
   declarations: {
     pick: 'Definições da pergunta',
@@ -2941,89 +2889,80 @@ const FR: LocaleWords = {
     booleanNo: 'Non',
   },
   rules: {
-    validWhen: 'Réussit quand',
-    whenField: 'Question',
-    whenOperator: 'Comparaison',
-    whenValue: 'Valeur',
-    saveVisual: 'Enregistrer la vérification',
-    sourceNote:
-      'Cette vérification est écrite en code ; elle se modifie donc en code, et non avec le formulaire ci-dessous.',
-    ruleSource: 'Code de la vérification',
-    saveSource: 'Enregistrer le code',
-    addValidation: 'Ajouter une vérification',
-    none: 'Ce formulaire n’a encore aucune vérification.',
-    unprintable:
-      'Cette vérification est écrite d’une manière que cet éditeur ne peut pas afficher.',
     newRule: 'Nouvelle vérification',
-    ruleId: 'Nom de la vérification (facultatif)',
-    kind: 'Type de vérification',
-    scope: 'Où elle s’applique',
-    field: 'Question',
-    fieldIds: 'Questions que cette vérification décide',
-    target: 'Question que cette vérification remplit',
-    override: 'Question modifiable',
-    severity: 'Si elle échoue',
-    message: 'Message',
-    tier: 'Quand elle s’exécute',
-    expression: 'Condition',
-    add: 'Ajouter la vérification',
-    mode: 'Comment l’écrire',
-    visual: 'Simple',
-    source: 'Code',
-    cannotVisual: (detail) => `Cette condition ne peut pas s’afficher comme formulaire : ${detail}`,
-    gateItems: 'Blocages d’envoi',
-    addGateItem: 'Ajouter un blocage',
-    itemId: 'Nom du blocage',
-    itemExpression: 'Condition du blocage',
-    itemMessage: 'Message du blocage',
-    hard: 'Blocage strict',
-    activeWhen: 'Le blocage s’applique quand',
-    onReadOnlyError: 'Quand la réponse ne peut pas être modifiée',
-    noPolicy: 'Bloquer le formulaire (recommandé)',
-    reasons: 'Avertissements',
-    addReason: 'Ajouter un avertissement',
-    reasonCode: 'Code de l’avertissement',
-    reasonWhen: 'Condition de l’avertissement',
-    reasonMessage: 'Message de l’avertissement',
-    referWhen: 'Avertir quand',
-    testCases: 'Cas de test',
-    addTestCase: 'Ajouter le cas de test',
-    caseId: 'Nom du cas de test',
-    caseValues: 'Réponses (JSON)',
-    caseExpected: 'Résultat attendu',
-    noCases: 'Cette vérification n’a aucun cas de test.',
-    problems: 'La nouvelle vérification a encore besoin de :',
-    referencedFields: 'Questions de cette condition',
-    expressionOk: (count) =>
-      count === 0
-        ? 'Cela semble correct.'
-        : `Mentionne ${String(count)} ${count === 1 ? 'question' : 'questions'}.`,
-    expressionProblem: (_code, _path, detail) => detail,
-    edit: {
-      identity: 'Nom (non modifiable)',
-      messageKey: 'Nom du message',
-      messageText: 'Message',
-      severity: 'Si elle échoue',
-      hard: 'C’est un blocage strict',
-      onReadOnlyError: 'Quand la réponse ne peut pas être modifiée',
-      itemCondition: (itemId) => `Condition de ${itemId}`,
-      itemMessage: (itemId) => `Message de ${itemId}`,
-      save: 'Enregistrer la vérification',
-      remove: 'Supprimer cette vérification',
-      noMessage: 'Cette vérification n’affiche aucun message.',
-      gateTitle: 'Blocages d’envoi',
-    },
     whatMustBeTrue: 'Ce qui doit être vrai',
-    anotherCheck: 'Autre vérification',
     cannotShowCheck: 'Une vérification que cet éditeur ne peut pas afficher',
     defaultCheckFailed: 'Cette vérification a échoué.',
-    incompleteCheck:
-      'La vérification est incomplète ; choisissez une question, une comparaison et une valeur.',
-    defaultAnswerFailed: 'Cette réponse ne satisfait pas la vérification.',
     restrictPageHeading: 'Afficher une page seulement avec une autorisation',
     restrictPage: 'Page',
     restrictPermission: 'Autorisation',
+    restrictPermissionRequired: 'Saisissez une autorisation.',
     applyPermission: 'Appliquer l’autorisation',
+    builder: {
+      template: 'Ce qu’elle fait',
+      ruleId: 'Nom de la vérification (facultatif)',
+      ruleIdHelp: 'Un nom court pour retrouver cette vérification.',
+      ruleIdPlaceholder: 'ambient_co_limit',
+      message: 'Message',
+      messagePlaceholder: 'Saisissez le message que la personne verra.',
+      messageHelp: 'Les mots que la personne verra quand cette vérification s’applique.',
+      messageRequiredError: 'Saisissez le message que la personne verra.',
+      messagePreview: 'Message que la personne verra',
+      noMessageYet: 'Aucun message pour le moment',
+      visibility: 'Action',
+      hard: 'Un blocage strict ne peut pas être ignoré',
+      hardHelp: 'La personne ne peut pas envoyer tant que ceci est faux.',
+      problemsLabel: 'Pourquoi cette vérification n’est pas encore prête',
+      diagnosticsLabel: 'Problèmes de cette vérification',
+      noOutputColumn: 'Aucune colonne de sortie',
+      commit: 'Ajouter la vérification',
+      ready: 'Prête à ajouter.',
+      notReady: 'Pas encore prête.',
+      condition: 'Ce qui doit être vrai',
+      nested: 'Autre vérification',
+      mode: 'Correspondance',
+      predicateMode: 'Une règle',
+      andMode: 'Toutes celles-ci',
+      orMode: 'L’une de celles-ci',
+      notMode: 'Pas celle-ci',
+      first: 'Première règle',
+      second: 'Seconde règle',
+      templates: {
+        require: 'Rendre une question obligatoire',
+        'show-hide': 'Afficher ou masquer une question',
+        'calculate-total': 'Additionner une colonne',
+        'calculate-count': 'Compter les lignes correspondantes',
+        'calculate-any': 'Au moins une ligne correspond',
+        'calculate-all': 'Toutes les lignes correspondent',
+        'calculate-formula': 'Calculer avec une formule',
+        check: 'Vérifier une valeur',
+        'no-duplicate': 'Aucune valeur en double',
+        'block-submission': 'Autoriser l’envoi seulement quand',
+        'choose-from-table': 'Choisir une valeur dans une table',
+      },
+      descriptions: {
+        require: 'Toujours, ou seulement tant qu’une autre réponse le permet.',
+        'show-hide': 'Une question ou une section, tant qu’une autre réponse le permet.',
+        'calculate-total': 'Le total d’une colonne dans une table.',
+        'calculate-count': 'Combien de lignes correspondent.',
+        'calculate-any': 'Si une ligne correspond.',
+        'calculate-all': 'Si toutes les lignes correspondent.',
+        'calculate-formula': 'Un calcul que vous écrivez comme formule.',
+        check: 'Une vérification et le message qu’elle affiche.',
+        'no-duplicate': 'Une colonne d’une table doit être unique.',
+        'block-submission': 'L’envoi est bloqué sauf si ceci est vrai.',
+        'choose-from-table': 'Chercher dans une table et exiger une ligne.',
+      },
+      guidance: {
+        require: 'La question est obligatoire seulement tant que ceci est vrai.',
+        'show-hide': 'La question est affichée ou masquée tant que ceci est vrai.',
+        'calculate-count': 'Seules les lignes qui correspondent à ceci sont comptées.',
+        'calculate-any': 'Au moins une ligne doit correspondre à ceci.',
+        'calculate-all': 'Toutes les lignes doivent correspondre à ceci.',
+        'block-submission':
+          'L’envoi est autorisé seulement tant que ceci est vrai. Il est bloqué tant que c’est faux.',
+      },
+    },
   },
   declarations: {
     pick: 'Réglages de la question',

@@ -97,6 +97,29 @@ import type { SizeLimitConfig } from 'size-limit';
  *    (165,883 to 165,888 B), `door-form-provider` (156,002 to 156,006 B), `builder-root` (329,731
  *    to 329,736 B), and `axiom-root` (181,975 to 181,979 B) after keeping a redacted container
  *    withheld when an append cannot prove the server-held list was empty.
+ * 18. Customizable shape and distinct status palette: re-measured `web-tokens` (2,571 to 2,756 B)
+ *    for the native-aligned radius scale and the focus-ring geometry tokens, `web-styles`
+ *    (10,549 to 10,715 B) for the token-driven corners and focus rings, and `form-builder-styles`
+ *    (5,294 to 5,466 B) because it inlines the token contract. The seeded range also carries the
+ *    distinct semantic status hexes in both schemes. Ceilings derive from the new measurements as
+ *    always.
+ * 19. Host-owned rule messages and field descriptions: re-measured `form-builder-root` (91,545 to
+ *    93,040 B) for the rule template message requirement, the unified host message slot, the
+ *    template and condition descriptions, and the touched-aware inline error state. Its ceiling
+ *    derives from the new measurement as always.
+ * 20. Authoring stylesheet modernization: re-measured `form-builder-styles` (5,466 to 6,909 B) for
+ *    the token-driven corners, focus-ring geometry, required marker, invalid borders, the custom
+ *    checkbox and its forced-colours state, the active descendant ring, the container-width row
+ *    grids, the rule preview message block and the rule-list kind pill. Its ceiling derives from
+ *    the new measurement as always.
+ * 21. Integration docs and assembled-tree verification pass: re-measured the doors the theming
+ *    and rule-builder overhaul shifted on the assembled tree: `form-builder-root` (93,040 to
+ *    93,391 B), `web-tokens` (2,756 to 2,774 B), `web-styles` (10,715 to 10,732 B),
+ *    `web-root` (177,466 to 177,453 B), and `form-builder-styles` (6,909 to 7,006 B) after
+ *    keeping the required marker's generated text out of the accessible name, with a
+ *    plain-string `content` fallback beside it for the browsers that cannot parse alternative
+ *    text. Every other door measured inside its 1% band, so its earlier exact seed stands.
+ *    Ceilings derive from the new measurements as always.
  */
 
 /**
@@ -216,7 +239,7 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'web-root',
     path: 'packages/web/dist/index.js',
-    measuredBytes: 177_466,
+    measuredBytes: 177_453,
     limitKb: 182.8,
   },
   {
@@ -228,8 +251,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'form-builder-root',
     path: 'packages/form-builder/dist/index.js',
-    measuredBytes: 91_545,
-    limitKb: 94.3,
+    measuredBytes: 93_391,
+    limitKb: 96.2,
   },
   {
     name: 'axiom-root',
@@ -272,22 +295,22 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'web-styles',
     path: 'packages/web/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 10_549,
-    limitKb: 10.9,
+    measuredBytes: 10_732,
+    limitKb: 11.1,
   },
   {
     name: 'web-tokens',
     path: 'packages/web/dist/tokens.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 2_571,
-    limitKb: 2.7,
+    measuredBytes: 2_774,
+    limitKb: 2.9,
   },
   {
     name: 'form-builder-styles',
     path: 'packages/form-builder/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 5_294,
-    limitKb: 5.5,
+    measuredBytes: 7_006,
+    limitKb: 7.3,
   },
 ];
 

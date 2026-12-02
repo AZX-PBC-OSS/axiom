@@ -3,8 +3,8 @@
  *
  * Every selector is one of the adapter's `.ax-*` hooks or a legacy `axiom-*` name kept for the
  * existing examples. Nothing here styles a bare element outside `.ax-form`, so importing this
- * sheet cannot restyle a host's page; and nothing here declares a literal colour, size or
- * duration — every value is a token from `tokens.css`.
+ * sheet cannot restyle a host's page. Colours and durations come from `tokens.css`; dimensions
+ * the token scale does not name, such as a 1px hairline, stay literal.
  *
  * The renderer stays headless: these rules are what the reference adapter paints when a host
  * copies it. A host that prefers its own design system keeps the same markup and drops the sheet.
@@ -137,7 +137,7 @@
   padding-block: var(--ax-space-1);
   padding-inline: var(--ax-space-2);
   border: 0;
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-sm);
   background: transparent;
   color: var(--ax-accent);
   font: inherit;
@@ -168,7 +168,7 @@
 .ax-sop {
   padding: var(--ax-space-4);
   border-inline-start: 2px solid var(--ax-accent);
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-md);
   background: var(--ax-surface-2);
 }
 
@@ -281,7 +281,7 @@
   padding-block: var(--ax-space-1);
   padding-inline: var(--ax-space-3);
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
   color: var(--ax-fg);
   font-family: inherit;
@@ -304,16 +304,18 @@
   inline-size: 100%;
   min-inline-size: 0;
   /* The group's one hairline is an inset outline: it draws the border without adding two
-   * pixels to the box, so the group is exactly one control tall and the cells stay square. */
+   * pixels to the box, so the group is exactly one control tall. Overflow clips the cells to the
+   * group's outer corners while the joins between them stay square. */
   outline: 1px solid var(--ax-border);
   outline-offset: -1px;
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-sm);
+  overflow: clip;
   background: var(--ax-surface);
 }
 
 .ax-stepper:focus-within {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: -2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: calc(-1 * var(--ax-focus-ring-width));
 }
 
 .ax-stepper > .ax-control {
@@ -322,7 +324,7 @@
   min-inline-size: 0;
   min-block-size: var(--ax-control-height);
   border: 0;
-  border-radius: 0;
+  border-radius: var(--ax-radius-0);
 }
 
 .ax-stepper > .ax-control:focus-visible {
@@ -336,7 +338,7 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--ax-radius-0);
   background: var(--ax-surface-2);
   color: var(--ax-fg);
   cursor: pointer;
@@ -360,13 +362,13 @@
 }
 
 .ax-stepper__button:focus-visible {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: -2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: calc(-1 * var(--ax-focus-ring-width));
 }
 
 .ax-stepper:has(.ax-stepper__button:focus-visible) {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 .ax-stepper__button:disabled {
@@ -398,8 +400,8 @@
 
 .ax-control:focus-visible {
   border-color: var(--ax-accent);
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 .ax-control:disabled {
@@ -431,7 +433,7 @@
   resize: vertical;
 }
 
-/* A choice mark is a 20px box with a 4px corner, in the accent only when it is checked. The row
+/* A choice mark is an 18px box with a 2px corner, in the accent only when it is checked. The row
  * is 44px whether the label sits beside it (standalone boolean, checkbox group) or above it. */
 input.ax-control--checkbox,
 input.ax-control--radio,
@@ -481,7 +483,7 @@ input.ax-control--checkbox:checked::after,
 
 input.ax-control--radio,
 .ax-choice input[type="radio"] {
-  border-radius: var(--ax-radius-xs);
+  border-radius: var(--ax-radius-full);
 }
 
 input.ax-control--radio::after,
@@ -489,7 +491,7 @@ input.ax-control--radio::after,
   content: "";
   inline-size: 0.5rem;
   block-size: 0.5rem;
-  border-radius: var(--ax-radius-xs);
+  border-radius: var(--ax-radius-full);
   background: currentColor;
   transform: scale(0);
 }
@@ -505,7 +507,7 @@ input.ax-control--radio:checked::after,
   transform: scale(1);
 }
 
-/* A switch is a 36×20 track with a 16px thumb; the label is the row, not the track.
+/* A switch is a 36×20 track with an 18px thumb; the label is the row, not the track.
  * The unchecked thumb is ink, not a surface: a surface-on-surface thumb measures ~1.1:1 in
  * both schemes, which is an invisible control for anyone reading it on a dim screen. */
 input.ax-control--switch {
@@ -518,7 +520,7 @@ input.ax-control--switch {
   margin: 0;
   padding: 0;
   border: 1px solid var(--ax-border-strong);
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-full);
   background: var(--ax-surface-3);
   cursor: pointer;
 }
@@ -530,7 +532,7 @@ input.ax-control--switch::after {
   inset-inline-start: 1px;
   inline-size: var(--ax-control-switch-thumb);
   block-size: var(--ax-control-switch-thumb);
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-full);
   background: var(--ax-fg-subtle);
   transition: inset-inline-start var(--ax-duration-fast) var(--ax-ease);
 }
@@ -550,8 +552,8 @@ input.ax-control--radio:focus-visible,
 input.ax-control--switch:focus-visible,
 .ax-choice input:focus-visible,
 .ax-check input:focus-visible {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 input.ax-control--checkbox:disabled,
@@ -624,7 +626,7 @@ output.ax-control {
   justify-content: center;
   min-block-size: 9rem;
   border: 1px dashed var(--ax-border-strong);
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-md);
   background:
     repeating-linear-gradient(
       -45deg,
@@ -708,7 +710,7 @@ output.ax-control {
   padding-block: 0;
   padding-inline: var(--ax-space-4);
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-xs);
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
   color: var(--ax-fg);
   font: inherit;
@@ -733,7 +735,7 @@ output.ax-control {
   min-block-size: var(--ax-touch-height);
   padding-block: 0;
   padding-inline: var(--ax-space-4);
-  border-radius: var(--ax-radius-xs);
+  border-radius: var(--ax-radius-sm);
   font: inherit;
   font-size: var(--ax-text-sm);
   font-weight: var(--ax-weight-medium);
@@ -768,8 +770,8 @@ output.ax-control {
 }
 
 .ax-button:focus-visible {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -805,8 +807,8 @@ output.ax-control {
 
 .ax-capture:focus,
 .ax-signature:focus {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 .ax-capture__sources {
@@ -838,7 +840,7 @@ output.ax-control {
   inline-size: 100%;
   padding: var(--ax-space-1);
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-xs);
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
   color: var(--ax-fg);
   font: inherit;
@@ -847,8 +849,8 @@ output.ax-control {
 
 .ax-capture__file-input:focus-visible {
   border-color: var(--ax-accent);
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 /* A live viewfinder paints video over this box, so it is a neutral recess rather than ink:
@@ -882,8 +884,8 @@ output.ax-control {
 }
 
 .ax-capture__open:focus-visible {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 .ax-capture__timer {
@@ -979,7 +981,7 @@ output.ax-control {
   inset-inline-start: 0;
   padding: var(--ax-space-2);
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-md);
   background: var(--ax-surface);
 }
 
@@ -994,7 +996,7 @@ output.ax-control {
 .ax-date-popover .rdp-day_button {
   min-block-size: var(--ax-control-height);
   border: 1px solid transparent;
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-sm);
   background: transparent;
   color: var(--ax-fg);
   font: inherit;
@@ -1008,8 +1010,8 @@ output.ax-control {
 }
 
 .ax-date-popover .rdp-today .rdp-day_button {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: -2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: calc(-1 * var(--ax-focus-ring-width));
 }
 
 .ax-date-popover .rdp-disabled .rdp-day_button {
@@ -1025,14 +1027,21 @@ output.ax-control {
   min-inline-size: 0;
 }
 
+/* The input sits first, so its inline-end corners join the unit and stay square; the unit's own
+ * inline-end corners are the compound control's outer edge. */
+.ax-duration > .ax-control {
+  border-start-end-radius: var(--ax-radius-0);
+  border-end-end-radius: var(--ax-radius-0);
+}
+
 .ax-duration-unit {
   display: inline-flex;
   align-items: center;
   padding-inline: var(--ax-space-3);
   border: 1px solid var(--ax-border);
   border-inline-start: 0;
-  border-start-end-radius: var(--ax-radius-0);
-  border-end-end-radius: var(--ax-radius-0);
+  border-start-end-radius: var(--ax-radius-sm);
+  border-end-end-radius: var(--ax-radius-sm);
   background: var(--ax-surface-2);
   color: var(--ax-fg-muted);
   font-size: var(--ax-text-hint);
@@ -1058,7 +1067,7 @@ output.ax-control {
   min-block-size: var(--ax-control-height);
   padding-inline: var(--ax-space-2);
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
   color: var(--ax-fg);
   font-size: var(--ax-text-control);
@@ -1217,7 +1226,7 @@ output.ax-control {
   min-block-size: var(--ax-control-height);
   min-inline-size: var(--ax-control-height);
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
   color: var(--ax-fg);
   cursor: pointer;
@@ -1250,7 +1259,7 @@ output.ax-control {
   inline-size: 100%;
   min-block-size: var(--ax-control-height);
   border: 1px solid transparent;
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-sm);
   background: transparent;
   color: var(--ax-fg);
   font: inherit;
@@ -1269,8 +1278,8 @@ output.ax-control {
 }
 
 .ax-schedule .rdp-today .rdp-day_button {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: -2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: calc(-1 * var(--ax-focus-ring-width));
 }
 
 .ax-schedule .rdp-disabled .rdp-day_button {
@@ -1316,7 +1325,7 @@ output.ax-control {
   min-block-size: var(--ax-control-height);
   padding: var(--ax-space-1) var(--ax-space-2);
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
   color: var(--ax-fg);
   cursor: pointer;
@@ -1334,8 +1343,8 @@ output.ax-control {
 }
 
 .ax-schedule-slot[data-active] {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 .ax-schedule-slot-time {
@@ -1371,7 +1380,7 @@ output.ax-control {
 
 .ax-schedule-skeleton {
   block-size: 22rem;
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-md);
   background: repeating-linear-gradient(
     180deg,
     var(--ax-surface-2) 0 2.75rem,
@@ -1465,8 +1474,8 @@ output.ax-control {
   padding-inline: var(--ax-space-3);
   border: 1px solid var(--ax-border);
   border-inline-end: 0;
-  border-start-start-radius: var(--ax-radius-0);
-  border-end-start-radius: var(--ax-radius-0);
+  border-start-start-radius: var(--ax-radius-sm);
+  border-end-start-radius: var(--ax-radius-sm);
   background: var(--ax-surface-2);
   color: var(--ax-fg-muted);
   font-size: var(--ax-text-control);
@@ -1494,7 +1503,7 @@ output.ax-control {
   inline-size: 3rem;
   block-size: 3rem;
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface-2);
   object-fit: cover;
 }
@@ -1602,8 +1611,8 @@ a.ax-media-link {
 
 .ax-rank-list [role="option"][data-active] {
   border-radius: var(--ax-radius-xs);
-  outline: 2px solid var(--ax-accent);
-  outline-offset: -2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-accent);
+  outline-offset: calc(-1 * var(--ax-focus-ring-width));
 }
 
 .ax-rank-item {
@@ -1705,7 +1714,7 @@ a.ax-media-link {
   inline-size: var(--ax-checkpoint-size);
   block-size: var(--ax-checkpoint-size);
   border: 1px solid var(--ax-divider);
-  border-radius: 2px;
+  border-radius: var(--ax-radius-full);
   background: var(--ax-surface);
   color: var(--ax-fg-muted);
   font-size: var(--ax-text-sm);
@@ -1770,8 +1779,8 @@ button.ax-checkpoint__item:hover .ax-checkpoint__marker {
 }
 
 button.ax-checkpoint__item:focus-visible {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 .ax-wizard > [role="status"] {
@@ -1788,14 +1797,14 @@ button.ax-checkpoint__item:focus-visible {
   padding: 0 0 0 var(--ax-space-3);
   border: 0;
   border-inline-start: 2px solid var(--ax-danger);
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-md);
   background: transparent;
   color: var(--ax-fg);
 }
 
 .ax-summary:focus-visible {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 .ax-summary-title {
@@ -1893,7 +1902,7 @@ button.ax-checkpoint__item:focus-visible {
   padding: var(--ax-space-4);
   border: 1px solid var(--ax-divider);
   border-inline-start: 2px solid var(--ax-accent);
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-md);
   background: var(--ax-surface-2);
   color: var(--ax-fg);
 }
@@ -1970,7 +1979,7 @@ button.ax-checkpoint__item:focus-visible {
   overflow: auto;
   padding: var(--ax-space-5);
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-0);
+  border-radius: var(--ax-radius-lg);
   background: var(--ax-dialog-surface);
   color: var(--ax-fg);
 }
@@ -1989,7 +1998,7 @@ button.ax-checkpoint__item:focus-visible {
   min-block-size: var(--ax-touch-height);
   padding-inline: var(--ax-space-2);
   border: 1px solid transparent;
-  border-radius: var(--ax-radius-xs);
+  border-radius: var(--ax-radius-sm);
   align-content: center;
   cursor: pointer;
 }
@@ -2002,8 +2011,8 @@ button.ax-checkpoint__item:focus-visible {
  * its own `tabindex` is -1: the ring is the only thing that says where the reader is. */
 .ax-form .ax-option:focus-visible {
   border-color: var(--ax-accent);
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: -2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: calc(-1 * var(--ax-focus-ring-width));
 }
 
 .ax-form .ax-option[aria-selected="true"] {
@@ -2056,8 +2065,8 @@ button.ax-checkpoint__item:focus-visible {
 
 .ax-form
   :is(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
 }
 
 /* A multiple selection is a checkbox group: one 44px row per choice, stacked at every width so a

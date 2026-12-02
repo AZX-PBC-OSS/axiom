@@ -152,7 +152,7 @@ test.describe('the page grid', () => {
       expect(measured.rowGap).toBe('20px');
       expect(measured.labelToInput).toBe(6);
       expect(measured.input?.height).toBe(44);
-      expect(measured.input?.radius).toBe('0px');
+      expect(measured.input?.radius).toBe('4px');
       expect(measured.input?.border).toBe('1px');
       expect(measured.rounded).toEqual([]);
       expect(measured.overflow).toBeLessThanOrEqual(1);

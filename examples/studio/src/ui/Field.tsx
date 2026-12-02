@@ -18,6 +18,13 @@ export interface FieldControl {
 
 export interface FieldProps {
   readonly label: string;
+  /**
+   * A fixed id for the control, for a field a host or a test reaches by id.
+   *
+   * The label and the descriptions follow this id, so a control that keeps the id it has always
+   * had keeps its accessible name as well.
+   */
+  readonly id?: string | undefined;
   readonly help?: string | undefined;
   readonly error?: string | undefined;
   readonly required?: boolean;
@@ -33,13 +40,15 @@ export interface FieldProps {
 
 export function Field({
   label,
+  id: fixedId,
   help,
   error,
   required = false,
   className,
   children,
 }: FieldProps): ReactElement {
-  const id = useId();
+  const generatedId = useId();
+  const id = fixedId ?? generatedId;
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
   const describedBy = [

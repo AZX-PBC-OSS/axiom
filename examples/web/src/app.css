@@ -2,9 +2,9 @@
  * The demo's whole surface, in one sheet: tokens, host chrome, the inspection views and the
  * form the shared renderer paints.
  *
- * Tokens are the contract. Scheme and density are attributes on the document root; accent and
- * radius are custom properties set there by the theme panel. Every rule below reads a token
- * rather than a literal colour, so the reference theme and the Studio can describe the same
+ * Tokens are the contract. Scheme and density are attributes on the document root; the palette,
+ * shape and focus geometry are custom properties the theme panel reads. Every rule below reads a
+ * token rather than a literal colour, so the reference theme and the Studio can describe the same
  * surface. The sheet is logical-property only (`*-inline-*`, `start`/`end`), because the form
  * mirrors under `dir="rtl"` and the host chrome must not break away from it.
  */
@@ -132,7 +132,6 @@ hr {
 :focus-visible {
   outline: 2px solid var(--ax-accent);
   outline-offset: 2px;
-  border-radius: var(--ax-radius-0);
 }
 
 .eyebrow {
@@ -234,11 +233,18 @@ textarea {
   min-block-size: var(--ax-touch-height);
   padding: var(--ax-space-1) var(--ax-space-3);
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-0);
   background: var(--ax-surface);
   color: var(--ax-fg);
   font: inherit;
   font-size: var(--ax-text-control);
+}
+
+/* Host-native fields stay square. Library controls keep the package's radius mapping, including
+ * its deliberately square compound-control seams. */
+select:not(.ax-control),
+input:not([type="checkbox"]):not([type="radio"]):not(.ax-control--switch):not(.ax-control),
+textarea:not(.ax-control) {
+  border-radius: var(--ax-radius-0);
 }
 
 /* The shipped `.ax-control` states the 40px visual height; this host promises a 44px target,
@@ -3483,12 +3489,9 @@ main {
 .workspace textarea {
   min-block-size: 44px;
   border: 1px solid var(--ax-border);
-  border-radius: 0;
   font-size: 15px;
 }
 
-.workspace input[type="checkbox"],
-.workspace input[type="radio"],
 .workspace .status-chip,
 .workspace .segmented,
 .workspace .segmented button,
@@ -3612,9 +3615,9 @@ main {
  * The flat editorial system, stated once and last.
  *
  * The demo's layout above is the page structure; this block is the design system the surface
- * must read as: square, hairline-separated, one stack, two weights, one accent. It restates the
- * values rather than relying on an earlier block's order, so the visual contract cannot be
- * overridden by a later layout rule.
+ * must read as: square chrome, token-rounded library controls, hairline-separated, one stack,
+ * two weights, one accent. It restates the values rather than relying on an earlier block's
+ * order, so the visual contract cannot be overridden by a later layout rule.
  * ------------------------------------------------------------------------------------- */
 
 :root {
@@ -3716,7 +3719,6 @@ main {
 .workspace textarea {
   min-block-size: var(--ax-control-height);
   border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-0);
   font-size: var(--ax-text-control);
 }
 

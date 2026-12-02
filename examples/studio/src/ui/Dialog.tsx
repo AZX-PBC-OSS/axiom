@@ -4,6 +4,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { useStudioCopy } from '../copy.js';
 import { Button } from './Button.js';
 import { IconButton } from './IconButton.js';
+import { PortalRoot } from './PortalRoot.js';
 
 export interface DialogProps {
   /** A single focusable element: Radix composes its opener behaviour onto it. */
@@ -21,7 +22,7 @@ export interface DialogProps {
 /**
  * A modal with exactly one title, one description, a confirm/cancel pair and a named close
  * control. Radix traps focus, restores it to the trigger, closes on Escape and marks the rest of
- * the page inert; the kit only decides that the surface is square and separated by a hairline.
+ * the page inert; the kit only decides that the surface is token-rounded and separated by a hairline.
  */
 
 export function Dialog({
@@ -40,43 +41,47 @@ export function Dialog({
   const resolvedCancel = cancelLabel ?? copy.dialog.cancel;
   const resolvedClose = closeLabel ?? copy.dialog.close;
   return (
-    <DialogPrimitive.Root>
-      <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="ui-dialog-overlay" />
-        <DialogPrimitive.Content className="ui-dialog-content" data-ui="dialog">
-          <div className="ui-dialog-header">
-            <DialogPrimitive.Title className="ui-dialog-title">{title}</DialogPrimitive.Title>
-            <DialogPrimitive.Description className="ui-dialog-description">
-              {description}
-            </DialogPrimitive.Description>
-          </div>
-          {children === undefined ? null : <div className="ui-dialog-body">{children}</div>}
-          <div className="ui-dialog-actions">
-            <DialogPrimitive.Close asChild>
-              <Button variant="secondary">{resolvedCancel}</Button>
-            </DialogPrimitive.Close>
-            <DialogPrimitive.Close asChild>
-              <Button
-                variant={tone === 'danger' ? 'danger' : 'primary'}
-                onClick={() => {
-                  onConfirm?.();
-                }}
-              >
-                {resolvedConfirm}
-              </Button>
-            </DialogPrimitive.Close>
-          </div>
-          <DialogPrimitive.Close asChild>
-            <IconButton
-              className="ui-dialog-close"
-              label={resolvedClose}
-              icon={X}
-              variant="ghost"
-            />
-          </DialogPrimitive.Close>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+    <PortalRoot>
+      {(container) => (
+        <DialogPrimitive.Root>
+          <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger>
+          <DialogPrimitive.Portal container={container ?? undefined}>
+            <DialogPrimitive.Overlay className="ui-dialog-overlay" />
+            <DialogPrimitive.Content className="ui-dialog-content" data-ui="dialog">
+              <div className="ui-dialog-header">
+                <DialogPrimitive.Title className="ui-dialog-title">{title}</DialogPrimitive.Title>
+                <DialogPrimitive.Description className="ui-dialog-description">
+                  {description}
+                </DialogPrimitive.Description>
+              </div>
+              {children === undefined ? null : <div className="ui-dialog-body">{children}</div>}
+              <div className="ui-dialog-actions">
+                <DialogPrimitive.Close asChild>
+                  <Button variant="secondary">{resolvedCancel}</Button>
+                </DialogPrimitive.Close>
+                <DialogPrimitive.Close asChild>
+                  <Button
+                    variant={tone === 'danger' ? 'danger' : 'primary'}
+                    onClick={() => {
+                      onConfirm?.();
+                    }}
+                  >
+                    {resolvedConfirm}
+                  </Button>
+                </DialogPrimitive.Close>
+              </div>
+              <DialogPrimitive.Close asChild>
+                <IconButton
+                  className="ui-dialog-close"
+                  label={resolvedClose}
+                  icon={X}
+                  variant="ghost"
+                />
+              </DialogPrimitive.Close>
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
+      )}
+    </PortalRoot>
   );
 }

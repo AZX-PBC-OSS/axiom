@@ -21,14 +21,14 @@ export interface ConditionEditorLabels {
 
 const DEFAULT_LABELS: ConditionEditorLabels = {
   condition: 'Condition',
-  mode: 'Combine',
-  predicateMode: 'A single check',
-  andMode: 'Both are true',
-  orMode: 'Either is true',
-  notMode: 'Is not true',
-  first: 'First',
-  second: 'Second',
-  nested: 'Nested condition',
+  mode: 'Match',
+  predicateMode: 'A single condition',
+  andMode: 'All of these',
+  orMode: 'Any of these',
+  notMode: 'Not this condition',
+  first: 'First condition',
+  second: 'Second condition',
+  nested: 'Condition to negate',
 };
 
 /** The condition sub-builder's props. */
@@ -42,6 +42,8 @@ export interface ConditionEditorProps {
   readonly disabled?: boolean | undefined;
   readonly id?: string | undefined;
   readonly className?: string | undefined;
+  /** Guidance for the whole tree, rendered beside its heading and never inside the control. */
+  readonly description?: string | undefined;
 }
 
 /**
@@ -79,9 +81,23 @@ export function ConditionEditor(props: ConditionEditorProps): ReactElement {
   };
 
   return (
-    <div className={['axb-condition', props.className].filter(Boolean).join(' ')}>
+    <div
+      className={['axb-condition', props.className].filter(Boolean).join(' ')}
+      role="group"
+      aria-labelledby={`${baseId}-heading`}
+      aria-describedby={props.description === undefined ? undefined : `${baseId}-description`}
+    >
       <div className="axb-condition__head">
-        <span className="axb-condition__label">{labels.condition}</span>
+        <div className="axb-condition__intro">
+          <span className="axb-condition__label" id={`${baseId}-heading`}>
+            {labels.condition}
+          </span>
+          {props.description === undefined ? null : (
+            <p className="axb-hint" id={`${baseId}-description`}>
+              {props.description}
+            </p>
+          )}
+        </div>
         <label className="axb-field axb-field--inline" htmlFor={`${baseId}-mode`}>
           <span className="axb-field__label">{labels.mode}</span>
           <select

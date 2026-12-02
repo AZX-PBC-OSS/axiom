@@ -32,14 +32,19 @@
   --ui-warn: var(--ax-warn);
   --ui-warn-soft: var(--ax-warn-soft);
   --ui-scrim: var(--ax-overlay-scrim);
-  --ui-focus: 2px solid var(--ax-focus-ring);
+  --ui-focus: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  --ui-focus-offset: var(--ax-focus-ring-offset);
+  /* Geometry roles, the shared radius scale with the kit's own names. A control asks for `sm`,
+   * a card or a popover for `md`, and the small mark for `xs`; a nested scheme or scope override
+   * reaches all three because these are aliases, not restated values. */
+  --ui-radius: var(--ax-radius-sm);
+  --ui-radius-md: var(--ax-radius-md);
+  --ui-radius-sm: var(--ax-radius-xs);
 }
 
 /* Aliases are restated within the kit because a custom property inherits its resolved value:
  * declaring them only on :root would freeze the root scheme and ignore a nested --ax-* override. */
 :root {
-  --ui-focus-offset: 2px;
-
   /* Type ramp: size and the line-height that pairs with it ------------- */
   --ui-font-sans:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
@@ -77,8 +82,6 @@
   --ui-space-8: 64px;
 
   /* Geometry ---------------------------------------------------------- */
-  --ui-radius: 0;
-  --ui-radius-sm: 2px; /* a checkbox tick, and nothing else */
   --ui-border-width: 1px;
   --ui-control-height: 32px;
   --ui-icon-size: 16px;

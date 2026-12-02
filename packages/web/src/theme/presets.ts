@@ -11,7 +11,8 @@
  * a second axis: `applyBrandAccent` restates the one accent as scoped custom-property
  * overrides on the target subtree and refuses a pair below the AA threshold, so a host can
  * rebrand without forking the sheet and without breaking the contrast the sheet guarantees.
- * The square shape and the two weights stay the system and have no call.
+ * The type and the two weights stay the system and have no call; a host that wants a different
+ * corner or focus ring restates the radius and focus-ring geometry tokens below.
  *
  * A host that owns the palette itself passes `tokens`: the same call then restates individual
  * `--ax-*` roles on the target, validated against the token contract before a single property is
@@ -71,16 +72,6 @@ export const THEME_ATTRIBUTES = {
 } as const;
 
 /**
- * Inline values an earlier build left behind that no supported call writes any more.
- *
- * The system is square, so a page upgraded from a themed build drops the old per-page radius
- * instead of layering the system under it. The accent entries used to live here; they no
- * longer do, because `applyBrandAccent` is the supported way to restate the accent and
- * `applyTheme` must not wipe a brand it did not write.
- */
-const RETIRED_PROPERTIES = ['--ax-radius-sm', '--ax-radius-md', '--ax-radius-lg'] as const;
-
-/**
  * The inline custom properties each target's last `applyTheme` call wrote, and what stood there
  * before it.
  *
@@ -137,7 +128,6 @@ export function applyTheme(
   target.setAttribute(THEME_ATTRIBUTES.scheme, scheme);
   target.setAttribute(THEME_ATTRIBUTES.density, density);
   target.setAttribute(THEME_ATTRIBUTES.densityMirror, density);
-  for (const property of RETIRED_PROPERTIES) target.style.removeProperty(property);
   if (options.tokens === undefined) return { kind: 'applied' };
   const owned = ownedOverridesOf(target);
   const { properties } = validation;
@@ -158,10 +148,11 @@ export function applyTheme(
 /**
  * The accent role a host restates, as hex spellings.
  *
- * The brand is one accent, so the success and information roles follow it: they are the
- * accent under another name in the sheet, and a brand that left the reference blue behind
- * in notices would paint two accents. The shape, the type and the danger role are not
- * members; they stay the system.
+ * The brand is one accent, so the information role follows it: it is the accent under another
+ * name in the sheet, and a brand that left the reference blue behind in notices would paint two
+ * accents. Success does not follow it: `--ax-ok` and `--ax-ok-soft` stay a distinct semantic
+ * green so a branded form keeps a success state distinct from the accent. The shape, the type,
+ * and the danger role are not members either; they stay independent tokens.
  */
 export interface AccentBrand {
   /** The one accent: text, borders and fills on the surface. */
@@ -362,6 +353,8 @@ export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBr
       background: soft,
       use: `${property} on the soft fill`,
     })),
+    // Information ink is the accent under another name, so its own soft fill is a text pair too.
+    { foreground: accent, background: soft, use: 'information text on the soft fill' },
   ];
   for (const pair of pairs) {
     const ratio = brandContrast(pair.foreground, pair.background);
@@ -382,8 +375,6 @@ export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBr
     '--ax-accent-contrast': normalizeHex(brand.accentContrast),
     '--ax-fg-on-accent': normalizeHex(brand.onAccent),
     '--ax-focus-ring': focusRing,
-    '--ax-ok': accent,
-    '--ax-ok-soft': soft,
     '--ax-info': accent,
     '--ax-info-soft': soft,
   };

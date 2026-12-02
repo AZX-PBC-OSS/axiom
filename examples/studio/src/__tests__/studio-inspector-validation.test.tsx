@@ -144,22 +144,26 @@ describe('the Checks tab’s new check', () => {
     if (checksTab === undefined) throw new Error('the Checks tab is missing');
     fireEvent.mouseDown(checksTab);
 
+    // The check template is the builder's own value editor; the page has no second one.
+    fireEvent.change(container.querySelector('#new-rule-template') as Element, {
+      target: { value: 'check' },
+    });
     const editor = container.querySelector('.axb-validation');
     expect(editor).not.toBeNull();
     fireEvent.change(editor?.querySelector('select[id$="-operator"]') as Element, {
       target: { value: 'equals' },
     });
-    fireEvent.change(container.querySelector('#new-validation-message') as Element, {
+    fireEvent.change(container.querySelector('#new-rule-message') as Element, {
       target: { value: 'The name must be Ada.' },
     });
     fireEvent.change(within(editor as HTMLElement).getByLabelText('Value'), {
       target: { value: 'Ada' },
     });
 
-    const add = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Add a check',
+    const add = within(container.querySelector('[data-rule-builder]') as HTMLElement).getByRole(
+      'button',
+      { name: 'Add check' },
     );
-    if (add === undefined) throw new Error('the Add a check action is missing');
     fireEvent.click(add);
 
     expect(container.querySelector('[data-refusal]')).toBeNull();

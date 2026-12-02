@@ -10,17 +10,17 @@ export interface SpinnerProps {
 }
 
 /**
- * A square spinner, not a ring: the kit's geometry is square, and a rotating dashed square reads
- * as motion without breaking the radius rule. Reduced motion stops the rotation and leaves the
- * accent edge in place.
+ * A rotating square whose corners read the kit's radius alias. Reduced motion stops the
+ * rotation and leaves the accent edge in place.
  */
 
-export function Spinner({ label, className }: SpinnerProps): ReactElement {
+export function Spinner({ label, decorative = false, className }: SpinnerProps): ReactElement {
   return (
     <span
       className={cx('ui-spinner', className)}
-      role="status"
-      aria-live="polite"
+      role={decorative ? undefined : 'status'}
+      aria-live={decorative ? undefined : 'polite'}
+      aria-hidden={decorative ? true : undefined}
       data-ui="spinner"
     >
       <span className="ui-visually-hidden">{label}</span>

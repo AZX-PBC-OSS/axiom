@@ -72,9 +72,6 @@ function declaredFor(selectors: readonly string[]): ReadonlyMap<string, string> 
 const LIGHT = declaredFor([':root']);
 const DARK = declaredFor([':root', '[data-ax-scheme="dark"]']);
 
-/** The four retired radius placeholders the sheet still declares and the validator refuses. */
-const RETIRED = ['--ax-radius-sm', '--ax-radius-md', '--ax-radius-lg', '--ax-radius-full'];
-
 /**
  * A host's map as it arrives.
  *
@@ -103,7 +100,7 @@ describe('the token override allow-list', () => {
       ['light', LIGHT],
       ['dark', DARK],
     ] as const) {
-      const active = [...declared.keys()].filter((name) => !RETIRED.includes(name));
+      const active = [...declared.keys()];
       expect(active.length, `${scheme} declares active tokens`).toBeGreaterThan(0);
       const element = root();
       const tokens = new Map<string, string>();
@@ -125,17 +122,19 @@ describe('the token override allow-list', () => {
     }
   });
 
-  it('names exactly the active tokens in the sheet, with no retired or unknown one', () => {
+  it('names exactly the active tokens in the sheet, with no unknown one', () => {
     const named = new Set<string>(THEME_TOKEN_NAMES);
-    const active = [...new Set([...LIGHT.keys(), ...DARK.keys()])].filter(
-      (name) => !RETIRED.includes(name),
-    );
+    const active = [...new Set([...LIGHT.keys(), ...DARK.keys()])];
     expect([...named].sort()).toEqual(active.sort());
   });
 
   it.each([
-    ['--ax-radius-md', '0px', 'a retired shape placeholder'],
-    ['--ax-radius-full', '0px', 'a retired shape placeholder'],
+    ['--ax-radius-md', '8', 'a length'],
+    ['--ax-radius-full', 'pill', 'a length'],
+    ['--ax-focus-ring-width', 'thick', 'a non-percentage length'],
+    ['--ax-focus-ring-width', '50%', 'a non-percentage length'],
+    ['--ax-focus-ring-offset', '2', 'a non-percentage length'],
+    ['--ax-focus-ring-offset', '50%', 'a non-percentage length'],
     ['--ax-shadow-1', '0 1px 2px #000000', 'not a token this sheet declares'],
     ['--ax-surface', '#ffffff; color: red', 'not a #rgb or #rrggbb colour'],
     ['--ax-surface', 'white', 'not a #rgb or #rrggbb colour'],
@@ -222,6 +221,49 @@ describe('applyTheme with controlled tokens', () => {
         onAccent: '#ffffff',
       }),
     ).toEqual({ kind: 'applied' });
+  });
+
+  it('applies and restores radius and focus-ring length overrides', () => {
+    const element = root();
+    element.style.setProperty('--ax-radius-sm', '6px');
+    expect(
+      applyTheme(element, {
+        tokens: {
+          '--ax-radius-sm': '10px',
+          '--ax-radius-md': '14px',
+          '--ax-focus-ring-width': '3px',
+          '--ax-focus-ring-offset': '1px',
+        },
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-radius-sm')).toBe('10px');
+    expect(element.style.getPropertyValue('--ax-radius-md')).toBe('14px');
+    expect(element.style.getPropertyValue('--ax-focus-ring-width')).toBe('3px');
+    expect(element.style.getPropertyValue('--ax-focus-ring-offset')).toBe('1px');
+
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-radius-sm')).toBe('6px');
+    expect(element.style.getPropertyValue('--ax-radius-md')).toBe('');
+    expect(element.style.getPropertyValue('--ax-focus-ring-width')).toBe('');
+    expect(element.style.getPropertyValue('--ax-focus-ring-offset')).toBe('');
+  });
+
+  it('leaves existing axes and inline tokens untouched when an update is refused', () => {
+    const element = root();
+    element.setAttribute('data-ax-scheme', 'dark');
+    element.style.setProperty('--ax-radius-sm', '6px');
+    element.style.setProperty('--ax-focus-ring-width', '3px');
+
+    const result = applyTheme(element, {
+      scheme: 'light',
+      tokens: hostTokens({ '--ax-radius-sm': '12px', '--ax-focus-ring-offset': 'wide' }),
+    });
+
+    expect(result.kind).toBe('refused');
+    expect(element.getAttribute('data-ax-scheme')).toBe('dark');
+    expect(element.style.getPropertyValue('--ax-radius-sm')).toBe('6px');
+    expect(element.style.getPropertyValue('--ax-focus-ring-width')).toBe('3px');
+    expect(element.style.getPropertyValue('--ax-focus-ring-offset')).toBe('');
   });
 
   it('restores a host’s own inline value when its override is withdrawn', () => {

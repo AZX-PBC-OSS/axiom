@@ -14,6 +14,7 @@ export interface RuleMessageLabels {
   readonly messageKey: string;
   readonly keyPlaceholder: string;
   readonly keyReadOnly: string;
+  readonly keyEmpty: string;
   readonly locale: string;
   readonly text: string;
   readonly missing: string;
@@ -29,6 +30,7 @@ const DEFAULT_LABELS: RuleMessageLabels = {
   messageKey: 'Message name',
   keyPlaceholder: 'message.name',
   keyReadOnly: 'This message already has a name.',
+  keyEmpty: 'No message name yet',
   locale: 'Language',
   text: 'Text',
   missing: 'Missing',
@@ -76,23 +78,35 @@ export function RuleMessageEditor(props: RuleMessageEditorProps): ReactElement {
       <div className="axb-messages__head">
         <h3 className="axb-messages__title">{labels.title}</h3>
         <div className="axb-field">
-          <label className="axb-field__label" htmlFor={`${baseId}-key`}>
-            {labels.messageKey}
-          </label>
           {props.onMessageKeyChange === undefined ? (
-            <code id={`${baseId}-key`} className="axb-messages__key" title={labels.keyReadOnly}>
-              {props.messageKey.length === 0 ? '—' : props.messageKey}
-            </code>
+            <>
+              <span id={`${baseId}-key-label`} className="axb-field__label">
+                {labels.messageKey}
+              </span>
+              <code
+                id={`${baseId}-key`}
+                className="axb-messages__key"
+                title={props.messageKey.length === 0 ? undefined : labels.keyReadOnly}
+                aria-labelledby={`${baseId}-key-label`}
+              >
+                {props.messageKey.length === 0 ? labels.keyEmpty : props.messageKey}
+              </code>
+            </>
           ) : (
-            <input
-              id={`${baseId}-key`}
-              className="axb-input axb-input--mono"
-              type="text"
-              value={props.messageKey}
-              disabled={props.disabled === true}
-              placeholder={labels.keyPlaceholder}
-              onChange={(event) => props.onMessageKeyChange?.(event.currentTarget.value)}
-            />
+            <>
+              <label className="axb-field__label" htmlFor={`${baseId}-key`}>
+                {labels.messageKey}
+              </label>
+              <input
+                id={`${baseId}-key`}
+                className="axb-input axb-input--mono"
+                type="text"
+                value={props.messageKey}
+                disabled={props.disabled === true}
+                placeholder={labels.keyPlaceholder}
+                onChange={(event) => props.onMessageKeyChange?.(event.currentTarget.value)}
+              />
+            </>
           )}
         </div>
       </div>

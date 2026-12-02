@@ -81,4 +81,19 @@ describe('the appearance readout', () => {
     );
     expect(tokenText(container, 'accent')).toBe('#1f46cc');
   });
+
+  it('prints the shape token the page paints, including a host override', () => {
+    const { container, unmount } = render(
+      <ThemePanel theme={{ scheme: 'light', density: 'comfortable' }} onChange={() => undefined} />,
+    );
+    // Without a stylesheet the readout falls back to the sheet's canonical value.
+    expect(tokenText(container, 'radius')).toBe('4px');
+    unmount();
+
+    document.documentElement.style.setProperty('--ax-radius-sm', '12px');
+    const { container: overridden } = render(
+      <ThemePanel theme={{ scheme: 'light', density: 'comfortable' }} onChange={() => undefined} />,
+    );
+    expect(tokenText(overridden, 'radius')).toBe('12px');
+  });
 });

@@ -12,7 +12,7 @@ export interface ChipProps extends Omit<HTMLAttributes<HTMLSpanElement>, 'childr
   readonly className?: string | undefined;
 }
 
-/** A square status token: 20px tall, uppercase 11px, and never allowed to wrap. */
+/** A compact status token: 20px tall, uppercase 11px, and never allowed to wrap. */
 
 export function Chip({
   children,

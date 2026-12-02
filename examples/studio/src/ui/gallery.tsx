@@ -37,7 +37,7 @@ import './gallery.css';
 /**
  * The design-review artefact: every component in every state its API can express, beside the type
  * ramp, the spacing scale and the colour roles. It is also the proof of the non-negotiables — a
- * square corner, no shadow, an accessible name on every icon-only control, a tab strip that keeps
+ * token-driven corner, no shadow, an accessible name on every icon-only control, a tab strip that keeps
  * focus, a menu that Enter opens and Escape closes, and labels that never wrap inside a control.
  *
  * "Hover" and "focus" are described rather than frozen into a fake class: a forced hover in a
@@ -166,11 +166,11 @@ export function Gallery(): ReactElement {
             <h1 className="ui-gallery__title">Axiom UI kit</h1>
             <p className="ui-gallery__lede">
               One token sheet, one set of controls, and a gallery that renders every state. The
-              visual language is square, separated by a 1px hairline and a background step, with a
-              single pine accent for the primary action, the active tab and the focus ring.
+              visual language uses the shared radius scale, a 1px hairline and a background step,
+              with a single accent for the primary action, the active tab and the focus ring.
             </p>
             <div className="ui-gallery__meta">
-              <Chip tone="accent">Square 0</Chip>
+              <Chip tone="accent">Token radii</Chip>
               <Chip>120ms</Chip>
               <Chip>WCAG AA</Chip>
               <Chip>16px icons</Chip>
@@ -292,7 +292,7 @@ export function Gallery(): ReactElement {
                   </div>
                   <div>
                     <dt>Focus</dt>
-                    <dd>2px accent outline at 2px offset; visible on every variant.</dd>
+                    <dd>Token-driven accent outline and offset; visible on every variant.</dd>
                   </div>
                   <div>
                     <dt>Disabled</dt>
@@ -300,7 +300,7 @@ export function Gallery(): ReactElement {
                   </div>
                   <div>
                     <dt>Loading</dt>
-                    <dd>Square spinner, aria-busy, disabled until the work settles.</dd>
+                    <dd>Spinner, aria-busy, disabled until the work settles.</dd>
                   </div>
                 </dl>
               </div>
@@ -327,7 +327,8 @@ export function Gallery(): ReactElement {
                   <span className="ui-gallery__text">Loading revisions…</span>
                 </div>
                 <p className="ui-gallery__text">
-                  Square, not a ring. Reduced motion stops the rotation and leaves the accent edge.
+                  A rotating square with token-driven corners. Reduced motion stops the rotation and
+                  leaves the accent edge.
                 </p>
               </div>
             </div>
@@ -413,7 +414,7 @@ export function Gallery(): ReactElement {
             <SectionHeader
               eyebrow="04 · Navigation"
               title="Tabs, menus and overlays"
-              description="Radix owns focus, keyboard and ARIA for every disclosure. The kit supplies the square surface, the hairline and the type."
+              description="Radix owns focus, keyboard and ARIA for every disclosure. The kit supplies the token-rounded surface, the hairline and the type."
             />
 
             <div className="ui-gallery__grid">
@@ -433,8 +434,8 @@ export function Gallery(): ReactElement {
                   <span className="ui-gallery__text">Enter opens · Escape closes</span>
                 </div>
                 <p className="ui-gallery__text">
-                  Items, a separator, a disabled item, a danger item and a checkbox item. The 2px
-                  radius on the checkbox tick is the kit's only radius.
+                  Items, a separator, a disabled item, a danger item and a checkbox item. Every
+                  corner, including the checkbox tick, reads the shared radius scale.
                 </p>
               </div>
 
@@ -630,7 +631,7 @@ export function Gallery(): ReactElement {
           </section>
 
           <footer className="ui-gallery__footer">
-            <span>Every surface is square; the only 2px radius is the menu checkbox tick.</span>
+            <span>Every corner reads the shared radius scale; no surface has a shadow.</span>
             <code>?ui</code>
             <span>· 1440×900 and 390×844 are the review sizes.</span>
           </footer>

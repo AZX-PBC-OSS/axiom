@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ruleTemplateNeedsMessage } from '@azx-pbc/axiom-form-builder';
-import type { RuleTemplateDraft, RuleTemplateId } from '@azx-pbc/axiom-form-builder';
+import {
+  ruleTemplateMessageRequirement,
+  ruleTemplateNeedsMessage,
+} from '@azx-pbc/axiom-form-builder';
+import type {
+  RuleMessageRequirement,
+  RuleTemplateDraft,
+  RuleTemplateId,
+} from '@azx-pbc/axiom-form-builder';
 import type { ValidationDraft } from '@azx-pbc/axiom-form-builder';
 import type { ConditionDraft } from '../../rules/types.js';
 import { ruleBuilderBuild } from '../../rules/templates.js';
@@ -15,6 +22,25 @@ function build(draft: RuleTemplateDraft) {
 }
 
 describe('rule templates', () => {
+  it.each([
+    ['check', 'required'],
+    ['no-duplicate', 'required'],
+    ['block-submission', 'required'],
+    ['choose-from-table', 'required'],
+    ['require', 'optional'],
+    ['show-hide', 'optional'],
+    ['calculate-total', 'none'],
+    ['calculate-count', 'none'],
+    ['calculate-any', 'none'],
+    ['calculate-all', 'none'],
+    ['calculate-formula', 'none'],
+  ] as const)('classifies %s as %s', (template, requirement) => {
+    // A host with its own message control asks this to decide whether an empty message blocks the
+    // commit and whether a written one must reach the emitted rule.
+    const expected: RuleMessageRequirement = requirement;
+    expect(ruleTemplateMessageRequirement(template)).toBe(expected);
+  });
+
   it('states which templates cannot build without a message', () => {
     // A host that edits the message in its own control asks this to know whether the draft it
     // builds must carry the key, rather than duplicating the list and drifting from the builder.
@@ -178,7 +204,7 @@ describe('rule templates', () => {
     expect(result.rule?.expr).toBe('is_unique(f_items, f_code)');
   });
 
-  it('Block submission until a condition holds', () => {
+  it('Allow submission only when a condition holds', () => {
     const result = build({
       template: 'block-submission',
       condition: predicate({
@@ -234,5 +260,17 @@ describe('rule templates', () => {
     expect(result.ready).toBe(false);
     expect(result.source).toBe('f_name == "A"');
     expect(result.problems.map((problem) => problem.code)).toContain('missing-message-key');
+  });
+
+  it('omits the message key from an optional template that carries none', () => {
+    const result = build({ template: 'require', fieldId: 'f_amount' });
+    expect(result.ready).toBe(true);
+    expect(result.rule?.messageKey).toBeUndefined();
+  });
+
+  it('keeps a message key an optional template carries', () => {
+    const result = build({ template: 'require', fieldId: 'f_amount', messageKey: 'rule.required' });
+    expect(result.ready).toBe(true);
+    expect(result.rule?.messageKey).toBe('rule.required');
   });
 });

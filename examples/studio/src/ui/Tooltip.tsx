@@ -1,5 +1,6 @@
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import type { ReactElement } from 'react';
+import { PortalRoot } from './PortalRoot.js';
 
 export interface TooltipProps {
   readonly label: string;
@@ -16,20 +17,24 @@ export interface TooltipProps {
 
 export function Tooltip({ label, children, side = 'top' }: TooltipProps): ReactElement {
   return (
-    <TooltipPrimitive.Provider delayDuration={200}>
-      <TooltipPrimitive.Root>
-        <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
-        <TooltipPrimitive.Portal>
-          <TooltipPrimitive.Content
-            className="ui-tooltip-content"
-            side={side}
-            sideOffset={4}
-            data-ui="tooltip"
-          >
-            {label}
-          </TooltipPrimitive.Content>
-        </TooltipPrimitive.Portal>
-      </TooltipPrimitive.Root>
-    </TooltipPrimitive.Provider>
+    <PortalRoot>
+      {(container) => (
+        <TooltipPrimitive.Provider delayDuration={200}>
+          <TooltipPrimitive.Root>
+            <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
+            <TooltipPrimitive.Portal container={container ?? undefined}>
+              <TooltipPrimitive.Content
+                className="ui-tooltip-content"
+                side={side}
+                sideOffset={4}
+                data-ui="tooltip"
+              >
+                {label}
+              </TooltipPrimitive.Content>
+            </TooltipPrimitive.Portal>
+          </TooltipPrimitive.Root>
+        </TooltipPrimitive.Provider>
+      )}
+    </PortalRoot>
   );
 }

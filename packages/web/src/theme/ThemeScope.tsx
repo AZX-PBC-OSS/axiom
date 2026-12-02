@@ -20,7 +20,11 @@ export interface ThemeScopeProps {
   readonly onRefused?: ((refusal: TokenOverrideRefusal) => void) | undefined;
   /** The host's own class names. */
   readonly className?: string | undefined;
-  /** The host's own inline style; the validated tokens win on a name both restate. */
+  /**
+   * The host's own inline style. Custom properties are not writable here, because
+   * `CSSProperties` admits no `--*` name; restate a token through `tokens`, which validates it
+   * and wins on a name both paint.
+   */
   readonly style?: CSSProperties | undefined;
   /** The subtree that reads the tokens. */
   readonly children?: ReactNode;

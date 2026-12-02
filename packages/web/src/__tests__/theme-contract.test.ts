@@ -44,10 +44,14 @@ const REQUIRED_TOKENS = [
   '--ax-overlay-scrim',
   '--ax-dialog-surface',
   '--ax-dialog-width',
+  '--ax-radius-0',
+  '--ax-radius-xs',
   '--ax-radius-sm',
   '--ax-radius-md',
   '--ax-radius-lg',
   '--ax-radius-full',
+  '--ax-focus-ring-width',
+  '--ax-focus-ring-offset',
   '--ax-space-1',
   '--ax-space-2',
   '--ax-space-3',
@@ -344,6 +348,75 @@ describe('the token contract', () => {
     }
   });
 
+  it('keeps every status role readable on the page and its own soft fill, in both schemes', () => {
+    for (const [scheme, theme] of [
+      ['light', LIGHT],
+      ['dark', DARK],
+    ] as const) {
+      for (const role of ['--ax-ok', '--ax-warn', '--ax-danger', '--ax-info'] as const) {
+        for (const background of ['--ax-surface', '--ax-bg'] as const) {
+          expect(
+            contrast(token(theme, role), token(theme, background)),
+            `${scheme} ${role} on ${background}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(
+          contrast(token(theme, role), token(theme, `${role}-soft`)),
+          `${scheme} ${role} on its soft fill`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('keeps every text role and focus boundary readable on every soft fill, in both schemes', () => {
+    const softFills = [
+      '--ax-accent-soft',
+      '--ax-ok-soft',
+      '--ax-warn-soft',
+      '--ax-danger-soft',
+      '--ax-info-soft',
+    ] as const;
+    for (const [scheme, theme] of [
+      ['light', LIGHT],
+      ['dark', DARK],
+    ] as const) {
+      for (const fill of softFills) {
+        for (const text of ['--ax-fg', '--ax-fg-muted', '--ax-fg-subtle'] as const) {
+          expect(
+            contrast(token(theme, text), token(theme, fill)),
+            `${scheme} ${text} on ${fill}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const boundary of ['--ax-border', '--ax-focus-ring'] as const) {
+          expect(
+            contrast(token(theme, boundary), token(theme, fill)),
+            `${scheme} ${boundary} on ${fill}`,
+          ).toBeGreaterThanOrEqual(3);
+        }
+      }
+    }
+  });
+
+  it('keeps success a distinct green while information tracks the accent', () => {
+    for (const [scheme, theme] of [
+      ['light', LIGHT],
+      ['dark', DARK],
+    ] as const) {
+      expect(token(theme, '--ax-ok'), `${scheme} success ink`).not.toBe(
+        token(theme, '--ax-accent'),
+      );
+      expect(token(theme, '--ax-ok-soft'), `${scheme} success fill`).not.toBe(
+        token(theme, '--ax-accent-soft'),
+      );
+      expect(token(theme, '--ax-info'), `${scheme} information ink`).toBe(
+        token(theme, '--ax-accent'),
+      );
+      expect(token(theme, '--ax-info-soft'), `${scheme} information fill`).toBe(
+        token(theme, '--ax-accent-soft'),
+      );
+    }
+  });
+
   it('declares every token base.css references, and no literal colour', () => {
     const declared = new Set(Object.keys(LIGHT));
     const referenced = [...BASE.matchAll(/var\(\s*(--ax-[a-z0-9-]+)/g)].flatMap((match) =>
@@ -385,10 +458,6 @@ describe('the token contract', () => {
       '--ax-bg': 'the page canvas; the host paints it and the form root stays transparent',
       '--ax-duration-base':
         'the slow step, reserved for disclosure-length motion; the reference sheet moves fast',
-      '--ax-radius-sm': 'a retired shape placeholder; the system is square',
-      '--ax-radius-md': 'a retired shape placeholder; the system is square',
-      '--ax-radius-lg': 'a retired shape placeholder; the system is square',
-      '--ax-radius-full': 'a retired shape placeholder; the system is square',
     };
     expect(unreferenced).toEqual(Object.keys(reserved).sort());
     for (const name of Object.keys(reserved)) {

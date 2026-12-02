@@ -179,9 +179,9 @@ export const DEFAULT_RULE_SENTENCE_LABELS: RuleSentenceLabels = {
   gate: (conditions: readonly string[]) =>
     conditions.length === 0
       ? 'Block submission'
-      : `Block submission until ${conditions.join(' and ')}`,
+      : `Block submission unless ${conditions.join(' and ')}`,
   gateWhen: (conditions: readonly string[], activeWhen: string) =>
-    `Block submission until ${conditions.join(' and ')} when ${activeWhen}`,
+    `Block submission unless ${conditions.join(' and ')} when ${activeWhen}`,
   screen: (field: string | undefined, condition: string) =>
     field === undefined
       ? `Show a warning when ${condition}`

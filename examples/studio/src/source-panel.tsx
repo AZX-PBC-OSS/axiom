@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useStudioCopy } from './copy.js';
 import { Button } from './ui/Button.js';
+import { Field } from './ui/Field.js';
 import { ProblemList } from './refusal-view.js';
 import type { DraftSession } from './studio/session.js';
 import { applySource, draftSource, lineOfOffset } from './studio/source.js';
@@ -69,15 +70,20 @@ export function SourcePanel(props: {
     <div className="ax-source">
       <p className="ax-muted">{copy.source.intro}</p>
       <div className="ax-toolbar">
-        <label htmlFor="source-format">{copy.source.format}</label>{' '}
-        <select
-          id="source-format"
-          value={format}
-          onChange={(event) => setFormat(event.currentTarget.value === 'yaml' ? 'yaml' : 'json')}
-        >
-          <option value="json">{copy.source.json}</option>
-          <option value="yaml">{copy.source.yaml}</option>
-        </select>{' '}
+        <Field id="source-format" label={copy.source.format}>
+          {(control) => (
+            <select
+              {...control}
+              value={format}
+              onChange={(event) =>
+                setFormat(event.currentTarget.value === 'yaml' ? 'yaml' : 'json')
+              }
+            >
+              <option value="json">{copy.source.json}</option>
+              <option value="yaml">{copy.source.yaml}</option>
+            </select>
+          )}
+        </Field>
         <button
           type="button"
           onClick={() => {
@@ -107,27 +113,29 @@ export function SourcePanel(props: {
           {copy.source.apply}
         </Button>
       </div>
-      <p className="ax-field-note">
-        <label htmlFor="source-text">{copy.source.text}</label>
-      </p>
-      <div className="ax-code-editor">
-        <pre ref={gutter} className="ax-code-gutter" aria-hidden="true">
-          {Array.from({ length: lineCount }, (_unused, index) => String(index + 1)).join('\n')}
-        </pre>
-        <textarea
-          ref={textarea}
-          className="ax-code-input"
-          id="source-text"
-          rows={14}
-          wrap="off"
-          spellCheck={false}
-          value={text}
-          onScroll={(event) => {
-            if (gutter.current !== null) gutter.current.scrollTop = event.currentTarget.scrollTop;
-          }}
-          onChange={(event) => setText(event.currentTarget.value)}
-        />
-      </div>
+      <Field id="source-text" label={copy.source.text}>
+        {(control) => (
+          <div className="ax-code-editor">
+            <pre ref={gutter} className="ax-code-gutter" aria-hidden="true">
+              {Array.from({ length: lineCount }, (_unused, index) => String(index + 1)).join('\n')}
+            </pre>
+            <textarea
+              {...control}
+              ref={textarea}
+              className="ax-code-input"
+              rows={14}
+              wrap="off"
+              spellCheck={false}
+              value={text}
+              onScroll={(event) => {
+                if (gutter.current !== null)
+                  gutter.current.scrollTop = event.currentTarget.scrollTop;
+              }}
+              onChange={(event) => setText(event.currentTarget.value)}
+            />
+          </div>
+        )}
+      </Field>
       <p
         role="status"
         aria-live="polite"
