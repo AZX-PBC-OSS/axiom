@@ -13,7 +13,6 @@ this package alone. No published manifest names Storybook in any dependency memb
 pnpm storybook            # dev server on http://localhost:6006
 pnpm storybook:build      # storybook build → examples/storybook/storybook-static
 pnpm storybook:a11y       # build, then axe over every built story iframe
-pnpm storybook:authoring  # build, then the authoring-surface contracts axe cannot read
 pnpm storybook:screenshots # build, then the control-matrix PNGs
 ```
 

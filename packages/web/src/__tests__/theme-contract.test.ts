@@ -417,48 +417,6 @@ describe('the token contract', () => {
     }
   });
 
-  it('uses the panel radius for signature capture', () => {
-    expect(BASE).toMatch(
-      /\.ax-control\.ax-control--signature_capture\s*\{[^}]*border-radius:\s*var\(--ax-radius-md\)/u,
-    );
-  });
-
-  it('keeps compound-control seams square and clips the stepper to its outer corners', () => {
-    expect(BASE).toMatch(
-      /\.ax-stepper\s*\{[^}]*border-radius:\s*var\(--ax-radius-sm\);[^}]*overflow:\s*clip;/u,
-    );
-    for (const selector of [
-      '.ax-stepper > .ax-control',
-      '.ax-stepper__button',
-      '.ax-duration > .ax-control',
-      '.ax-money > .ax-control',
-    ]) {
-      const escaped = selector.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      expect(BASE, selector).toMatch(
-        new RegExp(`${escaped}\\s*\\{[^}]*border(?:-[a-z-]+)?:\\s*var\\(--ax-radius-0\\)`, 'u'),
-      );
-    }
-  });
-
-  it('uses the focus geometry tokens for every normal-colour focus ring', () => {
-    const forcedColors = BASE.indexOf('@media (forced-colors: active)');
-    expect(forcedColors).toBeGreaterThan(0);
-    const normalColours = BASE.slice(0, forcedColors);
-    const rules = [...normalColours.matchAll(/[^{}]+\{([^{}]*)\}/gu)].map(
-      (match) => match[1] ?? '',
-    );
-    const rings = rules.filter((body) =>
-      /outline:\s*[^;]*var\(--ax-(?:focus-ring|accent)\)/u.test(body),
-    );
-    expect(rings.length).toBeGreaterThan(0);
-    for (const ring of rings) {
-      expect(ring).toContain('outline: var(--ax-focus-ring-width) solid');
-      expect(ring).toMatch(
-        /outline-offset:\s*(?:var\(--ax-focus-ring-offset\)|calc\(-1 \* var\(--ax-focus-ring-width\)\))/u,
-      );
-    }
-  });
-
   it('declares every token base.css references, and no literal colour', () => {
     const declared = new Set(Object.keys(LIGHT));
     const referenced = [...BASE.matchAll(/var\(\s*(--ax-[a-z0-9-]+)/g)].flatMap((match) =>

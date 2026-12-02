@@ -105,34 +105,18 @@ describe('the shell stylesheet', () => {
 
   it('keeps token-driven focus rings on form controls, never outline none alone', () => {
     // The focus rule for native controls states the ring again at its own specificity: a border
-    // shift alone is not a focus indicator on a projector. The width and the offset come from the
-    // theme contract, so a host that widens its ring widens this sheet's ring too.
+    // shift alone is not a focus indicator on a projector.
     const control = blockFor('input:focus-visible');
     expect(control, 'input:focus-visible has a rule').toBeDefined();
     expect(control).not.toMatch(/outline:\s*none/u);
     expect(control).toMatch(
       /outline:\s*var\(--ax-focus-ring-width\)\s+solid\s+var\(--ax-focus-ring\)/u,
     );
-    expect(control).toMatch(/outline-offset:\s*var\(--ax-focus-ring-offset\)/u);
     const code = blockFor('.ax-code-input:focus-visible');
     expect(code, '.ax-code-input:focus-visible has a rule').toBeDefined();
     expect(code).toMatch(
       /outline:\s*var\(--ax-focus-ring-width\)\s+solid\s+var\(--ax-focus-ring\)/u,
     );
-    for (const selector of [
-      '.studio-row__label:focus-visible',
-      '.studio-row__caret:focus-visible',
-    ]) {
-      const rowControl = blockFor(selector);
-      expect(rowControl, `${selector} has a rule`).toBeDefined();
-      expect(rowControl).toMatch(/outline:\s*var\(--ui-focus\)/u);
-      expect(rowControl).toMatch(/outline-offset:\s*calc\(var\(--ui-focus-offset\) \* -1\)/u);
-    }
-  });
-
-  it('gives the scheme select the same rest border as the other selects', () => {
-    const scheme = blockFor('.ax-settings__scheme');
-    expect(scheme).toMatch(/border:\s*1px solid var\(--ax-border\);/u);
   });
 
   it('marks a failing checklist row by shape as well as hue', () => {

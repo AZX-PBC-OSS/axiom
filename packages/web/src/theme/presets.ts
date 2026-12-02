@@ -353,6 +353,8 @@ export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBr
       background: soft,
       use: `${property} on the soft fill`,
     })),
+    // Information ink is the accent under another name, so its own soft fill is a text pair too.
+    { foreground: accent, background: soft, use: 'information text on the soft fill' },
   ];
   for (const pair of pairs) {
     const ratio = brandContrast(pair.foreground, pair.background);

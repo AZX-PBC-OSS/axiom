@@ -177,6 +177,31 @@ describe('applyBrandAccent', () => {
     }
   });
 
+  it('refuses information ink that is unreadable on its own soft fill', () => {
+    const element = root();
+    // A host that owns the surrounding palette can make every existing pair readable while the
+    // accent that becomes --ax-info still disappears into the fill that becomes --ax-info-soft.
+    for (const property of ['--ax-fg', '--ax-fg-muted', '--ax-fg-subtle']) {
+      element.style.setProperty(property, '#111113');
+    }
+    const brand: AccentBrand = {
+      accent: '#666666',
+      accentHover: '#555555',
+      accentSoft: '#dddddd',
+      accentContrast: '#111113',
+      onAccent: '#ffffff',
+    };
+    expect(wcagContrast(brand.accent, brand.accentSoft)).toBeLessThan(4.5);
+    expect(wcagContrast(brand.accent, '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    expect(wcagContrast(brand.accentContrast, brand.accentSoft)).toBeGreaterThanOrEqual(4.5);
+
+    const result = applyBrandAccent(element, brand);
+    expect(result.kind).toBe('refused');
+    if (result.kind !== 'refused') throw new Error('the brand was expected to be refused');
+    expect(result.reason).toContain('information text on the soft fill');
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+  });
+
   it('refuses unreadable text on a filled accent', () => {
     const element = root();
     const result = applyBrandAccent(element, { ...PASSING, onAccent: '#8a94c2' });

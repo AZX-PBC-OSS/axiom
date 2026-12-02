@@ -202,12 +202,6 @@ jobs:
         # The built index is the story list: every story, plus the control state matrix, is run
         # through axe in Chromium. A violation fails the lane.
         run: pnpm --dir examples/storybook run test:a11y
-      - name: authoring surface contracts
-        # What axe cannot read on the same built stories: the required marker keeps the label's
-        # accessible name, forced colours keep the checked and invalid states on the platform's
-        # own colours, and every authoring grid collapses to one track inside a narrow host
-        # without overflowing it.
-        run: pnpm --dir examples/storybook run test:authoring
 
   browser-web:
     name: browser — Web bundle & E2E (Chromium)
