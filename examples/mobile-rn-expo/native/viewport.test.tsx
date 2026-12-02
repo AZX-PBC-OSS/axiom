@@ -225,20 +225,29 @@ describe('adaptive multi-column sections', () => {
 
   it('follows device window changes when no pane width is stated', () => {
     const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(320);
-    renderForm();
-    expect(cellWidths(THREE_COLUMNS)).toEqual([100, 100, 100]);
+    try {
+      renderForm();
+      expect(cellWidths(THREE_COLUMNS)).toEqual([100, 100, 100]);
 
-    width.mockReturnValue(NATIVE_BREAKPOINTS.medium);
-    act(() => {
-      window.dispatchEvent(new Event('resize'));
-    });
-    expect(cellWidths(THREE_COLUMNS)).toEqual([50, 50, 50]);
+      width.mockReturnValue(NATIVE_BREAKPOINTS.medium);
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(cellWidths(THREE_COLUMNS)).toEqual([50, 50, 50]);
 
-    width.mockReturnValue(NATIVE_BREAKPOINTS.expanded);
-    act(() => {
-      window.dispatchEvent(new Event('resize'));
-    });
-    expect(cellWidths(THREE_COLUMNS)).toEqual([33.33, 33.33, 33.33]);
+      width.mockReturnValue(NATIVE_BREAKPOINTS.expanded);
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(cellWidths(THREE_COLUMNS)).toEqual([33.33, 33.33, 33.33]);
+    } finally {
+      // The platform keeps the size it last measured, so restore and re-measure even when an
+      // assertion fails: a shared lane must not carry this width into the next file's screen.
+      width.mockRestore();
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+    }
   });
 
   it('preserves section UI state when a pane width arrives after the first paint', () => {

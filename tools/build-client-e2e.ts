@@ -1,7 +1,7 @@
 /**
  * Builds the single-file client replay bundle that the Hermes lane runs.
  *
- * The bundle carries the four committed fixtures and `@azx-pbc/axiom-runtime` — nothing else.
+ * The bundle carries the device's fixture registry, `@azx-pbc/axiom-runtime`, and its dependencies.
  * The application's own admission gate and evaluator are bundled as they are, so the lane
  * executes the code the device runs rather than a harness written for it. The compiler is a
  * build-time tool of the fixture step, so its presence anywhere in the bundle is a failure, and

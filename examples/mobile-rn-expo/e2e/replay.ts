@@ -11,7 +11,11 @@ declare const print: ((text: string) => void) | undefined;
 declare const console: { readonly log: (text: string) => void };
 
 /**
- * The client replay: every committed fixture, admitted and evaluated exactly as the app does.
+ * The client replay: every sealed corpus fixture, admitted and evaluated exactly as the app does.
+ *
+ * The example's own demonstration forms are served by the screen but not replayed here: they have
+ * no sealed answer for this lane to compare against, and this module's subject is the corpus the
+ * device and the browser both ship.
  *
  * This module is the bundle's whole subject. `tools/build-client-e2e.ts` bundles it
  * compiler-free, and `tools/hermes-ci.sh` runs the same bytes on Node 26 and on the Hermes V1

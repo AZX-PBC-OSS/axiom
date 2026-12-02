@@ -1,0 +1,97 @@
+{
+  "schemaId": "s_audio_note",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_voice_note",
+      "primitive": "media_ref",
+      "control": "media_capture",
+      "labelKey": "field.voice_note",
+      "descriptionKey": "field.voice_note.help",
+      "accept": [
+        "audio/*"
+      ]
+    },
+    {
+      "fieldId": "f_written_note",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.written_note"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "form.title",
+      "columns": 2,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_voice_note",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_written_note",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Field audio note",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Field audio note"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.voice_note": {
+      "en": {
+        "source": "Voice note",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Voice note"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.voice_note.help": {
+      "en": {
+        "source": "A spoken note recorded on site. The declaration accepts any audio media type, so a recorder that stores M4A, MP3, WAV or Opus can attach what it captured.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A spoken note recorded on site. The declaration accepts any audio media type, so a recorder that stores M4A, MP3, WAV or Opus can attach what it captured."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.written_note": {
+      "en": {
+        "source": "Written note",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Written note"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

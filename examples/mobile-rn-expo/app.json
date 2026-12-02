@@ -3,12 +3,13 @@
     "name": "Axiom client fixtures",
     "slug": "axiom-client-fixtures",
     "version": "0.0.1",
-    "orientation": "portrait",
+    "orientation": "default",
     "userInterfaceStyle": "automatic",
     "platforms": ["ios", "android"],
     "newArchEnabled": true,
     "ios": {
-      "bundleIdentifier": "dev.azxpbc.axiom.clientfixtures"
+      "bundleIdentifier": "dev.azxpbc.axiom.clientfixtures",
+      "supportsTablet": true
     },
     "android": {
       "package": "dev.azxpbc.axiom.clientfixtures",

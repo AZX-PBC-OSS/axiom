@@ -501,7 +501,7 @@ describe('the application frame', () => {
       expect(recorded.at(-1)?.keyboardShouldPersistTaps).toBe('handled');
       const safeArea = screen.getByTestId('screen-safe-area');
       const keyboard = screen.getByTestId('screen-keyboard');
-      const scroll = screen.getByTestId('screen-scroll');
+      const scroll = screen.getByTestId('detail-scroll');
       expect(safeArea.contains(keyboard)).toBe(true);
       expect(keyboard.contains(scroll)).toBe(true);
     } finally {

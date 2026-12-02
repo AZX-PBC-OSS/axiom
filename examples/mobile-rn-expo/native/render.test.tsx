@@ -36,6 +36,9 @@ import type { AdmittedFixture } from '../src/readiness';
  * projected props, a row list that paints nothing, a stale screen that never appears.
  */
 
+/** The window a split view gives its rail and, on an expanded screen, its dock. */
+const SPLIT_CHROME = 500;
+
 beforeEach(() => {
   document.body.innerHTML = '';
 });
@@ -154,10 +157,11 @@ describe('the device application, mounted', () => {
   });
 
   it('paints a wizard step with its authored columns', () => {
-    // The step collapses on a compact container, so the case states the expanded pane it is about.
-    // jsdom reports no window size, and a device would measure its own screen here.
+    // The step collapses on a compact container, so the case states a window wide enough to leave
+    // the detail pane an expanded width of its own: the rail and the dock take 500dp of it. jsdom
+    // reports no window size, and a device would measure its own screen here.
     render(
-      <NativeViewportProvider width={NATIVE_BREAKPOINTS.expanded}>
+      <NativeViewportProvider width={NATIVE_BREAKPOINTS.expanded + SPLIT_CHROME}>
         <App />
       </NativeViewportProvider>,
     );
@@ -172,7 +176,7 @@ describe('the device application, mounted', () => {
     expect((body.firstElementChild as HTMLElement | null)?.style.width).toBe('50%');
   });
 
-  it('collapses a wizard step on a compact container', () => {
+  it('collapses a wizard step on a compact window', () => {
     render(
       <NativeViewportProvider width={NATIVE_BREAKPOINTS.medium - 1}>
         <App />

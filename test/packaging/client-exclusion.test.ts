@@ -103,7 +103,7 @@ describe('the client examples', () => {
       const command =
         manifestAt(`examples/${client}/package.json`).scripts?.['verify-bundle'] ?? '';
 
-      for (const marker of [
+      const markers = [
         's_signup',
         's_scheduling',
         's_home_inspection',
@@ -112,7 +112,9 @@ describe('the client examples', () => {
         's_car_configurator',
         's_home_upgrade',
         's_access_handover',
-      ]) {
+        ...(client === 'mobile-rn-expo' ? ['s_barcode_entry', 's_audio_note'] : []),
+      ];
+      for (const marker of markers) {
         expect(command, `${client} does not require ${marker}`).toContain(marker);
       }
       // Without the map the gate would search a Hermes bundle's bytes, which spell no module path.
