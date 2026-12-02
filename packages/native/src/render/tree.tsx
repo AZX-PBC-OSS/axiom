@@ -1088,6 +1088,50 @@ export function ErrorSummary({
 }
 
 /**
+ * The fallback a React Native host hands to `FormProvider`'s `renderError`.
+ *
+ * `FormProvider`'s own default fallback is built from DOM elements, which React Native refuses;
+ * rather than risk a second fatal error it paints nothing on a device. This is the visible
+ * alternative: a themed alert in the active locale, naming the failure and repeating the error's
+ * own message, painted where the failed subtree stood. The provider sits above the boundary, so
+ * the record the user already entered is still held while this is shown.
+ *
+ * It returns an element instead of painting directly because `renderError` is called from a class
+ * component's `render()`: a hook read here would be an invalid hook call. React mounts the
+ * returned component as an ordinary child, so it reads the theme and copy providers around the
+ * form like every other node does.
+ */
+export function renderNativeFormError(error: unknown): ReactElement {
+  return <NativeFormError error={error} />;
+}
+
+function NativeFormError({ error }: { readonly error: unknown }): ReactElement {
+  const activeTheme = useNativeTheme();
+  const copy = useHostCopy();
+  const styles = treeStylesFor(activeTheme);
+  return (
+    <View
+      style={styles.calloutDanger}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="assertive"
+    >
+      <Text style={styles.danger}>{copy.formRenderError()}</Text>
+      <Text style={styles.muted}>{errorDetailText(error)}</Text>
+    </View>
+  );
+}
+
+/** A render failure's own words, spelled the way the Web fallback spells them. */
+function errorDetailText(error: unknown): string {
+  try {
+    return String(error instanceof Error ? error.message : error);
+  } catch {
+    // A thrown value has no conversion contract. Keep the alert and session when it has none.
+    return '';
+  }
+}
+
+/**
  * Every blocking reason as the summary states it, resolved to text.
  *
  * A rule or gate blocker carries a message key and no field name, so the tree is told which field

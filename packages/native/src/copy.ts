@@ -42,10 +42,11 @@ import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cach
  * booleans, lists, decimals, money amounts, quantities, durations, addresses, coordinates, civil
  * dates, UTC instants, and row-array counts across all nine locales without calling `Intl`.
  *
- * This example owns eighteen keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
+ * This example owns nineteen keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
  * `test/a11y/copy-parity.test.ts`: `screenUnavailable` (states the screen id when no artifact
  * catalogue is at hand), `optionsNeedDependencies` (prompts for unanswered host-source
- * prerequisite fields), and the sixteen offline cache screen keys (`cacheLoading`,
+ * prerequisite fields), `formRenderError` (the fallback sentence `renderNativeFormError` paints
+ * when a subtree threw), and the sixteen offline cache screen keys (`cacheLoading`,
  * `cacheOpenFailed`, `cacheOpenFailedDetail`, `cacheOffline`, `cacheRetry`, `cacheSubmit`,
  * `cacheSubmitWriteFailed`, `cacheSubmitInvalid`, `cacheSavedQueued`, `cacheSavedExisting`,
  * `cacheDraftTitle`, `cacheDraftBody`, `cacheDraftResume`, `cacheDraftDiscard`, `cacheRefusal`,
@@ -189,6 +190,16 @@ export interface HostCopy {
    * this example states the screen id because it carries no artifact catalogue.
    */
   readonly screenUnavailable: (screenId: string) => string;
+  /**
+   * A form whose subtree threw while painting, shown in place of the subtree.
+   *
+   * Native-only: see the module docblock. `FormProvider`'s default fallback is built from DOM
+   * elements, so on React Native it paints nothing rather than crash; a host that wants a visible
+   * fallback passes `renderNativeFormError` as `renderError`, and this is the sentence it paints.
+   * It says the answers are still held because the provider kept the record: only the painted
+   * subtree was replaced.
+   */
+  readonly formRenderError: () => string;
   /** One refused buffered entry, from the stable reason key the layer states. */
   readonly buffer: (
     reason: BufferRefusalReason | ExtraBufferReason,
@@ -1667,6 +1678,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       'The device returned a position outside the valid range. Enter the coordinates below instead.',
     screenUnavailable: (_screenId) =>
       'This form cannot be submitted yet. One of its checks could not be decided, so try again when the connection returns.',
+    formRenderError: () =>
+      'This form could not be displayed. The answers already entered are still held.',
     buffer: (reason, params) => bufferText('en', reason, params),
     display: displayFor('en'),
     requiredMarker: () => 'required',
@@ -1834,6 +1847,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () =>
       'El dispositivo devolvió una posición fuera del rango válido. Introduce las coordenadas abajo.',
     screenUnavailable: (screenId) => `Este formulario no se puede enviar (${screenId}).`,
+    formRenderError: () =>
+      'No se pudo mostrar este formulario. Las respuestas ya introducidas se conservan.',
     buffer: (reason, params) => bufferText('es', reason, params),
     display: displayFor('es'),
     requiredMarker: () => 'obligatorio',
@@ -2002,6 +2017,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () =>
       'O dispositivo devolveu uma posição fora do intervalo válido. Introduz as coordenadas abaixo.',
     screenUnavailable: (screenId) => `Este formulário não pode ser submetido (${screenId}).`,
+    formRenderError: () =>
+      'Não foi possível exibir este formulário. As respostas já introduzidas continuam guardadas.',
     buffer: (reason, params) => bufferText('pt', reason, params),
     display: displayFor('pt'),
     requiredMarker: () => 'obrigatório',
@@ -2199,6 +2216,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionFailed: () => 'تعذّرت قراءة الموقع.',
     positionInvalidReading: () => 'أعاد الجهاز موضعًا خارج النطاق الصالح. أدخل الإحداثيات أدناه.',
     screenUnavailable: (screenId) => `لا يمكن إرسال هذا النموذج (${screenId}).`,
+    formRenderError: () => 'تعذّر عرض هذا النموذج. الإجابات المُدخلة ما زالت محفوظة.',
     buffer: (reason, params) => bufferText('ar', reason, params),
     display: displayFor('ar'),
     requiredMarker: () => 'مطلوب',
@@ -2366,6 +2384,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () =>
       "L'appareil a renvoyé une position hors de la plage valide. Saisissez les coordonnées ci-dessous.",
     screenUnavailable: (screenId) => `Ce formulaire ne peut pas être envoyé (${screenId}).`,
+    formRenderError: () =>
+      'Ce formulaire n’a pas pu être affiché. Les réponses déjà saisies sont conservées.',
     buffer: (reason, params) => bufferText('fr', reason, params),
     display: displayFor('fr'),
     requiredMarker: () => 'obligatoire',
@@ -2547,6 +2567,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () =>
       'Das Gerät hat eine Position außerhalb des gültigen Bereichs geliefert. Geben Sie die Koordinaten unten ein.',
     screenUnavailable: (screenId) => `Dieses Formular kann nicht abgesendet werden (${screenId}).`,
+    formRenderError: () =>
+      'Dieses Formular konnte nicht angezeigt werden. Die bereits eingegebenen Antworten bleiben erhalten.',
     buffer: (reason, params) => bufferText('de', reason, params),
     display: displayFor('de'),
     requiredMarker: () => 'erforderlich',
@@ -2730,6 +2752,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () =>
       "Il dispositivo ha restituito una posizione fuori dall'intervallo valido. Inserisci le coordinate qui sotto.",
     screenUnavailable: (screenId) => `Questo modulo non può essere inviato (${screenId}).`,
+    formRenderError: () =>
+      'Non è stato possibile mostrare questo modulo. Le risposte già inserite sono conservate.',
     buffer: (reason, params) => bufferText('it', reason, params),
     display: displayFor('it'),
     requiredMarker: () => 'obbligatorio',
@@ -2932,6 +2956,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () =>
       'Устройство вернуло координаты вне допустимого диапазона. Укажите координаты ниже.',
     screenUnavailable: (screenId) => `Эту форму нельзя отправить (${screenId}).`,
+    formRenderError: () => 'Не удалось показать эту форму. Введённые ответы сохранены.',
     buffer: (reason, params) => bufferText('ru', reason, params),
     display: displayFor('ru'),
     requiredMarker: () => 'обязательно',
@@ -3096,6 +3121,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionFailed: () => '无法获取位置。',
     positionInvalidReading: () => '设备返回的位置超出有效范围。请在下方填写坐标。',
     screenUnavailable: (screenId) => `无法提交此表单（${screenId}）。`,
+    formRenderError: () => '无法显示此表单。已填写的答案仍会保留。',
     buffer: (reason, params) => bufferText('zh', reason, params),
     display: displayFor('zh'),
     requiredMarker: () => '必填',

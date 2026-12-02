@@ -298,6 +298,7 @@ const FOREIGN_IDENTIFIERS: ReadonlySet<string> = new Set([
   'KeyboardAvoidingView', // react-native layout primitive
   'SafeAreaView', // react-native layout primitive
   'ScrollView', // react-native layout primitive
+  'View', // react-native layout primitive
   'openDeviceStore', // the host function an offline guide invents
   'useWindowDimensions', // react-native hook
 ]);

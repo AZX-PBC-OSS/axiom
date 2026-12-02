@@ -26,6 +26,7 @@ import {
   RenderedForm,
   declaresAlternatives,
   hostCopy,
+  renderNativeFormError,
   sizeClassForWidth,
   useConfirmationStage,
   useNativeSizeClass,
@@ -395,6 +396,7 @@ function FormPage({
         initialValues={initialValuesOf(fixture.artifact, fixture.vector.input.values)}
         idFactory={seededIdFactory(fixture.artifact.schemaId)}
         env={{ ...fixture.vector.env, lookup: fixture.store }}
+        renderError={renderNativeFormError}
         {...accessProps}
         {...(fixture.vector.input.context === undefined
           ? {}

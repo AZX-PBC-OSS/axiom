@@ -172,14 +172,6 @@ interface FormProviderBaseProps {
    */
   readonly onWriteProposed?: (proposal: WriteProposal) => void;
   /**
-   * The host's fallback for a descendant that threw while painting.
-   *
-   * The boundary is inside this provider, so the session keeps the record and the values already
-   * typed; only the painted subtree is replaced. A host that supplies none gets a `role="alert"`
-   * diagnostic rather than a blank page. This is a safety net: the library's own message and
-   * value paths refuse to throw for data the record can legally hold.
-   */
-  /**
    * The starting step id for a wizard layout.
    *
    * Seeds the session's shared wizard cursor at construction (render 0 on both server and client),
@@ -188,6 +180,18 @@ interface FormProviderBaseProps {
    * `initialValues`.
    */
   readonly initialStepId?: string | undefined;
+  /**
+   * The host's fallback for a descendant that threw while painting.
+   *
+   * The boundary is inside this provider, so the session keeps the record and the values already
+   * typed; only the painted subtree is replaced. This is a safety net: the library's own message
+   * and value paths refuse to throw for data the record can legally hold.
+   *
+   * A host that supplies none gets the default: on a browser or a server render, a `role="alert"`
+   * diagnostic; on React Native, nothing at all, because the HTML the diagnostic is made of is a
+   * second fatal error there. React Native hosts that want a visible fallback pass the themed,
+   * localized `renderNativeFormError` from `@azx-pbc/axiom-native` (or a callback of their own).
+   */
   readonly renderError?: FormRenderError;
   readonly children?: ReactNode;
 }

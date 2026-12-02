@@ -335,13 +335,15 @@ const NATIVE_SHARED = [
  * The sentences the native example owns, asserted absent from `FormCopy` below.
  *
  * `screenUnavailable` states the screen id because this example has no artifact catalogue;
- * `optionsNeedDependencies` prompts for unanswered host-source prerequisite fields; and the
+ * `optionsNeedDependencies` prompts for unanswered host-source prerequisite fields;
+ * `formRenderError` is the alert `renderNativeFormError` paints for a subtree that threw; and the
  * cache keys belong to the offline draft cache screen. The reasons live in
- * `examples/mobile-rn-expo/src/copy.ts`.
+ * `packages/native/src/copy.ts`.
  */
 const NATIVE_OWNED = [
   'screenUnavailable',
   'optionsNeedDependencies',
+  'formRenderError',
   // The offline draft cache is this example's own surface: the reference renderer takes the
   // cache's copy from the host that owns the store.
   'cacheLoading',
@@ -420,6 +422,7 @@ const BUFFER_PARAMS = {
 const NATIVE_OWNED_PROBES = {
   screenUnavailable: (copy) => copy.screenUnavailable('s_verify'),
   optionsNeedDependencies: (copy) => copy.optionsNeedDependencies(['Start date', 'End date']),
+  formRenderError: (copy) => copy.formRenderError(),
   cacheLoading: (copy) => copy.cacheLoading(),
   cacheOpenFailed: (copy) => copy.cacheOpenFailed(),
   cacheOpenFailedDetail: (copy) => copy.cacheOpenFailedDetail(),

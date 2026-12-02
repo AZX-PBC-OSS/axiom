@@ -53,7 +53,7 @@ export function Screen(props: {
 
 ## Subpath exports
 
-- `@azx-pbc/axiom-native`: React Native components (`RenderedForm`, `LayoutTree`, `ErrorSummary`, `Control`, `NativeConfigurator`), runtime theming (`theme`, `darkTheme`, `createNativeTheme`, `NativeThemeContext`, `NativeThemeProvider`, `useNativeTheme`), override contexts (`ControlComponentsContext`, `useControlComponents`, `LayoutComponentsContext`, `useLayoutComponents`), copy, device action ports, and accessibility projection.
+- `@azx-pbc/axiom-native`: React Native components (`RenderedForm`, `LayoutTree`, `ErrorSummary`, `renderNativeFormError`, `Control`, `NativeConfigurator`), runtime theming (`theme`, `darkTheme`, `createNativeTheme`, `NativeThemeContext`, `NativeThemeProvider`, `useNativeTheme`), override contexts (`ControlComponentsContext`, `useControlComponents`, `LayoutComponentsContext`, `useLayoutComponents`), copy, device action ports, and accessibility projection.
 - `@azx-pbc/axiom-native/copy`: Nine-locale copy catalogue (`HOST_COPY_LOCALES`, `hostCopy`, `HostCopyContext`, `useHostCopy`) without importing `react-native`.
 - `@azx-pbc/axiom-native/projection`: Pure accessibility and column-width helpers (`toNativeProps`, `columnStyle`, `controlA11yProps`) without importing `react-native`.
 

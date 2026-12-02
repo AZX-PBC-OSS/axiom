@@ -1,5 +1,5 @@
 import { Component } from 'react';
-import type { ErrorInfo, ReactElement, ReactNode } from 'react';
+import type { ErrorInfo, ReactNode } from 'react';
 import { AxiomError } from '@azx-pbc/axiom-runtime';
 
 /** What a host may render in place of a tree that threw while painting. */
@@ -23,9 +23,58 @@ interface State {
   readonly error: unknown;
 }
 
-/** The fallback a host that supplies none gets: a diagnostic, never a blank page. */
-function defaultRenderError(error: unknown): ReactElement {
-  const detail = error instanceof Error ? error.message : String(error);
+// The React Native runtime markers, named directly. `.oxlintrc.json` bans `globalThis` and
+// `navigator` in this package so a module states the value it reads instead of reaching one
+// through the universal object; these declarations are the values, read nothing at module scope,
+// and are `undefined` on every host that does not set them (a browser, a Node server render).
+// Each read is guarded by `typeof` because a bare read of an absent global throws, and the whole
+// probe is guarded by `try` because a host may install a throwing getter on any global.
+declare const RN$Bridgeless: unknown;
+declare const nativeFabricUIManager: unknown;
+declare const __turboModuleProxy: unknown;
+declare const navigator: { readonly product?: unknown } | undefined;
+
+/**
+ * Whether the host doing the painting can render DOM intrinsic elements.
+ *
+ * One platform-neutral build ships to browsers, to Node and to React Native, so this is the only
+ * place that has to ask which of them is painting. React Native has no `'div'` in its view
+ * registry and refuses raw text outside a `<Text>`, and an error boundary cannot catch a throw
+ * from its own fallback: HTML here would escape as a second, fatal error and unmount the provider
+ * whose record the boundary exists to keep. So the markers `react-native` sets at startup are
+ * checked lazily, on the fallback path only, and anything that cannot be read answers "no DOM":
+ * silence with the session intact beats a crash that discards it.
+ */
+function canPaintDomPrimitives(): boolean {
+  try {
+    if (typeof RN$Bridgeless !== 'undefined' && RN$Bridgeless === true) return false;
+    if (typeof nativeFabricUIManager !== 'undefined' && nativeFabricUIManager !== null)
+      return false;
+    if (typeof __turboModuleProxy !== 'undefined' && __turboModuleProxy !== null) return false;
+    if (typeof navigator !== 'undefined' && navigator?.product === 'ReactNative') return false;
+    return true;
+  } catch {
+    // A throwing global getter leaves the host unknown, which is not a DOM answer.
+    return false;
+  }
+}
+
+/**
+ * The fallback a host that supplies none gets: a diagnostic on a DOM host, nothing on React Native.
+ *
+ * The session is mounted either way, so a bare fallback loses no entered value; it only declines
+ * to paint primitives the platform would refuse. A React Native host that wants a visible fallback
+ * passes `renderError` instead (`renderNativeFormError` from `@azx-pbc/axiom-native`).
+ */
+function defaultRenderError(error: unknown): ReactNode {
+  if (!canPaintDomPrimitives()) return null;
+  let detail: string;
+  try {
+    detail = String(error instanceof Error ? error.message : error);
+  } catch {
+    // A thrown value has no conversion contract. Keep the alert and session when it has none.
+    detail = '';
+  }
   return (
     <div role="alert" data-form-render-error="">
       This form could not be displayed. The answers already entered are still held by this page.
@@ -43,7 +92,14 @@ function defaultRenderError(error: unknown): ReactElement {
  */
 function isBindingRefusal(error: unknown): boolean {
   if (error instanceof AxiomError) return true;
-  return error instanceof Error && error.message.startsWith('@azx-pbc/axiom-react:');
+  if (!(error instanceof Error)) return false;
+  try {
+    const message: unknown = error.message;
+    return typeof message === 'string' && message.startsWith('@azx-pbc/axiom-react:');
+  } catch {
+    // JavaScript can throw an Error with a missing or throwing message. It is not a named refusal.
+    return false;
+  }
 }
 
 /**

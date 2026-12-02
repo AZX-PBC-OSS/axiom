@@ -12,7 +12,13 @@ import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
 import type { ReactElement, ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { HostCopyContext, RenderedForm, hostCopy, useNativeTheme } from '@azx-pbc/axiom-native';
+import {
+  HostCopyContext,
+  RenderedForm,
+  hostCopy,
+  renderNativeFormError,
+  useNativeTheme,
+} from '@azx-pbc/axiom-native';
 import type { NativeTheme } from '@azx-pbc/axiom-native';
 import { FIXTURES } from '../artifacts';
 import { readArtifact, readArtifactPin, readTables, readVector } from '../schema';
@@ -433,6 +439,7 @@ function CachedForm({
           env={{ ...state.vector.env, lookup: state.lookup }}
           access={editableAccess(state.artifact)}
           valueDisplay={copy.display}
+          renderError={renderNativeFormError}
           {...(state.vector.input.context === undefined
             ? {}
             : { context: state.vector.input.context })}

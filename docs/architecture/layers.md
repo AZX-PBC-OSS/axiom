@@ -55,7 +55,7 @@ Both reference renderers (`@azx-pbc/axiom-web` and `@azx-pbc/axiom-native`) are 
 - `src/fields.tsx`: all 32 React Native controls.
 - `src/controls.ts`: `ControlComponentsContext`, `useControlComponents`, `ControlComponents`, `ControlComponentProps`.
 - `src/input-chain.ts`: return-key focus chaining across `TextInput` controls.
-- `src/render/tree.tsx`, `src/render/layout.ts`: `RenderedForm`, `LayoutTree`, `ErrorSummary`, and `LayoutComponentsContext`.
+- `src/render/tree.tsx`, `src/render/layout.ts`: `RenderedForm`, `LayoutTree`, `ErrorSummary`, `renderNativeFormError` (the themed, localized fallback a host passes as `FormProvider`'s `renderError`), and `LayoutComponentsContext`.
 - `src/render/native.ts`: `toNativeProps`, `controlA11yProps`, `columnStyle`, and the breakpoint helpers (`NATIVE_BREAKPOINTS`, `NativeSizeClass`, `sizeClassForWidth`, `effectiveColumns`) also exported on `./projection`.
 - `src/render/viewport.ts`: `NativeViewportContext`, `NativeViewportProvider`, and `useNativeSizeClass` for supplying a container width (tablet split-view panes) or an explicit size class.
 - `src/copy.ts`: 9-locale `HostCopy` catalog (also exported on `./copy`).
@@ -136,7 +136,7 @@ Web and React Native ship as separate packages (`@azx-pbc/axiom-web` and `@azx-p
 | `fields.tsx`       | `Control` and all 32 React Native controls                                                                                         |
 | `controls.ts`      | `ControlComponentsContext`, `useControlComponents`, `ControlComponents`, `ControlComponentProps`, `ControlConstraints`             |
 | `input-chain.ts`   | Return-key focus chain across mounted `TextInput` controls                                                                         |
-| `render/tree.tsx`  | `RenderedForm`, `LayoutTree`, `ErrorSummary`, sections, wizard, repeating records, summary cards                                   |
+| `render/tree.tsx`  | `RenderedForm`, `LayoutTree`, `ErrorSummary`, `renderNativeFormError`, sections, wizard, repeating records, summary cards          |
 | `render/layout.ts` | `LayoutComponentsContext`, `useLayoutComponents`, `LayoutComponents`, `LayoutSlotProps`, `ContainerKind`                           |
 | `render/native.ts` | `toNativeProps`, `controlA11yProps`, `columnStyle`, `NativeRole`, `NativeNodeProps` (`./projection`)                               |
 | `copy.ts`          | `HostCopy`, `hostCopy`, `HOST_COPY_LOCALES`, `HostCopyContext`, `useHostCopy` (`./copy`)                                           |
