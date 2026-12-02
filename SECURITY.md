@@ -44,10 +44,12 @@ Dependabot does not create alerts or security-update pull requests for this repo
 `pnpm-lock.yaml`: pnpm writes it as two YAML documents when the root pins `packageManager`, and that
 shape is outside GitHub's advisory pipeline. Version-update pull requests still arrive. A pull
 request that introduces a dependency with a moderate-or-worse advisory, or with a licence outside
-`trivy.yaml`'s `notice` list, fails `dependency review` before it can merge. Advisories published
-after the merge are caught by the scheduled `dependency audit` workflow — `pnpm audit`, Trivy's HIGH
-and CRITICAL scan, and the licence policy — which opens an issue when it fails. A dependency
-advisory you believe is unaddressed is a security report like any other; see above.
+`trivy.yaml`'s `notice` list, fails `dependency review` before it can merge, unless the gate names
+that package in `allow-dependencies-licenses`: the build-time packages listed there each carry an
+expiring waiver in `.github/trivyignore.yaml`. Advisories published after the merge are caught by
+the scheduled `dependency audit` workflow — `pnpm audit`, Trivy's HIGH and CRITICAL scan, and the
+licence policy — which opens an issue when it fails. A dependency advisory you believe is
+unaddressed is a security report like any other; see above.
 
 ### Advisories this repository accepts
 

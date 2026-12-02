@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 import config from '../../vitest.config.js';
 import mobileConfig from '../../examples/mobile-rn-expo/vitest.config.mjs';
 
@@ -67,5 +70,33 @@ describe('the native coverage lanes', () => {
     // An empty list would satisfy an equality assertion while measuring nothing in either lane.
     expect(excluded.length).toBeGreaterThan(0);
     expect(deviceIncludedNativeModules()).toEqual(excluded);
+  });
+});
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+describe('the CI coverage job', () => {
+  it('gives the unsharded test-coverage job at least 30 minutes for runner CPU variance', () => {
+    // `test-coverage` runs `pnpm coverage` unsharded (workspace build, full isolated root suite,
+    // and native suite with V8 instrumentation). A 20-minute ceiling cancels passing runs under
+    // GitHub hosted runner CPU variance; 30 minutes preserves a hang bound with headroom.
+    const ciPath = path.resolve(import.meta.dirname, '../../.github/workflows/ci.yml');
+    const parsed: unknown = parseYaml(readFileSync(ciPath, 'utf8'));
+    if (!isRecord(parsed) || !isRecord(parsed['jobs'])) {
+      throw new Error('.github/workflows/ci.yml declares no jobs map');
+    }
+    const job = parsed['jobs']['test-coverage'];
+    if (!isRecord(job) || !Array.isArray(job['steps'])) {
+      throw new Error('.github/workflows/ci.yml declares no test-coverage job');
+    }
+    const runsCoverage = job['steps'].some(
+      (step) =>
+        isRecord(step) && typeof step['run'] === 'string' && step['run'].trim() === 'pnpm coverage',
+    );
+    expect(runsCoverage).toBe(true);
+    expect(typeof job['timeout-minutes']).toBe('number');
+    expect(job['timeout-minutes']).toBeGreaterThanOrEqual(30);
   });
 });

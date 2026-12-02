@@ -118,12 +118,14 @@ jobs:
         run: pnpm exec vitest run --config vitest.hermetic.config.ts --shard=${{ matrix.shard }}/2
 
   # Full isolated root + native Vitest suites with V8 coverage floor enforcement; runs in
-  # parallel with `test-hermetic` once static checks pass (~5–6 minutes on 4-core runners).
+  # parallel with `test-hermetic` once static checks pass. The whole suite runs unsharded in
+  # one job under V8 instrumentation, and hosted-runner CPU variance has more than doubled
+  # the wall clock of the same passing suite, so the ceiling covers that and bounds a hang.
   test-coverage:
     name: test & coverage (Node 26)
     needs: static-checks
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -364,10 +366,12 @@ jobs:
           license-check: true
           vulnerability-check: true
           allow-licenses: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-DFS-2016
-          # `@cyclonedx/cdxgen`'s manifest reader brings these two data-table licences; the same
-          # decision is recorded with an expiry in `.github/trivyignore.yaml`. Naming them here
-          # keeps the review-time gate reading the policy rather than re-waiving them silently.
-          allow-dependencies-licenses: pkg:npm/spdx-exceptions, pkg:npm/spdx-license-ids
+          # `@cyclonedx/cdxgen` brings three expiring waivers from `.github/trivyignore.yaml`:
+          # its manifest reader pulls the SPDX data tables `spdx-exceptions` (CC-BY-3.0) and
+          # `spdx-license-ids` (CC0-1.0), and its Docker image extraction pulls `tar`
+          # (BlueOak-1.0.0). Naming them here keeps the review-time gate reading the policy
+          # rather than re-waiving them silently.
+          allow-dependencies-licenses: pkg:npm/spdx-exceptions, pkg:npm/spdx-license-ids, pkg:npm/tar
           # A comment would need `pull-requests: write`; the check itself is the record.
           comment-summary-in-pr: never
           warn-only: false
