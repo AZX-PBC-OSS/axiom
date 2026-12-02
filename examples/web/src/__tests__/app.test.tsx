@@ -4,12 +4,15 @@ import type { LayoutNode, LayoutNodeView } from '@azx-pbc/axiom-runtime';
 import { evaluatePresentation } from '@azx-pbc/axiom-runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
-import { openFixture, openSettings } from './open-fixture';
+import { clearHostState, openFixture, openSettings } from './open-fixture';
 import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import { admitFixture } from '@azx-pbc/example-shared/fixtures';
 import { readArtifact } from '@azx-pbc/example-shared/fixtures';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearHostState();
+});
 
 const NAMES = FIXTURES.map((fixture) => fixture.name);
 

@@ -4,7 +4,7 @@ import { FormProvider } from '@azx-pbc/axiom-react';
 import type { CompiledSchema, CompiledMessage } from '@azx-pbc/axiom-runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
-import { openFixture } from './open-fixture';
+import { clearHostState, openFixture } from './open-fixture';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 
 /**
@@ -16,7 +16,10 @@ import { RenderedForm } from '@azx-pbc/axiom-web';
  * twice when the host's own copy already names the field.
  */
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearHostState();
+});
 
 function message(text: string): CompiledMessage {
   return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };

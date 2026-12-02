@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
-import { openFixture } from './open-fixture';
+import { clearHostState, openFixture } from './open-fixture';
 import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import { readVector } from '@azx-pbc/example-shared/fixtures';
 
@@ -17,7 +17,10 @@ import { readVector } from '@azx-pbc/example-shared/fixtures';
  * rather than the hash, because a drifted report with a re-pinned hash would pass a hash check.
  */
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearHostState();
+});
 
 describe('the served page report', () => {
   it.each(['signup', 'scheduling', 'home-inspection', 'request-info'])(

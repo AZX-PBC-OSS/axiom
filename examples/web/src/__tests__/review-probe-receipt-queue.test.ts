@@ -2,7 +2,8 @@
 import { admitFixture, FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import { afterEach, describe, expect, it } from 'vitest';
 import { clearDraft } from '../draft';
-import { connectReceipts } from '../offline/receipt';
+import { connectReceipts, forgetOfflineSubmission } from '../offline/receipt';
+import type { ReceiptBridge, ReceiptBridgeOptions } from '../offline/receipt';
 import type { SubmissionQueue } from '../offline/queue';
 import type { QueuedSubmission } from '../offline/types';
 
@@ -19,9 +20,26 @@ import type { QueuedSubmission } from '../offline/types';
 
 const NAME = 'signup';
 
+/** Every bridge this file opened, so `afterEach` closes them whether or not a case passed. */
+const bridges: ReceiptBridge[] = [];
+
+/** Connects a bridge the teardown owns: an observer left running races the next file's bridge. */
+function connected(options: ReceiptBridgeOptions): ReceiptBridge {
+  const bridge = connectReceipts(options);
+  bridges.push(bridge);
+  return bridge;
+}
+
 afterEach(() => {
+  // Disconnect before the DOM moves: the observer watches `document.body`, so removing the
+  // receipt below would otherwise schedule one last `sync()` against a dead queue.
+  for (const bridge of bridges.splice(0)) bridge.disconnect();
+  document.body.replaceChildren();
   clearDraft(NAME);
+  forgetOfflineSubmission(NAME);
   window.localStorage.clear();
+  window.sessionStorage.clear();
+  window.history.replaceState({}, '', '/');
 });
 
 function reportText(): string {
@@ -95,7 +113,7 @@ describe('the receipt bridge', () => {
     window.history.replaceState({}, '', `/?fixture=${NAME}`);
     mountReceipt(reportText());
     const { queue, held, flushes } = recordingQueue();
-    const bridge = connectReceipts({
+    const bridge = connected({
       queue,
       apiBase: '/api',
       // The submit request failed; the browser still says it is online.
@@ -117,7 +135,7 @@ describe('the receipt bridge', () => {
     window.history.replaceState({}, '', `/?fixture=${NAME}`);
     mountReceipt(reportText());
     const { queue, held } = recordingQueue();
-    const bridge = connectReceipts({
+    const bridge = connected({
       queue,
       apiBase: '/api',
       isOnline: () => false,
@@ -133,7 +151,7 @@ describe('the receipt bridge', () => {
     window.history.replaceState({}, '', `/?fixture=${NAME}`);
     mountReceipt(reportText(), 'simulated');
     const { queue, held } = recordingQueue();
-    const bridge = connectReceipts({
+    const bridge = connected({
       queue,
       apiBase: '/api',
       isOnline: () => true,
@@ -142,7 +160,6 @@ describe('the receipt bridge', () => {
     });
     bridge.sync();
     expect(held).toHaveLength(0);
-    bridge.disconnect();
   });
 
   it('prefers data-receipt-principal on the receipt section over the URL query', () => {
@@ -151,7 +168,7 @@ describe('the receipt bridge', () => {
     const section = document.querySelector<HTMLElement>('section[data-receipt]');
     section?.setAttribute('data-receipt-principal', 'auditor');
     const { queue, held } = recordingQueue();
-    const bridge = connectReceipts({
+    const bridge = connected({
       queue,
       apiBase: '/api',
       isOnline: () => false,
@@ -161,7 +178,29 @@ describe('the receipt bridge', () => {
     bridge.sync();
     expect(held).toHaveLength(1);
     expect(held[0]?.principal).toBe('auditor');
+  });
+
+  it('stops observing receipts after disconnect', async () => {
+    window.history.replaceState({}, '', `/?fixture=${NAME}`);
+    mountReceipt(reportText());
+    const { queue, held } = recordingQueue();
+    const bridge = connected({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-1',
+    });
     bridge.disconnect();
+
+    mountReceipt(reportText());
+    // Flush the observer callback, its scheduled sync, and the enqueue promise before asserting
+    // that the disconnected bridge did none of that work.
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(held).toHaveLength(0);
   });
 
   it('refuses to enqueue the fixture seed when draft persistence failed and no in-memory submission exists', () => {
@@ -170,7 +209,7 @@ describe('the receipt bridge', () => {
     const section = document.querySelector<HTMLElement>('section[data-receipt]');
     section?.setAttribute('data-draft-persisted', 'false');
     const { queue, held } = recordingQueue();
-    const bridge = connectReceipts({
+    const bridge = connected({
       queue,
       apiBase: '/api',
       isOnline: () => false,
@@ -180,6 +219,5 @@ describe('the receipt bridge', () => {
     bridge.sync();
     expect(held).toHaveLength(0);
     expect(section?.getAttribute('data-queue-receipt')).toBe('failed');
-    bridge.disconnect();
   });
 });

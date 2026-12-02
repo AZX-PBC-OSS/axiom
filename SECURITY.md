@@ -51,25 +51,23 @@ advisory you believe is unaddressed is a security report like any other; see abo
 
 ### Advisories this repository accepts
 
-`pnpm audit --audit-level=moderate` is the audit floor. Accepted advisories live in
-`auditConfig.ignoreGhsas` in `pnpm-workspace.yaml` and are tracked below with review dates.
-Only one dev/example-only advisory remains (the four `qs` advisories and `cross-spawn` are
-resolved via `overrides` in `pnpm-workspace.yaml`):
+`pnpm audit --audit-level=moderate` is the audit floor. An advisory this repository carries
+knowingly is named in `auditConfig.ignoreGhsas` in `pnpm-workspace.yaml` and tracked below with a
+review date. None is accepted today: the `qs` and `cross-spawn` advisories and the `tar` and
+`minimatch` ones are resolved by `overrides` in `pnpm-workspace.yaml`. A patched release removes
+an entry rather than hiding it: delete the id here and from the ignore list when the parent moves,
+and the lane goes green on the fix instead of the waiver.
 
-| Advisory              | Package     | Reaches                                                                                             | Why it is not shipped                                                                                                   | Reviewed   | Review by  |
-| --------------------- | ----------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------- | ---------- |
-| `GHSA-g3hv-75wg-m249` | `minimatch` | `expo` (`@expo/fingerprint`), `@cyclonedx/cdxgen`, `@stryker-mutator/core`, `@storybook/react-vite` | dev-only or example-only toolchains (`expo` is an optional peer of `@azx-pbc/axiom-native`, never a shipped dependency) | 2026-11-30 | 2027-02-28 |
-
-`pnpm audit --prod` still reports the `minimatch` entry, because it reads `dependencies` of every
-workspace member and the private Expo example declares Expo as one. `pnpm why minimatch` shows
-four top-level parents in the workspace graph: `expo` (declared in `examples/mobile-rn-expo` and
-satisfied as an optional `peerDependencies` entry on `@azx-pbc/axiom-native`),
-`@cyclonedx/cdxgen` and `@stryker-mutator/core` (root `devDependencies`), and
-`@storybook/react-vite` (`examples/storybook` `devDependencies`). No published package declares
-`expo` or `minimatch` in `dependencies`. Every waiver carries a review date aligned with
-`.github/trivyignore.yaml`. A patched release removes an entry rather than hiding it: delete the
-id here and from the ignore list when the parent moves, and the lane goes green on the fix instead
-of the waiver.
+`pnpm audit --prod` reads the `dependencies` of every workspace member, and the private Expo
+example declares Expo as one, so its toolchain is audited there too (today it reports one
+`node-forge` advisory, `low`, below the audit floor). No published package declares `tar` or
+`minimatch` in `dependencies`: `pnpm why minimatch` shows four parents (`@expo/fingerprint`,
+`@npmcli/map-workspaces`, `@stryker-mutator/core`, and `glob`) and `pnpm why tar` shows one
+(`@cyclonedx/cdxgen`). `tar` is the one override that costs a patch: `@cyclonedx/cdxgen` pins
+`tar@7.5.22` and calls its `x()` export as a writable stream, which `tar@8` refuses, so
+`pnpm-workspace.yaml`'s `patchedDependencies` carries a one-file patch moving those three call
+sites to the `file` / `input` form. The override and the patch are removed together when cdxgen
+declares `tar@8` itself.
 
 ## Disclosure
 

@@ -32,6 +32,9 @@ function withoutComments(css: string): string {
 
 afterEach(() => {
   cleanup();
+  // `useTheme`'s effect persists the theme; a case that renders it would otherwise hand the
+  // next file in a shared worker the scheme it chose.
+  window.localStorage.clear();
   document.documentElement.removeAttribute('data-ax-scheme');
   document.documentElement.removeAttribute('data-ax-density');
   document.documentElement.removeAttribute('data-density');

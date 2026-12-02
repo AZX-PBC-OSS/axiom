@@ -21,7 +21,7 @@ licenses:
   - id: BlueOak-1.0.0
     paths:
       - "pnpm-lock.yaml"
-    statement: "graceful-fs, minimatch and sax: permissive licence of npm's own tooling, pulled in by Vite and Expo; nothing in packages/* ships it."
+    statement: "graceful-fs, minimatch, sax and tar: permissive licence of npm's own tooling, pulled in by Vite, Expo and cdxgen; nothing in packages/* ships it."
     expired_at: 2027-02-28
   - id: MPL-2.0
     paths:

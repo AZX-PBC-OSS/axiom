@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { openFixture } from './open-fixture';
+import { clearHostState, openFixture } from './open-fixture';
 
 /**
  * An autosave that the browser refused is not a save.
@@ -14,14 +14,10 @@ import { openFixture } from './open-fixture';
  * successful write must take it away again.
  */
 
-beforeEach(() => {
-  globalThis.localStorage.clear();
-  window.history.replaceState({}, '', '/');
-});
-
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  clearHostState();
 });
 
 function emailInput(): HTMLInputElement {

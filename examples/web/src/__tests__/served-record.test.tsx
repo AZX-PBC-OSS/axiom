@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { openFixture } from './open-fixture';
+import { clearHostState, openFixture } from './open-fixture';
 import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import { readVector } from '@azx-pbc/example-shared/fixtures';
 
@@ -23,6 +23,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   document.querySelector('meta[name="axiom-api"]')?.remove();
+  clearHostState();
 });
 
 function markServed(): void {

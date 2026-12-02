@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterAll, afterEach, expect, it, vi } from 'vitest';
-import { openFixture } from './open-fixture';
 
 const renderCounts = new Map<string, number>();
 
@@ -32,10 +31,14 @@ vi.doMock('../../../../packages/web/dist/controls.js', async (importOriginal) =>
 });
 
 const { App } = await import('../App');
+// The same module graph `App` runs in: `clearHostState` must forget submissions from the
+// `rememberedSubmissions` map this graph writes, not the one cached before `resetModules`.
+const { clearHostState, openFixture } = await import('./open-fixture');
 
 afterEach(() => {
   cleanup();
   renderCounts.clear();
+  clearHostState();
 });
 
 const goToStep = (label: string): void => {
