@@ -97,6 +97,12 @@ import type { SizeLimitConfig } from 'size-limit';
  *    (165,883 to 165,888 B), `door-form-provider` (156,002 to 156,006 B), `builder-root` (329,731
  *    to 329,736 B), and `axiom-root` (181,975 to 181,979 B) after keeping a redacted container
  *    withheld when an append cannot prove the server-held list was empty.
+ * 18. Customizable shape and distinct status palette: re-measured `web-tokens` (2,571 to 2,756 B)
+ *    for the native-aligned radius scale and the focus-ring geometry tokens, `web-styles`
+ *    (10,549 to 10,715 B) for the token-driven corners and focus rings, and `form-builder-styles`
+ *    (5,294 to 5,466 B) because it inlines the token contract. The seeded range also carries the
+ *    distinct semantic status hexes in both schemes. Ceilings derive from the new measurements as
+ *    always.
  */
 
 /**
@@ -272,22 +278,22 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'web-styles',
     path: 'packages/web/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 10_549,
-    limitKb: 10.9,
+    measuredBytes: 10_715,
+    limitKb: 11.1,
   },
   {
     name: 'web-tokens',
     path: 'packages/web/dist/tokens.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 2_571,
-    limitKb: 2.7,
+    measuredBytes: 2_756,
+    limitKb: 2.9,
   },
   {
     name: 'form-builder-styles',
     path: 'packages/form-builder/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 5_294,
-    limitKb: 5.5,
+    measuredBytes: 5_466,
+    limitKb: 5.7,
   },
 ];
 

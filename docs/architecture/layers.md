@@ -45,7 +45,7 @@ Both reference renderers (`@azx-pbc/axiom-web` and `@azx-pbc/axiom-native`) are 
 - `src/render/`: layout walk, containers, `RenderedForm`, `LayoutTree`, `ErrorSummary`.
 - `src/copy.ts`: 9-locale `FormCopy` catalog.
 - `src/format/`: 9-locale date, number, and money formatting without `Intl` (also exported on `./format`).
-- `src/theme/`: `tokens.css`, `base.css`, `presets.ts`, `token-overrides.ts`, `ThemeScope.tsx`, `applyTheme`.
+- `src/theme/`: `tokens.css`, `base.css`, `presets.ts`, `inline-statements.ts`, `token-overrides.ts`, `ThemeScope.tsx`, `applyTheme`.
 - Verified by `test/packaging/theme-tokens.test.ts` (single owner of `tokens.css`, inlined into `packages/form-builder/dist/styles.css`) and `packages/web/src/__tests__/`.
 
 ### 2.2 React Native renderer (`@azx-pbc/axiom-native`)

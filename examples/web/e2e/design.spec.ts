@@ -38,21 +38,30 @@ test.describe('the theme panel', () => {
     expect(await background(page)).toBe(after);
   });
 
-  test('states the one accent and the square shape, with no selector to drift from them', async ({
+  test('states the one accent and the token-driven shape, with no selector to drift from them', async ({
     page,
   }) => {
     await page.goto('/');
     await openAppearance(page);
 
     await expect(page.locator('[data-token="accent"]')).toHaveText('#2b5cff');
-    await expect(page.locator('[data-token="radius"]')).toHaveText('0px');
-    const applied = await page.evaluate(() =>
-      getComputedStyle(document.documentElement).getPropertyValue('--ax-accent').trim(),
-    );
-    expect(applied).toBe('#2b5cff');
+    await expect(page.locator('[data-token="radius"]')).toHaveText('4px');
+    const applied = await page.evaluate(() => ({
+      accent: getComputedStyle(document.documentElement).getPropertyValue('--ax-accent').trim(),
+      radius: getComputedStyle(document.documentElement).getPropertyValue('--ax-radius-sm').trim(),
+    }));
+    expect(applied.accent).toBe('#2b5cff');
+    expect(applied.radius).toBe('4px');
     // One accent is the system: there is no second accent control to move it.
     await expect(page.locator('[data-theme-accent]')).toHaveCount(0);
     await expect(page.locator('[data-theme-radius]')).toHaveCount(0);
+
+    // A host restates the shape token the way it restates any other override, and the demo's
+    // readout follows the value the page actually paints.
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--ax-radius-sm', '12px');
+    });
+    await expect(page.locator('[data-token="radius"]')).toHaveText('12px');
   });
 
   test('density tightens spacing and never shrinks the target', async ({ page }) => {

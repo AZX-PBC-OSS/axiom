@@ -155,6 +155,7 @@ export type {
   ThemeOptions,
   ThemeScheme,
   ThemeScopeProps,
+  ThemeScopeStyle,
   ThemeTokenName,
   ThemeTokens,
   TokenOverrideRefusal,

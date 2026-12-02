@@ -1,4 +1,6 @@
-import { applyTheme } from '@azx-pbc/axiom-web';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ThemeScope, applyTheme } from '@azx-pbc/axiom-web';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -9,6 +11,25 @@ import { describe, expect, it } from 'vitest';
  * call must return, not throw; with a root the same call works in a browser. This file runs in
  * the node environment, where there is no DOM at all.
  */
+
+describe('ThemeScope without a document', () => {
+  it('server-renders the accepted axes and tokens through the render-phase acceptance path', () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        ThemeScope,
+        {
+          scheme: 'dark',
+          tokens: { '--ax-radius-sm': '8px', '--ax-focus-ring-width': '3px' },
+        },
+        createElement('p', null, 'inside'),
+      ),
+    );
+    expect(html).toContain('data-ax-scheme="dark"');
+    expect(html).toContain('--ax-radius-sm:8px');
+    expect(html).toContain('--ax-focus-ring-width:3px');
+    expect(html).toContain('<p>inside</p>');
+  });
+});
 
 describe('applyTheme without a document', () => {
   it('reports that it painted nothing rather than throwing', () => {

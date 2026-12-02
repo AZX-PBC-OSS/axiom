@@ -91,15 +91,26 @@ the sealed copy. The page says so.
 The theme panel is a contract, not a preference screen. It sets:
 
 - `data-ax-scheme="light|dark|auto"` on the document root (`auto` follows the operating system);
-- `data-ax-density="comfortable|compact"`;
-- `--ax-accent`, `--ax-accent-hover`, `--ax-accent-soft`, `--ax-accent-contrast` and
-  `--ax-focus-ring` from one of four presets;
-- `--ax-radius-sm|md|lg` from one of three radius presets.
+- `data-ax-density="comfortable|compact"`.
 
 Every value it changes is printed beside the control, and the choice is stored in
 `localStorage` under `axiom.example.web.theme`. Comfortable density keeps the 44 px touch
-target; compact is for a pointer-driven laptop. The stylesheet reads only `--ax-*` tokens, so a
-second theme can be dropped in without touching a rule.
+target; compact is for a pointer-driven laptop.
+
+The rest of the appearance is the shared `--ax-*` token contract, printed live in the panel: the
+accent and the focus ring from `--ax-accent` and `--ax-focus-ring`, the shape from
+`--ax-radius-sm` (4 px by default, the same chip step the native renderer uses), the control
+height and the density's spacing step. A host restates any of them through `applyTheme` or
+`ThemeScope`, which validate the value before a single property is written:
+
+```ts
+applyTheme(document.documentElement, {
+  tokens: { '--ax-radius-sm': '8px', '--ax-focus-ring-width': '3px' },
+});
+```
+
+The stylesheet reads only `--ax-*` tokens, so a second theme can be dropped in without touching a
+rule.
 
 ## Tests
 

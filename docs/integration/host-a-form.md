@@ -753,9 +753,9 @@ import { applyTheme } from '@azx-pbc/axiom-web';
 applyTheme(document.documentElement, { scheme: 'auto', density: 'comfortable' });
 ```
 
-`applyTheme(root?, options)` sets `data-ax-scheme` (`light`, `dark`, `auto`), sets `data-ax-density` (`comfortable`, `compact`) mirrored to `data-density`, and cleans up legacy inline radius styles. It returns a tagged result: `{ kind: 'applied' }`, `{ kind: 'skipped' }` when there is no root and no `document` (SSR), or `{ kind: 'refused', token, reason }`. It preserves any scoped brand accent applied via `applyBrandAccent`.
+`applyTheme(root?, options)` sets `data-ax-scheme` (`light`, `dark`, `auto`), sets `data-ax-density` (`comfortable`, `compact`) mirrored to `data-density`. It returns a tagged result: `{ kind: 'applied' }`, `{ kind: 'skipped' }` when there is no root and no `document` (SSR), or `{ kind: 'refused', token, reason }`. It preserves any scoped brand accent applied via `applyBrandAccent`.
 
-Pass `tokens` (a partial map of active `--ax-*` tokens) to override palette or layout tokens on the target element. The full map is validated before any write; an unknown key, retired radius token, or invalid value refuses the update atomically without modifying the element. Omitting `tokens` leaves existing inline tokens untouched; omitting a previously set key (or passing `tokens: {}`) restores the element's previous inline value (including any host value or `applyBrandAccent` override). Use `<ThemeScope>` for the same behavior declaratively on a React subtree without modifying `document.documentElement`.
+Pass `tokens` (a partial map of active `--ax-*` tokens) to override palette or layout tokens on the target element. The full map is validated before any write; an unknown key or invalid value refuses the update atomically without modifying the element. Omitting `tokens` leaves existing inline tokens untouched; omitting a previously set key (or passing `tokens: {}`) restores the element's previous inline value (including any host value or `applyBrandAccent` override). Use `<ThemeScope>` for the same behavior declaratively on a React subtree without modifying `document.documentElement`.
 
 When overriding both a surface color and a brand accent, call `applyTheme(root, { scheme, tokens })` before `applyBrandAccent(root, brand)` so brand contrast is measured against the active `--ax-surface`.
 
@@ -831,16 +831,16 @@ Typography roles use dedicated CSS tokens (`--ax-text-label`, `--ax-text-hint`, 
 
 `./tokens.css` defines the complete token set (see the [Web theme token reference](../../packages/web/src/theme/README.md) for light and dark values):
 
-| Group             | Tokens                                                                                                                | Role                                                    |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Canvas and ink    | `--ax-bg`, `--ax-surface`, `--ax-surface-2`, `--ax-surface-3`, `--ax-fg`, `--ax-fg-muted`, `--ax-fg-subtle`           | Page background, form surfaces, body and secondary text |
-| Boundaries        | `--ax-border`, `--ax-border-strong`, `--ax-divider`                                                                   | Control borders (3:1 contrast), hover states, dividers  |
-| Accent            | `--ax-accent`, `--ax-accent-hover`, `--ax-accent-soft`, `--ax-accent-contrast`, `--ax-fg-on-accent`                   | Single brand accent per color scheme                    |
-| Status            | `--ax-ok`, `--ax-warn`, `--ax-danger`, `--ax-info` and their `-soft` fills                                            | Success, warning, error, and info feedback              |
-| Focus             | `--ax-focus-ring`                                                                                                     | Focus outline (>=3:1 contrast on all surfaces)          |
-| Shape and spacing | `--ax-radius-0`/`xs`, `--ax-space-0` to `--ax-space-8`, `--ax-row-height`, `--ax-control-height`, `--ax-touch-height` | Square corners, 4px spacing scale, 36/40/44px heights   |
-| Typography        | `--ax-font-sans`, `--ax-font-mono`, `--ax-text-*`, `--ax-leading-body`, `--ax-letter-label`, `--ax-weight-*`          | Font stacks, sizes, line height, and weights            |
-| Motion            | `--ax-duration-fast`, `--ax-duration-base`, `--ax-ease`                                                               | Transition durations and easing curve                   |
+| Group             | Tokens                                                                                                                                 | Role                                                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Canvas and ink    | `--ax-bg`, `--ax-surface`, `--ax-surface-2`, `--ax-surface-3`, `--ax-fg`, `--ax-fg-muted`, `--ax-fg-subtle`                            | Page background, form surfaces, body and secondary text                                                         |
+| Boundaries        | `--ax-border`, `--ax-border-strong`, `--ax-divider`                                                                                    | Control borders (3:1 contrast), hover states, dividers                                                          |
+| Accent            | `--ax-accent`, `--ax-accent-hover`, `--ax-accent-soft`, `--ax-accent-contrast`, `--ax-fg-on-accent`                                    | Single brand accent per color scheme                                                                            |
+| Status            | `--ax-ok`, `--ax-warn`, `--ax-danger`, `--ax-info` and their `-soft` fills                                                             | Success, warning, error, and info feedback                                                                      |
+| Focus             | `--ax-focus-ring`, `--ax-focus-ring-width`, `--ax-focus-ring-offset`                                                                   | Focus outline colour, thickness and offset (>=3:1 contrast on all surfaces)                                     |
+| Shape and spacing | `--ax-radius-0` to `--ax-radius-full`, `--ax-space-0` to `--ax-space-8`, `--ax-row-height`, `--ax-control-height`, `--ax-touch-height` | Token-driven corners (4px controls, 8px cards, 12px dialogs, full pills), 4px spacing scale, 36/40/44px heights |
+| Typography        | `--ax-font-sans`, `--ax-font-mono`, `--ax-text-*`, `--ax-leading-body`, `--ax-letter-label`, `--ax-weight-*`                           | Font stacks, sizes, line height, and weights                                                                    |
+| Motion            | `--ax-duration-fast`, `--ax-duration-base`, `--ax-ease`                                                                                | Transition durations and easing curve                                                                           |
 
 Use `applyBrandAccent(element, brand)` to verify WCAG AA 4.5:1 contrast automatically before writing accent tokens, or override the five accent custom properties directly in CSS if your design system handles contrast checks separately:
 

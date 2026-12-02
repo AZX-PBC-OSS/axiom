@@ -1,7 +1,7 @@
 /**
  * Fail-closed validator for host-controlled `--ax-*` token overrides.
- * Validates the full map before any write and rejects unknown keys, retired radius tokens, and
- * values that do not match the token's grammar.
+ * Validates the full map before any write and rejects unknown keys and values that do not match
+ * the token's grammar.
  */
 
 /** The colour roles. Each is a `#rgb` / `#rrggbb` spelling, the form the sheet declares. */
@@ -46,6 +46,10 @@ const LENGTH_TOKENS = [
   '--ax-letter-label',
   '--ax-measure',
   '--ax-radius-0',
+  '--ax-radius-full',
+  '--ax-radius-lg',
+  '--ax-radius-md',
+  '--ax-radius-sm',
   '--ax-radius-xs',
   '--ax-row-height',
   '--ax-space-0',
@@ -77,6 +81,9 @@ const LENGTH_TOKENS = [
   '--ax-width-narrow',
 ] as const;
 
+/** Outline geometry accepts CSS lengths, but unlike radii and sizes it cannot use percentages. */
+const FOCUS_RING_LENGTH_TOKENS = ['--ax-focus-ring-offset', '--ax-focus-ring-width'] as const;
+
 /** Unitless numbers: line heights and font weights. */
 const NUMBER_TOKENS = [
   '--ax-leading-body',
@@ -94,24 +101,12 @@ const FONT_TOKENS = ['--ax-font-mono', '--ax-font-sans'] as const;
 /** The one translucent fill; it carries an alpha channel the other colours do not. */
 const SCRIM_TOKENS = ['--ax-overlay-scrim'] as const;
 
-/**
- * The four radius placeholders the sheet retired.
- *
- * They are still declared (so an older page's inline value resolves to a square corner rather
- * than to nothing), and `applyTheme` strips them from a target it owns. A host cannot restate one.
- */
-const RETIRED_TOKENS = [
-  '--ax-radius-full',
-  '--ax-radius-lg',
-  '--ax-radius-md',
-  '--ax-radius-sm',
-] as const;
-
 /** Every token a host may restate. */
 export const THEME_TOKEN_NAMES: readonly string[] = [
   ...COLOUR_TOKENS,
   ...SCRIM_TOKENS,
   ...LENGTH_TOKENS,
+  ...FOCUS_RING_LENGTH_TOKENS,
   ...NUMBER_TOKENS,
   ...DURATION_TOKENS,
   ...EASING_TOKENS,
@@ -123,6 +118,7 @@ export type ThemeTokenName =
   | (typeof COLOUR_TOKENS)[number]
   | (typeof SCRIM_TOKENS)[number]
   | (typeof LENGTH_TOKENS)[number]
+  | (typeof FOCUS_RING_LENGTH_TOKENS)[number]
   | (typeof NUMBER_TOKENS)[number]
   | (typeof DURATION_TOKENS)[number]
   | (typeof EASING_TOKENS)[number]
@@ -184,6 +180,10 @@ function isScrim(value: string): boolean {
 
 function isLength(value: string): boolean {
   return value === '0' || LENGTH.test(value);
+}
+
+function isFocusRingLength(value: string): boolean {
+  return isLength(value) && !value.endsWith('%');
 }
 
 function isNumber(value: string): boolean {
@@ -252,6 +252,10 @@ const GRAMMARS: ReadonlyMap<string, Grammar> = new Map<string, Grammar>([
   ...COLOUR_TOKENS.map((token): readonly [string, Grammar] => [token, isColour]),
   ...SCRIM_TOKENS.map((token): readonly [string, Grammar] => [token, isScrim]),
   ...LENGTH_TOKENS.map((token): readonly [string, Grammar] => [token, isLength]),
+  ...FOCUS_RING_LENGTH_TOKENS.map((token): readonly [string, Grammar] => [
+    token,
+    isFocusRingLength,
+  ]),
   ...NUMBER_TOKENS.map((token): readonly [string, Grammar] => [token, isNumber]),
   ...DURATION_TOKENS.map((token): readonly [string, Grammar] => [token, isDuration]),
   ...EASING_TOKENS.map((token): readonly [string, Grammar] => [token, isEasing]),
@@ -259,9 +263,7 @@ const GRAMMARS: ReadonlyMap<string, Grammar> = new Map<string, Grammar>([
   ['--ax-font-mono', isMonoFontStack],
 ]);
 
-const RETIRED: ReadonlySet<string> = new Set<string>(RETIRED_TOKENS);
-
-/** The grammar one token accepts, or `undefined` when the token is retired or unknown. */
+/** The grammar one token accepts, or `undefined` when the token is unknown. */
 function grammarOf(token: string): Grammar | undefined {
   return GRAMMARS.get(token);
 }
@@ -271,6 +273,9 @@ function grammarName(accepts: Grammar): string {
   if (accepts === isScrim) return 'a hex, rgb() or rgba() colour with an alpha channel';
   if (accepts === isColour) return 'a #rgb or #rrggbb colour';
   if (accepts === isLength) return 'a length such as 0, 8px or 1.5rem';
+  if (accepts === isFocusRingLength) {
+    return 'a non-percentage length such as 0, 2px or 1.5rem';
+  }
   if (accepts === isNumber) return 'a positive unitless number';
   if (accepts === isDuration) return '0 or a duration such as 120ms or 0.2s';
   if (accepts === isEasing) return 'a timing keyword or a cubic-bezier() curve';
@@ -301,15 +306,6 @@ export function validateTokenOverrides(tokens: ThemeTokens | undefined): TokenOv
       };
     }
     const value = raw.trim();
-    if (RETIRED.has(token)) {
-      return {
-        kind: 'invalid',
-        refusal: {
-          token,
-          reason: `${token} is a retired shape placeholder: the system is square, so it cannot be restated.`,
-        },
-      };
-    }
     const accepts = grammarOf(token);
     if (accepts === undefined) {
       return {

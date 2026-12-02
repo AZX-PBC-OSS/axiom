@@ -69,7 +69,7 @@ const PASSING: AccentBrand = {
 };
 
 describe('applyBrandAccent', () => {
-  it('writes the accent role as scoped overrides and follows with ok and info', () => {
+  it('writes the accent role as scoped overrides and follows with information', () => {
     const element = root();
     const result = applyBrandAccent(element, PASSING);
     expect(result).toEqual({ kind: 'applied' });
@@ -79,11 +79,23 @@ describe('applyBrandAccent', () => {
     expect(element.style.getPropertyValue('--ax-accent-contrast')).toBe('#1b2f6e');
     expect(element.style.getPropertyValue('--ax-fg-on-accent')).toBe('#ffffff');
     expect(element.style.getPropertyValue('--ax-focus-ring')).toBe('#1f46cc');
-    // Success and information follow the one accent rather than keeping the reference blue.
-    expect(element.style.getPropertyValue('--ax-ok')).toBe('#1f46cc');
-    expect(element.style.getPropertyValue('--ax-ok-soft')).toBe(PASSING.accentSoft);
+    // Information follows the one accent; success is a distinct semantic green and is not written.
     expect(element.style.getPropertyValue('--ax-info')).toBe('#1f46cc');
     expect(element.style.getPropertyValue('--ax-info-soft')).toBe(PASSING.accentSoft);
+    expect(element.style.getPropertyValue('--ax-ok')).toBe('');
+    expect(element.style.getPropertyValue('--ax-ok-soft')).toBe('');
+  });
+
+  it('leaves a semantic success state the host already painted untouched', () => {
+    const element = root();
+    element.style.setProperty('--ax-ok', '#157347');
+    element.style.setProperty('--ax-ok-soft', '#eaf7f0');
+    expect(applyBrandAccent(element, PASSING)).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-ok')).toBe('#157347');
+    expect(element.style.getPropertyValue('--ax-ok-soft')).toBe('#eaf7f0');
+    // The rest of the brand still lands, so the untouched success is not a half-applied brand.
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('#1f46cc');
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#1f46cc');
   });
 
   it('honours an explicit focus ring', () => {

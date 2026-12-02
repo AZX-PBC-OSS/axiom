@@ -1,34 +1,41 @@
 /*
- * The Axiom reference theme — the token contract.
+ * The Axiom reference theme, the token contract.
  *
- * One flat, editorial system: square corners, hairline separators, one accent and two weights.
- * This file carries no component rules (see `base.css`), and `base.css` names no colour, size or
- * duration that is not declared here. An adopter may replace this file or override a token in
- * place; the class hooks and the state attributes stay the same either way.
+ * One flat, editorial system: soft corners, hairline separators, one accent and two weights.
+ * This file carries no component rules (see `base.css`). Component colours and durations come
+ * from this contract; dimensions it does not name stay literal in `base.css`. An adopter may
+ * replace this file or override a token in place; the class hooks and state attributes stay the
+ * same either way.
  *
  * Axes, each an attribute on the element that owns the subtree:
  *   - scheme:  [data-ax-scheme="light" | "dark" | "auto"]
  *   - density: [data-ax-density="comfortable" | "compact"]
- * Radius is not an axis. The shape is square. The accent is one colour, and a host restates
- * it through `applyBrandAccent` rather than by replacing this sheet: the call writes the
- * accent role as scoped overrides and refuses a pair below the AA threshold, so the contrast
- * below keeps holding after a brand lands.
+ * Radius and focus-ring geometry are tokens rather than axes: a host restates them through the
+ * validated override map (`ThemeScope` or `applyTheme`) and `base.css` follows. The accent is one
+ * colour, and a host restates it through `applyBrandAccent` rather than by replacing this sheet:
+ * the call writes the accent role as scoped overrides and refuses a pair below the AA threshold,
+ * so the contrast below keeps holding after a brand lands.
  *
- * The colour set is five roles plus a step: background, surface, hairline, text, secondary text,
- * the one accent and the one danger. `--ax-border` is the darker boundary because WCAG 1.4.11
- * asks an input's edge to be distinguishable (3:1); it is a neutral, not a component shade.
- * Every body and secondary pairing below is AA on its surface, and `theme-contract.test.ts`
- * recomputes the matrix from this text.
+ * The neutral set is a canvas, two surface steps, a hairline, text and secondary text. The status
+ * set is a distinct green, amber, danger and information role, each with a soft fill; information
+ * tracks the accent by design, so a brand restates both together. `--ax-border` is the darker
+ * boundary because WCAG 1.4.11 asks an input's edge to be distinguishable (3:1); it is a neutral,
+ * not a component shade. Every body, secondary and status pairing below is AA on its surface and
+ * on its soft fill, and `theme-contract.test.ts` recomputes the matrix from this text.
  */
 
 :root {
-  /* Shape. Square everywhere; a 2px radius is permitted only for a tick/focus chip. */
+  /* Shape: the native scale, so a chip and a panel round by the same steps on either renderer. */
   --ax-radius-0: 0px;
   --ax-radius-xs: 2px;
-  --ax-radius-sm: 0px;
-  --ax-radius-md: 0px;
-  --ax-radius-lg: 0px;
-  --ax-radius-full: 0px;
+  --ax-radius-sm: 4px;
+  --ax-radius-md: 8px;
+  --ax-radius-lg: 12px;
+  --ax-radius-full: 9999px;
+
+  /* Focus-ring geometry, so a host can thicken or offset the ring without forking the sheet. */
+  --ax-focus-ring-width: 2px;
+  --ax-focus-ring-offset: 2px;
 
   /* Spacing: the 4px scale. 4 / 8 / 12 / 16 / 24 / 32 / 48 / 64. */
   --ax-space-0: 0px;
@@ -127,10 +134,10 @@
   --ax-accent-hover: #1f46cc;
   --ax-accent-soft: #eef2ff;
   --ax-accent-contrast: #1b3575;
-  --ax-ok: #2b5cff;
-  --ax-ok-soft: #eef2ff;
-  --ax-warn: #111113;
-  --ax-warn-soft: #f2f2f4;
+  --ax-ok: #157347;
+  --ax-ok-soft: #eaf7f0;
+  --ax-warn: #8a4b00;
+  --ax-warn-soft: #fff4e5;
   --ax-danger: #b42318;
   --ax-danger-soft: #fdf1f0;
   --ax-info: #2b5cff;
@@ -162,10 +169,10 @@
   --ax-accent-hover: #8ca4ff;
   --ax-accent-soft: #1a2240;
   --ax-accent-contrast: #cfe0ff;
-  --ax-ok: #6d8bff;
-  --ax-ok-soft: #1a2240;
-  --ax-warn: #f4f4f5;
-  --ax-warn-soft: #1d1d20;
+  --ax-ok: #4ade80;
+  --ax-ok-soft: #12291c;
+  --ax-warn: #f5b841;
+  --ax-warn-soft: #2b2110;
   --ax-danger: #ff8a80;
   --ax-danger-soft: #2b1715;
   --ax-info: #6d8bff;
@@ -194,10 +201,10 @@
     --ax-accent-hover: #8ca4ff;
     --ax-accent-soft: #1a2240;
     --ax-accent-contrast: #cfe0ff;
-    --ax-ok: #6d8bff;
-    --ax-ok-soft: #1a2240;
-    --ax-warn: #f4f4f5;
-    --ax-warn-soft: #1d1d20;
+    --ax-ok: #4ade80;
+    --ax-ok-soft: #12291c;
+    --ax-warn: #f5b841;
+    --ax-warn-soft: #2b2110;
     --ax-danger: #ff8a80;
     --ax-danger-soft: #2b1715;
     --ax-info: #6d8bff;

@@ -4,13 +4,14 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * The flat editorial system, read from the sheets the demo ships.
+ * The demo's shape contract, read from the sheets the demo ships.
  *
- * Shape is a contract here, not a preference: every corner is square except the 2px tick/focus
- * chip, and nothing is raised by a shadow. A single stray `border-radius: 0.5rem` in a later rule
- * reintroduces the rounded-card look the owner objected to, and a `box-shadow` reintroduces depth
- * that the hairline/background step is meant to replace — so both are asserted against the built
- * stylesheet when a build exists, and always against the three source sheets that compose it.
+ * Shape is a token axis, not a preference: every corner is `var(--ax-radius-*)` or a deliberate
+ * zero, so a host restates one token and the demo follows. Nothing is raised by a shadow; a
+ * hairline and a background step are the only elevation. A hand-written `border-radius: 0.5rem` in
+ * a later rule would be a corner the token scale cannot reach, and a `box-shadow` would
+ * reintroduce depth the hairline replaces, so both are asserted against the built stylesheet when
+ * a build exists, and always against the three source sheets that compose it.
  */
 
 const ROOT = process.cwd();
@@ -21,7 +22,25 @@ const SOURCES = [
 ] as const;
 const DIST = path.join(ROOT, 'examples/web/dist/assets');
 
-/** Every radius token, resolved from the token sheet so `var(--ax-radius-…)` is not a loophole. */
+/** The native-aligned radius scale `tokens.css` declares. */
+const RADIUS_SCALE: ReadonlyMap<string, string> = new Map([
+  ['--ax-radius-0', '0px'],
+  ['--ax-radius-xs', '2px'],
+  ['--ax-radius-sm', '4px'],
+  ['--ax-radius-md', '8px'],
+  ['--ax-radius-lg', '12px'],
+  ['--ax-radius-full', '9999px'],
+]);
+
+const CORNER_PROPERTIES = [
+  'border-radius',
+  'border-start-start-radius',
+  'border-start-end-radius',
+  'border-end-start-radius',
+  'border-end-end-radius',
+] as const;
+
+/** The radius tokens one sheet declares. */
 function radiusTokens(tokens: string): ReadonlyMap<string, string> {
   const values = new Map<string, string>();
   for (const match of tokens.matchAll(/(--ax-radius-[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
@@ -30,32 +49,6 @@ function radiusTokens(tokens: string): ReadonlyMap<string, string> {
     if (name !== undefined && value !== undefined) values.set(name, value.trim());
   }
   return values;
-}
-
-/** A radius expression as its component lengths, with `var()` resolved through the token map. */
-function radiusLengths(value: string, tokens: ReadonlyMap<string, string>): readonly string[] {
-  let resolved = value.trim();
-  for (let round = 0; round < 4; round += 1) {
-    const variable = /var\(\s*(--ax-radius-[a-z0-9-]+)\s*\)/.exec(resolved);
-    if (variable === null) break;
-    const name = variable[1];
-    const replacement = name === undefined ? undefined : tokens.get(name);
-    if (replacement === undefined) break;
-    resolved = `${resolved.slice(0, variable.index)}${replacement}${resolved.slice(
-      variable.index + variable[0].length,
-    )}`;
-  }
-  return resolved
-    .split(/\s+/)
-    .map((part) => part.trim())
-    .filter((part) => part !== '');
-}
-
-/** A length is allowed only when it is 0 or exactly 2px; a percentage is never a corner here. */
-function allowed(length: string): boolean {
-  if (length === 'inherit') return true;
-  if (/^0(?:px|rem|em)?$/.test(length)) return true;
-  return length === '2px';
 }
 
 function declarations(css: string, property: string): readonly string[] {
@@ -91,25 +84,32 @@ function sheets(): readonly { readonly file: string; readonly css: string }[] {
 }
 
 const TOKENS = readFileSync(path.join(ROOT, SOURCES[0]), 'utf8');
-const RADII = radiusTokens(TOKENS);
 
-describe('the flat editorial system', () => {
-  it('declares no corner above 2px anywhere in the demo stylesheet', () => {
+describe('the demo shape contract', () => {
+  it('declares the native-aligned radius scale', () => {
+    const radii = radiusTokens(TOKENS);
+    for (const [name, value] of RADIUS_SCALE) {
+      expect(radii.get(name), `${name} default`).toBe(value);
+    }
+  });
+
+  it('rounds every corner through a radius token or a deliberate zero', () => {
     for (const sheet of sheets()) {
-      for (const value of declarations(sheet.css, 'border-radius')) {
-        for (const length of radiusLengths(value, RADII)) {
-          expect(allowed(length), `${sheet.file} border-radius: ${value}`).toBe(true);
-        }
-      }
-      for (const property of [
-        'border-start-start-radius',
-        'border-start-end-radius',
-        'border-end-start-radius',
-        'border-end-end-radius',
-      ]) {
+      for (const property of CORNER_PROPERTIES) {
         for (const value of declarations(sheet.css, property)) {
-          for (const length of radiusLengths(value, RADII)) {
-            expect(allowed(length), `${sheet.file} ${property}: ${value}`).toBe(true);
+          for (const part of value.split(/\s+/)) {
+            const length = part.trim();
+            if (length === '' || length === 'inherit') continue;
+            const reference = /^var\(\s*(--ax-radius-[a-z0-9-]+)\s*\)$/u.exec(length);
+            if (reference !== null) {
+              const name = reference[1] ?? '';
+              expect(RADIUS_SCALE.has(name), `${sheet.file} ${property} names ${name}`).toBe(true);
+              continue;
+            }
+            expect(
+              /^0(?:px|rem|em)?$/u.test(length),
+              `${sheet.file} ${property}: ${value} is a hand-written corner`,
+            ).toBe(true);
           }
         }
       }
@@ -122,11 +122,5 @@ describe('the flat editorial system', () => {
         expect(value.trim(), `${sheet.file} box-shadow`).toBe('none');
       }
     }
-  });
-
-  it('still permits the two ticks: the token sheet states exactly 0 and 2px', () => {
-    expect(RADII.get('--ax-radius-0')).toBe('0px');
-    expect(RADII.get('--ax-radius-xs')).toBe('2px');
-    expect([...RADII.values()].filter((value) => !allowed(value))).toEqual([]);
   });
 });
