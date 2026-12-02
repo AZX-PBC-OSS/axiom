@@ -12,7 +12,7 @@
  * overrides on the target subtree and refuses a pair below the AA threshold, so a host can
  * rebrand without forking the sheet and without breaking the contrast the sheet guarantees.
  * The type and the two weights stay the system and have no call; a host that wants a different
- * corner or a different focus ring restates the radius and focus-ring geometry tokens below.
+ * corner or focus ring restates the radius and focus-ring geometry tokens below.
  *
  * A host that owns the palette itself passes `tokens`: the same call then restates individual
  * `--ax-*` roles on the target, validated against the token contract before a single property is
@@ -22,7 +22,6 @@
  * `document`, so `applyTheme()` with no root is a no-op rather than a crash; pass a root when
  * one exists and the same call works in the browser and under SSR.
  */
-import { stateInline, withdrawInline } from './inline-statements.js';
 import { validateTokenOverrides } from './token-overrides.js';
 import type { ThemeTokens } from './token-overrides.js';
 
@@ -73,20 +72,29 @@ export const THEME_ATTRIBUTES = {
 } as const;
 
 /**
- * The inline custom properties each target's last `applyTheme` call wrote. The shared statement
- * table owns the prior-value history; this set tells a later call which keys it may withdraw.
+ * The inline custom properties each target's last `applyTheme` call wrote, and what stood there
+ * before it.
+ *
+ * A token override is not a one-way write. When a host stops restating `--ax-surface`, the value
+ * that has to come back is whatever was there first — the host's own inline override, or an
+ * `applyBrandAccent` brand — and a `Set` of owned names cannot carry that. The map records the
+ * prior value (`null` when the property was absent), so removing an override restores rather than
+ * erases.
  */
-const OWNED_OVERRIDES = new WeakMap<HTMLElement, Set<string>>();
+const OWNED_OVERRIDES = new WeakMap<HTMLElement, Map<string, string | null>>();
 
-/** The writer identity `applyTheme` states its token overrides under. */
-const THEME_OWNER = Symbol('applyTheme');
-
-function ownedOverridesOf(target: HTMLElement): Set<string> {
+function ownedOverridesOf(target: HTMLElement): Map<string, string | null> {
   const existing = OWNED_OVERRIDES.get(target);
   if (existing !== undefined) return existing;
-  const created = new Set<string>();
+  const created = new Map<string, string | null>();
   OWNED_OVERRIDES.set(target, created);
   return created;
+}
+
+/** The inline value a property held before this module wrote it, or `null` when it held none. */
+function previousInline(target: HTMLElement, property: string): string | null {
+  const existing = target.style.getPropertyValue(property);
+  return existing === '' ? null : existing;
 }
 
 /**
@@ -124,25 +132,15 @@ export function applyTheme(
   const owned = ownedOverridesOf(target);
   const { properties } = validation;
   for (const [property, value] of Object.entries(properties)) {
-    owned.add(property);
-    stateInline(target, property, THEME_OWNER, value);
+    if (!owned.has(property)) owned.set(property, previousInline(target, property));
     target.style.setProperty(property, value);
   }
-  // A key this call no longer restates withdraws only this writer's statement. A newer writer,
-  // or the host value captured before the first writer, is what remains afterwards.
-  for (const property of [...owned]) {
+  // A key this call no longer restates returns to what it held before this module wrote it.
+  for (const [property, prior] of [...owned]) {
     if (property in properties) continue;
     owned.delete(property);
-    const withdrawal = withdrawInline(target, property, THEME_OWNER);
-    if (withdrawal.statement !== undefined) {
-      if (target.style.getPropertyValue(property) !== withdrawal.statement.value) {
-        target.style.setProperty(property, withdrawal.statement.value);
-      }
-    } else if (withdrawal.hostValue === null) {
-      target.style.removeProperty(property);
-    } else {
-      target.style.setProperty(property, withdrawal.hostValue);
-    }
+    if (prior === null) target.style.removeProperty(property);
+    else target.style.setProperty(property, prior);
   }
   return { kind: 'applied' };
 }
@@ -152,9 +150,9 @@ export function applyTheme(
  *
  * The brand is one accent, so the information role follows it: it is the accent under another
  * name in the sheet, and a brand that left the reference blue behind in notices would paint two
- * accents. Success does not follow it: `--ax-ok` and `--ax-ok-soft` are a distinct semantic green,
- * so a branded form keeps a success state a reader can tell from the accent. The shape, the type
- * and the danger role are not members either; they stay the system.
+ * accents. Success does not follow it: `--ax-ok` and `--ax-ok-soft` stay a distinct semantic
+ * green so a branded form keeps a success state distinct from the accent. The shape, the type,
+ * and the danger role are not members either; they stay independent tokens.
  */
 export interface AccentBrand {
   /** The one accent: text, borders and fills on the surface. */
@@ -288,9 +286,6 @@ interface BrandPair {
   readonly use: string;
 }
 
-/** The writer identity `applyBrandAccent` states the accent roles under. */
-const BRAND_OWNER = Symbol('applyBrandAccent');
-
 /**
  * Restate the accent role on one subtree, or refuse with the measured ratio.
  *
@@ -383,10 +378,7 @@ export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBr
   };
   for (const name of Object.keys(properties)) {
     const value = properties[name];
-    if (value !== undefined) {
-      stateInline(root, name, BRAND_OWNER, value);
-      root.style.setProperty(name, value);
-    }
+    if (value !== undefined) root.style.setProperty(name, value);
   }
   // A brand written now is the newer statement of these roles: `applyTheme` must not restore an
   // older override over it on a later call that stops restating them.

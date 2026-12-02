@@ -37,4 +37,4 @@ export type {
   TokenOverrideRefusal,
 } from './token-overrides.js';
 export { ThemeScope } from './ThemeScope.js';
-export type { ThemeScopeProps, ThemeScopeStyle } from './ThemeScope.js';
+export type { ThemeScopeProps } from './ThemeScope.js';

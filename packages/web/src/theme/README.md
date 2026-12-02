@@ -117,15 +117,9 @@ properties on its wrapper element without touching `document.documentElement`:
 </ThemeScope>
 ```
 
-Token maps are validated during render, and removed tokens are withdrawn on the next commit. A
-refused map leaves the theme the scope last accepted in place, axes included, so a malformed
-update cannot clear a working one; a scope that has never accepted a map states its axes and
-restates no token. Refusals are reported to the optional `onRefused` callback inside `useEffect`.
-
-Withdrawing a token restores what stood there for the host: the value its own `style` prop
-restates, or no inline value at all. A newer statement of the same property from
-`applyBrandAccent` or a later `applyTheme` call stands instead, even when it happens to write the
-same value, so withdrawing the token never withdraws it.
+Token maps are validated during render; if any entry is invalid, no token overrides are written
+and the refusal is reported to the optional `onRefused` callback inside `useEffect`. Removing a
+token from the prop removes it from the wrapper's inline style on the next commit.
 
 ## Tokens
 

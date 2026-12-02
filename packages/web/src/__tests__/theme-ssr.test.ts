@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 describe('ThemeScope without a document', () => {
-  it('server-renders the accepted axes and tokens through the render-phase acceptance path', () => {
+  it('server-renders axes and validated tokens without touching document', () => {
     const html = renderToStaticMarkup(
       createElement(
         ThemeScope,
