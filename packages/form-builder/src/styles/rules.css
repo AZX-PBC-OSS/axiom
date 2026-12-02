@@ -266,7 +266,10 @@
 /* The marker is painted here rather than written into the label, so the control's accessible
  * name stays the words the author reads and the asterisk stays decorative. */
 .axb-field--required .axb-field__label::after {
+  /* Alternative text after the `/` needs Safari 17.4 or Firefox 128; a browser without it drops
+   * the whole declaration, so the plain string stays as the fallback that keeps the marker. */
   content: " *";
+  content: " *" / "";
   color: var(--ax-danger);
 }
 

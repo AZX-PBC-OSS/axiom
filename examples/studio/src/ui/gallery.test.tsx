@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { existsSync, readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Gallery } from './gallery.js';
+import { Button } from './Button.js';
+import { Menu } from './Menu.js';
+import { Spinner } from './Spinner.js';
 
 // The stylesheet scan reads the files rather than importing them: Vitest stubs CSS imports
 // (`?raw` included) when CSS processing is off, and an empty string would make every declaration
@@ -309,6 +312,45 @@ describe('the UI kit gallery', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(trigger);
     });
+  });
+
+  it('keeps a loading button busy without adding a second status announcement', () => {
+    render(
+      <>
+        <Spinner label="Loading revisions" />
+        <Button loading>Saving</Button>
+      </>,
+    );
+
+    expect(screen.getByText('Loading revisions')).toBeDefined();
+    const button = screen.getByRole('button', { name: 'Saving' });
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect(button).toHaveProperty('disabled', true);
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+  });
+
+  it('keeps an uncontrolled menu checkbox checked across close and reopen', async () => {
+    render(
+      <Menu
+        label="Row actions"
+        items={[{ kind: 'checkbox', label: 'Show archived', defaultChecked: true }]}
+      />,
+    );
+    const trigger = screen.getByRole('button', { name: 'Row actions' });
+    fireEvent.keyDown(trigger, { key: 'Enter', code: 'Enter' });
+    const initial = await screen.findByRole('menuitemcheckbox', { name: 'Show archived' });
+    expect(initial.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(initial);
+    expect(initial.getAttribute('aria-checked')).toBe('false');
+    if (screen.queryByRole('menu') !== null) {
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape', code: 'Escape' });
+    }
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    fireEvent.keyDown(trigger, { key: 'Enter', code: 'Enter' });
+    const reopened = await screen.findByRole('menuitemcheckbox', { name: 'Show archived' });
+    expect(reopened.getAttribute('aria-checked')).toBe('false');
   });
 
   it('keeps its structure inside a 320px viewport', () => {

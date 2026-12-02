@@ -70,4 +70,18 @@ describe('the form-builder stylesheet token contract', () => {
       expect(value).toBe('var(--ax-focus-ring-offset)');
     }
   });
+
+  it('keeps a plain-string fallback beside the required marker alternative text', () => {
+    // `content: " *" / ""` keeps the generated marker out of the label's accessible name, but a
+    // browser that cannot parse alternative text discards the whole declaration, and with it the
+    // only visual cue that a field is required. The plain string ahead of it is what those
+    // browsers paint, so the pair is one compatibility invariant rather than a stray duplicate.
+    const marker = /\.axb-field--required \.axb-field__label::after\s*\{([^}]*)\}/u.exec(RULES);
+    expect(marker, 'the required marker rule is missing').not.toBeNull();
+    const content = (marker?.[1] ?? '')
+      .split(';')
+      .map((declaration) => declaration.replace(/\s+/gu, ' ').trim())
+      .filter((declaration) => declaration.startsWith('content:'));
+    expect(content).toEqual(['content: " *"', 'content: " *" / ""']);
+  });
 });

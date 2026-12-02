@@ -2,7 +2,7 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ThemeScope } from '@azx-pbc/axiom-web';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App.js';
@@ -115,6 +115,41 @@ describe('examples/studio App scheme synchronisation', () => {
     expect(root.getAttribute('data-ax-scheme')).toBe('dark');
     expect(root.getAttribute('data-ax-density')).toBe('compact');
     expect(root.getAttribute('data-density')).toBe('compact');
+  });
+});
+
+describe('Studio settings state', () => {
+  it('keeps a checked theme setting when its menu label is localized', async () => {
+    render(<App />);
+    fireEvent.click(document.querySelector('[data-fixture="multi_locale_feedback"]') as Element);
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Settings' }), {
+      key: 'Enter',
+      code: 'Enter',
+    });
+    const dark = await screen.findByRole('menuitemcheckbox', { name: 'Dark theme' });
+    fireEvent.click(dark);
+    expect(dark.getAttribute('aria-checked')).toBe('true');
+    if (screen.queryByRole('menu') !== null) {
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape', code: 'Escape' });
+    }
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(document.documentElement.getAttribute('data-ax-scheme')).toBe('dark');
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }));
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: 'Language' })).getByRole('button', {
+        name: 'es',
+      }),
+    );
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Ajustes' }), {
+      key: 'Enter',
+      code: 'Enter',
+    });
+    const localized = await screen.findByRole('menuitemcheckbox', { name: 'Tema oscuro' });
+    expect(localized.getAttribute('aria-checked')).toBe('true');
+    expect(document.documentElement.getAttribute('data-ax-scheme')).toBe('dark');
   });
 });
 

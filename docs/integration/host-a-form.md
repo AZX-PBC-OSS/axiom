@@ -755,7 +755,17 @@ applyTheme(document.documentElement, { scheme: 'auto', density: 'comfortable' })
 
 `applyTheme(root?, options)` sets `data-ax-scheme` (`light`, `dark`, `auto`), sets `data-ax-density` (`comfortable`, `compact`) mirrored to `data-density`. It returns a tagged result: `{ kind: 'applied' }`, `{ kind: 'skipped' }` when there is no root and no `document` (SSR), or `{ kind: 'refused', token, reason }`. It preserves any scoped brand accent applied via `applyBrandAccent`.
 
-Pass `tokens` (a partial map of active `--ax-*` tokens) to override palette or layout tokens on the target element. The full map is validated before any write; an unknown key or invalid value refuses the update atomically without modifying the element. Omitting `tokens` leaves existing inline tokens untouched; omitting a previously set key (or passing `tokens: {}`) restores the element's previous inline value (including any host value or `applyBrandAccent` override). Use `<ThemeScope>` for the same behavior declaratively on a React subtree without modifying `document.documentElement`.
+Pass `tokens` (a partial map of active `--ax-*` tokens) to override palette or layout tokens on the target element. The full map is validated before any write; an unknown key or invalid value refuses the update atomically without modifying the element. Omitting `tokens` leaves existing inline tokens untouched; omitting a previously set key (or passing `tokens: {}`) restores the element's previous inline value (including any host value or `applyBrandAccent` override). Use `<ThemeScope>` to scope validated tokens declaratively on a React subtree without modifying `document.documentElement`. It is intentionally a pure wrapper: valid tokens merge over the wrapper's `style`, and removing a token removes that wrapper declaration rather than tracking and restoring earlier imperative writes.
+
+Corner radii and focus-ring geometry are customizable the same way: restate `--ax-radius-sm` / `--ax-radius-md` / `--ax-radius-lg` / `--ax-radius-full` or `--ax-focus-ring-width` / `--ax-focus-ring-offset` through the `tokens` map or `<ThemeScope>`, and every control, card, dialog and pill in the reference stylesheet follows. Focus rings follow them too, except under `forced-colors: active`, where the platform owns the ring and paints its own outline whatever the geometry tokens say:
+
+```js
+applyTheme(document.querySelector('[data-brand-panel]'), {
+  tokens: { '--ax-radius-sm': '8px', '--ax-focus-ring-width': '3px' },
+});
+```
+
+The two customization paths split cleanly. `applyTheme` and `<ThemeScope>` validate grammar only: an unknown token name or a value that does not match the token's grammar (a colour, a length, a unitless number) refuses the whole map, but neither path judges how colours look together. A refused `applyTheme` call writes nothing; a refused `ThemeScope` map renders no token overrides and reports the refusal through `onRefused`. WCAG AA contrast is enforced by `applyBrandAccent`, which measures the brand pairs before writing, and by the shipped `tokens.css` pairings themselves.
 
 When overriding both a surface color and a brand accent, call `applyTheme(root, { scheme, tokens })` before `applyBrandAccent(root, brand)` so brand contrast is measured against the active `--ax-surface`.
 
@@ -915,7 +925,7 @@ export function mountBrandAccent(panel: HTMLElement): void {
 }
 ```
 
-Because overrides are scoped to the target element, multiple forms on one page can use different brand accents, and subsequent `applyTheme` calls keep them intact.
+Because overrides are scoped to the target element, multiple forms on one page can use different brand accents, and subsequent `applyTheme` calls keep them intact. A brand restates the accent role and the information role together (`--ax-info` / `--ax-info-soft` track the accent by design) but never touches the semantic status colours: `--ax-ok` / `--ax-ok-soft` keep their distinct green, so success states stay recognizable under any brand.
 
 ### Example: compact density for field tablets
 

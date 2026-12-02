@@ -14,12 +14,13 @@ export interface SpinnerProps {
  * rotation and leaves the accent edge in place.
  */
 
-export function Spinner({ label, className }: SpinnerProps): ReactElement {
+export function Spinner({ label, decorative = false, className }: SpinnerProps): ReactElement {
   return (
     <span
       className={cx('ui-spinner', className)}
-      role="status"
-      aria-live="polite"
+      role={decorative ? undefined : 'status'}
+      aria-live={decorative ? undefined : 'polite'}
+      aria-hidden={decorative ? true : undefined}
       data-ui="spinner"
     >
       <span className="ui-visually-hidden">{label}</span>

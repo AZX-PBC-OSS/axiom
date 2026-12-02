@@ -132,7 +132,9 @@ describe('the token override allow-list', () => {
     ['--ax-radius-md', '8', 'a length'],
     ['--ax-radius-full', 'pill', 'a length'],
     ['--ax-focus-ring-width', 'thick', 'a non-percentage length'],
+    ['--ax-focus-ring-width', '50%', 'a non-percentage length'],
     ['--ax-focus-ring-offset', '2', 'a non-percentage length'],
+    ['--ax-focus-ring-offset', '50%', 'a non-percentage length'],
     ['--ax-shadow-1', '0 1px 2px #000000', 'not a token this sheet declares'],
     ['--ax-surface', '#ffffff; color: red', 'not a #rgb or #rrggbb colour'],
     ['--ax-surface', 'white', 'not a #rgb or #rrggbb colour'],
@@ -243,6 +245,24 @@ describe('applyTheme with controlled tokens', () => {
     expect(element.style.getPropertyValue('--ax-radius-sm')).toBe('6px');
     expect(element.style.getPropertyValue('--ax-radius-md')).toBe('');
     expect(element.style.getPropertyValue('--ax-focus-ring-width')).toBe('');
+    expect(element.style.getPropertyValue('--ax-focus-ring-offset')).toBe('');
+  });
+
+  it('leaves existing axes and inline tokens untouched when an update is refused', () => {
+    const element = root();
+    element.setAttribute('data-ax-scheme', 'dark');
+    element.style.setProperty('--ax-radius-sm', '6px');
+    element.style.setProperty('--ax-focus-ring-width', '3px');
+
+    const result = applyTheme(element, {
+      scheme: 'light',
+      tokens: hostTokens({ '--ax-radius-sm': '12px', '--ax-focus-ring-offset': 'wide' }),
+    });
+
+    expect(result.kind).toBe('refused');
+    expect(element.getAttribute('data-ax-scheme')).toBe('dark');
+    expect(element.style.getPropertyValue('--ax-radius-sm')).toBe('6px');
+    expect(element.style.getPropertyValue('--ax-focus-ring-width')).toBe('3px');
     expect(element.style.getPropertyValue('--ax-focus-ring-offset')).toBe('');
   });
 

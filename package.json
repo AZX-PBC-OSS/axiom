@@ -54,6 +54,7 @@
     "size:check": "size-limit",
     "storybook": "pnpm --dir examples/storybook run dev",
     "storybook:a11y": "pnpm run storybook:build && pnpm --dir examples/storybook run test:a11y",
+    "storybook:authoring": "pnpm run storybook:build && pnpm --dir examples/storybook run test:authoring",
     "storybook:build": "pnpm --dir examples/storybook run build",
     "storybook:screenshots": "pnpm run storybook:build && pnpm --dir examples/storybook run screenshots",
     "pretest": "pnpm packages:styles && tsc -b",

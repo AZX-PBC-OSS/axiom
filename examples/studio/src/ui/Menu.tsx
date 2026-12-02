@@ -98,11 +98,15 @@ export function Menu({
   align = 'end',
   className,
 }: MenuProps): ReactElement {
-  const [checkedItems, setCheckedItems] = useState<Readonly<Record<string, boolean>>>(() =>
+  // Keyed by list position, which survives a host localizing an entry's visible label; the label
+  // itself does not. A caller that reorders or inserts entries moves the checked state with them,
+  // so `items` must keep its order and length for the life of the menu.
+  const [checkedItems, setCheckedItems] = useState<Readonly<Record<number, boolean>>>(() =>
     Object.fromEntries(
-      items
-        .filter((entry): entry is MenuCheckboxEntry => entry.kind === 'checkbox')
-        .map((entry) => [entry.label, entry.defaultChecked === true]),
+      items.map((entry, index) => [
+        index,
+        entry.kind === 'checkbox' && entry.defaultChecked === true,
+      ]),
     ),
   );
 
@@ -154,9 +158,9 @@ export function Menu({
                     <MenuCheckbox
                       key={key}
                       entry={entry}
-                      checked={checkedItems[entry.label] === true}
+                      checked={checkedItems[index] === true}
                       onCheckedChange={(checked) => {
-                        setCheckedItems((current) => ({ ...current, [entry.label]: checked }));
+                        setCheckedItems((current) => ({ ...current, [index]: checked }));
                       }}
                     />
                   );

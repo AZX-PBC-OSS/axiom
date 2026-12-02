@@ -10,6 +10,7 @@
     "pretest": "pnpm run build",
     "test": "playwright test",
     "test:a11y": "playwright test --grep @a11y",
+    "test:authoring": "playwright test e2e/authoring.spec.ts",
     "screenshots": "playwright test --grep @screenshots"
   },
   "dependencies": {

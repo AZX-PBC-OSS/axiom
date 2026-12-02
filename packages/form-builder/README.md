@@ -24,6 +24,8 @@ import '@azx-pbc/axiom-form-builder/styles.css';
 
 `sideEffects` is set to `["*.css"]`, so all JavaScript modules are tree-shakeable while bundlers preserve the stylesheet. You can replace `styles.css` or override its CSS variables in place; the `.ax-*` and `.axb-*` class hooks and state attributes remain stable.
 
+The published `styles.css` is one cascade built in a fixed order: `@azx-pbc/axiom-web`'s `tokens.css` (the `--ax-*` design-token contract) first, then the authoring rules (`rules.css`). Import order is therefore already correct when you import the single door, and importing `@azx-pbc/axiom-web/tokens.css` earlier in your app cannot fork the token contract: both doors inline the same file. Override a `--ax-*` token in your own CSS after the import, or restate it programmatically through `ThemeScope` / `applyTheme`; every corner and focus ring in the authoring surfaces reads a token (`--ax-radius-*`, `--ax-focus-ring-width`, `--ax-focus-ring-offset`), so a host's radii and focus geometry follow without touching this sheet.
+
 ## What it exports
 
 | Export              | What it does                                                                                 | What it emits                         |
@@ -37,7 +39,7 @@ import '@azx-pbc/axiom-form-builder/styles.css';
 
 Alongside the components, the package exports helper functions and types so you do not have to rebuild mapping logic:
 
-- **Rule templates and defaults**: `RULE_TEMPLATES`, `ruleTemplateNeedsMessage`, `defaultRuleTemplateDraft`, `defaultValidationDraft`, `defaultOperatorFor`, `validationExpression`, `withValidationField`, `withValidationOperator`.
+- **Rule templates and defaults**: `RULE_TEMPLATES`, `ruleTemplateMessageRequirement`, `ruleTemplateNeedsMessage`, `defaultRuleTemplateDraft`, `defaultValidationDraft`, `defaultOperatorFor`, `validationExpression`, `withValidationField`, `withValidationOperator`. `ruleTemplateMessageRequirement(template)` answers `'required'`, `'optional'`, or `'none'` for a template id, so a host can decide whether its own message slot applies before rendering; `ruleTemplateNeedsMessage` remains as `ruleTemplateMessageRequirement(template) === 'required'`.
 - **List and message projections**: `ruleSentence`, `RuleSentenceLabels`, `DEFAULT_RULE_SENTENCE_LABELS`, `messageRows`, `missingMessageLocales`, `copyMessageFromDefault`, `renameMessageKey`.
 - **Decision-table descriptors**: `RuleTable` and `RuleTableColumn`.
 - **Expression reference tokens**: `referenceIndex`, `referenceTokenOf`, `resolveReferenceField`, `resolveReferenceToken`, `insertReferenceAtCaret`, `insertTokenAtCaret`, `resolveTokensInSource`.
@@ -152,6 +154,18 @@ export function RulesPane(props: {
 ```
 
 Rule editors emit `EmittedRule`, and inspector panes emit `InspectorChange`. `commandsForRule` and `commandsForInspectorChange` turn both into `AuthoringCommand` lists for the store, and `capabilityRuleId` generates collision-free ids for section-level capability gates. When a change has no store command (such as replacing table columns after creation), `outcome.note` explains why and can be localized through `InspectorCommandOptions`.
+
+## Host-owned rule messages
+
+Some hosts store a rule's human-facing message text in their own state or catalogue rather than as a message key. Pass `messageValue` and `onMessageChange` together (the pair is all-or-nothing) and `RuleBuilder` renders one unified Message input whenever the selected template can carry a message, per `ruleTemplateMessageRequirement`:
+
+- `required` templates (`check`, `no-duplicate`, `block-submission`, `choose-from-table`): the input is marked required and the Add action stays blocked until the trimmed text is non-empty.
+- `optional` templates (`require`, `show-hide`): the input renders but never blocks.
+- `none` templates (`calculate-*`): no message input renders.
+
+On commit the human text stays in your `messageValue`: when its trimmed value is non-empty and the template carries a message, the emitted rule carries the neutral `host.message` key rather than a sentence written into `draft.messageKey`. Empty optional messages and templates whose requirement is `none` omit `messageKey`. Localize the field through `RuleBuilderLabels` (`message`, `messagePlaceholder`, `messageHelp`, `messageRequiredError`, `messagePreview`, `noMessageYet`).
+
+Without the pair, `RuleBuilder` falls back to the original contract: a template that requires a message renders the standalone Message name field bound to `messageKey`, edited through `RuleMessageEditor`.
 
 ## What your app owns
 
