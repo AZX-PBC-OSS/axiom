@@ -20,6 +20,7 @@ export const CONTROLS_BY_PRIMITIVE: Readonly<Record<Primitive, readonly Control[
     'phone',
     'url',
     'password',
+    'barcode',
     'select',
     'radio',
     'checkbox',

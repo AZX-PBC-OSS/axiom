@@ -1,11 +1,14 @@
 import {
   fieldDomId,
+  FormErrorBoundary,
   freeNaturalKey,
   renderDisplayText,
+  renderErrorDetail,
   renderLayout,
   renderRowName,
   renderValueText,
   useField,
+  useHasHostRenderError,
   useIdPrefix,
   useFieldArray,
   useFormState,
@@ -32,7 +35,7 @@ import type { ControlComponents } from '../controls.js';
 import { useHostCopy } from '../copy.js';
 import type { HostCopy } from '../copy.js';
 import { isDecimalString } from '../format/number.js';
-import { LocaleContext } from '../host.js';
+import { LocaleContext, useLocale } from '../host.js';
 import { LayoutComponentsContext, useLayoutComponents } from './layout.js';
 import type { LayoutComponents } from './layout.js';
 import { WizardCheckpoints } from '../wizard-checkpoints.js';
@@ -1085,23 +1088,100 @@ export function RenderedForm({
   // no language fact to state, and a host that owns direction on an ancestor (a page holding one
   // RTL form beside a Latin one) must not have it overridden with an invented `ltr`.
   const direction = locale === undefined ? undefined : directionOf(locale);
+  const hasHostRenderError = useHasHostRenderError();
+  const tree = (
+    <FormTree
+      fields={fields}
+      translate={translate}
+      {...(width === undefined ? {} : { width })}
+      {...(components === undefined ? {} : { components })}
+      {...(layout === undefined ? {} : { layout })}
+      {...(locale === undefined ? {} : { lang: locale })}
+      {...(direction === undefined ? {} : { direction })}
+    />
+  );
+  // The locale is read above the boundary because the fallback states it too, and the boundary
+  // sits above the tree because a throwing host `translate` is a paint failure like any other.
+  // The wrapper stays mounted when the host adds or removes `renderError`: replacing it would
+  // remount every control and discard local paint state such as an unparseable buffered answer.
+  return (
+    <LocaleContext.Provider value={locale}>
+      <FormErrorBoundary renderError={hasHostRenderError ? rethrowRenderError : renderWebFormError}>
+        {tree}
+      </FormErrorBoundary>
+    </LocaleContext.Provider>
+  );
+}
+
+/** Hands a failure to the provider's own boundary instead of shadowing its stated fallback. */
+function rethrowRenderError(error: unknown): never {
+  throw error;
+}
+
+/**
+ * The localized fallback a Web form paints when a subtree throws, and the reader's way back.
+ *
+ * `RenderedForm` installs it for a form whose provider stated no `renderError` of its own, so the
+ * default `FormCopy`-in-locale arrangement reads in its own language instead of the module's
+ * English sentence. It returns an element rather than painting directly because a boundary calls
+ * `renderError` from its `render()`: a hook read here would be an invalid hook call. React mounts
+ * the returned component as an ordinary child, so it reads `FormCopyContext` and `LocaleContext`
+ * around the form exactly as every other node does.
+ */
+export function renderWebFormError(error: unknown): ReactElement {
+  return <WebFormRenderError error={error} />;
+}
+
+function WebFormRenderError({ error }: { readonly error: unknown }): ReactElement {
+  const copy = useHostCopy();
+  const locale = useLocale();
+  const direction = locale === undefined ? undefined : directionOf(locale);
+  return (
+    <div
+      role="alert"
+      data-form-render-error=""
+      {...(locale === undefined ? {} : { lang: locale })}
+      {...(direction === undefined ? {} : { dir: direction })}
+    >
+      {copy.formRenderError()}
+      <span data-form-render-error-detail=""> {renderErrorDetail(error)}</span>
+    </div>
+  );
+}
+
+/** The layout walk and the tree it paints, inside the boundary that catches the walk throwing. */
+function FormTree({
+  fields,
+  translate,
+  width,
+  components,
+  layout,
+  lang,
+  direction,
+}: {
+  readonly fields: readonly CompiledField[];
+  readonly translate: RenderTranslate;
+  readonly width?: FormWidth;
+  readonly components?: ControlComponents;
+  readonly layout?: LayoutComponents;
+  readonly lang?: string;
+  readonly direction?: 'ltr' | 'rtl';
+}): ReactElement {
   const documentLayout = useLayout();
   const nodes = useMemo(
     () => renderLayout({ layout: documentLayout, fields, translate }),
     [documentLayout, fields, translate],
   );
   return (
-    <LocaleContext.Provider value={locale}>
-      <LayoutTree
-        nodes={nodes}
-        translate={translate}
-        {...(width === undefined ? {} : { width })}
-        {...(components === undefined ? {} : { components })}
-        {...(layout === undefined ? {} : { layout })}
-        {...(locale === undefined ? {} : { lang: locale })}
-        {...(direction === undefined ? {} : { direction })}
-      />
-    </LocaleContext.Provider>
+    <LayoutTree
+      nodes={nodes}
+      translate={translate}
+      {...(width === undefined ? {} : { width })}
+      {...(components === undefined ? {} : { components })}
+      {...(layout === undefined ? {} : { layout })}
+      {...(lang === undefined ? {} : { lang })}
+      {...(direction === undefined ? {} : { direction })}
+    />
   );
 }
 

@@ -47,6 +47,7 @@ import {
   ErrorSummary,
   HostActionsContext,
   FormCopyContext,
+  LocaleContext,
   RenderedForm,
   useHostCopy,
   useIssueList,
@@ -1681,7 +1682,9 @@ function SubmitPanel({
             onPrevious={previousStep}
           />
         </div>
-        {captureDialog}
+        {/* The capture panels and the scan dialog are host UI in the page's language, so they
+            read the locale the form was opened in rather than the renderer's default. */}
+        <LocaleContext.Provider value={locale}>{captureDialog}</LocaleContext.Provider>
       </HostActionsContext.Provider>
       {effectiveReport === undefined ? null : (
         <Receipt

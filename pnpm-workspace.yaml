@@ -150,20 +150,32 @@ catalog:
 allowBuilds:
   esbuild: true
 
-# Transitive security overrides (same major line, no waivers needed):
+# Transitive security overrides (no waivers needed):
 # - body-parser / glob: @cyclonedx/cdxgen
 # - cross-spawn: Expo / React Native CLI (GHSA-ghv9-86vm-4v8m)
 # - qs: @stryker-mutator/core -> typed-rest-client (resolves 4 moderate qs advisories)
+# Two of these cross a major line, so each parent's call shape is checked against them, not only
+# its import:
+# - tar 7 -> 8: @cyclonedx/cdxgen pins tar 7.5.22 and calls `x()` as a writable stream, which tar 8
+#   rejects (`extract needs input or file`). Every 7.x release carries a HIGH or moderate archive
+#   advisory, so the override stays and the patch below moves the three call sites to the `file` /
+#   `input` form tar 8 documents. 8.0.2 is the first release carrying every patch; delete the
+#   patch and its `patchedDependencies` entry once cdxgen declares tar >= 8 itself.
+# - minimatch 10 -> 11: @expo/fingerprint, @npmcli/map-workspaces, and @stryker-mutator/core
+#   import `minimatch` / `Minimatch`. GHSA-c859-jr93-m5j4 is patched in 11.0.8.
 overrides:
   body-parser: ^2.4.0
   cross-spawn: ^7.1.2
   glob: ^14.0.2
+  minimatch: ^11.0.8
   qs: ^6.17.1
+  tar: ^8.0.2
 
 # Wait 24h before adopting new package releases unless explicitly excluded for an urgent fix.
 minimumReleaseAge: 1440
 
-# Accepted dev/example-only advisories (documented with review dates in SECURITY.md).
-auditConfig:
-  ignoreGhsas:
-    - GHSA-g3hv-75wg-m249
+# Third-party source this repository now carries: one file, `lib/managers/docker.js`, whose three
+# `x()` call sites are the only place cdxgen touches tar. `test/packaging/transitive-security-
+# overrides.test.ts` runs the patched extraction, so the patch cannot rot into a silent no-op.
+patchedDependencies:
+  "@cyclonedx/cdxgen@12.9.3": patches/@cyclonedx__cdxgen@12.9.3.patch

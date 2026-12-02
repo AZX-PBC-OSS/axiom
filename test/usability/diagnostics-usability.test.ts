@@ -65,7 +65,7 @@ describe('the three most common first-document mistakes', () => {
     expect(diagnostic.detail).toContain('must declare a control');
     expect(diagnostic.detail).toContain('text');
     expect(diagnostic.expected).toBe(
-      'text | textarea | email | phone | url | password | select | radio | checkbox | combobox',
+      'text | textarea | email | phone | url | password | barcode | select | radio | checkbox | combobox',
     );
     expect(diagnostic.suggestions).toEqual([
       'text',
@@ -74,6 +74,7 @@ describe('the three most common first-document mistakes', () => {
       'phone',
       'url',
       'password',
+      'barcode',
       'select',
       'radio',
       'checkbox',

@@ -1,4 +1,4 @@
-import type { AddFieldSpec } from '@azx-pbc/axiom-builder';
+import type { AddFieldSpec, AuthoringCommand } from '@azx-pbc/axiom-builder';
 import {
   AlignLeft,
   Binary,
@@ -14,8 +14,10 @@ import {
   Image as ImageIcon,
   List,
   ListChecks,
+  Mic,
   PanelTop,
   Percent,
+  ScanBarcode,
   Star,
   Table2,
   ToggleLeft,
@@ -67,6 +69,14 @@ interface TrayItemBase {
 export interface TrayFieldItem extends TrayItemBase {
   readonly kind: 'field';
   readonly spec: (label: string) => Omit<AddFieldSpec, 'fieldId' | 'placement' | 'parent'>;
+  /**
+   * Declarations the store states once the field exists, keyed by the id the tile minted.
+   *
+   * `addField` carries the shape a tile completes in one command. A member the store only
+   * accepts as a declaration edit (`accept`, for a capture the tile narrows to one media family)
+   * travels here instead, so the tile adds a complete field without widening the command.
+   */
+  readonly declare?: (fieldId: string) => readonly AuthoringCommand[];
 }
 
 /** A tile that places one layout container; the page writes its title and picks its path. */
@@ -115,8 +125,18 @@ function field(
   description: string,
   icon: LucideIcon,
   spec: (label: string) => Omit<AddFieldSpec, 'fieldId' | 'placement' | 'parent'>,
+  declare?: (fieldId: string) => readonly AuthoringCommand[],
 ): TrayFieldItem {
-  return { kind: 'field', id, group, label, description, icon, spec };
+  return {
+    kind: 'field',
+    id,
+    group,
+    label,
+    description,
+    icon,
+    spec,
+    ...(declare === undefined ? {} : { declare }),
+  };
 }
 
 /** One layout tile. */
@@ -275,6 +295,26 @@ export const TRAY_ITEMS: readonly TrayItem[] = [
     control: 'tags',
     rowKey: { mode: 'assigned' },
   })),
+  field(
+    'barcode',
+    'Media',
+    'Barcode',
+    'A code from a label, scanned or typed by hand.',
+    ScanBarcode,
+    (label) => ({ label, primitive: 'string', control: 'barcode' }),
+  ),
+  field(
+    'audio_recording',
+    'Media',
+    'Audio recording',
+    'A recording, from the microphone or a file.',
+    Mic,
+    (label) => ({ label, primitive: 'media_ref', control: 'media_capture' }),
+    // `addField` states a shape, and the media types a capture admits are a declaration edit, so
+    // the tile narrows the new field to audio in the same click rather than leaving a capture
+    // that would accept any file.
+    (fieldId) => [{ kind: 'setFieldDeclaration', fieldId, declaration: { accept: ['audio/*'] } }],
+  ),
   field(
     'list_text',
     'Lists',

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   CompiledField,
   CompiledMessage,
@@ -11,6 +11,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import {
   FormProvider,
+  renderErrorDetail,
   useField,
   useFieldArray,
   useForm,
@@ -221,8 +222,14 @@ const THROWING: CompiledSchema = {
   fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text' }],
 };
 
-function Boom({ when }: { readonly when: boolean }): ReactElement {
-  if (when) throw new Error('a control threw while painting');
+// JavaScript children can throw outside TypeScript's Error contract. This value has no primitive conversion.
+const UNCONVERTIBLE_THROW = Object.create(null) as Error;
+
+function Boom({ when, thrown }: { readonly when: boolean; readonly thrown?: Error }): ReactElement {
+  if (when) {
+    if (thrown !== undefined) throw thrown;
+    throw new Error('a control threw while painting');
+  }
   return <span data-testid="boom-not-here" />;
 }
 
@@ -235,6 +242,7 @@ function boundaryTree(
   when: boolean,
   capture: (handle: FormHandle) => void,
   renderError?: () => ReactElement,
+  thrown?: Error,
 ): ReactElement {
   return (
     <FormProvider
@@ -244,10 +252,47 @@ function boundaryTree(
       {...(renderError === undefined ? {} : { renderError })}
     >
       <Capture capture={capture} />
-      <Boom when={when} />
+      <Boom when={when} {...(thrown === undefined ? {} : { thrown })} />
     </FormProvider>
   );
 }
+
+describe('the shared render-error detail', () => {
+  it('spells the message an Error carries', () => {
+    expect(renderErrorDetail(new Error('a control threw while painting'))).toBe(
+      'a control threw while painting',
+    );
+  });
+
+  it('spells a thrown value that is not an Error', () => {
+    expect(renderErrorDetail('a bare string')).toBe('a bare string');
+    expect(renderErrorDetail(7)).toBe('7');
+  });
+
+  it('contributes no detail for a value with no conversion contract', () => {
+    // A null-prototype object has no `toString`, and a thrown value has no obligation to have
+    // one. The fallback keeps the alert and the session instead of throwing a second time.
+    expect(renderErrorDetail(UNCONVERTIBLE_THROW)).toBe('');
+  });
+
+  it('contributes no detail for an Error whose message cannot become a string', () => {
+    const thrown = new Error('a control threw while painting');
+    Object.defineProperty(thrown, 'message', { value: Object.create(null) });
+
+    expect(renderErrorDetail(thrown)).toBe('');
+  });
+
+  it('contributes no detail when reading an Error message throws', () => {
+    const thrown = new Error('a control threw while painting');
+    Object.defineProperty(thrown, 'message', {
+      get: () => {
+        throw new Error('the message getter failed');
+      },
+    });
+
+    expect(renderErrorDetail(thrown)).toBe('');
+  });
+});
 
 describe('a subtree that throws while painting', () => {
   it('renders a diagnostic inside the provider and keeps the session record', () => {
@@ -257,13 +302,50 @@ describe('a subtree that throws while painting', () => {
     const capture = (next: FormHandle): void => {
       handle = next;
     };
-    const { rerender } = render(boundaryTree(false, capture));
+    const { container, rerender } = render(boundaryTree(false, capture));
     act(() => {
       handle?.setValue('f_note', 'typed');
     });
     expect(handle?.getValues()['f_note']).toBe('typed');
 
     rerender(boundaryTree(true, capture));
+
+    expect(screen.getByRole('alert').textContent).toContain('could not be displayed');
+    expect(container.innerHTML).toBe(
+      '<div role="alert" data-form-render-error="">This form could not be displayed. The answers already entered are still held by this page.<span data-form-render-error-detail=""> a control threw while painting</span></div>',
+    );
+    expect(handle?.getValues()['f_note']).toBe('typed');
+  });
+
+  it('keeps the diagnostic and session when a thrown value cannot become a string', () => {
+    let handle: FormHandle | undefined;
+    const capture = (next: FormHandle): void => {
+      handle = next;
+    };
+    const { rerender } = render(boundaryTree(false, capture, undefined, UNCONVERTIBLE_THROW));
+    act(() => {
+      handle?.setValue('f_note', 'typed');
+    });
+
+    rerender(boundaryTree(true, capture, undefined, UNCONVERTIBLE_THROW));
+
+    expect(screen.getByRole('alert').textContent).toContain('could not be displayed');
+    expect(handle?.getValues()['f_note']).toBe('typed');
+  });
+
+  it('keeps the diagnostic and session when an Error message cannot become a string', () => {
+    const thrown = new Error('a control threw while painting');
+    Object.defineProperty(thrown, 'message', { value: Object.create(null) });
+    let handle: FormHandle | undefined;
+    const capture = (next: FormHandle): void => {
+      handle = next;
+    };
+    const { rerender } = render(boundaryTree(false, capture, undefined, thrown));
+    act(() => {
+      handle?.setValue('f_note', 'typed');
+    });
+
+    rerender(boundaryTree(true, capture, undefined, thrown));
 
     expect(screen.getByRole('alert').textContent).toContain('could not be displayed');
     expect(handle?.getValues()['f_note']).toBe('typed');
@@ -278,5 +360,126 @@ describe('a subtree that throws while painting', () => {
       ),
     );
     expect(screen.getByTestId('host-fallback').textContent).toBe('The form is unavailable.');
+  });
+
+  it('still propagates a named binding refusal', () => {
+    const thrown = new Error('@azx-pbc/axiom-react: an invalid binding');
+
+    expect(() => render(boundaryTree(true, () => undefined, undefined, thrown))).toThrow(thrown);
+  });
+
+  it('paints the shared detail conversion’s answer as the fallback’s detail', () => {
+    const thrown = new Error('a control threw while painting');
+    render(boundaryTree(true, () => undefined, undefined, thrown));
+
+    // One conversion answers every renderer, so the Web and Native fallbacks cannot drift from
+    // this module's. The assertion reads the same function the element was built from.
+    expect(
+      screen.getByRole('alert').querySelector('[data-form-render-error-detail]')?.textContent,
+    ).toBe(` ${renderErrorDetail(thrown)}`);
+  });
+
+  const REACT_NATIVE_MARKERS: readonly {
+    readonly label: string;
+    readonly install: () => void;
+  }[] = [
+    {
+      label: 'navigator.product === "ReactNative"',
+      install: () => {
+        vi.stubGlobal(
+          'navigator',
+          Object.create(globalThis.navigator, {
+            product: { value: 'ReactNative', enumerable: true, configurable: true },
+          }),
+        );
+      },
+    },
+    {
+      label: 'globalThis.RN$Bridgeless === true',
+      install: () => {
+        vi.stubGlobal('RN$Bridgeless', true);
+      },
+    },
+    {
+      label: 'globalThis.nativeFabricUIManager',
+      install: () => {
+        vi.stubGlobal('nativeFabricUIManager', {});
+      },
+    },
+    {
+      label: 'globalThis.__turboModuleProxy',
+      install: () => {
+        vi.stubGlobal('__turboModuleProxy', () => undefined);
+      },
+    },
+  ];
+
+  it.each(REACT_NATIVE_MARKERS)(
+    'returns null instead of DOM elements on React Native ($label) when renderError is omitted and preserves the session record',
+    ({ install }) => {
+      install();
+      let handle: FormHandle | undefined;
+      const capture = (next: FormHandle): void => {
+        handle = next;
+      };
+      const { container, rerender } = render(boundaryTree(false, capture));
+      act(() => {
+        handle?.setValue('f_note', 'typed');
+      });
+      expect(handle?.getValues()['f_note']).toBe('typed');
+
+      rerender(boundaryTree(true, capture));
+
+      expect(container.querySelector('div, span')).toBeNull();
+      expect(container.innerHTML).toBe('');
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(handle?.getValues()['f_note']).toBe('typed');
+    },
+  );
+
+  it('chooses a safe fallback when a global getter throws while it is being chosen', () => {
+    // A host is free to trap any global. A secondary throw here would be the same fatal escape
+    // the React Native arm exists to prevent, so an unreadable host is treated as "no DOM".
+    const readable = globalThis.navigator;
+    vi.spyOn(globalThis, 'navigator', 'get').mockReturnValue(
+      Object.create(readable, {
+        product: {
+          get: () => {
+            throw new Error('this host traps navigator.product');
+          },
+        },
+      }),
+    );
+    let handle: FormHandle | undefined;
+    const capture = (next: FormHandle): void => {
+      handle = next;
+    };
+    const { container, rerender } = render(boundaryTree(false, capture));
+    act(() => {
+      handle?.setValue('f_note', 'typed');
+    });
+
+    rerender(boundaryTree(true, capture));
+
+    expect(container.innerHTML).toBe('');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(handle?.getValues()['f_note']).toBe('typed');
+  });
+
+  it('still renders a custom renderError callback under a React Native runtime marker', () => {
+    vi.stubGlobal(
+      'navigator',
+      Object.create(globalThis.navigator, {
+        product: { value: 'ReactNative', enumerable: true, configurable: true },
+      }),
+    );
+    render(
+      boundaryTree(
+        true,
+        () => undefined,
+        () => <p data-testid="native-custom-fallback">Custom native fallback</p>,
+      ),
+    );
+    expect(screen.getByTestId('native-custom-fallback').textContent).toBe('Custom native fallback');
   });
 });

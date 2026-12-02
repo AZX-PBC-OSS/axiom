@@ -1,0 +1,157 @@
+{
+  "schemaId": "s_barcode_entry",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_asset_code",
+      "primitive": "string",
+      "control": "barcode",
+      "labelKey": "field.asset_code",
+      "descriptionKey": "field.asset_code.help"
+    },
+    {
+      "fieldId": "f_asset_name",
+      "primitive": "string",
+      "control": "text",
+      "labelKey": "field.asset_name"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "form.title",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_asset_code",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_asset_name",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "ruleId": "r_asset_code_shape",
+      "kind": "validate",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "call",
+        "op": "ascii_match",
+        "args": [
+          {
+            "kind": "path",
+            "path": "f_asset_code"
+          },
+          {
+            "kind": "literal",
+            "domain": "string",
+            "value": "^[A-Z0-9-]{4,32}$"
+          }
+        ]
+      },
+      "severity": "block",
+      "fieldId": "f_asset_code",
+      "messageKey": "validate.asset_code_shape"
+    },
+    {
+      "ruleId": "r_f_asset_code_required",
+      "kind": "required",
+      "scope": "field",
+      "evaluateOn": "client",
+      "expr": {
+        "kind": "literal",
+        "domain": "boolean",
+        "value": true
+      },
+      "fieldId": "f_asset_code",
+      "messageKey": "validate.asset_code_required"
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Barcode entry",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Barcode entry"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.asset_code": {
+      "en": {
+        "source": "Asset barcode",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Asset barcode"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.asset_code.help": {
+      "en": {
+        "source": "Type the code printed under the barcode, or scan it where the host offers a scanner. One changed character is a different asset.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Type the code printed under the barcode, or scan it where the host offers a scanner. One changed character is a different asset."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.asset_name": {
+      "en": {
+        "source": "Asset name",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Asset name"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.asset_code_required": {
+      "en": {
+        "source": "The asset barcode is required.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The asset barcode is required."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "validate.asset_code_shape": {
+      "en": {
+        "source": "The asset barcode must be four to thirty-two upper-case letters, digits or hyphens.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The asset barcode must be four to thirty-two upper-case letters, digits or hyphens."
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}

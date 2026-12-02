@@ -22,6 +22,7 @@ import { FormContext } from './form-context.js';
 import type { FormSession } from './form-context.js';
 import { FormErrorBoundary } from './FormErrorBoundary.js';
 import type { FormRenderError } from './FormErrorBoundary.js';
+import { HostRenderErrorContext } from './render-error-context.js';
 import { FormStore } from './form-store.js';
 import type { PublishTrace, WriteProposal } from './form-store.js';
 import { WizardCursor } from './store/wizard-cursor.js';
@@ -172,14 +173,6 @@ interface FormProviderBaseProps {
    */
   readonly onWriteProposed?: (proposal: WriteProposal) => void;
   /**
-   * The host's fallback for a descendant that threw while painting.
-   *
-   * The boundary is inside this provider, so the session keeps the record and the values already
-   * typed; only the painted subtree is replaced. A host that supplies none gets a `role="alert"`
-   * diagnostic rather than a blank page. This is a safety net: the library's own message and
-   * value paths refuse to throw for data the record can legally hold.
-   */
-  /**
    * The starting step id for a wizard layout.
    *
    * Seeds the session's shared wizard cursor at construction (render 0 on both server and client),
@@ -188,6 +181,18 @@ interface FormProviderBaseProps {
    * `initialValues`.
    */
   readonly initialStepId?: string | undefined;
+  /**
+   * The host's fallback for a descendant that threw while painting.
+   *
+   * The boundary is inside this provider, so the session keeps the record and the values already
+   * typed; only the painted subtree is replaced. This is a safety net: the library's own message
+   * and value paths refuse to throw for data the record can legally hold.
+   *
+   * A host that supplies none gets the default: on a browser or a server render, a `role="alert"`
+   * diagnostic; on React Native, nothing at all, because the HTML the diagnostic is made of is a
+   * second fatal error there. React Native hosts that want a visible fallback pass the themed,
+   * localized `renderNativeFormError` from `@azx-pbc/axiom-native` (or a callback of their own).
+   */
   readonly renderError?: FormRenderError;
   readonly children?: ReactNode;
 }
@@ -314,11 +319,15 @@ export function FormProvider(props: FormProviderProps): ReactElement {
   );
   return (
     <FormContext value={session}>
-      <FormErrorBoundary
-        {...(props.renderError === undefined ? {} : { renderError: props.renderError })}
-      >
-        {props.children}
-      </FormErrorBoundary>
+      {/* Stated above the boundary so a renderer below can tell whether the fallback it paints
+          is its own to choose, without the answer reaching `FormSession`'s observed identity. */}
+      <HostRenderErrorContext value={props.renderError !== undefined}>
+        <FormErrorBoundary
+          {...(props.renderError === undefined ? {} : { renderError: props.renderError })}
+        >
+          {props.children}
+        </FormErrorBoundary>
+      </HostRenderErrorContext>
     </FormContext>
   );
 }

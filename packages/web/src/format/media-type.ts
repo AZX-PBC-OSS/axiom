@@ -33,8 +33,10 @@ const MEDIA_TYPES: Readonly<Record<string, MediaTypeName>> = {
   'image/tiff': { name: 'TIFF', noun: 'image' },
   'image/avif': { name: 'AVIF', noun: 'image' },
   'audio/mpeg': { name: 'MP3', noun: 'audio' },
+  'audio/aac': { name: 'AAC', noun: 'audio' },
   'audio/mp4': { name: 'M4A', noun: 'audio' },
   'audio/ogg': { name: 'Ogg', noun: 'audio' },
+  'audio/opus': { name: 'Opus', noun: 'audio' },
   'audio/wav': { name: 'WAV', noun: 'audio' },
   'audio/x-wav': { name: 'WAV', noun: 'audio' },
   'audio/webm': { name: 'WebM', noun: 'audio' },
@@ -46,6 +48,7 @@ const MEDIA_TYPES: Readonly<Record<string, MediaTypeName>> = {
   'application/pdf': { name: 'PDF', noun: 'file' },
   'application/zip': { name: 'ZIP', noun: 'file' },
   'application/json': { name: 'JSON', noun: 'file' },
+  'application/xml': { name: 'XML', noun: 'file' },
   'text/plain': { name: 'plain-text', noun: 'file' },
   'text/csv': { name: 'CSV', noun: 'file' },
   'application/msword': { name: 'Word', noun: 'file' },
@@ -234,11 +237,25 @@ const GENDER: Readonly<Record<CountryLocale, Readonly<Record<MediaNoun, 'f' | 'm
   zh: { image: 'n', audio: 'n', video: 'n', file: 'n' },
 };
 
+/**
+ * The English type names that are read as letters rather than as a word.
+ *
+ * Every one begins with a letter whose spoken name starts with a vowel sound (`em`, `es`, `ex`),
+ * so the sentence needs `an`. The list is closed because the table it describes is: an
+ * orthographic rule over capitalized names cannot tell a spelled initialism (`MP3`) from an
+ * acronym a reader says as a word (`FLAC`, `WAV`, `ZIP`), and calling `an FLAC audio file` is
+ * the defect such a rule produces. A name this set does not carry takes the article its first
+ * letter asks for.
+ */
+const LETTER_READ_NAMES: ReadonlySet<string> = new Set(['M4A', 'MP3', 'MP4', 'SVG', 'XML']);
+
 /** The indefinite article a locale puts before a named type. */
 function articleOf(locale: CountryLocale, noun: MediaNoun, name: string): string {
   switch (locale) {
     case 'en':
-      return /^[aeiou]/iu.test(name) ? 'an' : 'a';
+      // A vowel letter is a vowel sound here (`an Opus`, `an AVIF`); the closed set is what names
+      // the letters whose written form does not show the sound.
+      return /^[aeiou]/iu.test(name) || LETTER_READ_NAMES.has(name) ? 'an' : 'a';
     case 'es':
       return GENDER.es[noun] === 'f' ? 'una' : 'un';
     case 'pt':
@@ -271,6 +288,18 @@ function mediaTypeOf(entry: string): string {
 function namedType(entry: string): MediaTypeName | undefined {
   const type = mediaTypeOf(entry);
   return type === '' ? undefined : MEDIA_TYPES[type];
+}
+
+/**
+ * Whether the closed table carries this type, answered from the table rather than from a sentence.
+ *
+ * A formatter that compared two rendered phrases to decide this answered the host's own copy
+ * port instead of the table: a host returning one label for every type, or delegating unknown
+ * types to the same sentence, made a known type read as unknown. Internal to the renderer, so it
+ * states no door of its own.
+ */
+export function isKnownMediaType(mediaType: string): boolean {
+  return namedType(mediaType) !== undefined;
 }
 
 /** A singular noun phrase for a media type, never its wire spelling. */

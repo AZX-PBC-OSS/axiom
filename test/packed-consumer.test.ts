@@ -554,6 +554,7 @@ const everyControl = {
   phone: (_props: ControlComponentProps) => null,
   url: (_props: ControlComponentProps) => null,
   password: (_props: ControlComponentProps) => null,
+  barcode: (_props: ControlComponentProps) => null,
   select: (_props: ControlComponentProps) => null,
   radio: (_props: ControlComponentProps) => null,
   checkbox: (_props: ControlComponentProps) => null,

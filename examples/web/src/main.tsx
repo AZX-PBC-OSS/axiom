@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { CaptureProbe } from './capture-probe';
 import { CatalogProbe } from './catalog-probe';
 import { CheckpointProbe } from './checkpoint-probe';
 import { LayoutProbe } from './layout-probe';
@@ -34,6 +35,8 @@ createRoot(container).render(
       <CheckpointProbe />
     ) : probe === 'catalog' ? (
       <CatalogProbe />
+    ) : probe === 'capture' ? (
+      <CaptureProbe {...(principal === undefined ? {} : { principal })} />
     ) : (
       <App {...(principal === undefined ? {} : { principal })} />
     )}

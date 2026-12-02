@@ -13,12 +13,16 @@
  */
 export { FormProvider } from './FormProvider.js';
 export type { FormProviderProps } from './FormProvider.js';
-export type { FormRenderError } from './FormErrorBoundary.js';
+export { FormErrorBoundary, renderErrorDetail } from './FormErrorBoundary.js';
+export type { FormErrorBoundaryProps, FormRenderError } from './FormErrorBoundary.js';
+export { useHasHostRenderError } from './render-error-context.js';
 export { seededIdFactory } from './store/ids.js';
 export { useField } from './useField.js';
 export { useFieldValue } from './render/field-value.js';
 export type { FieldValue } from './render/field-value.js';
 export { useFieldArray } from './useFieldArray.js';
+export { useUnaddressedRowKeys } from './useUnaddressedRowKeys.js';
+export type { UnaddressedRowKeys } from './useUnaddressedRowKeys.js';
 export { useBufferedInput } from './useBufferedInput.js';
 export { useAsyncOptions, DEFAULT_OPTION_PAGE_SIZE } from './useAsyncOptions.js';
 export { useGate } from './useGate.js';

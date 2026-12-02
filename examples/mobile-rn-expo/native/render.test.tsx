@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FormProvider,
@@ -14,7 +14,9 @@ import type { ReactElement } from 'react';
 import { Pressable, Text } from 'react-native';
 import {
   HostActionsContext,
+  NATIVE_BREAKPOINTS,
   NativeConfigurator,
+  NativeViewportProvider,
   RenderedForm,
   useConfirmationStage,
 } from '@azx-pbc/axiom-native';
@@ -33,6 +35,9 @@ import type { AdmittedFixture } from '../src/readiness';
  * which is where the defects this lane exists to catch live: a control that never spreads the
  * projected props, a row list that paints nothing, a stale screen that never appears.
  */
+
+/** The window a split view gives its rail and, on an expanded screen, its dock. */
+const SPLIT_CHROME = 500;
 
 beforeEach(() => {
   document.body.innerHTML = '';
@@ -152,7 +157,14 @@ describe('the device application, mounted', () => {
   });
 
   it('paints a wizard step with its authored columns', () => {
-    render(<App />);
+    // The step collapses on a compact container, so the case states a window wide enough to leave
+    // the detail pane an expanded width of its own: the rail and the dock take 500dp of it. jsdom
+    // reports no window size, and a device would measure its own screen here.
+    render(
+      <NativeViewportProvider width={NATIVE_BREAKPOINTS.expanded + SPLIT_CHROME}>
+        <App />
+      </NativeViewportProvider>,
+    );
     fireEvent.click(screen.getByLabelText('home-inspection'));
     const step = screen.getByTestId('step:step_intake');
     const body = step.lastElementChild;
@@ -162,6 +174,29 @@ describe('the device application, mounted', () => {
     expect(getComputedStyle(body).flexDirection).toBe('row');
     expect(getComputedStyle(body).flexWrap).toBe('wrap');
     expect((body.firstElementChild as HTMLElement | null)?.style.width).toBe('50%');
+  });
+
+  it('collapses a wizard step on a compact window', () => {
+    render(
+      <NativeViewportProvider width={NATIVE_BREAKPOINTS.medium - 1}>
+        <App />
+      </NativeViewportProvider>,
+    );
+    fireEvent.click(screen.getByLabelText('home-inspection'));
+    const body = screen.getByTestId('step:step_intake').lastElementChild;
+    if (!(body instanceof HTMLElement)) throw new Error('no step body');
+    expect(Array.from(body.children, (cell) => (cell as HTMLElement).style.width)).toEqual([
+      '100%',
+      '100%',
+      '100%',
+    ]);
+  });
+
+  it('keeps the selected wizard tab at the touch-target floor', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-inspection'));
+    const tab = screen.getByRole('button', { name: 'Intake' });
+    expect(Number.parseFloat(getComputedStyle(tab).minHeight)).toBeGreaterThanOrEqual(44);
   });
 
   it('paints the wizard one step at a time and paints every measure row', () => {
@@ -695,6 +730,18 @@ describe('the configurators on the device', () => {
     // the one the form already states and a second panel would repeat it.
     fireEvent.click(screen.getByLabelText('signup'));
     expect(screen.queryByTestId('configurator')).toBeNull();
+  });
+
+  it('keeps configurator actions at the touch-target floor', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('laptop'));
+    fireEvent.click(screen.getByText('128 GB'));
+    await screen.findByTestId('configurator-confirm');
+    const actions = within(screen.getByTestId('configurator')).getAllByRole('button');
+    expect(actions.length).toBeGreaterThan(0);
+    for (const action of actions) {
+      expect(Number.parseFloat(getComputedStyle(action).minHeight)).toBeGreaterThanOrEqual(44);
+    }
   });
 
   it('paints an unavailable option with its reason and keeps it pressable', async () => {

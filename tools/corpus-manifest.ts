@@ -56,9 +56,11 @@ export const REPORT_METASCHEMA_PATH = 'spec/metaschema/report.v1.json';
  * addition: the oracle models the access answer and a redacted value, so the handover report is
  * derived independently rather than replayed. The bound-bearing, intrinsic-member, quantity,
  * time and blank-text fixtures are derived once `behaviorHash` projects by declaration site and
- * the oracle models the shapes their clauses define.
+ * the oracle models the shapes their clauses define. The barcode witness is derived because a
+ * semantic control hint changes no wire shape, so the oracle states the same string document the
+ * engine does.
  */
-export const EXPECTED_PYTHON_VECTOR_COUNT = 195;
+export const EXPECTED_PYTHON_VECTOR_COUNT = 196;
 
 /** The specification tree the manifest's clause citations are checked against. */
 export const SEMANTICS_DIR = 'spec/semantics';

@@ -39,6 +39,7 @@ export {
   ERROR_SUMMARY_SUFFIX,
   LayoutTree,
   RenderedForm,
+  renderWebFormError,
   useIssueList,
 } from './render/dom.js';
 export { WizardCheckpoints } from './wizard-checkpoints.js';
@@ -59,6 +60,7 @@ export {
   useHostActions,
 } from './host.js';
 export type {
+  BarcodeScanRequest,
   HostActions,
   HostPositionResult,
   MediaCaptureRequest,

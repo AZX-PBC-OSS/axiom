@@ -49,6 +49,11 @@ export interface SignatureCaptureRequest {
   readonly label?: string;
 }
 
+/** The label a scan action paints, so a host scanner can name the code it is reading. */
+export interface BarcodeScanRequest {
+  readonly label?: string;
+}
+
 /**
  * The capabilities a host brings to a document the device cannot perform itself.
  *
@@ -90,6 +95,19 @@ export interface HostActions {
    * empty image frame. The host owns the URL's lifetime and revokes it when it chooses.
    */
   readonly mediaSrc?: (reference: WireRecord) => string | undefined;
+  /**
+   * Asks the host for one code read by a scanner or a camera, for a `barcode` field.
+   *
+   * The library decodes nothing itself: symbology support, camera permission and the hardware
+   * are the host's, and a host with none of them simply omits this port, leaving the manual
+   * entry that is always on the page. A non-empty string is written through the same path the
+   * keyboard uses; `undefined` and the empty string are the reader cancelling, which leaves the
+   * current value alone rather than clearing a code they already typed.
+   */
+  readonly scanBarcode?: (
+    fieldId: string,
+    request?: BarcodeScanRequest,
+  ) => Promise<string | undefined>;
   /**
    * Asks the host for the device's current position for a `coordinate` field.
    *

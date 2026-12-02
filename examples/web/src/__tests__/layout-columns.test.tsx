@@ -2,9 +2,12 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
-import { openFixture } from './open-fixture';
+import { clearHostState, openFixture } from './open-fixture';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearHostState();
+});
 
 /**
  * The authored columns reach the page.

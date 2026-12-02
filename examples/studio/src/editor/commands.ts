@@ -10,6 +10,7 @@ import type {
 } from '@azx-pbc/axiom-builder';
 import { layoutIndex, suggestFieldId } from '@azx-pbc/axiom-builder';
 import type { IndexedLayoutNode, LayoutKind } from '@azx-pbc/axiom-builder';
+import { MEDIA_EXTENSION_TYPES, canonicalMediaAcceptEntry } from '@azx-pbc/axiom-runtime';
 import type { EditorSelection } from './selection.js';
 import type { TrayContainerItem, TrayFieldItem, TrayTableItem } from './tray-items.js';
 import { memberForColumn, idsTaken } from './table-columns.js';
@@ -121,11 +122,25 @@ function locationOf(
   return undefined;
 }
 
+/** Whether a capture's whole accept list names audio, including the model's audio extensions. */
+function declaresOnlyAudio(field: AuthoringField): boolean {
+  const accept = field.accept;
+  if (accept === undefined || accept.length === 0) return false;
+  return accept.every((entry) => {
+    const canonical = canonicalMediaAcceptEntry(entry);
+    const mime =
+      canonical !== undefined && canonical.startsWith('.')
+        ? MEDIA_EXTENSION_TYPES.get(canonical)
+        : canonical;
+    return mime?.startsWith('audio/') === true;
+  });
+}
+
 /** The human name of a field's shape, as the type chip and the read-only type row state it. */
 export function fieldTypeLabel(field: AuthoringField): string {
   if (field.primitive === 'array') {
     const items = field.items?.primitive;
-    if (items === 'media_ref') return 'Photos';
+    if (items === 'media_ref') return declaresOnlyAudio(field) ? 'Audio' : 'Photos';
     if (field.control === 'multiselect') return 'Multiple choice';
     if (field.control === 'rank') return 'Ranking';
     if (items === undefined) {
@@ -147,6 +162,8 @@ export function fieldTypeLabel(field: AuthoringField): string {
           return 'Link';
         case 'password':
           return 'Password';
+        case 'barcode':
+          return 'Barcode';
         case 'select':
         case 'radio':
         case 'combobox':
@@ -186,7 +203,7 @@ export function fieldTypeLabel(field: AuthoringField): string {
     case 'time':
       return 'Time';
     case 'media_ref':
-      return 'Photo';
+      return declaresOnlyAudio(field) ? 'Audio' : 'Photo';
     case 'signature_ref':
       return 'Signature';
     case 'timeslot':
@@ -284,7 +301,8 @@ export function containerTypeLabel(node: IndexedLayoutNode): string {
 
 /** One question the tray adds, with the id it will carry so the page can select it. */
 export interface AddedField {
-  readonly command: AuthoringCommand;
+  /** The `addField` first, then the declarations the tile states afterwards. */
+  readonly commands: readonly AuthoringCommand[];
   readonly fieldId: string;
 }
 
@@ -332,7 +350,7 @@ export function insertionPoint(
   return { parent: undefined, index: undefined, label: undefined };
 }
 
-/** The `addField` one tray tile becomes, placed in `parent` at `index` when one is stated. */
+/** The commands one tray tile becomes, placed in `parent` at `index` when one is stated. */
 export function addFieldFor(
   item: TrayFieldItem,
   document: AuthoringDocument,
@@ -349,7 +367,13 @@ export function addFieldFor(
     ...(parent === undefined ? {} : { parent }),
     ...(index === undefined ? {} : { index }),
   };
-  return { command: { kind: 'addField', field }, fieldId };
+  return {
+    commands: [
+      { kind: 'addField', field },
+      ...(item.declare === undefined ? [] : item.declare(fieldId)),
+    ],
+    fieldId,
+  };
 }
 
 /** A table the sheet added: the commands, and the row the canvas should select afterwards. */

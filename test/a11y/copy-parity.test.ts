@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderValueText } from '@azx-pbc/axiom-react';
 import type { Primitive, WireValue } from '@azx-pbc/axiom-runtime';
+import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
 import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
 import { FORM_COPY_LOCALES, formCopy } from '@azx-pbc/axiom-web';
 import type { FormCopy } from '@azx-pbc/axiom-web';
@@ -66,6 +67,10 @@ const COPY_KEYS = [
   'mediaFailed',
   'mediaTooLarge',
   'mediaServerRefused',
+  'scanBarcode',
+  'barcodeScanning',
+  'barcodeFailed',
+  'formRenderError',
   'sectionToggle',
   'stepsLabel',
   'stepAnnouncement',
@@ -171,6 +176,10 @@ const PROBES = {
   mediaFailed: (copy) => copy.mediaFailed(),
   mediaTooLarge: (copy) => copy.mediaTooLarge('12 MB', '5 MB'),
   mediaServerRefused: (copy) => copy.mediaServerRefused(),
+  scanBarcode: (copy) => copy.scanBarcode('Amount'),
+  barcodeScanning: (copy) => copy.barcodeScanning(),
+  barcodeFailed: (copy) => copy.barcodeFailed(),
+  formRenderError: (copy) => copy.formRenderError(),
   sectionToggle: (copy) => copy.sectionToggle('Notes', true),
   stepsLabel: (copy) => copy.stepsLabel(),
   stepAnnouncement: (copy) => copy.stepAnnouncement(2, 3, 'Payment'),
@@ -310,6 +319,10 @@ const NATIVE_SHARED = [
   'attachMedia',
   'removeMedia',
   'mediaFailed',
+  'scanBarcode',
+  'barcodeScanning',
+  'barcodeFailed',
+  'formRenderError',
   'positionCapture',
   'positionRequesting',
   'positionDenied',
@@ -327,7 +340,7 @@ const NATIVE_SHARED = [
  * `screenUnavailable` states the screen id because this example has no artifact catalogue;
  * `optionsNeedDependencies` prompts for unanswered host-source prerequisite fields; and the
  * cache keys belong to the offline draft cache screen. The reasons live in
- * `examples/mobile-rn-expo/src/copy.ts`.
+ * `packages/native/src/copy.ts`.
  */
 const NATIVE_OWNED = [
   'screenUnavailable',
@@ -449,6 +462,13 @@ describe('the form copy catalogue', () => {
     expect(formCopy(undefined), 'the default is the English table').toBe(reference);
     expect(formCopy('ja'), 'an unshipped locale falls back to English').toBe(reference);
     expect(formCopy('es-MX'), 'a regional tag reads its base locale').toBe(formCopy('es'));
+  });
+
+  it('names the field in every localized scan action on both renderers', () => {
+    for (const locale of FORM_COPY_LOCALES) {
+      expect(formCopy(locale).scanBarcode('Serial number'), locale).toContain('Serial number');
+      expect(hostCopy(locale).scanBarcode('Serial number'), locale).toContain('Serial number');
+    }
   });
 
   it('translated every sentence, and reuses English only where the invariants say so', () => {
@@ -1453,4 +1473,97 @@ describe('the studio copy', () => {
       );
     }
   });
+});
+
+/**
+ * The audio extensions a phone or a field recorder produces, and the media type each denotes.
+ *
+ * A capture field states one of these as an extension, a host reports the media type, and both
+ * surfaces must name it as a noun phrase. A type the table does not carry reads as the generic
+ * "a type this field does not take", which is how a missing entry hides rather than crashes.
+ */
+describe('every declared media extension names its type', () => {
+  // The runtime's extension map is the authority an `accept` list is written against, so the
+  // invariant is stated over the map itself rather than a hand-copied list: an extension the
+  // compiler admits but these catalogues cannot name formats its constraint sentence as refusal
+  // copy, which is the defect `.xml` shipped as.
+  it.each([...MEDIA_EXTENSION_TYPES])(
+    '%s (%s) states a noun phrase in every locale, web and native',
+    (extension, mime) => {
+      for (const locale of FORM_COPY_LOCALES) {
+        const copy = formCopy(locale);
+        const fallback = copy.mediaTypeName('application/x-unknown');
+        const named = copy.mediaTypeName(mime);
+        expect(named, `${locale}:${mime} falls back to the unknown type`).not.toBe(fallback);
+        expect(named, `${locale}:${mime} leaks the wire spelling`).not.toContain('/');
+        expect(named, `${locale}:${mime} leaks the extension`).not.toContain(extension);
+        // The native table has no standalone type-name key; its constraint sentence names the
+        // value through the same mirror, so sentence equality carries the parity.
+        expect(
+          hostCopy(locale).mediaConstraint('Recording', 'accept', [extension], mime),
+          `${locale}:${extension} native sentence`,
+        ).toBe(copy.mediaConstraint('Recording', 'accept', [extension], mime));
+      }
+    },
+  );
+});
+
+const AUDIO_MEDIA = [
+  ['.aac', 'audio/aac'],
+  ['.flac', 'audio/flac'],
+  ['.m4a', 'audio/mp4'],
+  ['.ogg', 'audio/ogg'],
+  ['.opus', 'audio/opus'],
+] as const;
+
+describe('the audio media type labels', () => {
+  it.each(AUDIO_MEDIA)(
+    '%s states a noun phrase in every locale rather than its wire spelling',
+    (extension, mime) => {
+      for (const locale of FORM_COPY_LOCALES) {
+        const copy = formCopy(locale);
+        const fallback = copy.mediaTypeName('application/x-unknown');
+        const named = copy.mediaTypeName(extension);
+        expect(named, `${locale}:${extension} falls back to the unknown type`).not.toBe(fallback);
+        expect(named, `${locale}:${extension} leaks the wire spelling`).not.toContain('/');
+        expect(copy.mediaTypeName(mime), `${locale}:${mime}`).toBe(named);
+        expect(
+          hostCopy(locale).mediaConstraint('Recording', 'accept', [extension], mime),
+          `${locale}:${extension} native`,
+        ).toBe(copy.mediaConstraint('Recording', 'accept', [extension], mime));
+      }
+    },
+  );
+
+  it('names audio/aac and audio/opus in all nine locales rather than the unknown-type phrase', () => {
+    for (const locale of FORM_COPY_LOCALES) {
+      const copy = formCopy(locale);
+      const fallback = copy.mediaTypeName('application/x-unknown');
+      for (const mime of ['audio/aac', 'audio/opus'] as const) {
+        expect(copy.mediaTypeName(mime), `${locale}:${mime}`).not.toBe(fallback);
+        expect(
+          hostCopy(locale).mediaConstraint('Recording', 'accept', [mime], mime),
+          `${locale}:${mime} native`,
+        ).toBe(copy.mediaConstraint('Recording', 'accept', [mime], mime));
+      }
+    }
+  });
+
+  it.each(FORM_COPY_LOCALES)(
+    '%s states an accepted audio extension and the captured type as words',
+    (locale) => {
+      const sentence = formCopy(locale).mediaConstraint(
+        'Recording',
+        'accept',
+        ['.m4a', '.opus'],
+        'audio/aac',
+      );
+      expect(sentence).not.toContain('.m4a');
+      expect(sentence).not.toContain('audio/aac');
+      expect(
+        hostCopy(locale).mediaConstraint('Recording', 'accept', ['.m4a', '.opus'], 'audio/aac'),
+        `${locale}:native`,
+      ).toBe(sentence);
+    },
+  );
 });

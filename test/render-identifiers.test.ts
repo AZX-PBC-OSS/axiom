@@ -199,6 +199,7 @@ describe('the renderer carries no fixture identifier', () => {
       'packages/native/src/render/layout.ts',
       'packages/native/src/render/native.ts',
       'packages/native/src/render/tree.tsx',
+      'packages/native/src/render/viewport.ts',
       'packages/react/src/render/field-value.ts',
       'packages/react/src/render/nodes.ts',
       'packages/react/src/render/schema.ts',

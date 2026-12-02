@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { FIXTURES } from '../artifacts';
+import { FIXTURES, SERVED_FIXTURES } from '../artifacts';
 import { readArtifact, readArtifactPin, readTables, readVector } from '../schema';
 
 describe('the fixture boundary on the device', () => {
   it('narrows every bundled artifact to the compiled contract', () => {
-    for (const fixture of FIXTURES) {
+    for (const fixture of SERVED_FIXTURES) {
       const artifact = readArtifact(fixture.artifact, `${fixture.name}/artifact.json`);
       expect(artifact.fields.length).toBeGreaterThan(0);
       expect(artifact.exprVersion).toBe(1);
@@ -25,7 +25,7 @@ describe('the fixture boundary on the device', () => {
   });
 
   it('reads each fixture digest pin', () => {
-    for (const fixture of FIXTURES) {
+    for (const fixture of SERVED_FIXTURES) {
       expect(readArtifactPin(fixture.pin, `${fixture.name}/fixture.json`)).toMatch(
         /^[0-9a-f]{64}$/,
       );
@@ -33,7 +33,7 @@ describe('the fixture boundary on the device', () => {
   });
 
   it('reads the vector input, environment and expected report', () => {
-    for (const fixture of FIXTURES) {
+    for (const fixture of SERVED_FIXTURES) {
       const vector = readVector(fixture.vector, `${fixture.name}/vector.json`);
       expect(Object.keys(vector.input.values).length).toBeGreaterThan(0);
       expect(vector.expectedReport['reportHash']).toMatch(/^[0-9a-f]{64}$/);

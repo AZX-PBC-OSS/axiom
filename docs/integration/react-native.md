@@ -36,6 +36,7 @@ import {
   NativeThemeProvider,
   RenderedForm,
   hostCopy,
+  renderNativeFormError,
 } from '@azx-pbc/axiom-native';
 import type { HostActions, NativeThemeOverrides } from '@azx-pbc/axiom-native';
 
@@ -78,6 +79,7 @@ export function FormScreen(props: {
                   initialValues={props.initialValues}
                   access={props.access}
                   valueDisplay={copy.display}
+                  renderError={renderNativeFormError}
                 >
                   <FormBody compiled={props.compiled} locale={props.locale} />
                 </FormProvider>
@@ -92,6 +94,8 @@ export function FormScreen(props: {
 ```
 
 Access control fails closed: any field omitted from `access` (or `overlay`) renders as read-only. Pass `copy.display` to `FormProvider`'s `valueDisplay` prop so booleans, lists, dates, quantities, and durations format properly in the active locale.
+
+`renderError` is the fallback painted when a descendant throws while painting. The provider sits above that boundary, so the session keeps the record and every answer already typed; only the painted subtree is replaced. `renderNativeFormError` is the React Native fallback this package ships: a themed `View` with `accessibilityRole="alert"` and `accessibilityLiveRegion="assertive"`, carrying the nine-locale fallback sentence and the failure's own message, so the failure reaches a screen reader instead of the user meeting a blank screen. Omitting `renderError` is still safe on a device, but the default fallback is built from DOM elements React Native refuses, so it paints nothing rather than crash.
 
 ### Submit the form
 
@@ -273,20 +277,53 @@ Axiom performs no device I/O, file storage, or permission prompts. Provide nativ
 - `mediaSrc(reference)`: Returns a local or signed preview URI for a captured `media_ref` so the UI can display thumbnails.
 - `capturePosition(fieldId)`: Requests location permission and returns a tagged `HostPositionResult` (`granted` with latitude, longitude, optional accuracy, and `capturedAt`, or `denied`, `unavailable`, or `timed-out`). The adapter converts coordinates into exact decimal format.
 - `captureSignature(fieldId, request?)`: Runs your signature flow over the current rendered field values, commits the `signature_ref` through `form.batch` with `origin: 'system'`, and returns `undefined` on success or an error message on failure.
+- `scanBarcode(fieldId, request?)`: Runs your barcode scanning flow for a `barcode` field and resolves with the decoded code as a string, or `undefined` when the user cancels. The renderer commits a non-empty result through the field's normal write path, treats an empty string or `undefined` as a cancel, and shows the localized `barcodeFailed` copy while keeping manual keyboard entry editable if your callback throws or rejects. The request accepts an optional `label` so your scanning UI can name the field it scans for.
 
-If you omit a capability from `HostActions`, its control stays read-only so users never see an action button that cannot succeed.
+If you omit a capability from `HostActions`, its control stays read-only so users never see an action button that cannot succeed. The `barcode` control is the exception: an editable binding keeps manual keyboard entry, and omitting `scanBarcode` only hides the scan button.
+
+## 6. Responsive breakpoints and container width
+
+`@azx-pbc/axiom-native` collapses multi-column containers on narrow screens using three size classes: `compact` (below 600 dp), `medium` (600 to 839 dp), and `expanded` (840 dp and above). The breakpoints live in `NATIVE_BREAKPOINTS` (`medium: 600`, `expanded: 840`), and `sizeClassForWidth(width)` maps a width onto its class (non-finite widths are treated as `compact`).
+
+Inside a `RenderedForm`, every section, group, and wizard step resolves the active size class and applies `effectiveColumns(node.columns, sizeClass)`: `compact` renders one full-width column, `medium` caps authored columns at two, and `expanded` keeps the authored count. This is what makes the same compiled schema work on a phone and a tablet split view without authoring two layouts.
+
+By default the size class follows React Native's `useWindowDimensions()`. Wrap a subtree in `NativeViewportProvider` when a section lives inside a pane whose width is not the window width, such as a tablet master-detail detail pane, or pass `viewportWidth` (or an explicit `sizeClass`) to `RenderedForm` or `LayoutTree`:
+
+```tsx no-extract
+import type { ReactElement } from 'react';
+import { View } from 'react-native';
+import type { CompiledField } from '@azx-pbc/axiom-runtime';
+import { NativeViewportProvider, RenderedForm } from '@azx-pbc/axiom-native';
+
+function DetailPane(props: {
+  readonly paneWidth: number;
+  readonly fields: readonly CompiledField[];
+}): ReactElement {
+  // A detail pane is often narrower than the window, so supply its width explicitly
+  // instead of letting the provider read the window.
+  return (
+    <View style={{ flex: 1, maxWidth: props.paneWidth }}>
+      <NativeViewportProvider width={props.paneWidth}>
+        <RenderedForm fields={props.fields} translate={(key) => key} />
+      </NativeViewportProvider>
+    </View>
+  );
+}
+```
+
+`RenderedForm` and `LayoutTree` accept optional `viewportWidth` and `sizeClass` props, and their output always paints inside a `NativeViewportProvider` so that a pane width arriving after the first paint restates the container instead of remounting the form and discarding its UI state. Passing either prop is the shortest path for a split-view host that already knows its pane width. `useNativeSizeClass()` reads the nearest provider, falling back to the window width when no provider states a width or a band.
 
 For offline-first mobile apps backed by `expo-sqlite` or another SQLite database, see [Offline SQL device store](./offline-sql.md) for artifact and dataset storage, drafts, sealed reports, and a claim-safe submission queue, and [Offline artifacts and seven-year records](./offline-artifacts.md) for lookup provenance and long-term verification.
 
-## 6. Subpath exports
+## 7. Subpath exports
 
 `@azx-pbc/axiom-native` publishes three ESM entry points:
 
-| Subpath                            | Contents                                                                                                                                                                                                                                                                                                                                                                                                                  | Imports `react-native`? |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `@azx-pbc/axiom-native`            | `RenderedForm`, `LayoutTree`, `ErrorSummary`, `Control`, `NativeConfigurator`, `useConfirmationStage`, `declaresAlternatives`, theming (`theme`, `createNativeTheme`, `NativeThemeContext`, `NativeThemeProvider`, `useNativeTheme`), override seams (`ControlComponentsContext`, `useControlComponents`, `LayoutComponentsContext`, `useLayoutComponents`), `HostActionsContext`, `useHostActions`, copy, and projection | Yes                     |
-| `@azx-pbc/axiom-native/copy`       | Nine-locale UI copy catalogue (`HOST_COPY_LOCALES`, `hostCopy`, `HostCopyContext`, `useHostCopy`)                                                                                                                                                                                                                                                                                                                         | No                      |
-| `@azx-pbc/axiom-native/projection` | Pure native accessibility and column-width helpers (`toNativeProps`, `controlA11yProps`, `columnStyle`)                                                                                                                                                                                                                                                                                                                   | No                      |
+| Subpath                            | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Imports `react-native`? |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `@azx-pbc/axiom-native`            | `RenderedForm`, `LayoutTree`, `ErrorSummary`, `renderNativeFormError`, `Control`, `NativeConfigurator`, `useConfirmationStage`, `declaresAlternatives`, theming (`theme`, `createNativeTheme`, `NativeThemeContext`, `NativeThemeProvider`, `useNativeTheme`), override seams (`ControlComponentsContext`, `useControlComponents`, `LayoutComponentsContext`, `useLayoutComponents`), responsive viewport helpers (`NativeViewportContext`, `NativeViewportProvider`, `useNativeSizeClass`, `NATIVE_BREAKPOINTS`, `sizeClassForWidth`, `effectiveColumns`, `NativeSizeClass`), `HostActionsContext`, `useHostActions`, copy, and projection | Yes                     |
+| `@azx-pbc/axiom-native/copy`       | Nine-locale UI copy catalogue (`HOST_COPY_LOCALES`, `hostCopy`, `HostCopyContext`, `useHostCopy`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | No                      |
+| `@azx-pbc/axiom-native/projection` | Pure native accessibility, column-width, and breakpoint helpers (`toNativeProps`, `controlA11yProps`, `columnStyle`, `NATIVE_BREAKPOINTS`, `sizeClassForWidth`, `effectiveColumns`, `NativeSizeClass`)                                                                                                                                                                                                                                                                                                                                                                                                                                      | No                      |
 
 Use `/copy` and `/projection` in Node tests or shared packages that need localized copy or accessibility props without importing `react-native`.
 

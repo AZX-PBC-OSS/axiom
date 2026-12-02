@@ -16,7 +16,8 @@ import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
 import type { OptionLoader, ShowErrorsPolicy, WriteProposal } from '@azx-pbc/axiom-react';
 import type { QueryDefer } from '@azx-pbc/axiom-react';
-import { RenderedForm } from '@azx-pbc/axiom-web';
+import { HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
+import type { HostActions } from '@azx-pbc/axiom-web';
 
 /**
  * One declaration per control, and the schema that paints it.
@@ -83,6 +84,7 @@ export const CONTROL_FIXTURES: Readonly<Record<Control, ControlFixture | undefin
   phone: { primitive: 'string' },
   url: { primitive: 'string' },
   password: { primitive: 'string' },
+  barcode: { primitive: 'string' },
   select: { primitive: 'string', field: { options: STRING_OPTIONS } },
   radio: { primitive: 'string', field: { options: STRING_OPTIONS } },
   checkbox: { primitive: 'boolean' },
@@ -223,10 +225,16 @@ export function mountControl(
     readonly optionSources?: Readonly<Record<string, OptionLoader>>;
     readonly defer?: QueryDefer;
     readonly locale?: string;
+    /** The host capabilities the page supplies; absent means it supplies none. */
+    readonly actions?: HostActions;
+    /** The fields the server redacted, which the delivery reports rather than sends. */
+    readonly redacted?: readonly string[];
+    /** The host's visible stand-ins for fields whose stored values are masked. */
+    readonly maskedDisplay?: Readonly<Record<string, string>>;
   } = {},
 ): { readonly container: HTMLElement; readonly schema: CompiledSchema } {
   const schema = options.schema ?? schemaFor(control, fixture);
-  const { container } = render(
+  const form = (
     <FormProvider
       compiled={schema}
       initialValues={options.initialValues ?? { f_value: null }}
@@ -234,6 +242,10 @@ export function mountControl(
       optionSources={options.optionSources ?? { s_slot: async () => SLOT_PAGE }}
       {...(options.defer === undefined ? {} : { defer: options.defer })}
       showErrors={revealOf(options.showErrors)}
+      {...(options.redacted === undefined
+        ? {}
+        : { redacted: options.redacted.map((fieldId) => ({ fieldId })) })}
+      {...(options.maskedDisplay === undefined ? {} : { maskedDisplay: options.maskedDisplay })}
       idPrefix="contract"
       idFactory={seededIdFactory('contract')}
     >
@@ -243,7 +255,14 @@ export function mountControl(
         {...(options.locale === undefined ? { locale: 'en' } : { locale: options.locale })}
       />
       <Probe />
-    </FormProvider>,
+    </FormProvider>
+  );
+  const { container } = render(
+    options.actions === undefined ? (
+      form
+    ) : (
+      <HostActionsContext.Provider value={options.actions}>{form}</HostActionsContext.Provider>
+    ),
   );
   return { container, schema };
 }

@@ -20,7 +20,7 @@ import {
   servedOptionLoader,
   submitServed,
 } from '../served';
-import { openFixture } from './open-fixture';
+import { clearHostState, openFixture } from './open-fixture';
 
 /**
  * Verifies host chrome localization across all nine locales, consistent API base resolution,
@@ -38,6 +38,7 @@ afterEach(() => {
   document.getElementById('axiom-offline-status-style')?.remove();
   document.documentElement.removeAttribute('lang');
   document.documentElement.removeAttribute('dir');
+  clearHostState();
 });
 
 function setApiBase(base: string): void {

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { CONTROLS } from '@azx-pbc/axiom-runtime';
 import type { AccessEntry, Control } from '@azx-pbc/axiom-runtime';
+import type { HostActions } from '@azx-pbc/axiom-web';
 import type { ReactElement } from 'react';
 import {
   CONTROL_FIXTURES,
@@ -23,6 +24,13 @@ export interface ControlStoryArgs {
   readonly state: ControlState;
   readonly direction: Direction;
   readonly device: Device;
+  /**
+   * The code a host scanner answers with, or absent for a page that supplies no scanner.
+   *
+   * A barcode control paints its manual entry either way; the port is what adds the trigger, so
+   * this arg is how a reviewer sees both states of the same declaration.
+   */
+  readonly scanCode?: string;
 }
 
 /** The fixture a control paints, including the two read-only capability declarations. */
@@ -63,7 +71,17 @@ function stateNote(state: ControlState): string {
   }
 }
 
+/** The host ports a story supplies: a scanner only when its args name a code to read. */
+function actionsFor(args: ControlStoryArgs): HostActions | undefined {
+  // A cleared text control states the empty string rather than nothing, and neither is a code a
+  // scanner could read, so both leave the page with no port at all.
+  const scanCode = args.scanCode?.trim() ?? '';
+  if (scanCode === '') return undefined;
+  return { scanBarcode: (): Promise<string> => Promise.resolve(scanCode) };
+}
+
 function ControlStory(args: ControlStoryArgs): ReactElement {
+  const actions = actionsFor(args);
   const fixture = fixtureFor(args.fieldControl);
   if (fixture === undefined) {
     return (
@@ -92,11 +110,15 @@ function ControlStory(args: ControlStoryArgs): ReactElement {
           {...(args.state === 'masked' ? { maskedDisplay: { f_value: '••••' } } : {})}
           {...(width === undefined ? {} : { width })}
           {...(fixture.needsLoader === true ? { optionSources: STORY_OPTION_SOURCES } : {})}
+          {...(actions === undefined ? {} : { actions })}
         />
       </div>
     </div>
   );
 }
+
+/** The code the scanning story's host scanner reads, as a site reader would scan it. */
+const DEMO_SCAN_CODE = 'TRF-2026-0142';
 
 const meta = {
   title: 'Controls',
@@ -136,6 +158,11 @@ const meta = {
       options: ['auto', '320'],
       description: 'The container width the form is reviewed at.',
     },
+    scanCode: {
+      control: 'text',
+      description:
+        'The code the story’s host scanner answers with. Empty for a page that supplies no scanner.',
+    },
   },
 } satisfies Meta<typeof ControlStory>;
 
@@ -168,6 +195,19 @@ export const DateControl: Story = {
   args: { fieldControl: 'date' },
 };
 export const Datetime: Story = { args: { fieldControl: 'datetime' } };
+export const Barcode: Story = { args: { fieldControl: 'barcode' } };
+export const BarcodeScan: Story = {
+  name: 'Barcode with a scanner',
+  args: { fieldControl: 'barcode', scanCode: DEMO_SCAN_CODE },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'The same `barcode` declaration with a host scanner supplied, so the manual entry is accompanied by the scan trigger. Choosing it writes the code the host read through the same binding the keyboard writes. Clear the `scanCode` arg and the trigger goes away, leaving the manual entry a page with no scanner paints.',
+      },
+    },
+  },
+};
 export const MediaCapture: Story = {
   args: { fieldControl: 'media_capture' },
   parameters: {

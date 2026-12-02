@@ -111,6 +111,12 @@ describe('the shipped nine-locale native host copy catalogue', () => {
       copy.mediaConstraint('Photo', 'accept', ['image/jpeg'], 'application/octet-stream').length,
     ).toBeGreaterThan(0);
     expect(copy.mediaConstraint('Photo', 'accept', 100, 'audio/wav').length).toBeGreaterThan(0);
+    // Every audio extension a capture field states names its media type rather than echoing the
+    // extension, and a type spelled as a word reads as a word in all nine locales.
+    for (const entry of ['.aac', '.flac', '.m4a', '.ogg', '.opus', 'audio/aac', 'audio/opus']) {
+      const sentence = copy.mediaConstraint('Recording', 'accept', [entry], 'audio/mp4');
+      expect(sentence, `${locale}:${entry}`).not.toContain(entry);
+    }
     expect(copy.mediaConstraint('Photo', 'minBytes', 512, 128).length).toBeGreaterThan(0);
     expect(copy.mediaConstraint('Photo', 'minBytes', 2_500, 1_000).length).toBeGreaterThan(0);
     expect(copy.mediaConstraint('Photo', 'maxBytes', 5_000_000, 12_500_000).length).toBeGreaterThan(
@@ -164,6 +170,9 @@ describe('the shipped nine-locale native host copy catalogue', () => {
     expect(copy.captureSignature('Consent').length).toBeGreaterThan(0);
     expect(copy.captureFailed().length).toBeGreaterThan(0);
     expect(copy.signerFailed().length).toBeGreaterThan(0);
+    expect(copy.scanBarcode('Serial number').length).toBeGreaterThan(0);
+    expect(copy.barcodeScanning().length).toBeGreaterThan(0);
+    expect(copy.barcodeFailed().length).toBeGreaterThan(0);
     expect(copy.attachMedia().length).toBeGreaterThan(0);
     expect(copy.removeMedia('a.pdf').length).toBeGreaterThan(0);
     expect(copy.mediaFailed().length).toBeGreaterThan(0);
@@ -251,5 +260,17 @@ describe('the shipped nine-locale native host copy catalogue', () => {
     expect(hostCopy('de').cacheDraftBody('2026-03-04T09:30:00.000Z')).toContain(
       '4. März 2026, 09:30 UTC',
     );
+  });
+
+  it('uses the consonant article for word-pronounced uppercase audio names like FLAC', () => {
+    expect(
+      hostCopy('en').mediaConstraint('Recording', 'accept', ['audio/wav'], 'audio/flac'),
+    ).toContain('a FLAC audio file');
+    expect(
+      hostCopy('en').mediaConstraint('Recording', 'accept', ['audio/wav'], 'audio/mpeg'),
+    ).toContain('an MP3 audio file');
+    expect(
+      hostCopy('en').mediaConstraint('Document', 'accept', ['application/pdf'], 'application/xml'),
+    ).toContain('an XML file');
   });
 });

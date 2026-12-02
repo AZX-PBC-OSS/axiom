@@ -1,13 +1,22 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from '@babel/parser';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as compilerRoot from '@azx-pbc/axiom-compiler';
 import * as formBuilderRoot from '@azx-pbc/axiom-form-builder';
+import type {
+  BarcodeScanRequest as NativeBarcodeScanRequest,
+  HostActions as NativeHostActions,
+  NativeSizeClass as NativeRootSizeClass,
+  NativeViewport,
+  NativeViewportProviderProps,
+} from '@azx-pbc/axiom-native';
 import * as nativeCopyDoor from '@azx-pbc/axiom-native/copy';
 import * as nativeProjectionDoor from '@azx-pbc/axiom-native/projection';
+import type { NativeSizeClass as NativeProjectionSizeClass } from '@azx-pbc/axiom-native/projection';
 import * as reactRoot from '@azx-pbc/axiom-react';
 import * as webRoot from '@azx-pbc/axiom-web';
+import type { BarcodeScanRequest, HostActions } from '@azx-pbc/axiom-web';
 import * as compilerTesting from '@azx-pbc/axiom-compiler/testing';
 import * as runtimeRoot from '@azx-pbc/axiom-runtime';
 import * as runtimeEvaluate from '@azx-pbc/axiom-runtime/evaluate';
@@ -117,6 +126,7 @@ const FORM_BUILDER_EXPORTS = [
 const REACT_ROOT_EXPORTS = [
   'AccessSourceError',
   'DEFAULT_OPTION_PAGE_SIZE',
+  'FormErrorBoundary',
   'FormProvider',
   'UNDECIDED_VALUE_TEXT',
   'errorKey',
@@ -127,6 +137,7 @@ const REACT_ROOT_EXPORTS = [
   'getInputHints',
   'parseBindingKey',
   'renderDisplayText',
+  'renderErrorDetail',
   'renderErrorSummary',
   'renderFieldText',
   'renderLayout',
@@ -145,6 +156,7 @@ const REACT_ROOT_EXPORTS = [
   'useFormState',
   'useFormatMessage',
   'useGate',
+  'useHasHostRenderError',
   'useIdPrefix',
   'useLayout',
   'useLayoutNode',
@@ -153,6 +165,7 @@ const REACT_ROOT_EXPORTS = [
   'useSchema',
   'useSection',
   'useStep',
+  'useUnaddressedRowKeys',
   'useWatch',
   'useWizard',
 ] as const;
@@ -234,6 +247,7 @@ const WEB_ROOT_EXPORTS: readonly string[] = [
   'rangeLabel',
   'rememberCaptureOutcome',
   'rememberedCaptureOutcome',
+  'renderWebFormError',
   'requestDevice',
   'resolveLocale',
   'scheduleText',
@@ -265,17 +279,23 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'HostCopyContext',
   'LayoutComponentsContext',
   'LayoutTree',
+  'NATIVE_BREAKPOINTS',
   'NATIVE_THEME_SCHEMES',
   'NativeConfigurator',
   'NativeThemeContext',
   'NativeThemeProvider',
+  'NativeViewportContext',
+  'NativeViewportProvider',
   'RenderedForm',
   'columnStyle',
   'controlA11yProps',
   'createNativeTheme',
   'darkTheme',
   'declaresAlternatives',
+  'effectiveColumns',
   'hostCopy',
+  'renderNativeFormError',
+  'sizeClassForWidth',
   'theme',
   'toNativeProps',
   'useConfirmationStage',
@@ -283,6 +303,7 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'useHostActions',
   'useHostCopy',
   'useLayoutComponents',
+  'useNativeSizeClass',
   'useNativeTheme',
 ];
 
@@ -294,8 +315,11 @@ const NATIVE_COPY_EXPORTS: readonly string[] = [
 ];
 
 const NATIVE_PROJECTION_EXPORTS: readonly string[] = [
+  'NATIVE_BREAKPOINTS',
   'columnStyle',
   'controlA11yProps',
+  'effectiveColumns',
+  'sizeClassForWidth',
   'toNativeProps',
 ];
 
@@ -445,6 +469,13 @@ describe('the web host door', () => {
       'resetCaptureMemory',
     ]);
   });
+
+  it('publishes the scan request and the optional scan capability as types', () => {
+    expectTypeOf<BarcodeScanRequest>().toEqualTypeOf<{ readonly label?: string }>();
+    expectTypeOf<HostActions['scanBarcode']>().toEqualTypeOf<
+      ((fieldId: string, request?: BarcodeScanRequest) => Promise<string | undefined>) | undefined
+    >();
+  });
 });
 
 describe('the native host doors', () => {
@@ -456,6 +487,25 @@ describe('the native host doors', () => {
     for (const name of INSTRUMENTATION) {
       expect(rootExported).not.toContain(name);
     }
+  });
+
+  it('publishes the responsive layout types on root and ./projection', () => {
+    expectTypeOf<NativeRootSizeClass>().toEqualTypeOf<NativeProjectionSizeClass>();
+    expectTypeOf<NativeRootSizeClass>().toEqualTypeOf<'compact' | 'medium' | 'expanded'>();
+    expectTypeOf<NativeViewport['width']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<NativeViewport['sizeClass']>().toEqualTypeOf<NativeRootSizeClass | undefined>();
+    expectTypeOf<NativeViewportProviderProps['width']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<NativeViewportProviderProps['sizeClass']>().toEqualTypeOf<
+      NativeRootSizeClass | undefined
+    >();
+  });
+
+  it('publishes the scan request and the optional scan capability as types', () => {
+    expectTypeOf<NativeBarcodeScanRequest>().toEqualTypeOf<{ readonly label?: string }>();
+    expectTypeOf<NativeHostActions['scanBarcode']>().toEqualTypeOf<
+      | ((fieldId: string, request?: NativeBarcodeScanRequest) => Promise<string | undefined>)
+      | undefined
+    >();
   });
 
   it('planted extra export: a helper added to the native door is reported by name', () => {

@@ -1,0 +1,26 @@
+{
+  "vectorId": "example.audio-note",
+  "description": "A media_ref field whose declaration accepts any audio media type, beside a written note in a two-column section. The record starts with the written note and no recording, which is the state a reader finds before the device captures anything.",
+  "schema": "audio-note.artifact.json",
+  "input": {
+    "values": {
+      "f_written_note": "Pump room 2"
+    }
+  },
+  "env": {
+    "tier": "client"
+  },
+  "expectedReport": {
+    "schemaId": "s_audio_note",
+    "schemaVersion": 1,
+    "exprVersion": 1,
+    "behaviorHash": "81008d36ea9cd03ce82bb48ba123149a6b754d5c74eeb159aed51858615cdf7e",
+    "status": "PASS",
+    "accessVersion": 0,
+    "access": [],
+    "rules": [],
+    "diagnostics": [],
+    "lookups": [],
+    "reportHash": "c688229e9b15a0e3936b5da5d751ac010882dab72236e077b78493be7b90feba"
+  }
+}

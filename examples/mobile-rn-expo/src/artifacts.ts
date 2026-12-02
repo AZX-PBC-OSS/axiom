@@ -25,6 +25,12 @@ import signupVector from '../../../spec/corpus/business-process/signup/vector.js
 import accessHandoverArtifact from '../../../spec/corpus/business-process/access-handover/artifact.json';
 import accessHandoverPin from '../../../spec/corpus/business-process/access-handover/fixture.json';
 import accessHandoverVector from '../../../spec/corpus/business-process/access-handover/vector.json';
+import barcodeEntryArtifact from '../../../spec/corpus/business-process/barcode-entry/artifact.json';
+import barcodeEntryPin from '../../../spec/corpus/business-process/barcode-entry/fixture.json';
+import barcodeEntryVector from '../../../spec/corpus/business-process/barcode-entry/vector.json';
+import audioNoteArtifact from './fixtures/audio-note.artifact.json';
+import audioNotePin from './fixtures/audio-note.fixture.json';
+import audioNoteVector from './fixtures/audio-note.vector.json';
 
 /**
  * The committed business-process fixtures this device offers.
@@ -47,6 +53,7 @@ export interface FixtureSource {
   readonly tables: unknown;
 }
 
+/** The sealed corpus the device ships, in the order the client replay states it. */
 export const FIXTURES: readonly FixtureSource[] = [
   {
     name: 'signup',
@@ -104,4 +111,35 @@ export const FIXTURES: readonly FixtureSource[] = [
     vector: accessHandoverVector,
     tables: undefined,
   },
+  {
+    name: 'barcode-entry',
+    artifact: barcodeEntryArtifact,
+    pin: barcodeEntryPin,
+    vector: barcodeEntryVector,
+    tables: undefined,
+  },
 ];
+
+/**
+ * The example's own demonstration forms, which are not corpus documents.
+ *
+ * `audio-note` is the committed pair beside this module (see `src/fixtures/README.md`): a
+ * `media_capture` field whose declaration accepts any audio type. It exists so the default screen
+ * reaches an audio capture with no host wiring, and it carries no sealed answer because no oracle
+ * judge reads it.
+ */
+const DEMO_FIXTURES: readonly FixtureSource[] = [
+  {
+    name: 'audio-note',
+    artifact: audioNoteArtifact,
+    pin: audioNotePin,
+    vector: audioNoteVector,
+    tables: undefined,
+  },
+];
+
+/**
+ * Everything the device offers: the sealed corpus first, so the screen opens a committed journey,
+ * then the demonstration forms that make the capture workflows reachable.
+ */
+export const SERVED_FIXTURES: readonly FixtureSource[] = [...FIXTURES, ...DEMO_FIXTURES];

@@ -39,6 +39,16 @@ export const HOST_COPY = {
   removeRow: (rowKey: string): string => `Remove row ${rowKey}`,
   addRow: 'Add line',
   sign: 'Sign',
+  // The barcode scan trigger and its two outcomes. A page that supplies no scanner never paints
+  // the trigger; the manual entry is always offered. The failure states the manual path, and the
+  // host's own reason when it gives one, so a refused scan is not a silent button.
+  scanBarcode: (label: string): string => `Scan barcode for ${label}`,
+  scan: 'Scan',
+  barcodeScanning: 'Scanning barcode…',
+  barcodeFailed: (detail?: string): string =>
+    detail === undefined
+      ? 'The barcode could not be scanned. Enter the code manually instead.'
+      : `The barcode could not be scanned: ${detail}. Enter the code manually instead.`,
   next: 'Next',
   back: 'Back',
   ready: 'This step is ready',

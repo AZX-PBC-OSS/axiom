@@ -84,7 +84,7 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
     const target = insertionPoint(props.document, props.selection, props.locale);
     if (item.kind === 'field') {
       const added = addFieldFor(item, props.document, target.parent, target.index);
-      props.onCommand(added.command);
+      for (const command of added.commands) props.onCommand(command);
       props.onSelect({ kind: 'field', fieldId: added.fieldId });
       if (target.parent !== undefined) openPath(target.parent);
       return;
@@ -116,7 +116,7 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
   const addTo = (item: TrayFieldItem, parent: LayoutPath | undefined): void => {
     props.onNote(undefined);
     const added = addFieldFor(item, props.document, parent);
-    props.onCommand(added.command);
+    for (const command of added.commands) props.onCommand(command);
     props.onSelect({ kind: 'field', fieldId: added.fieldId });
     if (parent !== undefined) openPath(parent);
   };

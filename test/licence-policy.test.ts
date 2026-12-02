@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -148,6 +150,118 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function splitCsv(value: unknown): readonly string[] {
+  if (typeof value !== 'string') return [];
+  return value
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
+interface DependencyReviewConfig {
+  readonly allowLicenses: readonly string[];
+  readonly allowDependenciesLicenses: readonly string[];
+  readonly licenseCheck: boolean;
+  readonly warnOnly: boolean;
+}
+
+/** Reads the `actions/dependency-review-action` licence inputs from `.github/workflows/ci.yml`. */
+function readDependencyReviewConfig(yamlText: string): DependencyReviewConfig {
+  const parsed: unknown = parseYaml(yamlText);
+  if (!isRecord(parsed) || !isRecord(parsed['jobs'])) {
+    throw new Error(`${CI_WORKFLOW} declares no jobs map`);
+  }
+  const job = parsed['jobs']['dependency-review'];
+  if (!isRecord(job) || !Array.isArray(job['steps'])) {
+    throw new Error(`${CI_WORKFLOW} declares no dependency-review job with steps`);
+  }
+  const steps: readonly unknown[] = job['steps'];
+  const reviewStep = steps.find(
+    (step) =>
+      isRecord(step) &&
+      typeof step['uses'] === 'string' &&
+      step['uses'].startsWith('actions/dependency-review-action@'),
+  );
+  if (!isRecord(reviewStep) || !isRecord(reviewStep['with'])) {
+    throw new Error(`${CI_WORKFLOW}#dependency-review declares no dependency-review-action step`);
+  }
+  const inputs = reviewStep['with'];
+  const licenseCheck = inputs['license-check'];
+  const warnOnly = inputs['warn-only'];
+  if (typeof licenseCheck !== 'boolean' || typeof warnOnly !== 'boolean') {
+    throw new Error(
+      `${CI_WORKFLOW}#dependency-review must declare boolean licence enforcement inputs`,
+    );
+  }
+  return {
+    allowLicenses: splitCsv(inputs['allow-licenses']),
+    allowDependenciesLicenses: splitCsv(inputs['allow-dependencies-licenses']),
+    licenseCheck,
+    warnOnly,
+  };
+}
+
+interface TrivyLicenceWaiver {
+  readonly id: string;
+  readonly statement: string;
+  readonly paths: readonly string[];
+  readonly expiredAt: string;
+}
+
+/** Reads the licence waiver entries from `.github/trivyignore.yaml`. */
+function readTrivyLicenceWaivers(yamlText: string): readonly TrivyLicenceWaiver[] {
+  const parsed: unknown = parseYaml(yamlText);
+  if (!isRecord(parsed) || !Array.isArray(parsed['licenses'])) {
+    throw new Error('.github/trivyignore.yaml declares no licenses list');
+  }
+  const waivers: TrivyLicenceWaiver[] = [];
+  for (const entry of parsed['licenses']) {
+    if (!isRecord(entry)) continue;
+    const paths = entry['paths'];
+    if (
+      typeof entry['id'] === 'string' &&
+      typeof entry['statement'] === 'string' &&
+      Array.isArray(paths) &&
+      paths.every((entry): entry is string => typeof entry === 'string') &&
+      typeof entry['expired_at'] === 'string'
+    ) {
+      waivers.push({
+        id: entry['id'],
+        statement: entry['statement'],
+        paths,
+        expiredAt: entry['expired_at'],
+      });
+    }
+  }
+  return waivers;
+}
+
+/** Reads `license.notice` from `trivy.yaml`. */
+function readTrivyAllowedLicences(yamlText: string): readonly string[] {
+  const parsed: unknown = parseYaml(yamlText);
+  if (
+    !isRecord(parsed) ||
+    !isRecord(parsed['license']) ||
+    !Array.isArray(parsed['license']['notice'])
+  ) {
+    throw new Error('trivy.yaml declares no license.notice list');
+  }
+  return parsed['license']['notice'].filter((entry): entry is string => typeof entry === 'string');
+}
+
+/** Resolves a package's declared SPDX licence from `@cyclonedx/cdxgen`'s installed dependency tree. */
+function installedCdxgenDepLicence(packageName: string): string {
+  const cdxgenManifest = realpathSync(
+    path.join(repoRoot, 'node_modules/@cyclonedx/cdxgen/package.json'),
+  );
+  const requireFromCdxgen = createRequire(cdxgenManifest);
+  const manifest: unknown = requireFromCdxgen(`${packageName}/package.json`);
+  if (!isRecord(manifest) || typeof manifest['license'] !== 'string') {
+    throw new Error(`${packageName}/package.json declares no string license`);
+  }
+  return manifest['license'];
+}
+
 /** Jobs in a workflow file that execute the Vitest suite (and therefore this licence-policy gate). */
 function suiteJobsMissingTrivy(workflowPath: string, yamlText: string): readonly string[] {
   const parsed: unknown = parseYaml(yamlText);
@@ -254,5 +368,61 @@ describe('the licence policy', () => {
       ...suiteJobsMissingTrivy(CI_WORKFLOW, ciYaml),
       ...suiteJobsMissingTrivy(RELEASE_WORKFLOW, releaseYaml),
     ]).toEqual([]);
+  });
+
+  it('mirrors trivy.yaml allow-list and cdxgen tar/spdx waivers in dependency-review', async () => {
+    // The PR diff gate (`actions/dependency-review-action`) and the full-tree audit gate
+    // (`trivy.yaml` + `.github/trivyignore.yaml`) must agree on the allowed licences and on the
+    // build-time `@cyclonedx/cdxgen` packages whose non-allow-listed licences are waived.
+    const [ciYaml, trivyYaml, trivyIgnoreYaml] = await Promise.all([
+      readFile(path.join(repoRoot, CI_WORKFLOW), 'utf8'),
+      readFile(path.join(repoRoot, 'trivy.yaml'), 'utf8'),
+      readFile(path.join(repoRoot, '.github/trivyignore.yaml'), 'utf8'),
+    ]);
+
+    const allowedLicences = readTrivyAllowedLicences(trivyYaml);
+    const review = readDependencyReviewConfig(ciYaml);
+    expect(review.licenseCheck).toBe(true);
+    expect(review.warnOnly).toBe(false);
+    expect([...review.allowLicenses].sort()).toEqual([...allowedLicences].sort());
+
+    const waivers = readTrivyLicenceWaivers(trivyIgnoreYaml);
+    const waivedPackages = ['spdx-exceptions', 'spdx-license-ids', 'tar'] as const;
+    for (const packageName of waivedPackages) {
+      const licence = installedCdxgenDepLicence(packageName);
+      expect(
+        allowedLicences,
+        `${packageName} must exercise a package-specific waiver`,
+      ).not.toContain(licence);
+      const waiver = waivers.find(
+        (waiver) =>
+          waiver.id === licence && new RegExp(`\\b${packageName}\\b`, 'u').test(waiver.statement),
+      );
+      expect(
+        waiver,
+        `.github/trivyignore.yaml must waive ${packageName} under ${licence}`,
+      ).toBeDefined();
+      expect(
+        waiver?.paths,
+        `${packageName}'s waiver must stay scoped to the pnpm lockfile`,
+      ).toEqual(['pnpm-lock.yaml']);
+      expect(
+        waiver?.expiredAt,
+        `${packageName}'s waiver must carry an ISO calendar-date expiry`,
+      ).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+      expect(
+        Date.parse(waiver?.expiredAt ?? ''),
+        `${packageName}'s waiver must not already be expired`,
+      ).toBeGreaterThan(Date.now());
+      expect(review.allowDependenciesLicenses).toContain(`pkg:npm/${packageName}`);
+    }
+
+    // The mirror runs both ways. An allowance with no waiver behind it is a licence decision
+    // nobody recorded: `dependency-review-action` takes no expiry input, so such an entry would
+    // outlive the waiver it mirrors, and the scheduled audit lane reports the package only once
+    // it is already on `main`.
+    expect([...review.allowDependenciesLicenses].sort()).toEqual(
+      waivedPackages.map((packageName) => `pkg:npm/${packageName}`).sort(),
+    );
   });
 });

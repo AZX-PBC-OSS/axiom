@@ -132,6 +132,11 @@ export function isImageMedia(value: WireValue | undefined): boolean {
   return mediaMime(value).startsWith('image/');
 }
 
+/** Whether a reference names audio this adapter can play inline. */
+export function isAudioMedia(value: WireValue | undefined): boolean {
+  return mediaMime(value).startsWith('audio/');
+}
+
 /**
  * The full line: `<id> · <mime> · <size>`, omitting a member the reference does not carry.
  *

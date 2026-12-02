@@ -1,7 +1,8 @@
 import type { RenderHeadingLevel, RenderNode } from '@azx-pbc/axiom-react';
 
 /**
- * The React Native projector: one render node, the accessibility props it exposes.
+ * The React Native projector: one render node, the accessibility props it exposes, and the
+ * width-band math that decides how many columns a container paints.
  *
  * It is pure and platform-free so the device's accessibility contract can be executed on this
  * host: a section is a header, a control states its name and whether it is invalid, and the
@@ -79,6 +80,57 @@ function fieldLabel(
       ? node.label
       : NO_LABEL;
   return field?.a11y.required === true ? `${label} (${requiredMarker})` : label;
+}
+
+/**
+ * The container widths at which a native layout changes shape, in points.
+ *
+ * A phone held upright is narrower than the first breakpoint, a small tablet or a phone in
+ * landscape sits between them, and a full tablet pane is wider than the second. The numbers use
+ * Material's window size class boundaries as one shared vocabulary on Android and iOS, so a
+ * crowded two- or three-column section collapses instead of cramping into the available width.
+ */
+export const NATIVE_BREAKPOINTS = { medium: 600, expanded: 840 } as const;
+
+/** The width band a rendered form is laid out in. */
+export type NativeSizeClass = 'compact' | 'medium' | 'expanded';
+
+/**
+ * The size class a container of `width` points occupies.
+ *
+ * A width the platform cannot measure is treated as compact: a layout that has lost its
+ * dimensions should stack rather than claim room it may not have.
+ */
+export function sizeClassForWidth(width: number): NativeSizeClass {
+  if (!Number.isFinite(width) || width < NATIVE_BREAKPOINTS.medium) return 'compact';
+  if (width < NATIVE_BREAKPOINTS.expanded) return 'medium';
+  return 'expanded';
+}
+
+/**
+ * The column count a container actually paints, given what its author stated.
+ *
+ * A compact container stacks, a medium one keeps at most two columns, and an expanded one paints
+ * the authored count. Truncating first means a fractional author value cannot produce a
+ * fractional share of the row, and the floor keeps an empty or invalid count paintable.
+ */
+export function effectiveColumns(columns: number, sizeClass: NativeSizeClass): number {
+  const authored = Number.isFinite(columns) ? Math.max(Math.trunc(columns), 1) : 1;
+  switch (sizeClass) {
+    case 'compact':
+      return 1;
+    case 'medium':
+      return Math.min(authored, 2);
+    case 'expanded':
+      return authored;
+    default:
+      return assertNeverSizeClass(sizeClass);
+  }
+}
+
+/** A union arm the compiler proves unreachable. */
+function assertNeverSizeClass(value: never): never {
+  throw new Error(`unreachable size class: ${JSON.stringify(value)}`);
 }
 
 /**

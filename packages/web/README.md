@@ -64,8 +64,10 @@ export function Page(props: {
 ## Key exports
 
 - **Form rendering**: `RenderedForm`, `LayoutTree` (renders the layout tree directly inside custom page chrome), and `ErrorSummary` (accessible jump-link list of blocking errors).
+- **Render-error fallback**: `renderWebFormError` is the localized alert `RenderedForm` installs when the enclosing `FormProvider` states no `renderError` of its own; pass it explicitly to `FormProvider renderError` for a Web host painting a subtree outside `<RenderedForm>`.
 - **Theming**: `applyTheme(root?, options)` sets color scheme (`light`, `dark`, `auto`), density, and validated token overrides on any subtree (returning `skipped` during SSR when no root exists). `ThemeScope` provides the same controlled contract as a scoped React element. `applyBrandAccent(root, brand)` applies a brand palette only when every text-bearing pair meets at least 4.5:1 contrast.
 - **Capture panels**: `MediaCapture` and `SignatureCapture` provide interactive browser capture UI that emits typed metadata while keeping file uploads and binary storage in your app.
+- **Inline audio playback**: when you supply a preview URI through `HostActions.mediaSrc`, audio references (`audio/*`) render an inline `<audio controls>` player so recordings play back in place. A recording the browser cannot decode is replaced by the neutral type glyph and a link to the same URL, so a missing codec never leaves a silent control. A `media_ref[]` list keys its rows by the session's own row identity, so attaching or removing one file leaves the players of the others mounted and whatever was playing keeps playing. That also holds when the list holds the same reference twice and only one of them is removed.
 - **Scheduling helpers**: `ScheduleField`, `SchedulePicker`, `slotOf`, and `rangeLabel` render `timeslot` fields and format civil slot ranges deterministically.
 - **Formatting subpath (`@azx-pbc/axiom-web/format`)**: `resolveLocale`, `formatDecimal`, `formatMoney`, `formatCivilDate`, and digit policies backed by bundled locale tables with zero `Intl` calls.
 - **Stylesheets**: `@azx-pbc/axiom-web/tokens.css` (CSS custom properties) and `@azx-pbc/axiom-web/styles.css` (component rules using `.ax-*` classes).
@@ -75,7 +77,7 @@ export function Page(props: {
 - `ControlComponents`: Replace individual controls by key from the `Control` union plus capture hints (`signature`, `media`) while keeping built-in labels, hints, error messages, and wrappers.
 - `LayoutComponents`: Wrap or replace layout containers (`section`, `group`, `wizard`, `step`, `records`, `record`, `summary_card`, `heading`, `callout`, `divider`, `sop_block`, `error_summary`).
 - `FormCopy` (also exported as `HostCopy`): Supply localized UI strings for engine-level errors and `display` formatters for booleans, lists, and currency placement.
-- `HostActions`: Provide device and backend callbacks for signature signing, media picking/upload, and geolocation.
+- `HostActions`: Provide device and backend callbacks for signature signing, media picking/upload, barcode scanning, and geolocation. An editable `barcode` binding renders a manual text entry; supplying the optional `scanBarcode` callback adds a scan button beside it that commits the decoded code, treats `undefined` or an empty string as a cancel, and shows localized failure copy if the scan throws.
 
 ## Copy and locales
 

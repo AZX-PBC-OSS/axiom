@@ -9,7 +9,7 @@
     "export": "expo export --platform ios --platform android",
     "export:verify": "expo export --platform ios --platform android --source-maps external",
     "bench": "tsx bench/harness.ts",
-    "verify-bundle": "tsx ../../tools/verify-client-bundle.ts dist s_signup s_scheduling s_home_inspection s_request_info s_laptop_configurator s_car_configurator s_home_upgrade s_access_handover --expect ios --expect android --require-map",
+    "verify-bundle": "tsx ../../tools/verify-client-bundle.ts dist s_signup s_scheduling s_home_inspection s_request_info s_laptop_configurator s_car_configurator s_home_upgrade s_access_handover s_barcode_entry s_audio_note --expect ios --expect android --require-map",
     "test:native": "tsc -p tsconfig.native.json && vitest run --config vitest.config.mts"
   },
   "dependencies": {

@@ -205,6 +205,13 @@
       "descriptionKey": "field.site_address.help"
     },
     {
+      "fieldId": "f_asset_code",
+      "primitive": "string",
+      "control": "barcode",
+      "labelKey": "field.asset_code",
+      "descriptionKey": "field.asset_code.help"
+    },
+    {
       "fieldId": "f_site_location",
       "primitive": "coordinate",
       "control": "map",
@@ -438,6 +445,11 @@
           "kind": "field",
           "fieldId": "f_site_address",
           "colSpan": 2
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_asset_code",
+          "colSpan": 1
         },
         {
           "kind": "field",
@@ -1058,6 +1070,30 @@
           {
             "kind": "content",
             "value": "A complete address writes one value; a partial one stays a draft."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.asset_code": {
+      "en": {
+        "source": "Asset barcode",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Asset barcode"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.asset_code.help": {
+      "en": {
+        "source": "The code on the equipment label, scanned where this page offers a scanner or typed by hand.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The code on the equipment label, scanned where this page offers a scanner or typed by hand."
           }
         ],
         "locale": "en"

@@ -124,7 +124,7 @@ controls must declare one from the matrix below:
 
 | Primitive | Controls |
 | --- | --- |
-| `string` | `text`, `textarea`, `email`, `phone`, `url`, `password`, `select`, `radio`, `checkbox`, `combobox` |
+| `string` | `text`, `textarea`, `email`, `phone`, `url`, `password`, `barcode`, `select`, `radio`, `checkbox`, `combobox` |
 | `boolean` | `checkbox`, `switch`, `radio`, `select` |
 | `integer` | `integer`, `slider`, `select`, `radio`, `combobox`, `rating`, `likert`, `percentage` |
 | `decimal` | `decimal`, `slider`, `percentage` |

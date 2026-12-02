@@ -302,6 +302,50 @@
       "schemaVersion": 1,
       "status": "FAIL"
     },
+    "example.barcode-entry": {
+      "access": [
+        {
+          "access": "read_only",
+          "fieldId": "f_asset_code"
+        }
+      ],
+      "accessVersion": 0,
+      "behaviorHash": "79f4c7ec2f8ffa65541e079fc6bc75a4d245ae513344691290d8096fc1f1afe2",
+      "diagnostics": [],
+      "exprVersion": 1,
+      "lookups": [],
+      "reportHash": "4a0a464953740cc5ea5ac1b379216a6ee304252fb131417cd5164ea496eb60fd",
+      "rules": [
+        {
+          "evaluateOn": "client",
+          "fields": [
+            {
+              "fieldId": "f_asset_code"
+            }
+          ],
+          "kind": "validate",
+          "messageKey": "validate.asset_code_shape",
+          "ruleHash": "ae2ab2b66ea200e9afee179ec164e97a05e0723a12b90f09c2a8fc3001dd98cd",
+          "ruleId": "r_asset_code_shape",
+          "scope": "field",
+          "severity": "block",
+          "status": "PASS"
+        },
+        {
+          "evaluateOn": "client",
+          "kind": "required",
+          "messageKey": "validate.asset_code_required",
+          "ruleHash": "9ba7bc8015130ce0305743c2f85865453d1fdbf21606ce0923f0859f28a458a6",
+          "ruleId": "r_f_asset_code_required",
+          "scope": "field",
+          "severity": "block",
+          "status": "PASS"
+        }
+      ],
+      "schemaId": "s_barcode_entry",
+      "schemaVersion": 1,
+      "status": "PASS"
+    },
     "example.branching": {
       "access": [
         {

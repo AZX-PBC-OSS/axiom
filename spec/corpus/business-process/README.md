@@ -4,7 +4,7 @@ All personal data in this corpus is synthetic: names are fictional, email addres
 `example.com`, phone numbers use reserved fiction ranges, and no fixture is derived from a real
 person, customer or property. See the [corpus README](../README.md).
 
-Forty-two authored fixtures, each one source for all three targets. A fixture directory carries the
+Forty-three authored fixtures, each one source for all three targets. A fixture directory carries the
 authored `schema.json`, the dataset sources it names (`*.csv` with its `declaration.json`, and any
 JSON table document), the `axiom`-compiled `artifact.json`, the compiled `dataset.json` where the
 fixture declares datasets, the `fixture.json` pins, and the `vector.json` whose report the artifact
@@ -82,6 +82,7 @@ no lookup store, and a signature binding is not a report fact the oracle derives
 | `quality-checks` | string shape and normalisation, numeric parsing, rounding and division, list aggregates and presence predicates, money spelling, and civil-date arithmetic | `r_reference_prefix`, `r_min_score`, `r_any_check`, `r_currency`, `f_scores` |
 | `assessment-record` | the close-out shape in one document: intake identity, an arrival window, a measure table whose unit and money columns resolve from a host lookup, bounded safety readings, a pressure pair, a declared photo minimum, a signature binding computed values, and a stage gate | `r_gate_closeout`, `r_measure_total`, `r_signature_valid`, `f_measures`, `f_photos` |
 | `password-entry` | the presentation-only `password` control on a `string`: the value is a string, the `validate` rule reads it as one, and the compiled control changes no wire shape | `r_secret_length`, `f_secret`, `f_label` |
+| `barcode-entry` | the semantic `barcode` control on a `string`: manual entry is the baseline, the field declares no symbology, and the code format is the `ascii_match` validate rule a scan must also satisfy | `r_asset_code_shape`, `f_asset_code`, `f_asset_name` |
 | `photo-constraints` | declared media constraints on a single capture and on a media array: `accept`, `minBytes` and `maxBytes` compile onto the field, a compliant capture passes, and the runtime folds a refused capture into readiness | `f_photo`, `f_evidence`, `r_f_photo_required` |
 | `quantity-measures` | a `quantity` column with a declared unit domain and scale, a measure table, and a total that sums only the square-metre rows; a mixed-unit operation is a compile refusal | `r_total_sqm`, `f_measures`, `f_total_sqm` |
 | `slider-range` | a `slider` on an integer and on a decimal with `minimum`, `maximum` and `step` copied onto the compiled field, a `date` and an `instant` whose bounds travel for a native input, and the same bounds compiled as validate rules | `r_f_score_minimum`, `r_f_score_maximum`, `f_score`, `f_weight` |

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURES, readVector } from '@azx-pbc/example-shared/fixtures';
 import { App } from '../App';
-import { openFixture } from './open-fixture';
+import { clearHostState, openFixture } from './open-fixture';
 
 /**
  * Review probe: what the page tells a reader when the submission does not reach the server.
@@ -17,6 +17,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   document.querySelector('meta[name="axiom-api"]')?.remove();
+  clearHostState();
 });
 
 function markServed(): void {

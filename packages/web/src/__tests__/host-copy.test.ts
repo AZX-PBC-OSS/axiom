@@ -21,6 +21,24 @@ describe('the host media sentence', () => {
     expect(copy.mediaTypeName('image/jpeg')).toBe('a JPEG image');
     expect(copy.mediaTypeName('application/zip')).toBe('a ZIP file');
     expect(copy.mediaTypeName('application/x-unknown')).toBe('a type this field does not take');
+    expect(copy.mediaTypeName('application/xml')).toBe('an XML file');
+    // An initialism spoken with a leading vowel sound takes `an`, not the letter's spelling.
+    expect(copy.mediaTypeName('audio/mpeg')).toBe('an MP3 audio file');
+    expect(copy.mediaTypeName('image/svg+xml')).toBe('an SVG image');
+  });
+
+  it('keeps the vowel-letter article for a capitalised word name', () => {
+    // A name the table spells as a word is read as a word, so its first letter decides: the
+    // initialism rule alone would drop the `i` and send every one of these back to `a`.
+    expect(copy.mediaTypeName('audio/opus')).toBe('an Opus audio file');
+    expect(copy.mediaTypeName('audio/ogg')).toBe('an Ogg audio file');
+    expect(copy.mediaTypeName('audio/aac')).toBe('an AAC audio file');
+    expect(copy.mediaTypeName('image/avif')).toBe('an AVIF image');
+    expect(copy.mediaTypeName('application/vnd.ms-excel')).toBe('an Excel file');
+    // A consonant sound keeps `a`, whichever way the name is spelled.
+    expect(copy.mediaTypeName('audio/wav')).toBe('a WAV audio file');
+    expect(copy.mediaTypeName('audio/flac')).toBe('a FLAC audio file');
+    expect(copy.mediaTypeName('video/quicktime')).toBe('a QuickTime video');
   });
 
   it('speaks the row name it is given and never inspects its spelling', () => {

@@ -30,7 +30,8 @@ import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cach
  * `emptyOptions`, `undeterminedOption`, `loadMoreOptions`, `deferredValue`, `notEditable`,
  * `rowKey`, `sectionToggle`, the row controls (`rowsEmpty`, `nestedListRefused`, `rowRemoved`,
  * `rowAtPosition`, `addRow`, `removeRow`, `rowRemoveFailed`, `rowAddFailed`, `rowRefused`),
- * `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`, and `buffer` must
+ * `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`, `scanBarcode`,
+ * `barcodeScanning`, `barcodeFailed`, `formRenderError`, and `buffer` must
  * read exactly as `@azx-pbc/axiom-web`'s `FormCopy` does.
  * This example cannot import that package (it is the DOM renderer, and a native bundle must not
  * carry `react-dom`), so the table is duplicated deliberately and `test/a11y/copy-parity.test.ts`
@@ -161,6 +162,12 @@ export interface HostCopy {
   readonly removeMedia: (name: string) => string;
   /** A media capture that did not complete; the host's detail is rendered apart from it. */
   readonly mediaFailed: () => string;
+  /** The host action that reads a barcode for one field, naming the field it reads it for. */
+  readonly scanBarcode: (label: string) => string;
+  /** The state of a scan the host has not answered yet. */
+  readonly barcodeScanning: () => string;
+  /** A scan that ended in nothing usable; the host's detail is rendered apart from it. */
+  readonly barcodeFailed: () => string;
   /** The host action that requests the device's current position for a `map` field. */
   readonly positionCapture: (label: string) => string;
   /** Shown while the device is waiting for a position reading. */
@@ -182,6 +189,16 @@ export interface HostCopy {
    * this example states the screen id because it carries no artifact catalogue.
    */
   readonly screenUnavailable: (screenId: string) => string;
+  /**
+   * A form whose subtree threw while painting, shown in place of the subtree.
+   *
+   * `FormProvider`'s default fallback is built from DOM elements, so on React Native it paints
+   * nothing rather than crash; a host that wants a visible fallback passes
+   * `renderNativeFormError` as `renderError`, and this is the sentence it paints. It says the
+   * answers are still held because the provider kept the record: only the painted subtree was
+   * replaced.
+   */
+  readonly formRenderError: () => string;
   /** One refused buffered entry, from the stable reason key the layer states. */
   readonly buffer: (
     reason: BufferRefusalReason | ExtraBufferReason,
@@ -1267,8 +1284,10 @@ const MEDIA_TYPES: Readonly<Record<string, MediaTypeName>> = {
   'image/tiff': { name: 'TIFF', noun: 'image' },
   'image/avif': { name: 'AVIF', noun: 'image' },
   'audio/mpeg': { name: 'MP3', noun: 'audio' },
+  'audio/aac': { name: 'AAC', noun: 'audio' },
   'audio/mp4': { name: 'M4A', noun: 'audio' },
   'audio/ogg': { name: 'Ogg', noun: 'audio' },
+  'audio/opus': { name: 'Opus', noun: 'audio' },
   'audio/wav': { name: 'WAV', noun: 'audio' },
   'audio/x-wav': { name: 'WAV', noun: 'audio' },
   'audio/webm': { name: 'WebM', noun: 'audio' },
@@ -1280,6 +1299,7 @@ const MEDIA_TYPES: Readonly<Record<string, MediaTypeName>> = {
   'application/pdf': { name: 'PDF', noun: 'file' },
   'application/zip': { name: 'ZIP', noun: 'file' },
   'application/json': { name: 'JSON', noun: 'file' },
+  'application/xml': { name: 'XML', noun: 'file' },
   'text/plain': { name: 'plain-text', noun: 'file' },
   'text/csv': { name: 'CSV', noun: 'file' },
   'application/msword': { name: 'Word', noun: 'file' },
@@ -1458,6 +1478,18 @@ function mediaTypeOf(entry: string): string {
   return lower.startsWith('.') ? (MEDIA_EXTENSION_TYPES.get(lower) ?? '') : lower;
 }
 
+/**
+ * The English type names that are read as letters rather than as a word.
+ *
+ * Every one begins with a letter whose spoken name starts with a vowel sound (`em`, `es`, `ex`),
+ * so the sentence needs `an`. The list is closed because the table it describes is: an
+ * orthographic rule over capitalized names cannot tell a spelled initialism (`MP3`) from an
+ * acronym a reader says as a word (`FLAC`, `WAV`, `ZIP`), and calling `an FLAC audio file` is
+ * the defect such a rule produces. A name this set does not carry takes the article its first
+ * letter asks for.
+ */
+const LETTER_READ_NAMES: ReadonlySet<string> = new Set(['M4A', 'MP3', 'MP4', 'SVG', 'XML']);
+
 function namedMediaType(entry: string): MediaTypeName | undefined {
   const type = mediaTypeOf(entry);
   return type === '' ? undefined : MEDIA_TYPES[type];
@@ -1466,7 +1498,9 @@ function namedMediaType(entry: string): MediaTypeName | undefined {
 function mediaArticle(locale: HostCopyLocale, noun: MediaNoun, name: string): string {
   switch (locale) {
     case 'en':
-      return /^[aeiou]/iu.test(name) ? 'an' : 'a';
+      // A vowel letter is a vowel sound here (`an Opus`, `an AVIF`); the closed set is what names
+      // the letters whose written form does not show the sound.
+      return /^[aeiou]/iu.test(name) || LETTER_READ_NAMES.has(name) ? 'an' : 'a';
     case 'es':
       return MEDIA_GENDER.es[noun] === 'f' ? 'una' : 'un';
     case 'pt':
@@ -1640,6 +1674,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Attach file',
     removeMedia: (name) => `Remove ${name}`,
     mediaFailed: () => 'The file was not attached.',
+    scanBarcode: (label) => `Scan barcode for ${label}`,
+    barcodeScanning: () => 'Scanning barcode…',
+    barcodeFailed: () => 'The barcode could not be scanned. Enter the code manually instead.',
     positionCapture: (label) => `Use my location for ${label}`,
     positionRequesting: () => 'Requesting your location…',
     positionDenied: () => 'Location permission was denied. Enter the coordinates below instead.',
@@ -1651,6 +1688,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       'The device returned a position outside the valid range. Enter the coordinates below instead.',
     screenUnavailable: (_screenId) =>
       'This form cannot be submitted yet. One of its checks could not be decided, so try again when the connection returns.',
+    formRenderError: () =>
+      'This form could not be displayed. The answers already entered are still held.',
     buffer: (reason, params) => bufferText('en', reason, params),
     display: displayFor('en'),
     requiredMarker: () => 'required',
@@ -1803,6 +1842,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Adjuntar archivo',
     removeMedia: (name) => `Quitar ${name}`,
     mediaFailed: () => 'El archivo no se adjuntó.',
+    scanBarcode: (label) => `Escanear el código de barras de ${label}`,
+    barcodeScanning: () => 'Escaneando el código de barras…',
+    barcodeFailed: () =>
+      'No se pudo escanear el código de barras. Introduce el código manualmente.',
     positionCapture: (label) => `Usar mi ubicación para ${label}`,
     positionRequesting: () => 'Solicitando tu ubicación…',
     positionDenied: () => 'Se denegó el permiso de ubicación. Introduce las coordenadas abajo.',
@@ -1814,6 +1857,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () =>
       'El dispositivo devolvió una posición fuera del rango válido. Introduce las coordenadas abajo.',
     screenUnavailable: (screenId) => `Este formulario no se puede enviar (${screenId}).`,
+    formRenderError: () =>
+      'No se pudo mostrar este formulario. Las respuestas ya introducidas se conservan.',
     buffer: (reason, params) => bufferText('es', reason, params),
     display: displayFor('es'),
     requiredMarker: () => 'obligatorio',
@@ -1967,6 +2012,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Anexar ficheiro',
     removeMedia: (name) => `Remover ${name}`,
     mediaFailed: () => 'O ficheiro não foi anexado.',
+    scanBarcode: (label) => `Ler o código de barras de ${label}`,
+    barcodeScanning: () => 'A ler o código de barras…',
+    barcodeFailed: () => 'Não foi possível ler o código de barras. Introduza o código manualmente.',
     positionCapture: (label) => `Usar a minha localização para ${label}`,
     positionRequesting: () => 'A pedir a tua localização…',
     positionDenied: () =>
@@ -1979,6 +2027,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () =>
       'O dispositivo devolveu uma posição fora do intervalo válido. Introduz as coordenadas abaixo.',
     screenUnavailable: (screenId) => `Este formulário não pode ser submetido (${screenId}).`,
+    formRenderError: () =>
+      'Não foi possível exibir este formulário. As respostas já introduzidas continuam guardadas.',
     buffer: (reason, params) => bufferText('pt', reason, params),
     display: displayFor('pt'),
     requiredMarker: () => 'obrigatório',
@@ -2165,6 +2215,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'إرفاق ملف',
     removeMedia: (name) => `إزالة ${name}`,
     mediaFailed: () => 'لم يُرفق الملف.',
+    scanBarcode: (label) => `مسح الرمز الشريطي لـ ${label}`,
+    barcodeScanning: () => 'جارٍ مسح الرمز الشريطي…',
+    barcodeFailed: () => 'تعذّر مسح الرمز الشريطي. أدخل الرمز يدويًا.',
     positionCapture: (label) => `استخدم موقعي الحالي لـ ${label}`,
     positionRequesting: () => 'جارٍ طلب موقعك…',
     positionDenied: () => 'تم رفض إذن الموقع. أدخل الإحداثيات أدناه.',
@@ -2173,6 +2226,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionFailed: () => 'تعذّرت قراءة الموقع.',
     positionInvalidReading: () => 'أعاد الجهاز موضعًا خارج النطاق الصالح. أدخل الإحداثيات أدناه.',
     screenUnavailable: (screenId) => `لا يمكن إرسال هذا النموذج (${screenId}).`,
+    formRenderError: () => 'تعذّر عرض هذا النموذج. الإجابات المُدخلة ما زالت محفوظة.',
     buffer: (reason, params) => bufferText('ar', reason, params),
     display: displayFor('ar'),
     requiredMarker: () => 'مطلوب',
@@ -2325,6 +2379,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Joindre un fichier',
     removeMedia: (name) => `Retirer ${name}`,
     mediaFailed: () => "Le fichier n'a pas été joint.",
+    scanBarcode: (label) => `Scanner le code-barres de ${label}`,
+    barcodeScanning: () => 'Lecture du code-barres…',
+    barcodeFailed: () => "Le code-barres n'a pas pu être scanné. Saisissez le code manuellement.",
     positionCapture: (label) => `Utiliser ma position pour ${label}`,
     positionRequesting: () => 'Demande de votre position…',
     positionDenied: () =>
@@ -2337,6 +2394,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () =>
       "L'appareil a renvoyé une position hors de la plage valide. Saisissez les coordonnées ci-dessous.",
     screenUnavailable: (screenId) => `Ce formulaire ne peut pas être envoyé (${screenId}).`,
+    formRenderError: () =>
+      'Ce formulaire n’a pas pu être affiché. Les réponses déjà saisies sont conservées.',
     buffer: (reason, params) => bufferText('fr', reason, params),
     display: displayFor('fr'),
     requiredMarker: () => 'obligatoire',
@@ -2502,6 +2561,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Datei anhängen',
     removeMedia: (name) => `${name} entfernen`,
     mediaFailed: () => 'Die Datei wurde nicht angehängt.',
+    scanBarcode: (label) => `Barcode für ${label} scannen`,
+    barcodeScanning: () => 'Barcode wird gescannt…',
+    barcodeFailed: () =>
+      'Der Barcode konnte nicht gescannt werden. Geben Sie den Code stattdessen manuell ein.',
     positionCapture: (label) => `Meinen Standort für ${label} verwenden`,
     positionRequesting: () => 'Standort wird abgefragt…',
     positionDenied: () =>
@@ -2514,6 +2577,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () =>
       'Das Gerät hat eine Position außerhalb des gültigen Bereichs geliefert. Geben Sie die Koordinaten unten ein.',
     screenUnavailable: (screenId) => `Dieses Formular kann nicht abgesendet werden (${screenId}).`,
+    formRenderError: () =>
+      'Dieses Formular konnte nicht angezeigt werden. Die bereits eingegebenen Antworten bleiben erhalten.',
     buffer: (reason, params) => bufferText('de', reason, params),
     display: displayFor('de'),
     requiredMarker: () => 'erforderlich',
@@ -2681,6 +2746,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Allega file',
     removeMedia: (name) => `Rimuovi ${name}`,
     mediaFailed: () => 'Il file non è stato allegato.',
+    scanBarcode: (label) => `Scansiona il codice a barre di ${label}`,
+    barcodeScanning: () => 'Scansione del codice a barre…',
+    barcodeFailed: () =>
+      'Non è stato possibile scansionare il codice a barre. Inserisci il codice manualmente.',
     positionCapture: (label) => `Usa la mia posizione per ${label}`,
     positionRequesting: () => 'Richiesta della posizione…',
     positionDenied: () =>
@@ -2693,6 +2762,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () =>
       "Il dispositivo ha restituito una posizione fuori dall'intervallo valido. Inserisci le coordinate qui sotto.",
     screenUnavailable: (screenId) => `Questo modulo non può essere inviato (${screenId}).`,
+    formRenderError: () =>
+      'Non è stato possibile mostrare questo modulo. Le risposte già inserite sono conservate.',
     buffer: (reason, params) => bufferText('it', reason, params),
     display: displayFor('it'),
     requiredMarker: () => 'obbligatorio',
@@ -2882,6 +2953,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => 'Прикрепить файл',
     removeMedia: (name) => `Удалить: ${name}`,
     mediaFailed: () => 'Файл не прикреплён.',
+    scanBarcode: (label) => `Сканировать штрихкод для ${label}`,
+    barcodeScanning: () => 'Сканирование штрихкода…',
+    barcodeFailed: () => 'Не удалось отсканировать штрихкод. Введите код вручную.',
     positionCapture: (label) => `Использовать моё местоположение: ${label}`,
     positionRequesting: () => 'Запрашиваем местоположение…',
     positionDenied: () => 'Доступ к местоположению запрещён. Укажите координаты ниже.',
@@ -2892,6 +2966,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () =>
       'Устройство вернуло координаты вне допустимого диапазона. Укажите координаты ниже.',
     screenUnavailable: (screenId) => `Эту форму нельзя отправить (${screenId}).`,
+    formRenderError: () => 'Не удалось показать эту форму. Введённые ответы сохранены.',
     buffer: (reason, params) => bufferText('ru', reason, params),
     display: displayFor('ru'),
     requiredMarker: () => 'обязательно',
@@ -3045,6 +3120,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     attachMedia: () => '添加文件',
     removeMedia: (name) => `移除${name}`,
     mediaFailed: () => '文件未添加。',
+    scanBarcode: (label) => `扫描${label}的条形码`,
+    barcodeScanning: () => '正在扫描条形码……',
+    barcodeFailed: () => '无法扫描条形码。请手动输入代码。',
     positionCapture: (label) => `使用我的位置填写${label}`,
     positionRequesting: () => '正在获取位置……',
     positionDenied: () => '位置权限已被拒绝。请在下方填写坐标。',
@@ -3053,6 +3131,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionFailed: () => '无法获取位置。',
     positionInvalidReading: () => '设备返回的位置超出有效范围。请在下方填写坐标。',
     screenUnavailable: (screenId) => `无法提交此表单（${screenId}）。`,
+    formRenderError: () => '无法显示此表单。已填写的答案仍会保留。',
     buffer: (reason, params) => bufferText('zh', reason, params),
     display: displayFor('zh'),
     requiredMarker: () => '必填',

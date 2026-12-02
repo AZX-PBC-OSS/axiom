@@ -102,6 +102,15 @@ describe('declared media constraints', () => {
     expect(fieldOf(schema, 'f_photo').accept).toEqual(['image/png']);
   });
 
+  it('accepts every audio extension the model table maps, and audio/*', () => {
+    const entries = ['.aac', '.flac', '.m4a', '.ogg', '.opus', 'AUDIO/*'];
+    const schema = compiled([photo({ accept: entries, maxBytes: 5_000_000 })]);
+    expect(fieldOf(schema, 'f_photo')).toMatchObject({
+      accept: ['.aac', '.flac', '.m4a', '.ogg', '.opus', 'audio/*'],
+      maxBytes: 5_000_000,
+    });
+  });
+
   it('compiles the constraints onto a media_ref array', () => {
     const schema = compiled([
       {

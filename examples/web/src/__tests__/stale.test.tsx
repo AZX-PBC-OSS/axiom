@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { openFixture } from './open-fixture';
 
 /**
  * The stale screen, reached through the application.
@@ -30,9 +29,14 @@ afterAll(() => {
   vi.resetModules();
 });
 
+// The mocked corpus renames two fixtures, so the real names are recorded here: they are what a
+// remembered submission is keyed by, and teardown must forget them.
+let realFixtureNames: readonly string[] = [];
+
 vi.resetModules();
 vi.doMock('@azx-pbc/example-shared/fixtures', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@azx-pbc/example-shared/fixtures')>();
+  realFixtureNames = actual.FIXTURES.map((fixture) => fixture.name);
 
   const source = (name: string) => {
     const fixture = actual.FIXTURES.find((entry) => entry.name === name);
@@ -62,12 +66,16 @@ vi.doMock('@azx-pbc/example-shared/fixtures', async (importOriginal) => {
   };
 });
 
+const { App } = await import('../App');
+// The same module graph `App` runs in: `clearHostState` must forget submissions from the
+// `rememberedSubmissions` map this graph writes, not the one cached before `resetModules`.
+const { clearHostState, openFixture } = await import('./open-fixture');
+
 afterEach(() => {
   cleanup();
   document.documentElement.removeAttribute('lang');
+  clearHostState(realFixtureNames);
 });
-
-const { App } = await import('../App');
 
 describe.each([
   ['signup', 'artifact_hash', 'not the one this build was pinned to'],

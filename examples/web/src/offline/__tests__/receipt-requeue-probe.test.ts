@@ -2,7 +2,8 @@
 import { admitFixture, FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearDraft, readDraft, readReceipt, writeDraft, writeReceipt } from '../../draft';
-import { connectReceipts } from '../receipt';
+import { connectReceipts, forgetOfflineSubmission } from '../receipt';
+import type { ReceiptBridge, ReceiptBridgeOptions } from '../receipt';
 import type { QueueSnapshot, SubmissionQueue } from '../queue';
 import type { QueuedSubmission } from '../types';
 
@@ -105,18 +106,33 @@ function settle(): Promise<void> {
 
 let nextClientId = 0;
 
+/** Every bridge this file opened, so `afterEach` closes them whether or not a case passed. */
+const bridges: ReceiptBridge[] = [];
+
+/** Connects a bridge the teardown owns: an observer left running races the next file's bridge. */
+function connected(options: ReceiptBridgeOptions): ReceiptBridge {
+  const bridge = connectReceipts(options);
+  bridges.push(bridge);
+  return bridge;
+}
+
 afterEach(() => {
+  // Disconnect before the DOM moves: the observer watches `document.body`, so a bridge still
+  // running would intercept the next file's receipt and queue it into this file's stub.
+  for (const bridge of bridges.splice(0)) bridge.disconnect();
   document.body.replaceChildren();
   clearDraft(NAME);
+  forgetOfflineSubmission(NAME);
   window.localStorage.clear();
   window.sessionStorage.clear();
+  window.history.replaceState({}, '', '/');
 });
 
 describe('a receipt whose record was accepted while its upgrade could not be stored', () => {
   it('is not queued again on the next offline load', async () => {
     window.history.replaceState({}, '', `/?fixture=${NAME}`);
     const { queue, enqueued, entries } = queueStub();
-    const bridge = connectReceipts({
+    const bridge = connected({
       queue,
       apiBase: '/api',
       isOnline: () => false,
@@ -185,7 +201,7 @@ describe('a receipt whose record was accepted while its upgrade could not be sto
     });
 
     const { queue, enqueued, entries } = queueStub();
-    const bridge = connectReceipts({
+    const bridge = connected({
       queue,
       apiBase: '/api',
       isOnline: () => false,
@@ -231,7 +247,7 @@ describe('a receipt whose record was accepted while its upgrade could not be sto
     // Even if a reload paints a brand-new offline receipt element on a brand-new bridge, the
     // delivered marker prevents re-enqueuing under a fresh clientId.
     document.body.replaceChildren();
-    const reloadedBridge = connectReceipts({
+    const reloadedBridge = connected({
       queue,
       apiBase: '/api',
       isOnline: () => false,

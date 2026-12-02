@@ -28,6 +28,7 @@ const FIXTURES = [
   'car',
   'home-upgrade',
   'access-handover',
+  'barcode-entry',
 ] as const;
 
 async function expectedLines(): Promise<readonly string[]> {

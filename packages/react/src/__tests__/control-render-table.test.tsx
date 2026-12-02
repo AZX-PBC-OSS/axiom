@@ -27,6 +27,7 @@ const PRIMITIVE: Record<Control, CompiledField['primitive']> = {
   phone: 'string',
   url: 'string',
   password: 'string',
+  barcode: 'string',
   select: 'string',
   radio: 'string',
   checkbox: 'boolean',

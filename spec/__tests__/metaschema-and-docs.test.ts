@@ -301,6 +301,7 @@ describe('metaschemas', () => {
       'twenty-nine',
       'thirty',
       'thirty-one',
+      'thirty-two',
     ] as const;
     const schema = await readJson(path.join(metaschemaDir, 'schema.v1.json'));
     if (!isRecord(schema) || !isRecord(schema['$defs'])) throw new Error('no $defs');

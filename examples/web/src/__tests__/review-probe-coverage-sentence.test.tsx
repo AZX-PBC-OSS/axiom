@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
-import { openFixture } from './open-fixture';
+import { clearHostState, openFixture } from './open-fixture';
 
 /**
  * Review probe: how many surfaces state the signature-coverage sentence.
@@ -11,7 +11,10 @@ import { openFixture } from './open-fixture';
  * form title counts it once; a second copy under the chip is the same fact announced twice.
  */
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearHostState();
+});
 
 describe('the signature-coverage sentence', () => {
   it('is painted once', () => {

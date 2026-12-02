@@ -58,6 +58,7 @@ export const EDITABLE: readonly AccessEntry[] = [
   { fieldId: 'f_effort', access: 'read_write' },
   { fieldId: 'f_follow_up', access: 'read_write' },
   { fieldId: 'f_site_address', access: 'read_write' },
+  { fieldId: 'f_asset_code', access: 'read_write' },
   { fieldId: 'f_site_location', access: 'read_write' },
   { fieldId: 'f_material_quantity', access: 'read_write' },
   { fieldId: 'f_keywords', access: 'read_write' },

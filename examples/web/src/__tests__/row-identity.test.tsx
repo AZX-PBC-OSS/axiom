@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { FormProvider, seededIdFactory, useWizard } from '@azx-pbc/axiom-react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { CompiledField } from '@azx-pbc/axiom-runtime';
 import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import { admitFixture } from '@azx-pbc/example-shared/fixtures';
 import type { AdmittedFixture } from '@azx-pbc/example-shared/fixtures';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 import { App } from '../App';
-import { openFixture } from './open-fixture';
+import { clearHostState, openFixture } from './open-fixture';
 
 /**
  * A repeating record's row identity survives a step change.
@@ -20,13 +20,10 @@ import { openFixture } from './open-fixture';
  * where it was and every later click refused too.
  */
 
-beforeEach(() => {
-  // The workspace restores a draft on open. Every case below starts from the committed fixture,
-  // not from the draft a case the shuffle drew before it left behind.
-  globalThis.localStorage.clear();
+afterEach(() => {
+  cleanup();
+  clearHostState();
 });
-
-afterEach(cleanup);
 
 function homeInspection(): ReturnType<typeof admitFixture> {
   const source = FIXTURES.find((fixture) => fixture.name === 'home-inspection');

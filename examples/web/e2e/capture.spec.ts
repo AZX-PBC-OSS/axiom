@@ -1,15 +1,22 @@
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
-import { openFixture } from './journeys.js';
+import { openFixture, openSettings } from './journeys.js';
 
 /**
- * Capture in a real browser: a signature stroke and a photo through the file input.
+ * Capture in a real browser: a signature stroke, a photo, a scanned barcode and a recording.
  *
  * The photo journey has two contexts. The granted one uses Playwright's fake camera (the config
  * passes `--use-fake-device-for-media-stream`) and `grantPermissions(['camera'])`; the denied
  * one replaces `getUserMedia` before any page script runs, because the fake UI switch would
  * otherwise turn a denial into a grant. Both assert the visible guidance and the file picker,
  * which is the alternative the panel keeps in every refusal.
+ *
+ * The capture probe (`/?probe=capture`) is the page whose host ports answer `scanBarcode` and
+ * `captureMedia`, so the barcode dialog and the audio panel are driven through the same code the
+ * application uses. The recording journey has the fake microphone for the same reason the photo
+ * journey has the fake camera, and it proves bytes crossed the boundary: the stored reference the
+ * control writes is read back from the server's media route into an inline `<audio controls>`
+ * player.
  *
  * The signature journey proves bytes crossed the boundary: the media response names a stored id,
  * and the signer request carries that id rather than a device-guessed digest.
@@ -151,4 +158,155 @@ test('a drawn signature is stored and the signer binds its reference', async ({ 
   expect(signed.signature?.status).toBe('SIGNED');
   await expect(dialog).toBeHidden();
   await expect(page.locator('[data-readonly="f_signature"]')).toContainText('Signed');
+});
+
+/** The capture probe's form, once the demo session has opened and the renderer has painted. */
+async function openCaptureProbe(page: Page): Promise<void> {
+  await page.goto('/?probe=capture');
+  await expect(page.locator('[data-render-tree]')).toBeVisible();
+}
+
+test('the capture panel speaks the page’s language', async ({ page }) => {
+  await openFixture(page, 'request-info');
+  await openSettings(page);
+  await page
+    .getByRole('navigation', { name: 'Language' })
+    .getByRole('button', { name: 'es' })
+    .click();
+
+  const signature = page.locator('[data-binding="f_signature"]');
+  await signature.getByRole('button', { name: /^Firmar /u }).click();
+  const dialog = page.locator('dialog[data-capture-dialog="signature"]');
+  await expect(dialog).toBeVisible();
+  // The panel is host UI outside the renderer, so its own words come from the page's locale
+  // rather than the module default: the Spanish title and cancel are the proof.
+  await expect(dialog.getByRole('heading', { level: 2 })).toHaveText('Añadir una firma');
+  await expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeVisible();
+});
+
+test('a barcode is scanned through the host dialog and written to the field', async ({ page }) => {
+  await openCaptureProbe(page);
+  const control = page.locator('[data-binding="f_asset_code"]');
+  await control.getByRole('button', { name: 'Scan barcode for Asset barcode' }).click();
+
+  const dialog = page.locator('dialog[data-capture-dialog="barcode"]');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { level: 2 })).toHaveText(
+    'Scan barcode for Asset barcode',
+  );
+  // The presets are the codes an equipment label carries, chosen by the code itself.
+  await dialog.getByRole('radio', { name: 'FRN-4471-A' }).check();
+  await dialog.getByRole('button', { name: 'Use this code' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(control.locator('input')).toHaveValue('FRN-4471-A');
+});
+
+test('a custom code typed into the host dialog is written to the field', async ({ page }) => {
+  await openCaptureProbe(page);
+  const control = page.locator('[data-binding="f_asset_code"]');
+  await control.getByRole('button', { name: 'Scan barcode for Asset barcode' }).click();
+
+  const dialog = page.locator('dialog[data-capture-dialog="barcode"]');
+  await dialog.getByLabel('Code from the label').fill('CUSTOM-777');
+  await dialog.getByRole('button', { name: 'Use this code' }).click();
+
+  await expect(dialog).toBeHidden();
+  await expect(control.locator('input')).toHaveValue('CUSTOM-777');
+});
+
+test('a cancelled scan keeps the code the reader already has', async ({ page }) => {
+  await openCaptureProbe(page);
+  const control = page.locator('[data-binding="f_asset_code"]');
+  await control.locator('input').fill('TYPED-1234');
+
+  const trigger = control.getByRole('button', { name: 'Scan barcode for Asset barcode' });
+  await trigger.click();
+  const dialog = page.locator('dialog[data-capture-dialog="barcode"]');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await expect(dialog).toBeHidden();
+  await expect(control.locator('input')).toHaveValue('TYPED-1234');
+  await expect(trigger).toBeFocused();
+});
+
+test('a deferred focus return does not steal the reader’s next destination', async ({ page }) => {
+  await openCaptureProbe(page);
+  const control = page.locator('[data-binding="f_asset_code"]');
+  await control.getByRole('button', { name: 'Scan barcode for Asset barcode' }).click();
+  const dialog = page.locator('dialog[data-capture-dialog="barcode"]');
+  await expect(dialog).toBeVisible();
+  const next = page.locator('[data-binding="f_site_note"] textarea');
+
+  // Close and move on in one task, before the deferred return can run. A fast keyboard reader
+  // can make the same ordering; the host must not drag focus back to the old trigger.
+  await page.evaluate(() => {
+    const cancel = document.querySelector(
+      'dialog[data-capture-dialog="barcode"] .ax-button--secondary',
+    );
+    const destination = document.querySelector('[data-binding="f_site_note"] textarea');
+    if (!(cancel instanceof HTMLButtonElement) || !(destination instanceof HTMLTextAreaElement)) {
+      throw new Error('the capture probe did not paint the close and destination controls');
+    }
+    cancel.click();
+    destination.focus();
+  });
+
+  await expect(next).toBeFocused();
+});
+
+test('Escape answers the scan too, so the trigger is offered again', async ({ page }) => {
+  await openCaptureProbe(page);
+  const control = page.locator('[data-binding="f_asset_code"]');
+  await control.getByRole('button', { name: 'Scan barcode for Asset barcode' }).click();
+  const dialog = page.locator('dialog[data-capture-dialog="barcode"]');
+  await expect(dialog).toBeVisible();
+
+  // Escape is the browser's own cancel, and the dialog answers the promise there rather than
+  // letting the panel close unanswered. Without that the trigger would stay pending forever, so
+  // the enabled trigger afterwards is the half of this case that matters.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(
+    control.getByRole('button', { name: 'Scan barcode for Asset barcode' }),
+  ).toBeEnabled();
+});
+
+test.describe('a granted microphone', () => {
+  test.use({ permissions: ['microphone'] });
+
+  test('records an audio note, stores it, and plays it back inline', async ({ page }) => {
+    await openCaptureProbe(page);
+    const control = page.locator('[data-binding="f_voice_note"]');
+    await control.getByRole('button', { name: 'Attach file' }).click();
+    const dialog = page.locator('dialog[data-capture-dialog="media"]');
+    await expect(dialog).toBeVisible();
+
+    // The declaration accepts `audio/*`, so the panel opens on the microphone rather than the
+    // camera or the file picker alone.
+    await dialog.getByRole('button', { name: 'Use microphone', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Start recording' }).click();
+    // The timer is the recording's own state: waiting for it to tick is waiting for bytes, not
+    // for a clock, and a recording stopped before it moves is refused as empty.
+    const timer = dialog.getByRole('timer');
+    await expect(timer).toContainText(/0:0[1-9]/u);
+    await dialog.getByRole('button', { name: 'Stop recording' }).click();
+
+    const mediaResponse = page.waitForResponse(
+      (response) => response.url().endsWith('/api/media') && response.request().method() === 'POST',
+    );
+    await expect(dialog.getByRole('button', { name: 'Use this recording' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Use this recording' }).click();
+    const stored = await mediaResponse;
+    expect(stored.status()).toBe(200);
+    const body: unknown = await stored.json();
+    expect(JSON.stringify(body)).toContain('"mime":"audio/');
+    await expect(dialog).toBeHidden();
+
+    // The host resolves the stored reference's bytes, so the capture plays back in the page.
+    const player = control.locator('audio.ax-media-audio');
+    await expect(player).toBeVisible();
+    await expect(player).toHaveAttribute('controls', '');
+    await expect(player).toHaveAttribute('src', /\/api\/media\/media_/u);
+  });
 });

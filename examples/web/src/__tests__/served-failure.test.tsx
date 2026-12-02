@@ -2,12 +2,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { openFixture } from './open-fixture';
+import { clearHostState, openFixture } from './open-fixture';
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   document.querySelector('meta[name="axiom-api"]')?.remove();
+  clearHostState();
 });
 
 describe('a served record that cannot be loaded', () => {

@@ -9,33 +9,34 @@ Controls describe intent (such as a multiline text box, a dropdown chooser, or a
 
 ## The matrix
 
-| `primitive`     | Supported controls                                                                                 | Stored JSON format                                      |
-| --------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `string`        | `text`, `textarea`, `email`, `phone`, `url`, `password`, `select`, `radio`, `checkbox`, `combobox` | String                                                  |
-| `boolean`       | `checkbox`, `switch`, `radio`, `select`                                                            | `true` or `false`                                       |
-| `integer`       | `integer`, `slider`, `select`, `radio`, `combobox`, `rating`, `likert`, `percentage`               | Safe integer                                            |
-| `decimal`       | `decimal`, `slider`, `percentage`                                                                  | Canonical decimal string such as `"1.5"`                |
-| `money`         | `money`                                                                                            | `{ minor, currency, scale }`                            |
-| `quantity`      | `quantity`                                                                                         | `{ value, unit }` with a unit from the declared list    |
-| `date`          | `date`                                                                                             | Civil date string, `YYYY-MM-DD`                         |
-| `instant`       | `datetime`                                                                                         | UTC timestamp string with three fractional digits       |
-| `time`          | `time`                                                                                             | `HH:MM`, or `HH:MM:SS` when seconds are non-zero        |
-| `duration`      | `duration`, `select`, `radio`, `combobox`                                                          | `{ amount, unit }`                                      |
-| `address`       | `address`                                                                                          | `{ line1, line2?, city, region?, postalCode, country }` |
-| `coordinate`    | `map`                                                                                              | `{ latitude, longitude, accuracy? }`                    |
-| `timeslot`      | `timeslot`                                                                                         | `{ slotId, localDate, start, end }`                     |
-| `media_ref`     | `media_capture`                                                                                    | Media reference object                                  |
-| `signature_ref` | `signature_capture`                                                                                | Signature reference object                              |
-| `array`         | `multiselect`, `rank`, `tags` (for scalar or attachment arrays)                                    | Array                                                   |
-| `record`        | None                                                                                               | Object containing its declared child fields             |
+| `primitive`     | Supported controls                                                                                            | Stored JSON format                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `string`        | `text`, `textarea`, `email`, `phone`, `url`, `password`, `barcode`, `select`, `radio`, `checkbox`, `combobox` | String                                                  |
+| `boolean`       | `checkbox`, `switch`, `radio`, `select`                                                                       | `true` or `false`                                       |
+| `integer`       | `integer`, `slider`, `select`, `radio`, `combobox`, `rating`, `likert`, `percentage`                          | Safe integer                                            |
+| `decimal`       | `decimal`, `slider`, `percentage`                                                                             | Canonical decimal string such as `"1.5"`                |
+| `money`         | `money`                                                                                                       | `{ minor, currency, scale }`                            |
+| `quantity`      | `quantity`                                                                                                    | `{ value, unit }` with a unit from the declared list    |
+| `date`          | `date`                                                                                                        | Civil date string, `YYYY-MM-DD`                         |
+| `instant`       | `datetime`                                                                                                    | UTC timestamp string with three fractional digits       |
+| `time`          | `time`                                                                                                        | `HH:MM`, or `HH:MM:SS` when seconds are non-zero        |
+| `duration`      | `duration`, `select`, `radio`, `combobox`                                                                     | `{ amount, unit }`                                      |
+| `address`       | `address`                                                                                                     | `{ line1, line2?, city, region?, postalCode, country }` |
+| `coordinate`    | `map`                                                                                                         | `{ latitude, longitude, accuracy? }`                    |
+| `timeslot`      | `timeslot`                                                                                                    | `{ slotId, localDate, start, end }`                     |
+| `media_ref`     | `media_capture`                                                                                               | Media reference object                                  |
+| `signature_ref` | `signature_capture`                                                                                           | Signature reference object                              |
+| `array`         | `multiselect`, `rank`, `tags` (for scalar or attachment arrays)                                               | Array                                                   |
+| `record`        | None                                                                                                          | Object containing its declared child fields             |
 
 A `record` field has no `control` property because each of its nested fields declares its own control. Record arrays also omit `control` because each row renders the controls of its member fields. See [Arrays and row keys](./arrays-and-row-keys.md) for working with arrays.
 
-Every primitive that supports controls must declare one. For example, omitting `control` on a `string` field fails compilation with an error listing the ten valid string controls.
+Every primitive that supports controls must declare one. For example, omitting `control` on a `string` field fails compilation with an error listing the valid string controls.
 
 ### Notes on specific controls and primitives
 
 - **`password`:** a display hint on a `string` field. The underlying value remains a normal string: rules can read it and evaluation reports include it. The hint instructs the renderer to mask typed characters and disable browser autocomplete. Axiom does not hash or store secrets. If a field's value must not be read back after submission, mark it `write_only` in your server's access overlay.
+- **`barcode`:** a display hint on a `string` field for a scanned or typed code such as a serial number. The hint is purely semantic: the value stays a plain string, no platform symbology (QR, EAN, Code 128) is declared, and no format validation is added. Constrain the code's shape with a `validate` rule (for example, `matches(f_code, "^[0-9]{13}$")`). Renderers keep manual keyboard entry available on editable barcode bindings and add a scan affordance only when the app provides the optional `HostActions.scanBarcode` callback.
 - **`quantity`:** a numeric measurement paired with a unit. Declare `units` as a non-empty list without duplicates (such as `["sqm", "lm", "each"]`) and optionally `scale` (defaults to `0` for integer quantities). Stored values have the shape `{ value, unit }`. Arithmetic and comparisons require matching units, and mixing units causes a compile error (v1 does not perform automatic unit conversion). Renderers display a number input alongside a unit selector; when `scale` is `0`, a stepper works well.
 - **`duration`:** an integer length of time in a single declared `unit` (`"minutes"`, `"hours"`, or `"seconds"`, defaulting to `"minutes"`). Stored values use `{ amount, unit }`. Arithmetic and comparisons require matching units; call `duration_minutes` or `duration_seconds` to convert explicitly. When a `duration` field uses a chooser control (`select`, `radio`, or `combobox`), its `options` codes must be positive safe integers in that declared `unit`.
 - **Mobile (`@azx-pbc/axiom-native`):** `datetime`, `duration`, and `address` render as editable inputs (UTC text for instants, an amount in the declared unit for durations, and `line1, city, postalCode, country` for addresses). `phone` accepts plain text as stored by your app (use `is_phone` in a rule if you want format validation). `media_capture` stays read-only until your app supplies a capture provider.

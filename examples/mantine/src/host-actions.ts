@@ -27,6 +27,35 @@ export function usePositionCapture(): PositionCapture | undefined {
 }
 
 /**
+ * One scan attempt, named by the field's label. `undefined` is the reader cancelling.
+ *
+ * This is the page's own port, not `@azx-pbc/axiom-web`'s `HostActions`: the example composes the
+ * bindings headlessly, so a capability it has is a context here and a component it paints. A page
+ * that supplies no port keeps the manual entry alone.
+ */
+export type BarcodeScan = (label: string) => Promise<string | undefined>;
+
+export const BarcodeScanContext = createContext<BarcodeScan | undefined>(undefined);
+
+/** The scanner this page supplies, or `undefined` when it supplies none. */
+export function useBarcodeScan(): BarcodeScan | undefined {
+  return useContext(BarcodeScanContext);
+}
+
+/** The code the demonstration scanner reads: an equipment serial as a site label carries it. */
+export const DEMO_SCAN_CODE = 'TRF-2026-0142';
+
+/**
+ * The demonstration scanner this page supplies.
+ *
+ * The example ships no decoding library and asks for no camera permission, so this port is the
+ * page's own answer rather than a claim about hardware: the control writes the code through the
+ * same binding a typed code uses. A host with a real scanner answers with what it decoded, and a
+ * host with none supplies no port, leaving the manual entry the control always paints.
+ */
+export const demoBarcodeScan: BarcodeScan = () => Promise.resolve(DEMO_SCAN_CODE);
+
+/**
  * Whether the page believes it is online.
  *
  * The browser's `online`/`offline` events are the source, not a poll and not Axiom: a draft is

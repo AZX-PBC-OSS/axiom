@@ -3812,6 +3812,7 @@ export const SCHEMA_V1: Schema = {
             "phone",
             "url",
             "password",
+            "barcode",
             "select",
             "radio",
             "checkbox",

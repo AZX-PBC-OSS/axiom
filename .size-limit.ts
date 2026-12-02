@@ -11,10 +11,12 @@ import type { SizeLimitConfig } from 'size-limit';
  *
  * Policy: every door's ceiling is its recorded `measuredBytes` seed plus 3% headroom, rounded up
  * to 0.1 kB (`1 kB = 1000 B`, matching `size-limit`'s unit). That is enough room for a comment or
- * a renamed local and not enough for an accidental import; a deliberate addition re-measures,
- * updates `measuredBytes` and `SIZE_SEED_COMMIT`, and states its reason in the commit.
+ * a renamed local and not enough for an accidental import; a deliberate addition re-measures and
+ * updates `measuredBytes`.
  * `test/packaging/size-budget.test.ts` verifies that every door's `limitKb` matches
- * `limitKbFor(measuredBytes)` so a silent ceiling raise cannot pass as a re-seed.
+ * `limitKbFor(measuredBytes)`, so a silent ceiling raise cannot pass as a re-seed, and that every
+ * seed sits within 1% of what its door measures live, so a seed that predates the work which grew
+ * it cannot pass as a measurement.
  *
  * `packages/compiler/dist/cli.js` is deliberately absent. It is a Node bin importing `node:fs`,
  * `node:util`, and `node:process`, so esbuild cannot bundle it for a browser target, and the bytes
@@ -43,15 +45,77 @@ import type { SizeLimitConfig } from 'size-limit';
  *    form-builder document-bridge & localization overrides, native runtime theming / component
  *    seams / 9-locale `displayFor` parity, and ReDoS / engine / compiler hardening) and recorded
  *    each door's exact `measuredBytes` seed beside its derived +3% ceiling below.
+ * 7. Audio media extensions and inline Web audio: re-measured only `web-styles` (9,928 to
+ *    10,310 B) for the `.ax-media-audio` rules. The ceiling is again the measured bytes plus the
+ *    same 3% tripwire rather than a chosen number, and the global `SIZE_SEED_BASE` /
+ *    `SIZE_SEED_DATE` stay at the last full-tree measurement; the assembled workspace re-seed
+ *    happens with the release alignment pass.
+ * 8. v0.0.8 release alignment pass: all 26 doors were measured live with
+ *    `pnpm exec size-limit --json` after the `barcode` control, 9-locale barcode copy, and
+ *    responsive native viewport helpers landed. Every door stayed within its ceiling except
+ *    `native-projection`, re-measured here (752 to 896 B) for the breakpoint helpers
+ *    (`NATIVE_BREAKPOINTS`, `sizeClassForWidth`, `effectiveColumns`) that joined the projection
+ *    module; its ceiling derives from the new measurement as always. Doors whose ceilings did
+ *    not move kept their earlier exact seeds, so the pass recorded no measurement for them.
+ * 9. v0.0.8 remediation re-seed: the full tree was re-measured door by door on the released
+ *    commit (with the `.xml` noun row added to the media type tables), and every `measuredBytes`
+ *    was set to its door's exact live bytes. Six seeds (`web-root`, `native-root`,
+ *    `native-copy`, `web-styles`, `web-tokens`, and `form-builder-styles`) predated the work
+ *    that grew them (the barcode stylesheet rules alone added 153 B after `web-styles` was
+ *    re-seeded), so those doors had spent most of their 3% tripwire on growth no measurement
+ *    recorded while the derivation gate stayed green. `test/packaging/size-budget.test.ts` now
+ *    also refuses a seed drifted past 1% of its door's live measurement.
+ * 10. v0.0.8 pre-release remediation pass: all 26 doors were re-measured live on the working tree
+ *    that carries the localized Web render-error fallback, the shared error-detail formatter, the
+ *    media list and capture repairs, the audio decode fallback, the `field.mayWrite` gating, the
+ *    responsive viewport precedence, and the article rule; every `measuredBytes` is that pass's
+ *    exact number for its door.
+ * 11. Render-error state preservation and latest-list capture: re-measured `web-root` (176,558 to
+ *    176,682 B) after keeping the Web error boundary mounted across host fallback changes and
+ *    reading the committed media list when capture settles; its ceiling derives from the new
+ *    measurement as always.
+ * 12. Media rows keyed by the session's row identity: re-measured `web-root` (176,682 to 176,800 B)
+ *    after the media list took its keys from `useFieldArray` and appended or removed through the
+ *    store's structural operations instead of rewriting the whole value, and `native-root`
+ *    (84,012 to 84,182 B) after the native row list was split out so it could do the same.
+ * 13. Row-bound media lists: re-measured `web-root` (176,800 to 176,940 B) and `native-root`
+ *    (84,182 to 84,240 B) after limiting `useFieldArray` to top-level containers and retaining
+ *    the row-keyed value path for media lists inside repeating records.
+ * 14. Keys for the rows of a list the engine holds no identity for: re-measured `react-root`
+ *    (165,570 to 165,765 B), `web-root` (176,940 to 177,197 B), `axiom-root` (181,698 to 181,905
+ *    B), `native-root` (84,240 to 84,467 B) and `native-copy` (36,107 to 36,104 B, a comment the
+ *    copy door no longer carries) after `useUnaddressedRowKeys` took over the key of a
+ *    `media_ref[]` declared inside a repeating record row, including the key of a row a capture
+ *    appends to it.
+ * 15. Capture completion and stale-removal guards: re-measured `web-root` (177,197 to 177,433 B)
+ *    and `native-root` (84,467 to 84,483 B) after retiring late captures, refusing duplicate
+ *    in-flight triggers, and keeping a stale removal from deleting a different attachment.
+ * 16. Refused-write key plans: re-measured `react-root` (165,765 to 165,825 B), `web-root`
+ *    (177,433 to 177,475 B), `axiom-root` (181,905 to 181,929 B), and `native-root` (84,483 to
+ *    84,526 B) after retaining the plan that supplied the on-screen keys across refused writes.
+ * 17. Redacted-array append guard: re-measured `runtime-root` (142,553 to 142,557 B), `react-root`
+ *    (165,883 to 165,888 B), `door-form-provider` (156,002 to 156,006 B), `builder-root` (329,731
+ *    to 329,736 B), and `axiom-root` (181,975 to 181,979 B) after keeping a redacted container
+ *    withheld when an append cannot prove the server-held list was empty.
  */
 
-export const SIZE_SEED_COMMIT = '538c8e5';
-export const SIZE_SEED_DATE = '2026-11-28';
+/**
+ * The commit the measured working tree was built on top of, and the date it was measured.
+ *
+ * A commit cannot name its own tree's measurements, so this is provenance rather than proof: the
+ * SHA identifies the base the re-seed was applied to, and `SIZE_SEED_DATE` says when. What proves
+ * the numbers are current is not this constant but the live gate: `size-budget.test.ts`
+ * re-measures every door through `pnpm exec size-limit --json` and refuses a seed more than 1% away
+ * from it, which no stale commit reference can satisfy.
+ */
+export const SIZE_SEED_BASE = '1626d83';
+/** The date of the `SIZE_SEED_BASE` measurement. */
+export const SIZE_SEED_DATE = '2026-12-02';
 
 export interface SizeDoorSeed {
   readonly name: string;
   readonly path: string;
-  /** Exact gzipped byte count reported by `size-limit --json` on `SIZE_SEED_COMMIT`. */
+  /** Exact gzipped byte count recorded for this door's seed by `size-limit --json`. */
   readonly measuredBytes: number;
   /** Ceiling in kB (1 kB = 1000 B): `measuredBytes * 1.03`, rounded up to 0.1 kB. */
   readonly limitKb: number;
@@ -68,13 +132,13 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'runtime-root',
     path: 'packages/runtime/dist/index.js',
-    measuredBytes: 142_556,
+    measuredBytes: 142_557,
     limitKb: 146.9,
   },
   {
     name: 'runtime-evaluate',
     path: 'packages/runtime/dist/evaluate.js',
-    measuredBytes: 112_486,
+    measuredBytes: 112_428,
     limitKb: 115.9,
   },
   {
@@ -104,38 +168,38 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'runtime-docs',
     path: 'packages/runtime/dist/expr/builtin-docs.js',
-    measuredBytes: 46_056,
-    limitKb: 47.5,
+    measuredBytes: 45_282,
+    limitKb: 46.7,
   },
   {
     name: 'runtime-testing',
     path: 'packages/runtime/dist/testing.js',
-    measuredBytes: 91_942,
-    limitKb: 94.8,
+    measuredBytes: 91_828,
+    limitKb: 94.6,
   },
   {
     name: 'compiler-root',
     path: 'packages/compiler/dist/index.js',
-    measuredBytes: 304_030,
+    measuredBytes: 303_989,
     limitKb: 313.2,
   },
   {
     name: 'compiler-testing',
     path: 'packages/compiler/dist/testing.js',
-    measuredBytes: 21_877,
+    measuredBytes: 21_882,
     limitKb: 22.6,
   },
   {
     name: 'react-root',
     path: 'packages/react/dist/index.js',
-    measuredBytes: 165_453,
-    limitKb: 170.5,
+    measuredBytes: 165_888,
+    limitKb: 170.9,
   },
   {
     name: 'door-form-provider',
     path: 'packages/react/dist/FormProvider.js',
-    measuredBytes: 155_770,
-    limitKb: 160.5,
+    measuredBytes: 156_006,
+    limitKb: 160.7,
   },
   {
     name: 'builder-root',
@@ -152,8 +216,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'web-root',
     path: 'packages/web/dist/index.js',
-    measuredBytes: 171_680,
-    limitKb: 176.9,
+    measuredBytes: 177_466,
+    limitKb: 182.8,
   },
   {
     name: 'web-format',
@@ -164,66 +228,66 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'form-builder-root',
     path: 'packages/form-builder/dist/index.js',
-    measuredBytes: 91_649,
-    limitKb: 94.4,
+    measuredBytes: 91_545,
+    limitKb: 94.3,
   },
   {
     name: 'axiom-root',
     path: 'packages/axiom/dist/index.js',
-    measuredBytes: 181_555,
-    limitKb: 187.1,
+    measuredBytes: 181_979,
+    limitKb: 187.5,
   },
   {
     name: 'native-root',
     path: 'packages/native/dist/index.js',
     ignore: ['react-native'],
-    measuredBytes: 81_927,
-    limitKb: 84.4,
+    measuredBytes: 84_518,
+    limitKb: 87.1,
   },
   {
     name: 'native-copy',
     path: 'packages/native/dist/copy.js',
-    measuredBytes: 35_285,
-    limitKb: 36.4,
+    measuredBytes: 36_104,
+    limitKb: 37.2,
   },
   {
     name: 'native-projection',
     path: 'packages/native/dist/render/native.js',
-    measuredBytes: 752,
-    limitKb: 0.8,
+    measuredBytes: 896,
+    limitKb: 1.0,
   },
   {
     name: 'door-compile',
     path: 'packages/compiler/dist/compile.js',
-    measuredBytes: 164_526,
+    measuredBytes: 164_502,
     limitKb: 169.5,
   },
   {
     name: 'door-parse-expr',
     path: 'packages/compiler/dist/expr/parser.js',
-    measuredBytes: 30_026,
-    limitKb: 31.0,
+    measuredBytes: 29_938,
+    limitKb: 30.9,
   },
   {
     name: 'web-styles',
     path: 'packages/web/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 9_928,
-    limitKb: 10.3,
+    measuredBytes: 10_549,
+    limitKb: 10.9,
   },
   {
     name: 'web-tokens',
     path: 'packages/web/dist/tokens.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 2_457,
-    limitKb: 2.6,
+    measuredBytes: 2_571,
+    limitKb: 2.7,
   },
   {
     name: 'form-builder-styles',
     path: 'packages/form-builder/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 5_077,
-    limitKb: 5.3,
+    measuredBytes: 5_294,
+    limitKb: 5.5,
   },
 ];
 

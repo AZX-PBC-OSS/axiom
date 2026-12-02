@@ -2,9 +2,8 @@ import { defineConfig } from 'vitest/config';
 import { workspacePackages, workspacePackagePattern } from './tools/workspace-packages.js';
 
 // The packages under `packages/*`, read from the workspace manifest rather than restated here.
-// A package added there is covered without an edit to this file; replacing the derivation with a
-// hand list that misses one fails `test/packaging/harness-integrity.test.ts` instead of
-// double-instrumenting the package silently.
+// A package added there is covered without an edit to this file, so a package cannot be
+// double-instrumented or left un-instrumented by a hand list that missed one.
 const workspace = workspacePackages(import.meta.dirname);
 const publishedPackages = workspace.filter((entry) => entry.directory.startsWith('packages/'));
 if (publishedPackages.length === 0) {
@@ -122,7 +121,7 @@ export default defineConfig({
         // React Native component modules import `react-native` (Flow syntax) and cannot be
         // executed without the `react-native-web` alias owned by
         // `examples/mobile-rn-expo/vitest.config.mts`. `pnpm coverage` runs that native pass
-        // right after this one with dedicated thresholds over these eight modules, while the pure
+        // right after this one with dedicated thresholds over these nine modules, while the pure
         // native modules (`copy.js`, `render/native.js`) remain measured here.
         'packages/native/dist/configurator.js',
         'packages/native/dist/controls.js',
@@ -132,6 +131,7 @@ export default defineConfig({
         'packages/native/dist/theme.js',
         'packages/native/dist/render/layout.js',
         'packages/native/dist/render/tree.js',
+        'packages/native/dist/render/viewport.js',
       ],
       // Floors sit at least 1.5 points under the baseline measured on the 0.0.1 release tree
       // (2026-11-27), never lowered where an earlier floor was already tighter:

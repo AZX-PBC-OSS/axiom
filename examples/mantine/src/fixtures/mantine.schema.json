@@ -148,6 +148,13 @@
       "descriptionKey": "field.site_address.help"
     },
     {
+      "fieldId": "f_asset_code",
+      "primitive": "string",
+      "control": "barcode",
+      "labelKey": "field.asset_code",
+      "descriptionKey": "field.asset_code.help"
+    },
+    {
       "fieldId": "f_site_location",
       "primitive": "coordinate",
       "control": "map",
@@ -306,6 +313,7 @@
       "columns": 2,
       "children": [
         { "kind": "field", "fieldId": "f_site_address", "colSpan": 2 },
+        { "kind": "field", "fieldId": "f_asset_code", "colSpan": 1 },
         { "kind": "field", "fieldId": "f_site_location", "colSpan": 2 },
         { "kind": "field", "fieldId": "f_material_quantity", "colSpan": 1 },
         { "kind": "field", "fieldId": "f_keywords", "colSpan": 1 },
@@ -377,6 +385,10 @@
     "field.site_address": { "en": "Site address" },
     "field.site_address.help": {
       "en": "A complete address writes one value; a partial one stays a draft."
+    },
+    "field.asset_code": { "en": "Asset barcode" },
+    "field.asset_code.help": {
+      "en": "The code on the equipment label, scanned where this page offers a scanner or typed by hand."
     },
     "field.site_location": { "en": "Site location" },
     "field.site_location.help": {

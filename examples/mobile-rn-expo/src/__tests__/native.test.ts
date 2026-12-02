@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { renderErrorSummary, renderLayout } from '@azx-pbc/axiom-react';
 import type { RenderNode } from '@azx-pbc/axiom-react';
-import { evaluatePresentation } from '@azx-pbc/axiom-runtime';
-import { FIXTURES } from '../artifacts';
-import { admitFixture } from '../readiness';
+import { canonicalizeRestricted, evaluatePresentation } from '@azx-pbc/axiom-runtime';
+import { SERVED_FIXTURES } from '../artifacts';
+import { admitFixture, evaluateAdmitted } from '../readiness';
 import type { AdmittedFixture } from '../readiness';
 import { columnStyle, toNativeProps } from '@azx-pbc/axiom-native/projection';
 import type { NativeFieldState, NativeNodeProps } from '@azx-pbc/axiom-native/projection';
@@ -20,7 +20,7 @@ import type { NativeFieldState, NativeNodeProps } from '@azx-pbc/axiom-native/pr
 const TRANSLATE = (key: string): string => key;
 
 function admitted(name: string): AdmittedFixture {
-  const source = FIXTURES.find((fixture) => fixture.name === name);
+  const source = SERVED_FIXTURES.find((fixture) => fixture.name === name);
   if (source === undefined) throw new Error(`no ${name} fixture`);
   const admission = admitFixture(source);
   if (admission.kind !== 'ready') {
@@ -75,7 +75,7 @@ const FAILED: NativeFieldState = {
   a11y: { required: true },
 };
 
-const NAMES = FIXTURES.map((fixture) => fixture.name);
+const NAMES = SERVED_FIXTURES.map((fixture) => fixture.name);
 
 describe('toNativeProps', () => {
   it.each(NAMES)('%s: a section heading is a header and every control is named', (name) => {
@@ -173,12 +173,24 @@ describe('toNativeProps', () => {
 });
 
 describe('offline readiness on the device', () => {
-  it('admits every committed fixture', () => {
-    for (const fixture of FIXTURES) expect(admitFixture(fixture).kind).toBe('ready');
+  it('admits every fixture the device serves', () => {
+    for (const fixture of SERVED_FIXTURES) expect(admitFixture(fixture).kind).toBe('ready');
+  });
+
+  it('answers the report the demonstration fixture commits', () => {
+    // `pnpm corpus:answers` regenerates a corpus vector beside its artifact; the example's own
+    // fixture is outside that tool, so the pair it commits is held to the same answer here.
+    const source = SERVED_FIXTURES.find((fixture) => fixture.name === 'audio-note');
+    if (source === undefined) throw new Error('no audio-note fixture');
+    const admission = admitFixture(source);
+    if (admission.kind !== 'ready') throw new Error('the audio-note fixture was refused');
+    expect(evaluateAdmitted(admission, admission.vector.input.values)).toBe(
+      canonicalizeRestricted(admission.vector.expectedReport),
+    );
   });
 
   it('refuses a stale table instead of evaluating it', () => {
-    const source = FIXTURES.find((fixture) => fixture.name === 'home-inspection');
+    const source = SERVED_FIXTURES.find((fixture) => fixture.name === 'home-inspection');
     if (source === undefined) throw new Error('no home-inspection fixture');
     // The pinned tables are admitted only when their bytes match the artifact's digests, so a
     // stale window is a *record date* outside the version the artifact pins, not an edited copy
@@ -194,7 +206,7 @@ describe('offline readiness on the device', () => {
   });
 
   it('refuses a missing table', () => {
-    const source = FIXTURES.find((fixture) => fixture.name === 'scheduling');
+    const source = SERVED_FIXTURES.find((fixture) => fixture.name === 'scheduling');
     if (source === undefined) throw new Error('no scheduling fixture');
     const admission = admitFixture({ ...source, tables: { tables: [] } });
     expect(admission.kind).toBe('refused');
@@ -203,7 +215,7 @@ describe('offline readiness on the device', () => {
   });
 
   it('refuses an artifact whose digest moved', () => {
-    const source = FIXTURES.find((fixture) => fixture.name === 'request-info');
+    const source = SERVED_FIXTURES.find((fixture) => fixture.name === 'request-info');
     if (source === undefined) throw new Error('no request-info fixture');
     const admission = admitFixture({ ...source, pin: { artifactCanonicalSha256: 'f'.repeat(64) } });
     expect(admission.kind).toBe('refused');

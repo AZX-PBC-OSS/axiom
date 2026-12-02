@@ -394,6 +394,7 @@ export const CONTROLS = [
   'phone',
   'url',
   'password',
+  'barcode',
   'select',
   'radio',
   'checkbox',

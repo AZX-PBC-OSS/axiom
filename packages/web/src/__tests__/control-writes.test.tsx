@@ -235,6 +235,14 @@ const CASES: readonly Case[] = [
     expected: 's3cret',
   },
   {
+    label: 'string/barcode keeps the code the reader enters',
+    primitive: 'string',
+    control: 'barcode',
+    initial: '',
+    interact: type('TR-4471'),
+    expected: 'TR-4471',
+  },
+  {
     label: 'quantity/quantity writes both members',
     primitive: 'quantity',
     control: 'quantity',
@@ -584,6 +592,46 @@ describe('a password control', () => {
     expect(element.autocomplete).toBe('current-password');
     expect(element.getAttribute('autocorrect')).toBe('off');
     expect(element.getAttribute('autocapitalize')).toBe('none');
+  });
+});
+
+describe('a barcode control', () => {
+  it('paints a manual text entry that never autofills, corrects or capitalises the code', () => {
+    const container = mount({
+      label: 'barcode',
+      primitive: 'string',
+      control: 'barcode',
+      initial: '',
+    });
+    const element = input(container);
+    expect(element.type).toBe('text');
+    expect(element.inputMode).toBe('text');
+    expect(element.autocomplete).toBe('off');
+    expect(element.getAttribute('autocorrect')).toBe('off');
+    expect(element.getAttribute('autocapitalize')).toBe('none');
+  });
+
+  it('keeps manual entry when a declared code is unavailable', () => {
+    const container = mount({
+      label: 'barcode with an unavailable declared code',
+      primitive: 'string',
+      control: 'barcode',
+      initial: '',
+      field: {
+        options: [
+          {
+            code: 'TR-4471',
+            labelKey: 'l.a',
+            availableWhen: { kind: 'literal', domain: 'boolean', value: false },
+          },
+        ],
+      },
+    });
+
+    const element = input(container);
+    expect(element.type).toBe('text');
+    change(element, 'TR-4471');
+    expect(stored(container)).toBe('TR-4471');
   });
 });
 

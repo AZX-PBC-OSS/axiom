@@ -3,11 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps, ReactElement } from 'react';
 import { FormProvider, seededIdFactory, useField, useForm } from '@azx-pbc/axiom-react';
 import type { OptionLoader, RenderTranslate } from '@azx-pbc/axiom-react';
+import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
   CompiledField,
   CompiledRule,
   CompiledSchema,
+  WireRecord,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { HostActionsContext, HostCopyContext, RenderedForm, hostCopy } from '@azx-pbc/axiom-native';
@@ -45,6 +47,7 @@ const LABELS: Readonly<Record<string, string>> = {
   'l.qty': 'Quantity',
   'l.photo': 'Site photo',
   'l.location': 'Site location',
+  'l.code': 'Asset barcode',
 };
 
 const translate: RenderTranslate = (key) => LABELS[key] ?? key;
@@ -303,6 +306,23 @@ describe('the scalar domains the adapter used to print', () => {
   });
 });
 
+describe('a barcode control', () => {
+  it('keeps the manual text entry a host without a scanner relies on', () => {
+    mount(
+      [{ fieldId: 'f_code', primitive: 'string', control: 'barcode', labelKey: 'l.code' }],
+      { f_code: null },
+      'f_code',
+    );
+
+    const entry = inputOf('f_code');
+    // A symbology is case-sensitive, so the platform must not capitalise the entry.
+    expect(entry.getAttribute('autocapitalize')).toBe('none');
+
+    fireEvent.change(entry, { target: { value: 'TR-4471' } });
+    expect(JSON.parse(valueOf('f_code'))).toBe('TR-4471');
+  });
+});
+
 describe('a phone control', () => {
   it('keeps a national spelling rather than refusing it as non-E.164', () => {
     mount(
@@ -481,7 +501,7 @@ describe('the application frame', () => {
       expect(recorded.at(-1)?.keyboardShouldPersistTaps).toBe('handled');
       const safeArea = screen.getByTestId('screen-safe-area');
       const keyboard = screen.getByTestId('screen-keyboard');
-      const scroll = screen.getByTestId('screen-scroll');
+      const scroll = screen.getByTestId('detail-scroll');
       expect(safeArea.contains(keyboard)).toBe(true);
       expect(keyboard.contains(scroll)).toBe(true);
     } finally {
@@ -652,6 +672,17 @@ describe('a money entry', () => {
 });
 
 describe('typed host capture action ports', () => {
+  function audio(mime: string, byteSize = 2048, id = 'm_voice_1'): WireRecord {
+    return {
+      id,
+      mime,
+      byteSize,
+      sha256: 'e'.repeat(64),
+      tags: [],
+      status: 'CAPTURED',
+    };
+  }
+
   it('captures and clears a media_ref through HostActions.captureMedia', async () => {
     const captured = {
       id: 'm_photo_1',
@@ -890,6 +921,88 @@ describe('typed host capture action ports', () => {
     fireEvent.click(screen.getByLabelText('Attach file'));
     expect(await screen.findByText(/Site photo takes/u)).toBeDefined();
     expect(valueOf('f_photo')).toBe('null');
+  });
+
+  it.each(['.aac', '.flac', '.m4a', '.ogg', '.opus', 'audio/*'] as const)(
+    'accepts a capture admitted by %s',
+    async (extension) => {
+      const mime = extension === 'audio/*' ? 'audio/x-caf' : MEDIA_EXTENSION_TYPES.get(extension);
+      if (mime === undefined) throw new Error(`the model table lost ${extension}`);
+      const voice = audio(mime);
+      const captureMedia = vi
+        .fn<NonNullable<HostActions['captureMedia']>>()
+        .mockResolvedValue(voice);
+      mount(
+        [
+          {
+            fieldId: 'f_voice',
+            primitive: 'media_ref',
+            control: 'media_capture',
+            accept: [extension],
+            labelKey: 'l.photo',
+          },
+        ],
+        {},
+        'f_voice',
+        undefined,
+        { captureMedia },
+      );
+
+      fireEvent.click(screen.getByLabelText('Attach file'));
+      await waitFor(() => expect(JSON.parse(valueOf('f_voice'))).toEqual(voice));
+    },
+  );
+
+  it('states audio type and independent byte refusals in the host language', async () => {
+    const voice = audio('audio/mp4');
+    const video = audio('video/mp4', 2048, 'm_video_1');
+    const undersized = audio('audio/mp4', 100, 'm_voice_small');
+    const oversized = audio('audio/mp4', 6_000_000, 'm_voice_large');
+    const captureMedia = vi
+      .fn<NonNullable<HostActions['captureMedia']>>()
+      .mockResolvedValueOnce(video)
+      .mockResolvedValueOnce(undersized)
+      .mockResolvedValueOnce(oversized);
+    const compiled = schemaOf([
+      {
+        fieldId: 'f_voice',
+        primitive: 'media_ref',
+        control: 'media_capture',
+        accept: ['.aac', '.flac', '.m4a', '.ogg', '.opus'],
+        minBytes: 1024,
+        maxBytes: 5_000_000,
+        labelKey: 'l.photo',
+      },
+    ]);
+    render(
+      <HostActionsContext.Provider value={{ captureMedia }}>
+        <HostCopyContext.Provider value={hostCopy('fr')}>
+          <FormProvider
+            compiled={compiled}
+            initialValues={{ f_voice: voice }}
+            access={[{ fieldId: 'f_voice', access: 'read_write' }]}
+            idFactory={seededIdFactory(compiled.schemaId)}
+          >
+            <RenderedForm fields={compiled.fields} translate={translate} />
+            <Probe fieldId="f_voice" />
+          </FormProvider>
+        </HostCopyContext.Provider>
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByLabelText('Joindre un fichier'));
+    // The extension list names its types as words and the refusal names the captured one, so no
+    // wire spelling reaches the reader.
+    expect(await screen.findByText(/Le fichier est une vidéo MP4/u)).toBeDefined();
+    expect(valueOf('f_voice')).toBe(JSON.stringify(voice));
+
+    fireEvent.click(screen.getByLabelText('Joindre un fichier'));
+    expect(await screen.findByText(/le minimum est 1 ko/u)).toBeDefined();
+    expect(valueOf('f_voice')).toBe(JSON.stringify(voice));
+
+    fireEvent.click(screen.getByLabelText('Joindre un fichier'));
+    expect(await screen.findByText(/la limite est 5 Mo/u)).toBeDefined();
+    expect(valueOf('f_voice')).toBe(JSON.stringify(voice));
   });
 
   it('uses field.visibleErrors verbatim so deferred rules are never painted as control failures', () => {

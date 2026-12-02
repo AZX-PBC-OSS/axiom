@@ -1150,6 +1150,31 @@ output.ax-control {
 }
 
 /* ------------------------------------------------------------------------------------------
+ * Barcode: manual entry beside the host's scan action
+ * ---------------------------------------------------------------------------------------- */
+
+/* The row wraps before the entry gets narrower than a code, so a phone stacks the trigger under
+ * the input instead of squeezing both. */
+.ax-barcode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ax-space-2);
+}
+
+.ax-barcode .ax-control {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+}
+
+.ax-barcode .ax-button {
+  flex: 0 0 auto;
+  /* A long field translation wraps inside its own line rather than overflowing a narrow row. */
+  max-inline-size: 100%;
+  min-block-size: var(--ax-touch-height);
+}
+
+/* ------------------------------------------------------------------------------------------
  * Schedule: a month grid and a proportional day column
  * ---------------------------------------------------------------------------------------- */
 
@@ -1494,10 +1519,32 @@ output.ax-control {
   overflow-wrap: anywhere;
 }
 
+/* A recording this browser cannot decode keeps the neutral glyph and offers the bytes as a link,
+ * so a missing codec is a stated capability answer rather than a control that does nothing. */
+a.ax-media-link {
+  color: var(--ax-accent);
+  font-weight: var(--ax-weight-medium);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .ax-media-body {
   display: grid;
   gap: var(--ax-space-2);
   min-inline-size: 0;
+}
+
+/* An attached audio reference plays inline. The player spans the row its thumbnail would have
+ * filled, so its controls have the width a touch target needs, and the media line beneath it
+ * keeps naming the file. */
+.ax-media-audio {
+  grid-column: 1 / -1;
+  max-inline-size: 100%;
+  min-block-size: var(--ax-touch-height);
+}
+
+.ax-media-audio + .ax-media-body {
+  grid-column: 1 / -1;
 }
 
 .ax-media-line {
