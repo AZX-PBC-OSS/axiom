@@ -2,9 +2,14 @@
  * Rule authoring: the reference picker, validation and condition editors, the sentence template
  * builder, the rule list and the message editor.
  *
- * Every value is a token from `tokens.css`; this sheet names no colour, size or radius of its own,
- * so an adopter's theme applies to it unchanged. Class hooks carry the `axb-` prefix and no rule
- * here depends on a particular element type beyond what the component's own semantics state.
+ * Component colours and radii come from `tokens.css`, so an adopter's theme applies unchanged;
+ * dimensions the contract does not name stay literal, and forced-colours rules use the platform's
+ * system colours. Class hooks carry the `axb-` prefix and no rule here depends on a particular
+ * element type beyond what the component's own semantics state.
+ *
+ * Multi-control rows are container-width grids, not viewport breakpoints: a host renders the
+ * builder in a sidebar as often as on a page, so a row has to collapse on the room it is given
+ * rather than on the width of the window.
  */
 
 .axb-visually-hidden {
@@ -36,7 +41,7 @@
   min-height: var(--ax-control-height);
   padding: 0 var(--ax-space-3);
   border: 1px solid var(--ax-border-strong);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   background: var(--ax-surface);
   color: var(--ax-fg);
   font: inherit;
@@ -102,9 +107,12 @@
 
 .axb-reference__label,
 .axb-field__label {
-  color: var(--ax-fg-muted);
-  font-size: var(--ax-text-xs);
+  color: var(--ax-fg);
+  font-size: var(--ax-text-label);
   font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  line-height: var(--ax-leading-tight);
+  text-transform: uppercase;
 }
 
 .axb-reference__input,
@@ -118,7 +126,7 @@
   color: var(--ax-fg);
   background: var(--ax-surface);
   border: 1px solid var(--ax-border);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   font: inherit;
   font-size: var(--ax-text-sm);
 }
@@ -147,22 +155,20 @@
   resize: vertical;
 }
 
-.axb-reference__input:focus-visible,
-.axb-input:focus-visible,
-.axb-select:focus-visible,
-.axb-textarea:focus-visible,
-.axb-button:focus-visible,
-.axb-reference__option:focus-visible {
-  outline: 2px solid var(--ax-focus-ring);
-  outline-offset: 2px;
+/* A control the author left with a problem the field cannot read. The outline is the focus
+ * ring's job; the border is the state, so the two never compete for the same pixels. */
+.axb-input[aria-invalid="true"],
+.axb-select[aria-invalid="true"],
+.axb-textarea[aria-invalid="true"],
+.axb-reference__input[aria-invalid="true"] {
+  border-color: var(--ax-danger);
 }
 
 .axb-reference__empty,
-.axb-reference__no-results,
-.axb-hint {
+.axb-reference__no-results {
+  margin: var(--ax-space-1) 0 0;
   color: var(--ax-fg-subtle);
   font-size: var(--ax-text-xs);
-  margin: var(--ax-space-1) 0 0;
 }
 
 .axb-reference__list {
@@ -178,7 +184,7 @@
   list-style: none;
   background: var(--ax-surface);
   border: 1px solid var(--ax-border-strong);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
 }
 
 .axb-reference__group,
@@ -207,9 +213,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: baseline;
+  align-content: center;
   gap: var(--ax-space-2);
+  min-block-size: var(--ax-touch-height);
   padding: var(--ax-space-2) var(--ax-space-3);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   cursor: pointer;
 }
 
@@ -230,7 +238,7 @@
   padding: 0 var(--ax-space-1);
   color: var(--ax-accent-contrast);
   background: var(--ax-accent-soft);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   font-family: var(--ax-font-mono);
   font-size: var(--ax-text-xs);
 }
@@ -252,15 +260,102 @@
 
 .axb-field--inline .axb-select {
   width: auto;
-  min-width: 10rem;
+  min-width: 0;
 }
 
+/* The marker is painted here rather than written into the label, so the control's accessible
+ * name stays the words the author reads and the asterisk stays decorative. */
+.axb-field--required .axb-field__label::after {
+  content: " *";
+  color: var(--ax-danger);
+}
+
+.axb-hint {
+  margin: 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-hint);
+  font-weight: var(--ax-weight-regular);
+  line-height: var(--ax-leading-body);
+  overflow-wrap: anywhere;
+}
+
+.axb-field__error {
+  margin: 0;
+  color: var(--ax-danger);
+  font-size: var(--ax-text-error);
+  font-weight: var(--ax-weight-medium);
+  line-height: var(--ax-leading-body);
+  overflow-wrap: anywhere;
+}
+
+/* A row, not a mark: the label and the helper text are the press target's neighbours, and the
+ * row keeps the 44px touch height whichever of them the control is paired with. */
 .axb-check {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: var(--ax-space-2);
+  min-block-size: var(--ax-touch-height);
   color: var(--ax-fg-muted);
   font-size: var(--ax-text-sm);
+}
+
+.axb-check input[type="checkbox"] {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  flex: none;
+  inline-size: var(--ax-control-mark);
+  block-size: var(--ax-control-mark);
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ax-border-strong);
+  border-radius: var(--ax-radius-xs);
+  background: var(--ax-surface);
+  color: var(--ax-fg-on-accent);
+  cursor: pointer;
+}
+
+.axb-check input[type="checkbox"]::after {
+  content: "";
+  inline-size: 0.5rem;
+  block-size: 0.3rem;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  opacity: 0;
+  transform: rotate(-45deg) translateY(-1px);
+}
+
+.axb-check input[type="checkbox"]:checked {
+  border-color: var(--ax-accent);
+  background: var(--ax-accent);
+}
+
+.axb-check input[type="checkbox"]:checked::after {
+  opacity: 1;
+}
+
+.axb-check input[type="checkbox"]:disabled {
+  border-color: var(--ax-border);
+  border-style: dashed;
+  background: var(--ax-surface-2);
+  cursor: not-allowed;
+}
+
+.axb-check input[type="checkbox"]:checked:disabled {
+  border-color: var(--ax-fg-subtle);
+  background: var(--ax-fg-subtle);
+}
+
+.axb-check__label {
+  color: var(--ax-fg);
+  cursor: pointer;
+}
+
+/* The helper text sits under the words it explains, not under the mark. */
+.axb-check > .axb-hint {
+  grid-column: 2;
 }
 
 /* ---------------------------------------------------------------- validation */
@@ -272,25 +367,30 @@
   min-width: 0;
 }
 
-.axb-validation__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--ax-space-3);
-}
-
 .axb-validation__operand,
-.axb-operand,
-.axb-between {
+.axb-operand {
   display: flex;
   flex-direction: column;
   gap: var(--ax-space-2);
   min-width: 0;
 }
 
-.axb-between {
+/* One row wherever two controls share a line, whether that is a two-control row or a tree whose
+ * children are stacked as they are added. `min(100%, 15rem)` is the column floor, so the row
+ * gives up a column instead of overflowing the container it was handed. */
+.axb-validation__row,
+.axb-operand__row,
+.axb-between,
+.axb-condition__children {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   gap: var(--ax-space-3);
+}
+
+/* The row pairs the operand mode with the operand itself, and keeps the two control baselines
+ * level however tall the label above either one renders. */
+.axb-operand__row {
+  align-items: end;
 }
 
 .axb-operand__field,
@@ -323,6 +423,21 @@
   gap: var(--ax-space-2);
 }
 
+/* ---------------------------------------------------- focus and press states */
+
+.axb-reference__input:focus-visible,
+.axb-input:focus-visible,
+.axb-select:focus-visible,
+.axb-textarea:focus-visible,
+.axb-button:focus-visible,
+.axb-reference__option:focus-visible,
+.axb-reference__option--active,
+.axb-check input:focus-visible,
+.axb-advanced > summary:focus-visible {
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
+}
+
 /* ---------------------------------------------------------------- expression */
 
 .axb-expression {
@@ -333,15 +448,18 @@
   padding: var(--ax-space-2) var(--ax-space-3);
   background: var(--ax-surface-2);
   border: 1px solid var(--ax-divider);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
 }
 
 .axb-expression__label,
 .axb-rule-preview__label,
 .axb-rule-list__label {
+  margin: 0;
   color: var(--ax-fg-muted);
   font-size: var(--ax-text-xs);
   font-weight: var(--ax-weight-semibold);
+  letter-spacing: var(--ax-letter-label);
+  text-transform: uppercase;
 }
 
 .axb-expression__code {
@@ -383,37 +501,48 @@
   display: flex;
   flex-direction: column;
   gap: var(--ax-space-2);
-  padding: var(--ax-space-3);
+  min-width: 0;
+  padding: var(--ax-space-4);
   background: var(--ax-surface-2);
   border: 1px solid var(--ax-divider);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
+}
+
+/* The nested fieldset is a block, not a flex box: a flex fieldset renders its legend as an
+ * ordinary item inside the padding box instead of on the border where the frame belongs. */
+.axb-condition__child {
+  min-width: 0;
+  margin: 0;
+  padding: var(--ax-space-4);
+  border: 1px solid var(--ax-divider);
+  border-radius: var(--ax-radius-md);
+}
+
+/* The hairline states which tree holds the caret, so a nested condition reads as the one in
+ * play rather than one of a page of identical boxes. */
+.axb-condition:focus-within,
+.axb-condition__child:focus-within {
+  border-color: var(--ax-accent);
 }
 
 .axb-condition__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--ax-space-3);
+}
+
+.axb-condition__intro {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ax-space-2);
+  flex-direction: column;
+  gap: var(--ax-space-1);
+  min-width: 0;
 }
 
 .axb-condition__label {
   color: var(--ax-fg);
   font-weight: var(--ax-weight-semibold);
   font-size: var(--ax-text-sm);
-}
-
-.axb-condition__children {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--ax-space-3);
-}
-
-.axb-condition__child {
-  min-width: 0;
-  margin: 0;
-  padding: var(--ax-space-2);
-  border: 1px solid var(--ax-divider);
-  border-radius: 0;
 }
 
 .axb-condition__child > legend {
@@ -441,10 +570,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--ax-space-2);
-  padding: var(--ax-space-3);
+  padding: var(--ax-space-4);
   background: var(--ax-surface-2);
   border: 1px solid var(--ax-divider);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
 }
 
 .axb-rule-preview__sentence {
@@ -452,6 +581,19 @@
   color: var(--ax-fg);
   font-size: var(--ax-text-base);
   font-weight: var(--ax-weight-medium);
+}
+
+.axb-rule-preview__message {
+  margin: 0;
+  padding: var(--ax-space-2) var(--ax-space-3);
+  background: var(--ax-surface);
+  border: 1px solid var(--ax-divider);
+  border-inline-start: 2px solid var(--ax-accent);
+  border-radius: var(--ax-radius-sm);
+  color: var(--ax-fg);
+  font-size: var(--ax-text-sm);
+  line-height: var(--ax-leading-body);
+  overflow-wrap: anywhere;
 }
 
 .axb-rule-preview__expression {
@@ -464,6 +606,28 @@
   color: var(--ax-fg);
   font-family: var(--ax-font-mono);
   overflow-wrap: anywhere;
+}
+
+.axb-advanced > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ax-space-2);
+  min-block-size: var(--ax-touch-height);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+  cursor: pointer;
+}
+
+.axb-advanced > summary::marker {
+  color: var(--ax-fg-muted);
+}
+
+.axb-rule-builder__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ax-space-3);
 }
 
 .axb-ready {
@@ -487,14 +651,15 @@
   display: flex;
   flex-direction: column;
   gap: var(--ax-space-2);
-  padding: var(--ax-space-3);
+  padding: var(--ax-space-4);
   background: var(--ax-surface);
   border: 1px solid var(--ax-divider);
-  border-radius: 0;
+  border-radius: var(--ax-radius-md);
 }
 
 .axb-rule-list__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--ax-space-3);
@@ -507,9 +672,24 @@
   font-weight: var(--ax-weight-medium);
 }
 
+.axb-rule-list__message-text {
+  margin: 0;
+  padding: var(--ax-space-2) var(--ax-space-3);
+  background: var(--ax-surface-2);
+  border: 1px solid var(--ax-divider);
+  border-inline-start: 2px solid var(--ax-accent);
+  border-radius: var(--ax-radius-sm);
+  color: var(--ax-fg);
+  font-size: var(--ax-text-sm);
+  font-style: italic;
+  line-height: var(--ax-leading-body);
+  overflow-wrap: anywhere;
+}
+
 .axb-rule-list__meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--ax-space-2);
   margin: 0;
   color: var(--ax-fg-subtle);
@@ -520,6 +700,17 @@
 .axb-rule-list__message code,
 .axb-rule-list__expression code {
   font-family: var(--ax-font-mono);
+}
+
+.axb-rule-list__kind {
+  padding: 0 var(--ax-space-2);
+  background: var(--ax-surface-2);
+  border: 1px solid var(--ax-divider);
+  border-radius: var(--ax-radius-full);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-xs);
+  font-weight: var(--ax-weight-medium);
+  white-space: nowrap;
 }
 
 .axb-rule-list__expression {
@@ -538,16 +729,16 @@
   flex: none;
   padding: var(--ax-space-1) var(--ax-space-2);
   border: 1px solid transparent;
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   font-size: var(--ax-text-xs);
   font-weight: var(--ax-weight-semibold);
   white-space: nowrap;
 }
 
 .axb-badge--pass {
-  color: var(--ax-accent-contrast);
+  color: var(--ax-ok);
   background: var(--ax-ok-soft);
-  border-color: var(--ax-accent-contrast);
+  border-color: var(--ax-ok);
 }
 
 .axb-badge--fail {
@@ -589,7 +780,7 @@
   padding: var(--ax-space-1) var(--ax-space-2);
   color: var(--ax-fg-muted);
   background: var(--ax-surface-2);
-  border-radius: 0;
+  border-radius: var(--ax-radius-sm);
   font-family: var(--ax-font-mono);
   font-size: var(--ax-text-xs);
 }
@@ -649,14 +840,20 @@
   background: var(--ax-warn-soft);
 }
 
-@media (max-width: 42rem) {
-  .axb-validation__row,
-  .axb-between,
-  .axb-condition__children {
-    grid-template-columns: minmax(0, 1fr);
+/* Forced colours replace the token palette. Keep the custom tick in the platform's selected
+ * pair, and give invalid controls a thicker Mark edge as well as their error text. */
+@media (forced-colors: active) {
+  .axb-check input[type="checkbox"]:checked {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
   }
 
-  .axb-rule-list__head {
-    flex-direction: column;
+  .axb-input[aria-invalid="true"],
+  .axb-select[aria-invalid="true"],
+  .axb-textarea[aria-invalid="true"],
+  .axb-reference__input[aria-invalid="true"] {
+    border-color: Mark;
+    border-width: 2px;
   }
 }

@@ -107,6 +107,11 @@ import type { SizeLimitConfig } from 'size-limit';
  *    93,040 B) for the rule template message requirement, the unified host message slot, the
  *    template and condition descriptions, and the touched-aware inline error state. Its ceiling
  *    derives from the new measurement as always.
+ * 20. Authoring stylesheet modernization: re-measured `form-builder-styles` (5,466 to 6,909 B) for
+ *    the token-driven corners, focus-ring geometry, required marker, invalid borders, the custom
+ *    checkbox and its forced-colours state, the active descendant ring, the container-width row
+ *    grids, the rule preview message block and the rule-list kind pill. Its ceiling derives from
+ *    the new measurement as always.
  */
 
 /**
@@ -296,8 +301,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'form-builder-styles',
     path: 'packages/form-builder/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 5_466,
-    limitKb: 5.7,
+    measuredBytes: 6_909,
+    limitKb: 7.2,
   },
 ];
 
