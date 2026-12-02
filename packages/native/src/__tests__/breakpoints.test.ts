@@ -62,7 +62,7 @@ describe('effectiveColumns', () => {
     [2, 'expanded', 2],
     [3, 'expanded', 3],
     [6, 'expanded', 6],
-  ])('paints %s authored columns as %s on %s', (authored, sizeClass, painted) => {
+  ])('paints %s authored columns on %s as %s', (authored, sizeClass, painted) => {
     expect(effectiveColumns(authored, sizeClass)).toBe(painted);
   });
 
@@ -73,7 +73,7 @@ describe('effectiveColumns', () => {
     [0.5, 'expanded', 1],
     [0, 'expanded', 1],
     [-3, 'expanded', 1],
-  ])('truncates %s authored columns to %s on %s', (authored, sizeClass, painted) => {
+  ])('truncates %s authored columns on %s to %s', (authored, sizeClass, painted) => {
     expect(effectiveColumns(authored, sizeClass)).toBe(painted);
   });
 

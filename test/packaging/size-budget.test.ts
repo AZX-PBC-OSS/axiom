@@ -1,11 +1,8 @@
-import { execFile } from 'node:child_process';
-import type { ExecException } from 'node:child_process';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { beforeAll, describe, expect, it } from 'vitest';
 import sizeLimitChecks, {
   SIZE_DOOR_SEEDS,
-  SIZE_SEED_COMMIT,
+  SIZE_SEED_BASE,
   SIZE_SEED_DATE,
   limitKbFor,
 } from '../../.size-limit.js';
@@ -23,8 +20,7 @@ import {
   publishedDoors,
 } from '../../tools/verify-package-size.js';
 import type { MeasuredEntry } from '../../tools/verify-package-size.js';
-
-const execFileP = promisify(execFile);
+import { execFileTree } from '../../tools/exec-tree.js';
 
 /**
  * The door bytes `size-limit` measures live on the built `dist`, keyed by door name.
@@ -36,16 +32,21 @@ const execFileP = promisify(execFile);
  * with the exit code.
  */
 async function liveDoorBytes(): Promise<ReadonlyMap<string, number | undefined>> {
-  const stdout = await execFileP('pnpm', ['exec', 'size-limit', '--json'], {
+  // Vitest's `testTimeout` rejects the promise without touching the child, and this one owns a
+  // `pnpm -> size-limit -> esbuild` tree, so the guard has to reach every process in it: `execFileTree`
+  // stops the group slightly before Vitest gives up, which is what keeps a hung bundler from
+  // outliving the run that started it. A breach exits non-zero *after* writing the report, so the
+  // status is read rather than thrown.
+  const ran = await execFileTree('pnpm', ['exec', 'size-limit', '--json'], {
     cwd: REPOSITORY_ROOT,
-  }).then(
-    (ran) => ran.stdout,
-    (error: ExecException) => {
-      if (typeof error.stdout !== 'string' || error.stdout === '') throw error;
-      return error.stdout;
-    },
-  );
-  const report = JSON.parse(stdout) as readonly { name: string; size?: number }[];
+    timeoutMs: HANG_GUARD_MS - 5_000,
+  });
+  if (ran.stdout === '') {
+    throw new Error(
+      `size-limit wrote no report (exit ${String(ran.code)}): ${ran.stderr.trim().slice(0, 2_000)}`,
+    );
+  }
+  const report = JSON.parse(ran.stdout) as readonly { name: string; size?: number }[];
   return new Map(report.map((door) => [door.name, door.size]));
 }
 
@@ -224,7 +225,7 @@ describe('published entry graph', () => {
   });
 
   it('derives every .size-limit.ts ceiling from its recorded measuredBytes seed at +3% headroom', () => {
-    expect(SIZE_SEED_COMMIT).toMatch(/^[0-9a-f]{7,40}$/u);
+    expect(SIZE_SEED_BASE).toMatch(/^[0-9a-f]{7,40}$/u);
     expect(SIZE_SEED_DATE).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
     expect(SIZE_DOOR_SEEDS).toHaveLength(sizeLimitChecks.length);
     for (const seed of SIZE_DOOR_SEEDS) {

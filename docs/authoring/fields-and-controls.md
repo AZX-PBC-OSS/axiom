@@ -31,7 +31,7 @@ Controls describe intent (such as a multiline text box, a dropdown chooser, or a
 
 A `record` field has no `control` property because each of its nested fields declares its own control. Record arrays also omit `control` because each row renders the controls of its member fields. See [Arrays and row keys](./arrays-and-row-keys.md) for working with arrays.
 
-Every primitive that supports controls must declare one. For example, omitting `control` on a `string` field fails compilation with an error listing the eleven valid string controls.
+Every primitive that supports controls must declare one. For example, omitting `control` on a `string` field fails compilation with an error listing the valid string controls.
 
 ### Notes on specific controls and primitives
 

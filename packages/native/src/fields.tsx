@@ -4,14 +4,18 @@ import {
   useAsyncOptions,
   useBufferedInput,
   useField,
+  useFieldArray,
   useFields,
+  useUnaddressedRowKeys,
   useForm,
 } from '@azx-pbc/axiom-react';
 import type {
   BufferedFormat,
+  FieldArray,
   FieldProps,
   RenderControlNode,
   RenderTranslate,
+  UnaddressedRowKeys,
 } from '@azx-pbc/axiom-react';
 import {
   AxiomDecimal,
@@ -591,8 +595,10 @@ function Entry({
       case 'signature':
         return <SignatureEntry field={field} styles={styles} translate={translate} />;
       case 'media':
+        // Rebinding retires the old entry's pending capture through its unmount guard.
         return (
           <MediaEntry
+            key={field.bindingKey}
             node={node}
             field={field}
             write={write}
@@ -1126,13 +1132,19 @@ function mediaFailureOf(error: unknown, copy: HostCopy): MediaFailure {
  *
  * Reading through `form.getField(field.fieldId, field.rowKey)` resolves top-level arrays, members
  * nested inside a `record` container, and repeating-row arrays uniformly against committed state.
+ *
+ * `undefined` means the committed state withholds the list. Appending a captured reference to an
+ * array this device may not read would commit `[reference]`, replacing every item the server holds
+ * with the one just taken, so a caller that gets `undefined` must write nothing at all.
  */
 function latestMediaItems(
   form: ReturnType<typeof useForm>,
   field: FieldProps,
-): readonly WireValue[] {
+): readonly WireValue[] | undefined {
+  if (field.withheld === true) return undefined;
   try {
     const state = form.getField(field.fieldId, field.rowKey);
+    if (state.value.kind === 'withheld') return undefined;
     if (state.value.kind === 'value' && Array.isArray(state.value.value)) {
       return state.value.value;
     }
@@ -1140,6 +1152,165 @@ function latestMediaItems(
   } catch {
     return Array.isArray(field.value) ? field.value : [];
   }
+}
+
+/**
+ * One row per attached reference, keyed by the key the list allocated for it.
+ *
+ * A media list's rows are the session's own identities (`useFieldArray`) wherever the container
+ * has them: two entries may hold the same reference, and only the identity says which of them the
+ * reader removed. A key derived from the value cannot, even with an occurrence count: removing the
+ * first of two identical rows leaves the second carrying what was the first's key, so React
+ * reconciles the surviving row as the row that is gone.
+ *
+ * A list the engine addresses no rows for (a `media_ref[]` inside a repeating record row) takes
+ * its keys from `useUnaddressedRowKeys`, which keeps them across the removals this list performs.
+ * The value-derived key below fills in a key `keys` does not carry: the answer such a list has
+ * always had when nothing planned its current shape.
+ */
+function mediaRowKeys(
+  items: readonly WireValue[],
+  keys: readonly string[],
+): readonly { readonly key: string; readonly canonical: string; readonly item: WireValue }[] {
+  const occurrences = new Map<string, number>();
+  const rows: { key: string; canonical: string; item: WireValue }[] = [];
+  for (const [index, item] of items.entries()) {
+    const canonical = canonicalizeRestricted(item);
+    const occurrence = occurrences.get(canonical) ?? 0;
+    occurrences.set(canonical, occurrence + 1);
+    // A stated key is the identity alone: a value-derived suffix would move with the occurrence
+    // count. The suffix is only the gap filler, for a list that states no key.
+    rows.push({ key: keys[index] ?? `${canonical}#${String(occurrence)}`, canonical, item });
+  }
+  return rows;
+}
+
+/** The sentence one refused media-list removal paints, with the engine's own detail. */
+interface MediaRemovalRefusal {
+  readonly sentence: string;
+  readonly detail?: string;
+}
+
+/**
+ * The rows of one `media_ref[]`, each with its own remove button.
+ *
+ * A row is the session's identity for it, so attaching or removing a file leaves every other row
+ * mounted. Removal is the store's identity-addressed operation for the same reason: rewriting the
+ * whole list re-reconciles a manifest whose length just changed, which mints a fresh id for every
+ * row. A list this binding addresses no rows for keeps the value-based rewrite it has always used,
+ * which is the one case where a position is the only thing to match on.
+ *
+ * A refused removal is painted here, never thrown out of the press handler and never swallowed:
+ * the reader pressed a button and nothing changed, so the list says why.
+ */
+interface MediaRowListProps {
+  readonly field: FieldProps;
+  readonly items: readonly WireValue[];
+  readonly write: (value: WireValue) => void;
+  readonly styles: FieldStyles;
+  readonly copy: HostCopy;
+  /** The keys of an unaddressed list, kept by the binding that appends to it as well as removes. */
+  readonly unaddressed: UnaddressedRowKeys;
+}
+
+function MediaRowList(props: MediaRowListProps): ReactElement {
+  // A row member already has its row binding; `useFieldArray` addresses only a top-level list and
+  // would refuse this field before its values could paint.
+  if (props.field.rowKey !== undefined) return <MediaRowListCore {...props} />;
+  return <AddressedMediaRowList {...props} />;
+}
+
+function AddressedMediaRowList(props: MediaRowListProps): ReactElement {
+  const array = useFieldArray(props.field.fieldId);
+  return <MediaRowListCore {...props} array={array} />;
+}
+
+function MediaRowListCore({
+  field,
+  items,
+  write,
+  styles,
+  copy,
+  unaddressed,
+  array,
+}: MediaRowListProps & { readonly array?: FieldArray }): ReactElement {
+  const form = useForm();
+  const [refusal, setRefusal] = useState<MediaRemovalRefusal | undefined>(undefined);
+  // The rows are the session's identities where the container has them, so a removal keeps every
+  // surviving row's element. A row-bound or otherwise unaddressed list has no identity to read, so
+  // it keeps the keys it allocated for the list it committed (`useUnaddressedRowKeys`).
+  const arrayRows = array?.rows ?? [];
+  const keys =
+    arrayRows.length === items.length ? arrayRows.map((row) => row.bindingKey) : unaddressed.keys;
+  const rows = mediaRowKeys(items, keys);
+  if (rows.length === 0) return <ReadOnlyValue field={field} styles={styles} />;
+  const removeRow = (index: number, canonical: string): void => {
+    setRefusal(undefined);
+    const identity = arrayRows[index];
+    if (array === undefined || identity === undefined) {
+      const current = latestMediaItems(form, field);
+      if (current === undefined) return;
+      const atExactIndex = current[index];
+      const removeAt =
+        atExactIndex !== undefined && canonicalizeRestricted(atExactIndex) === canonical
+          ? index
+          : current.findIndex((entry) => canonicalizeRestricted(entry) === canonical);
+      if (removeAt === -1) return;
+      // The keys are planned against the list on screen, so a list that already moved is committed
+      // without a plan and re-derives its keys rather than naming a row that is not the one removed.
+      if (sameWireValue(current, items)) unaddressed.expectRemoval(removeAt);
+      write(current.filter((_, at) => at !== removeAt));
+      return;
+    }
+    try {
+      array.remove(identity.rowKey);
+    } catch (error) {
+      const detail = error instanceof Error && error.message !== '' ? error.message : undefined;
+      setRefusal({
+        sentence: copy.rowRemoveFailed(),
+        ...(detail === undefined ? {} : { detail }),
+      });
+    }
+  };
+  return (
+    <>
+      <View style={styles.stack}>
+        {rows.map(({ key, canonical, item }, index) => {
+          const itemName = mediaItemLabel(item, index);
+          let removed = false;
+          return (
+            <View key={key} style={styles.row}>
+              <Text style={styles.body}>{itemName}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={copy.removeMedia(itemName)}
+                onPress={() => {
+                  // A second event from this stale press must not remove the row that moves into
+                  // its place after the first write.
+                  if (removed) return;
+                  removed = true;
+                  removeRow(index, canonical);
+                }}
+                style={styles.option}
+              >
+                <Text style={styles.body}>{copy.removeMedia(itemName)}</Text>
+              </Pressable>
+            </View>
+          );
+        })}
+      </View>
+      {refusal === undefined ? null : (
+        <View>
+          <Text style={styles.danger} accessibilityRole="alert">
+            {refusal.sentence}
+          </Text>
+          {refusal.detail === undefined ? null : (
+            <Text style={styles.danger}>{refusal.detail}</Text>
+          )}
+        </View>
+      )}
+    </>
+  );
 }
 
 /**
@@ -1197,9 +1368,19 @@ function MediaEntry({
     };
   }, []);
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
-  const canCapture = captureMedia !== undefined && field.enabled && field.access === 'read_write';
   const isArray = node.declaration.primitive === 'array';
+  // A capture is a write, so the trigger is offered exactly where a write would be accepted.
+  // `mayWrite` is that one answer, and it admits an empty `write_only` binding. An append needs a
+  // list the reader can see: a redacted list would be replaced by `[reference]`, and `withheld` is
+  // the whole answer for the rest — false for a blind list the record holds nothing in, which the
+  // session's own append delivers, and true for one that already holds rows.
+  const canCapture =
+    captureMedia !== undefined && field.mayWrite && (!isArray || field.withheld !== true);
   const items: readonly WireValue[] = isArray && Array.isArray(field.value) ? field.value : [];
+  // A list inside a repeating record row has no engine identity, so its keys are the list's own.
+  // The hook is called here rather than in the row list because the append below is this
+  // component's, and a second instance would plan keys for a list the rows are not keyed by.
+  const unaddressed = useUnaddressedRowKeys(items);
   const hasValue = isArray ? items.length > 0 : field.value !== undefined && field.value !== null;
 
   if (!canCapture) return <ReadOnlyValue field={field} styles={styles} />;
@@ -1231,7 +1412,12 @@ function MediaEntry({
           return;
         }
         if (isArray) {
-          write([...latestMediaItems(form, field), reference]);
+          const current = latestMediaItems(form, field);
+          if (current === undefined) return;
+          // The appended row needs a key, and the rows on screen keep theirs only if the list about
+          // to be committed is the one they were keyed for.
+          if (sameWireValue(current, items)) unaddressed.expectAppend(reference);
+          write([...current, reference]);
         } else {
           write(reference);
         }
@@ -1248,42 +1434,14 @@ function MediaEntry({
   return (
     <>
       {isArray ? (
-        items.length === 0 ? (
-          <ReadOnlyValue field={field} styles={styles} />
-        ) : (
-          <View style={styles.stack}>
-            {items.map((item, index) => {
-              const itemName = mediaItemLabel(item, index);
-              const itemKey = canonicalizeRestricted(item);
-              let removed = false;
-              return (
-                <View key={`${String(index)}:${itemKey}`} style={styles.row}>
-                  <Text style={styles.body}>{itemName}</Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={copy.removeMedia(itemName)}
-                    onPress={() => {
-                      if (removed) return;
-                      removed = true;
-                      const current = latestMediaItems(form, field);
-                      const atExactIndex = current[index];
-                      const removeAt =
-                        atExactIndex !== undefined &&
-                        canonicalizeRestricted(atExactIndex) === itemKey
-                          ? index
-                          : current.findIndex((entry) => canonicalizeRestricted(entry) === itemKey);
-                      if (removeAt === -1) return;
-                      write(current.filter((_, at) => at !== removeAt));
-                    }}
-                    style={styles.option}
-                  >
-                    <Text style={styles.body}>{copy.removeMedia(itemName)}</Text>
-                  </Pressable>
-                </View>
-              );
-            })}
-          </View>
-        )
+        <MediaRowList
+          field={field}
+          items={items}
+          write={write}
+          styles={styles}
+          copy={copy}
+          unaddressed={unaddressed}
+        />
       ) : (
         <ReadOnlyValue field={field} styles={styles} />
       )}
@@ -1518,6 +1676,9 @@ function BarcodeEntry({
       {failure === undefined ? null : (
         <View
           accessibilityRole="alert"
+          // `alert` alone is not a live region on a device: Android and iOS announce an update
+          // only from `accessibilityLiveRegion`, so a failed scan would arrive silently.
+          accessibilityLiveRegion="assertive"
           nativeID={failureId}
           testID={`barcode-failure:${node.fieldId}:${String(rowKey ?? '')}`}
         >

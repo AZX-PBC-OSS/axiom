@@ -37,6 +37,7 @@ describe('the host media sentence', () => {
     expect(copy.mediaTypeName('application/vnd.ms-excel')).toBe('an Excel file');
     // A consonant sound keeps `a`, whichever way the name is spelled.
     expect(copy.mediaTypeName('audio/wav')).toBe('a WAV audio file');
+    expect(copy.mediaTypeName('audio/flac')).toBe('a FLAC audio file');
     expect(copy.mediaTypeName('video/quicktime')).toBe('a QuickTime video');
   });
 

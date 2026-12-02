@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
-import { FormProvider, seededIdFactory } from '@azx-pbc/axiom-react';
-import type { OptionLoader, RenderTranslate } from '@azx-pbc/axiom-react';
-import type { CompiledSchema, FieldAccess, WireValue } from '@azx-pbc/axiom-runtime';
+import { FormProvider, renderLayout, seededIdFactory, useField } from '@azx-pbc/axiom-react';
+import type { OptionLoader, RenderControlNode, RenderTranslate } from '@azx-pbc/axiom-react';
+import type { CompiledSchema, FieldAccess, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
 import type {
   ArtifactPin,
@@ -17,7 +18,14 @@ import type {
   StoredDataset,
   SubmissionEnvelope,
 } from '@azx-pbc/axiom-runtime/cache';
-import { HOST_COPY_LOCALES, HostCopyContext, RenderedForm, hostCopy } from '@azx-pbc/axiom-native';
+import {
+  Control,
+  HOST_COPY_LOCALES,
+  HostActionsContext,
+  HostCopyContext,
+  RenderedForm,
+  hostCopy,
+} from '@azx-pbc/axiom-native';
 import App from '../App';
 import { FIXTURES } from '../src/artifacts';
 import CacheScreen from '../src/offline/CacheScreen';
@@ -811,5 +819,613 @@ describe('W-055, W-056, and W-057: source hygiene guards', () => {
   it('does not allocate a throwaway Map inside useRef on every render in src/render/tree.tsx', () => {
     const source = readNativePackageFile('src/render/tree.tsx');
     expect(source).not.toMatch(/useRef\s*\(\s*new\s+Map/u);
+  });
+});
+
+describe('write_only media capture on native', () => {
+  it('offers attachment capture on an empty write_only media_ref field', async () => {
+    const doc = compileOrThrow({
+      schemaId: 'native_write_only_media',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_voice',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          labelKey: 'l.voice',
+          accept: ['audio/*'],
+        },
+      ],
+      rules: [],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_voice', colSpan: 1 }],
+        },
+      ],
+      messages: {
+        'l.voice': { en: 'Voice note' },
+        'l.section': { en: 'Evidence' },
+      },
+    });
+    const copy = hostCopy('en');
+    render(
+      <HostCopyContext.Provider value={copy}>
+        <HostActionsContext.Provider
+          value={{
+            captureMedia: async () => ({
+              id: 'm_wo_1',
+              sha256: 'a'.repeat(64),
+              mime: 'audio/wav',
+              byteSize: 256,
+              status: 'READY',
+              tags: [],
+            }),
+          }}
+        >
+          <FormProvider
+            compiled={doc}
+            initialValues={{ f_voice: null }}
+            access={accessOf(['f_voice'], 'write_only')}
+            idPrefix="native-wo-media"
+            idFactory={seededIdFactory('native-wo-media')}
+          >
+            <RenderedForm
+              fields={doc.fields}
+              translate={translateFrom({ 'l.voice': 'Voice note', 'l.section': 'Evidence' })}
+            />
+          </FormProvider>
+        </HostActionsContext.Provider>
+      </HostCopyContext.Provider>,
+    );
+
+    const attach = screen.getByRole('button', { name: copy.attachMedia() });
+    fireEvent.click(attach);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: copy.removeMedia('Voice note') })).toBeDefined();
+    });
+  });
+});
+
+describe('a media capture whose access is revoked while it is in flight', () => {
+  function VoiceValue(): ReactElement {
+    const field = useField('f_voice');
+    return <span data-testid="probe:revoked-f_voice">{JSON.stringify(field.value ?? null)}</span>;
+  }
+
+  it('states the refusal when the value becomes read-only', async () => {
+    const doc = compileOrThrow({
+      schemaId: 'native_media_access_revoked',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_voice',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          labelKey: 'l.voice',
+          accept: ['audio/*'],
+        },
+      ],
+      rules: [],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_voice', colSpan: 1 }],
+        },
+      ],
+      messages: {
+        'l.voice': { en: 'Voice note' },
+        'l.section': { en: 'Evidence' },
+      },
+    });
+    const pending = Promise.withResolvers<WireRecord | undefined>();
+    const copy = hostCopy('en');
+    const surface = (access: FieldAccess): ReactElement => (
+      <HostCopyContext.Provider value={copy}>
+        <HostActionsContext.Provider value={{ captureMedia: () => pending.promise }}>
+          <FormProvider
+            compiled={doc}
+            initialValues={{ f_voice: null }}
+            access={accessOf(['f_voice'], access)}
+            idPrefix="native-media-access-revoked"
+            idFactory={seededIdFactory('native-media-access-revoked')}
+          >
+            <RenderedForm
+              fields={doc.fields}
+              translate={translateFrom({ 'l.voice': 'Voice note', 'l.section': 'Evidence' })}
+            />
+            <VoiceValue />
+          </FormProvider>
+        </HostActionsContext.Provider>
+      </HostCopyContext.Provider>
+    );
+    const view = render(surface('read_write'));
+    fireEvent.click(screen.getByRole('button', { name: copy.attachMedia() }));
+    view.rerender(surface('read_only'));
+
+    pending.resolve({
+      id: 'm_late',
+      sha256: 'a'.repeat(64),
+      mime: 'audio/wav',
+      byteSize: 256,
+      status: 'READY',
+      tags: [],
+    });
+
+    // Read-only keeps the media component mounted, so its late completion reaches the guarded
+    // write. The engine refuses it and the reader gets the same visible refusal as every other
+    // control, rather than a capture that disappears without an answer.
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      copy.notEditable('Voice note', 'read_only'),
+    );
+    expect(screen.getByTestId('probe:revoked-f_voice').textContent).toBe('null');
+  });
+});
+
+describe('a media control rebound to another binding', () => {
+  function mediaNode(schema: CompiledSchema, fieldId: string): RenderControlNode {
+    const [node] = renderLayout({
+      layout: [{ kind: 'field', nodeId: 'selected', fieldId, colSpan: 1, visible: true }],
+      fields: schema.fields,
+      translate: translateFrom({ 'l.voice': 'Voice note', 'l.section': 'Evidence' }),
+    });
+    if (node?.kind !== 'field') throw new Error('the rebind fixture painted no media control');
+    return node;
+  }
+
+  function Probes(): ReactElement {
+    const voice = useField('f_voice');
+    const other = useField('f_other');
+    return (
+      <>
+        <span data-testid="probe:f_voice">{JSON.stringify(voice.value ?? null)}</span>
+        <span data-testid="probe:f_other">{JSON.stringify(other.value ?? null)}</span>
+      </>
+    );
+  }
+
+  it('ignores a capture settlement for the binding it no longer shows', async () => {
+    const doc = compileOrThrow({
+      schemaId: 'native_media_rebind',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_voice',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          labelKey: 'l.voice',
+          accept: ['audio/*'],
+        },
+        {
+          fieldId: 'f_other',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          labelKey: 'l.voice',
+          accept: ['audio/*'],
+        },
+      ],
+      rules: [],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_voice', colSpan: 1 }],
+        },
+      ],
+      messages: { 'l.voice': { en: 'Voice note' }, 'l.section': { en: 'Evidence' } },
+    });
+    const pending = Promise.withResolvers<WireRecord | undefined>();
+    const surface = (fieldId: string): ReactElement => (
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <HostActionsContext.Provider value={{ captureMedia: () => pending.promise }}>
+          <FormProvider
+            compiled={doc}
+            initialValues={{ f_voice: null, f_other: null }}
+            access={accessOf(['f_voice', 'f_other'])}
+            idPrefix="native-media-rebind"
+            idFactory={seededIdFactory('native-media-rebind')}
+          >
+            <Control node={mediaNode(doc, fieldId)} translate={translateFrom({})} />
+            <Probes />
+          </FormProvider>
+        </HostActionsContext.Provider>
+      </HostCopyContext.Provider>
+    );
+    const view = render(surface('f_voice'));
+    fireEvent.click(screen.getByRole('button', { name: hostCopy('en').attachMedia() }));
+    view.rerender(surface('f_other'));
+
+    pending.resolve({
+      id: 'm_late',
+      sha256: 'a'.repeat(64),
+      mime: 'audio/wav',
+      byteSize: 256,
+      status: 'READY',
+      tags: [],
+    });
+    await pending.promise;
+    await Promise.resolve();
+
+    expect(screen.getByTestId('probe:f_voice').textContent).toBe('null');
+    expect(screen.getByTestId('probe:f_other').textContent).toBe('null');
+  });
+});
+
+describe('a media_ref array on native', () => {
+  /** A `media_ref[]` binding whose rows the session names, so an append has somewhere to land. */
+  function arrayDoc(schemaId: string): CompiledSchema {
+    return compileOrThrow({
+      schemaId,
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_photos',
+          primitive: 'array',
+          control: 'tags',
+          labelKey: 'l.photos',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'media_ref' },
+        },
+      ],
+      rules: [],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_photos', colSpan: 1 }],
+        },
+      ],
+      messages: {
+        'l.photos': { en: 'Photos' },
+        'l.section': { en: 'Evidence' },
+      },
+    });
+  }
+
+  const CAPTURE = async (): Promise<WireRecord> => ({
+    id: 'm_photo_1',
+    sha256: 'a'.repeat(64),
+    mime: 'image/jpeg',
+    byteSize: 4096,
+    status: 'READY',
+    tags: [],
+  });
+
+  function surface(
+    doc: CompiledSchema,
+    options: {
+      readonly access: FieldAccess;
+      readonly redacted?: boolean;
+      readonly initialValues?: WireRecord;
+    },
+  ): ReactElement {
+    return (
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <HostActionsContext.Provider value={{ captureMedia: CAPTURE }}>
+          <FormProvider
+            compiled={doc}
+            initialValues={options.initialValues ?? {}}
+            access={accessOf(['f_photos'], options.access)}
+            {...(options.redacted === true ? { redacted: [{ fieldId: 'f_photos' }] } : {})}
+            idPrefix="native-media-array"
+            idFactory={seededIdFactory('native-media-array')}
+          >
+            <RenderedForm
+              fields={doc.fields}
+              translate={translateFrom({ 'l.photos': 'Photos', 'l.section': 'Evidence' })}
+            />
+          </FormProvider>
+        </HostActionsContext.Provider>
+      </HostCopyContext.Provider>
+    );
+  }
+
+  it('offers capture on an empty writable list', () => {
+    const copy = hostCopy('en');
+    render(surface(arrayDoc('native_media_array_write'), { access: 'read_write' }));
+    expect(screen.getByRole('button', { name: copy.attachMedia() })).toBeDefined();
+  });
+
+  it('fills an empty write_only list and paints the row it committed', async () => {
+    // A blind list the record holds nothing in is the control's to fill: the session's own append
+    // delivers the list it wrote, so the reader sees the attachment instead of an empty list.
+    const copy = hostCopy('en');
+    render(surface(arrayDoc('native_media_array_write_only_fill'), { access: 'write_only' }));
+    fireEvent.click(screen.getByRole('button', { name: copy.attachMedia() }));
+    await waitFor(() => {
+      expect(screen.getAllByLabelText(copy.removeMedia('m_photo_1'))).toHaveLength(1);
+    });
+    expect(screen.getByRole('button', { name: copy.attachMedia() })).toBeDefined();
+  });
+
+  it('offers no capture on a write_only list that already holds rows', () => {
+    const copy = hostCopy('en');
+    render(
+      surface(arrayDoc('native_media_array_write_only_stored'), {
+        access: 'write_only',
+        initialValues: {
+          f_photos: [
+            {
+              id: 'm_photo_1',
+              sha256: 'a'.repeat(64),
+              mime: 'image/jpeg',
+              byteSize: 4096,
+              status: 'READY',
+              tags: [],
+            },
+          ],
+        },
+      }),
+    );
+    expect(screen.queryByRole('button', { name: copy.attachMedia() })).toBeNull();
+  });
+
+  it('keeps the surviving row mounted when one of two identical references is removed', () => {
+    const copy = hostCopy('en');
+    const reference: WireRecord = {
+      id: 'm_photo_1',
+      sha256: 'a'.repeat(64),
+      mime: 'image/jpeg',
+      byteSize: 4096,
+      status: 'READY',
+      tags: [],
+    };
+    render(
+      surface(arrayDoc('native_media_array_duplicate_rows'), {
+        access: 'read_write',
+        initialValues: { f_photos: [reference, reference] },
+      }),
+    );
+    // Both rows hold the same reference, so they state the same name and the same remove label.
+    // The rows are the session's identities, so removing the first leaves the *second* element
+    // mounted; a key derived from the value would reconcile the survivor as the removed row and
+    // render a fresh element in its place.
+    const before = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    expect(before).toHaveLength(2);
+    const [first, later] = before;
+    if (first === undefined || later === undefined) throw new Error('expected two rows');
+    fireEvent.click(first);
+    const after = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    expect(after).toHaveLength(1);
+    expect(after[0]).toBe(later);
+  });
+
+  /** A `media_ref[]` that lives inside a repeating record row, which the engine does not address. */
+  function nestedMediaDoc(schemaId: string): CompiledSchema {
+    return compileOrThrow({
+      schemaId,
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_visits',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          labelKey: 'l.visits',
+          fields: [
+            {
+              fieldId: 'f_photos',
+              primitive: 'array',
+              control: 'tags',
+              labelKey: 'l.photos',
+              rowKey: { mode: 'assigned' },
+              items: { primitive: 'media_ref' },
+            },
+          ],
+        },
+      ],
+      rules: [],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_visits', colSpan: 1 }],
+        },
+      ],
+      messages: {
+        'l.visits': { en: 'Visits' },
+        'l.photos': { en: 'Photos' },
+        'l.section': { en: 'Evidence' },
+      },
+    });
+  }
+
+  function nestedSurface(
+    doc: CompiledSchema,
+    initialValues: WireRecord,
+    overlay?: NonNullable<Parameters<typeof FormProvider>[0]['overlay']>,
+  ): ReactElement {
+    return (
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <HostActionsContext.Provider value={{ captureMedia: CAPTURE }}>
+          <FormProvider
+            compiled={doc}
+            initialValues={initialValues}
+            {...(overlay === undefined
+              ? { access: accessOf(['f_visits', 'f_photos']) }
+              : { overlay })}
+            idPrefix="native-nested-media"
+            idFactory={seededIdFactory('native-nested-media')}
+          >
+            <RenderedForm
+              fields={doc.fields}
+              translate={translateFrom({
+                'l.visits': 'Visits',
+                'l.photos': 'Photos',
+                'l.section': 'Evidence',
+              })}
+            />
+          </FormProvider>
+        </HostActionsContext.Provider>
+      </HostCopyContext.Provider>
+    );
+  }
+
+  it('fills an empty write_only list inside a record row and paints the row it committed', async () => {
+    // A blind list the record holds nothing in is fillable inside a row for the same reason it is
+    // at the top level.
+    const copy = hostCopy('en');
+    render(
+      nestedSurface(
+        nestedMediaDoc('native_nested_media_blind'),
+        { f_visits: [{}] },
+        {
+          accessVersion: 1,
+          defaultAccess: 'read_write',
+          rules: [{ kind: 'exact', match: 'f_photos', access: 'write_only' }],
+        },
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: copy.attachMedia() }));
+    await waitFor(() => {
+      expect(screen.getAllByLabelText(copy.removeMedia('m_photo_1'))).toHaveLength(1);
+    });
+  });
+
+  it('keeps the surviving row mounted when one of two identical references leaves a record row', () => {
+    const copy = hostCopy('en');
+    const reference: WireRecord = {
+      id: 'm_photo_1',
+      sha256: 'a'.repeat(64),
+      mime: 'image/jpeg',
+      byteSize: 4096,
+      status: 'READY',
+      tags: [],
+    };
+    render(
+      nestedSurface(nestedMediaDoc('native_nested_media_duplicate_rows'), {
+        f_visits: [{ f_photos: [reference, reference] }],
+      }),
+    );
+    // The engine addresses no row of a list inside a repeating record row, so this list's keys are
+    // its own: the survivor keeps the key it had, rather than inheriting the removed row's.
+    const before = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    expect(before).toHaveLength(2);
+    const [first, later] = before;
+    if (first === undefined || later === undefined) throw new Error('expected two rows');
+    fireEvent.click(first);
+    const after = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    expect(after).toHaveLength(1);
+    expect(after[0]).toBe(later);
+  });
+
+  it('removes only one duplicate when the same stale row button fires twice', () => {
+    const copy = hostCopy('en');
+    const reference: WireRecord = {
+      id: 'm_photo_1',
+      sha256: 'a'.repeat(64),
+      mime: 'image/jpeg',
+      byteSize: 4096,
+      status: 'READY',
+      tags: [],
+    };
+    render(
+      nestedSurface(nestedMediaDoc('native_nested_media_double_remove'), {
+        f_visits: [{ f_photos: [reference, reference] }],
+      }),
+    );
+    const [first] = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    if (first === undefined) throw new Error('expected the first row');
+
+    act(() => {
+      first.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      first.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(screen.getAllByLabelText(copy.removeMedia('m_photo_1'))).toHaveLength(1);
+  });
+
+  it('keeps the surviving row mounted when a capture appends after a duplicate left a record row', async () => {
+    const copy = hostCopy('en');
+    const reference: WireRecord = {
+      id: 'm_photo_1',
+      sha256: 'a'.repeat(64),
+      mime: 'image/jpeg',
+      byteSize: 4096,
+      status: 'READY',
+      tags: [],
+    };
+    render(
+      nestedSurface(nestedMediaDoc('native_nested_media_append_rows'), {
+        f_visits: [{ f_photos: [reference, reference] }],
+      }),
+    );
+    const before = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    expect(before).toHaveLength(2);
+    const [first, later] = before;
+    if (first === undefined || later === undefined) throw new Error('expected two rows');
+    fireEvent.click(first);
+
+    fireEvent.click(screen.getByRole('button', { name: copy.attachMedia() }));
+    // The appended row carries the same reference, so the list holds two rows again; the row the
+    // reader left alone is the one that must still be mounted.
+    await waitFor(() => {
+      expect(screen.getAllByLabelText(copy.removeMedia('m_photo_1'))).toHaveLength(2);
+    });
+    const after = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    expect(after[0]).toBe(later);
+  });
+
+  it('renders, removes, and captures through a media list bound to a repeating record row', async () => {
+    const copy = hostCopy('en');
+    const first: WireRecord = {
+      id: 'm_photo_1',
+      sha256: 'a'.repeat(64),
+      mime: 'image/jpeg',
+      byteSize: 4096,
+      status: 'READY',
+      tags: [],
+    };
+    const second: WireRecord = { ...first, id: 'm_photo_2' };
+    render(
+      nestedSurface(nestedMediaDoc('native_nested_media_array'), {
+        f_visits: [{ f_photos: [first, second] }],
+      }),
+    );
+    expect(screen.getByRole('button', { name: copy.removeMedia('m_photo_1') })).toBeDefined();
+    expect(screen.getByRole('button', { name: copy.removeMedia('m_photo_2') })).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: copy.removeMedia('m_photo_1') }));
+
+    expect(screen.queryByRole('button', { name: copy.removeMedia('m_photo_1') })).toBeNull();
+    expect(screen.getByRole('button', { name: copy.removeMedia('m_photo_2') })).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: copy.attachMedia() }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: copy.removeMedia('m_photo_1') })).toBeDefined();
+    });
+    expect(screen.getByRole('button', { name: copy.removeMedia('m_photo_2') })).toBeDefined();
+  });
+
+  it('offers no capture on a redacted list, which an append would replace', () => {
+    const copy = hostCopy('en');
+    render(
+      surface(arrayDoc('native_media_array_redacted'), {
+        access: 'read_write',
+        redacted: true,
+      }),
+    );
+    expect(screen.queryByRole('button', { name: copy.attachMedia() })).toBeNull();
   });
 });

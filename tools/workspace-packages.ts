@@ -7,8 +7,8 @@ import { isAlias, isScalar, isSeq, parseDocument } from 'yaml';
  *
  * `pnpm-workspace.yaml` is the authority for which directories are workspace packages, and each
  * package's `package.json` is the authority for its name. Both the test configuration and the
- * harness-integrity test read this module, so a package added to the workspace is inlined by the
- * configuration and asserted by the test without a second hand-maintained list.
+ * native example's lane read this module, so a package added to the workspace is inlined by the
+ * configuration without a second hand-maintained list.
  *
  * The document is parsed by `yaml`; this module reads the parsed `packages` sequence and holds it
  * to the block spelling the harness understands. It refuses an inline flow sequence, an anchor, an

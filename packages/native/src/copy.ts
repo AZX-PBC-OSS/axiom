@@ -31,7 +31,7 @@ import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cach
  * `rowKey`, `sectionToggle`, the row controls (`rowsEmpty`, `nestedListRefused`, `rowRemoved`,
  * `rowAtPosition`, `addRow`, `removeRow`, `rowRemoveFailed`, `rowAddFailed`, `rowRefused`),
  * `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`, `scanBarcode`,
- * `barcodeScanning`, `barcodeFailed`, and `buffer` must
+ * `barcodeScanning`, `barcodeFailed`, `formRenderError`, and `buffer` must
  * read exactly as `@azx-pbc/axiom-web`'s `FormCopy` does.
  * This example cannot import that package (it is the DOM renderer, and a native bundle must not
  * carry `react-dom`), so the table is duplicated deliberately and `test/a11y/copy-parity.test.ts`
@@ -42,11 +42,10 @@ import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cach
  * booleans, lists, decimals, money amounts, quantities, durations, addresses, coordinates, civil
  * dates, UTC instants, and row-array counts across all nine locales without calling `Intl`.
  *
- * This example owns nineteen keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
+ * This example owns eighteen keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
  * `test/a11y/copy-parity.test.ts`: `screenUnavailable` (states the screen id when no artifact
  * catalogue is at hand), `optionsNeedDependencies` (prompts for unanswered host-source
- * prerequisite fields), `formRenderError` (the fallback sentence `renderNativeFormError` paints
- * when a subtree threw), and the sixteen offline cache screen keys (`cacheLoading`,
+ * prerequisite fields), and the sixteen offline cache screen keys (`cacheLoading`,
  * `cacheOpenFailed`, `cacheOpenFailedDetail`, `cacheOffline`, `cacheRetry`, `cacheSubmit`,
  * `cacheSubmitWriteFailed`, `cacheSubmitInvalid`, `cacheSavedQueued`, `cacheSavedExisting`,
  * `cacheDraftTitle`, `cacheDraftBody`, `cacheDraftResume`, `cacheDraftDiscard`, `cacheRefusal`,
@@ -193,11 +192,11 @@ export interface HostCopy {
   /**
    * A form whose subtree threw while painting, shown in place of the subtree.
    *
-   * Native-only: see the module docblock. `FormProvider`'s default fallback is built from DOM
-   * elements, so on React Native it paints nothing rather than crash; a host that wants a visible
-   * fallback passes `renderNativeFormError` as `renderError`, and this is the sentence it paints.
-   * It says the answers are still held because the provider kept the record: only the painted
-   * subtree was replaced.
+   * `FormProvider`'s default fallback is built from DOM elements, so on React Native it paints
+   * nothing rather than crash; a host that wants a visible fallback passes
+   * `renderNativeFormError` as `renderError`, and this is the sentence it paints. It says the
+   * answers are still held because the provider kept the record: only the painted subtree was
+   * replaced.
    */
   readonly formRenderError: () => string;
   /** One refused buffered entry, from the stable reason key the layer states. */
@@ -1479,6 +1478,18 @@ function mediaTypeOf(entry: string): string {
   return lower.startsWith('.') ? (MEDIA_EXTENSION_TYPES.get(lower) ?? '') : lower;
 }
 
+/**
+ * The English type names that are read as letters rather than as a word.
+ *
+ * Every one begins with a letter whose spoken name starts with a vowel sound (`em`, `es`, `ex`),
+ * so the sentence needs `an`. The list is closed because the table it describes is: an
+ * orthographic rule over capitalized names cannot tell a spelled initialism (`MP3`) from an
+ * acronym a reader says as a word (`FLAC`, `WAV`, `ZIP`), and calling `an FLAC audio file` is
+ * the defect such a rule produces. A name this set does not carry takes the article its first
+ * letter asks for.
+ */
+const LETTER_READ_NAMES: ReadonlySet<string> = new Set(['M4A', 'MP3', 'MP4', 'SVG', 'XML']);
+
 function namedMediaType(entry: string): MediaTypeName | undefined {
   const type = mediaTypeOf(entry);
   return type === '' ? undefined : MEDIA_TYPES[type];
@@ -1487,10 +1498,9 @@ function namedMediaType(entry: string): MediaTypeName | undefined {
 function mediaArticle(locale: HostCopyLocale, noun: MediaNoun, name: string): string {
   switch (locale) {
     case 'en':
-      // An initialism spoken as letters with a leading vowel sound takes `an` (`an MP3`,
-      // `an SVG`, `an XML`); the vowel-letter check alone misses every one of them. A name the
-      // table spells as a word is still read as a word, so its first letter decides (`an Opus`).
-      return /^[aeiou]/iu.test(name) || /^[EFILMNORSX][A-Z0-9]*$/u.test(name) ? 'an' : 'a';
+      // A vowel letter is a vowel sound here (`an Opus`, `an AVIF`); the closed set is what names
+      // the letters whose written form does not show the sound.
+      return /^[aeiou]/iu.test(name) || LETTER_READ_NAMES.has(name) ? 'an' : 'a';
     case 'es':
       return MEDIA_GENDER.es[noun] === 'f' ? 'una' : 'un';
     case 'pt':

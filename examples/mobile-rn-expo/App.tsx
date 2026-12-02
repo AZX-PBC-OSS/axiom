@@ -27,7 +27,6 @@ import {
   declaresAlternatives,
   hostCopy,
   renderNativeFormError,
-  sizeClassForWidth,
   useConfirmationStage,
   useNativeSizeClass,
   useNativeTheme,
@@ -522,13 +521,7 @@ function FormSession({
       </View>
     );
   const formColumn = (
-    <NativeViewportProvider
-      {...(paneWidth === undefined
-        ? {}
-        : { width: paneWidth, sizeClass: sizeClassForWidth(paneWidth) })}
-    >
-      {/* An enclosing explicit band describes the screen. State the pane's derived band as well,
-          or that inherited answer would outrank the narrower width here. */}
+    <NativeViewportProvider {...(paneWidth === undefined ? {} : { width: paneWidth })}>
       <RenderedForm fields={fields} translate={translate} />
       {/* A document that declares an alternative or a condition on an option is the one the
           confirmation journey is for; every other form keeps the summary it already had. The

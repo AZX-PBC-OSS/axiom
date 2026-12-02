@@ -112,7 +112,7 @@ describe('the shipped nine-locale native host copy catalogue', () => {
     ).toBeGreaterThan(0);
     expect(copy.mediaConstraint('Photo', 'accept', 100, 'audio/wav').length).toBeGreaterThan(0);
     // Every audio extension a capture field states names its media type rather than echoing the
-    // extension, and the two types the label table used to lack read as words too.
+    // extension, and a type spelled as a word reads as a word in all nine locales.
     for (const entry of ['.aac', '.flac', '.m4a', '.ogg', '.opus', 'audio/aac', 'audio/opus']) {
       const sentence = copy.mediaConstraint('Recording', 'accept', [entry], 'audio/mp4');
       expect(sentence, `${locale}:${entry}`).not.toContain(entry);
@@ -260,5 +260,17 @@ describe('the shipped nine-locale native host copy catalogue', () => {
     expect(hostCopy('de').cacheDraftBody('2026-03-04T09:30:00.000Z')).toContain(
       '4. März 2026, 09:30 UTC',
     );
+  });
+
+  it('uses the consonant article for word-pronounced uppercase audio names like FLAC', () => {
+    expect(
+      hostCopy('en').mediaConstraint('Recording', 'accept', ['audio/wav'], 'audio/flac'),
+    ).toContain('a FLAC audio file');
+    expect(
+      hostCopy('en').mediaConstraint('Recording', 'accept', ['audio/wav'], 'audio/mpeg'),
+    ).toContain('an MP3 audio file');
+    expect(
+      hostCopy('en').mediaConstraint('Document', 'accept', ['application/pdf'], 'application/xml'),
+    ).toContain('an XML file');
   });
 });

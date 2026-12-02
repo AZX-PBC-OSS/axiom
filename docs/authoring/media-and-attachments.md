@@ -164,6 +164,20 @@ and file sizes:
 Your app still enforces capture limits at the UI boundary: pass `accept` to your file picker, reject
 oversized files before uploading, and display media blockers alongside item-count blockers.
 
+### A list the reader cannot read
+
+A `write_only` attachment list is writable and unreadable, and one the record holds nothing in is the
+control's to fill: both renderers offer the capture affordance there, and the file the reader attaches
+is delivered back to the control that made it because it is the session's own write. That is the two
+states the control can see — the field absent, or `null`. A list the record holds something in is
+withheld, and a withheld container's length is not stated, so a list present even as `[]` is
+indistinguishable from one holding rows: it carries no capture affordance, because appending to the
+latter would mean reading rows the device may not read. A redacted list carries none either: the
+reader would commit a value they are then told the server never sent. (An append a host performs
+programmatically on an empty list — `[]` included — is delivered, because the runtime unlocks a
+container the write filled and the record held nothing in.) Scalar `media_ref` behaves the same way,
+one value at a time.
+
 ## Captions
 
 `media_ref` does not include a built-in caption field. To pair attachments with captions, declare a
@@ -181,8 +195,9 @@ record array with a `media_ref` field and a `string` field:
 }
 ```
 
-Each row renders one media control and one text input. Keep containers one level deep: nested
-records or nested arrays compile, while the reference renderer rejects drawing them.
+Each row renders one media control and one text input. A `media_ref[]` row member is supported. A
+`record[]` inside a repeating row is not drawn: the reference renderer paints a hint asking you to
+move the inner list to the top level.
 
 ## Upload is a host action
 

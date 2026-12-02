@@ -6,12 +6,16 @@ import {
   useAsyncOptions,
   useBufferedInput,
   useField,
+  useFieldArray,
+  useForm,
   useFormState,
+  useUnaddressedRowKeys,
 } from '@azx-pbc/axiom-react';
 import type {
   AsyncOptionList,
   BufferedFormat,
   BufferRefusalReason,
+  FieldArray,
   FieldError,
   FieldProps,
   RenderControlNode,
@@ -56,6 +60,7 @@ import {
   mediaLine,
   mediaMime,
 } from './media.js';
+import { isKnownMediaType } from './format/media-type.js';
 import { isCanonicalMoneyText } from './format/money.js';
 import { formatDecimal, groupCanonicalNumericText, isDecimalString } from './format/number.js';
 import { DEFAULT_DIGIT_POLICY } from './format/digits.js';
@@ -1075,6 +1080,7 @@ function Entry({
     case 'media':
       return (
         <MediaEntry
+          key={field.bindingKey}
           field={field}
           id={id}
           translate={translate}
@@ -2057,9 +2063,83 @@ function mediaSrcOf(
 }
 
 /**
+ * Whether the media list may still be written when an asynchronous capture settles.
+ *
+ * The props from the render that opened the picker can be stale by then, so this reads committed
+ * state through the session rather than the list the closure holds. `undefined` refuses the
+ * append when the binding is gone or its latest state is withheld: appending to a list this device
+ * may not read would commit a value the reader is then told the server never sent. The append
+ * itself is the store's own structural operation, so the list it extends is committed state, not
+ * the copy in this answer.
+ */
+function latestMediaItems(
+  form: ReturnType<typeof useForm>,
+  field: FieldProps,
+): readonly WireValue[] | undefined {
+  try {
+    const state = form.getField(field.fieldId, field.rowKey);
+    if (state.value.kind === 'withheld') return undefined;
+    if (state.value.kind === 'value' && Array.isArray(state.value.value)) {
+      return state.value.value;
+    }
+    return [];
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * One row per reference, keyed by the key the list allocated for it.
+ *
+ * A media list's rows are the session's own identities (`useFieldArray`) wherever the container
+ * has them: two entries may hold the same reference, and only the identity says which of them the
+ * reader removed. A key derived from the value cannot, even with an occurrence count: removing the
+ * first of two identical rows leaves the second carrying what was the first's key, so React keeps
+ * the player of the row that is gone and unmounts the one still on screen; playback stops and the
+ * metadata is fetched again for a file the reader did not touch.
+ *
+ * A list the engine addresses no rows for (a `media_ref[]` inside a repeating record row) takes
+ * its keys from `useUnaddressedRowKeys` instead, which is where that list's keys are kept across
+ * the removals this control performs. The value-derived key below fills in a key `keys` does not
+ * carry, which is the answer such a list has always had when nothing planned its current shape.
+ */
+function mediaRows(
+  values: readonly WireValue[],
+  keys: readonly string[],
+): readonly { readonly key: string; readonly value: WireValue }[] {
+  const occurrences = new Map<string, number>();
+  const rows: { key: string; value: WireValue }[] = [];
+  for (const [index, value] of values.entries()) {
+    const canonical = canonicalizeRestricted(value);
+    const occurrence = occurrences.get(canonical) ?? 0;
+    occurrences.set(canonical, occurrence + 1);
+    // A stated key is the identity alone: a value-derived suffix would move with the occurrence
+    // count and hand the surviving row the removed row's key. The suffix is only the gap filler.
+    rows.push({ key: keys[index] ?? `${canonical}#${String(occurrence)}`, value });
+  }
+  return rows;
+}
+
+/**
+ * The detail a structural refusal carries, in the host's own words when the engine gave any.
+ *
+ * A failed append or removal is painted, never thrown out of a click handler and never swallowed:
+ * the reader pressed a button and nothing changed, so the list has to say why.
+ */
+function mediaRefusalDetail(error: unknown, copy: HostCopy): string {
+  return error instanceof Error ? error.message : copy.rowRefused();
+}
+
+/**
  * A media reference's preview: the host's object URL for an image, an inline player for audio, or a
  * neutral glyph and the media type. A missing preview is a capability answer, never a broken image
  * frame. `name` is the localized field or item name, so several players in a list stay distinct.
+ *
+ * A player the browser cannot decode is the fourth case. A missing codec fires `error` on an
+ * `<audio>` and leaves a control that does nothing when pressed, with no way to reach the bytes, so
+ * the failed source is remembered and replaced by the neutral glyph and a link to the same URL. The
+ * failed source is the state rather than a boolean: a new `src` is a different recording, and
+ * comparing it on render clears the fallback without an effect that would paint one stale frame.
  */
 function MediaPreview({
   value,
@@ -2072,19 +2152,34 @@ function MediaPreview({
 }): ReactElement {
   const copy = useHostCopy();
   const locale = useLocale();
+  const [failedSrc, setFailedSrc] = useState<string | undefined>(undefined);
   const mime = mediaMime(value);
   if (src !== undefined && isImageMedia(value)) {
     return <img className="ax-media-thumb" src={src} alt="" loading="lazy" />;
   }
   if (src !== undefined && isAudioMedia(value)) {
-    // The visible file line keeps an admitted type the noun table does not know truthful; its
-    // unknown-type phrase is refusal copy. `controls` enables playback and `preload` avoids
-    // downloading the recording before the reader asks for it.
+    // The visible label is the host's own name for the type. The closed table decides whether the
+    // default catalogue's phrase can stand as a label at all: its unknown-type phrase is refusal
+    // copy, so a type the table does not carry falls back to the file line unless the host has
+    // answered for that type itself. Asking the table rather than comparing the host's two answers
+    // keeps a host that labels every type the same way from losing its label on a known type.
     const typeName = copy.mediaTypeName(mime);
     const description =
-      typeName === copy.mediaTypeName('application/x-unknown')
-        ? mediaLine(value, locale)
-        : typeName;
+      isKnownMediaType(mime) || typeName !== copy.mediaTypeName('application/x-unknown')
+        ? typeName
+        : mediaLine(value, locale);
+    if (failedSrc === src) {
+      return (
+        <span className="ax-media-thumb ax-media-thumb--glyph" data-media-glyph="">
+          <span className="ax-media-glyph" aria-hidden="true">
+            ▧
+          </span>
+          <a className="ax-media-type ax-media-link" href={src} rel="noreferrer" target="_blank">
+            {description}
+          </a>
+        </span>
+      );
+    }
     return (
       <audio
         className="ax-media-audio"
@@ -2092,6 +2187,7 @@ function MediaPreview({
         controls
         preload="metadata"
         aria-label={`${name}: ${description}`}
+        onError={() => setFailedSrc(src)}
       />
     );
   }
@@ -2155,6 +2251,8 @@ type MediaFailure =
       readonly limit: readonly string[] | number;
       readonly value: string | number;
     }
+  | { readonly kind: 'remove'; readonly detail: string }
+  | { readonly kind: 'write' }
   | { readonly kind: 'detail'; readonly detail: string };
 
 /** The catalogue sentence one capture failure states, and the host detail kept apart from it. */
@@ -2184,6 +2282,10 @@ function mediaFailureText(
       return {
         sentence: copy.mediaConstraint(label, failure.member, failure.limit, failure.value),
       };
+    case 'remove':
+      return { sentence: copy.rowRemoveFailed(), detail: failure.detail };
+    case 'write':
+      return { sentence: copy.writeRefused() };
     case 'detail':
       return { sentence: copy.mediaFailed(), detail: failure.detail };
   }
@@ -2265,15 +2367,29 @@ function MediaEntry({
   const locale = useLocale();
   const summary = useFormState();
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
+  const [pending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const value = field.value;
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const hasValue = value !== undefined && value !== null;
-  const canCapture = captureMedia !== undefined && field.enabled && field.access === 'read_write';
+  // A capture is a write, so the trigger is offered exactly where a write would be accepted.
+  // `mayWrite` is that one answer: it admits an empty `write_only` scalar, which an equality
+  // against `read_write` hid.
+  const canCapture = captureMedia !== undefined && field.mayWrite;
   const src = value === undefined || value === null ? undefined : mediaSrcOf(mediaSrc, value);
   const blockers = mediaBlockersOf(summary.visibleBlockers, field.fieldId, undefined);
   const bounds: MediaBounds = { accept, minBytes, maxBytes };
   const capture = (): void => {
-    if (captureMedia === undefined) return;
+    if (captureMedia === undefined || inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
     setFailure(undefined);
     try {
       void captureMedia(field.fieldId, {
@@ -2283,17 +2399,29 @@ function MediaEntry({
         ...(maxBytes === undefined ? {} : { maxBytes }),
       }).then(
         (reference) => {
+          inFlight.current = false;
+          // A picker can outlive the control that opened it. Its answer belongs to neither a
+          // later binding nor a session record the reader has already left.
+          if (!mounted.current) return;
+          setPending(false);
           if (reference === undefined) return;
           const refused = mediaOutsideDeclared(reference, bounds);
           if (refused !== undefined) {
             setFailure(refused);
             return;
           }
-          writeTo(field, reference);
+          setFailure(writeTo(field, reference) ? undefined : { kind: 'write' });
         },
-        (error: unknown) => setFailure(mediaCaptureFailure(error, bounds)),
+        (error: unknown) => {
+          inFlight.current = false;
+          if (!mounted.current) return;
+          setPending(false);
+          setFailure(mediaCaptureFailure(error, bounds));
+        },
       );
     } catch (error) {
+      inFlight.current = false;
+      setPending(false);
       setFailure(mediaCaptureFailure(error, bounds));
     }
   };
@@ -2334,13 +2462,19 @@ function MediaEntry({
                 aria-invalid={invalid ? true : undefined}
                 aria-describedby={describedAttr}
               >
-                <button type="button" className="ax-button ax-button--secondary" onClick={capture}>
+                <button
+                  type="button"
+                  className="ax-button ax-button--secondary"
+                  onClick={capture}
+                  disabled={pending}
+                  aria-busy={pending ? true : undefined}
+                >
                   {copy.attachMedia()}
                 </button>
                 <button
                   type="button"
                   className="ax-button ax-button--danger"
-                  onClick={() => writeTo(field, null)}
+                  onClick={() => setFailure(writeTo(field, null) ? undefined : { kind: 'write' })}
                 >
                   {copy.removeMedia(label)}
                 </button>
@@ -2348,15 +2482,19 @@ function MediaEntry({
             ) : null}
           </span>
         </output>
-      ) : canCapture ? null : (
+      ) : (
+        // The empty value is still the binding's element: the field's label points at this id, so
+        // an empty media field that can be filled must paint the output too, or its label names
+        // nothing. `data-readonly` marks a static display, so a field this renderer offers to fill
+        // does not claim it.
         <output
           id={id}
           className={controlClassName('media_capture')}
-          data-readonly={field.fieldId}
+          {...(canCapture ? {} : { 'data-readonly': field.fieldId })}
           aria-invalid={invalid}
           aria-describedby={describedAttr}
         >
-          —
+          {renderDisplayText('', field.withheld)}
         </output>
       )}
       {!hasValue && canCapture ? (
@@ -2370,6 +2508,8 @@ function MediaEntry({
             className="ax-button ax-button--secondary"
             aria-describedby={describedAttr}
             onClick={capture}
+            disabled={pending}
+            aria-busy={pending ? true : undefined}
           >
             {copy.attachMedia()}
           </button>
@@ -2397,32 +2537,139 @@ function MediaEntry({
  * blocker and removing the last restores it. Nothing is uploaded; the host owns storage. A media
  * blocker with an `index` is painted under that entry, where the file it names is visible.
  */
-function MediaListEntry({
-  field,
-  id,
-  translate,
-  accept,
-  minBytes,
-  maxBytes,
-}: {
+interface MediaListEntryProps {
   readonly field: FieldProps;
   readonly id: string;
   readonly translate: RenderTranslate;
   readonly accept: readonly string[] | undefined;
   readonly minBytes: number | undefined;
   readonly maxBytes: number | undefined;
-}): ReactElement {
+}
+
+function MediaListEntry(props: MediaListEntryProps): ReactElement {
+  // `useFieldArray` addresses a top-level container only. A media list inside a repeating record
+  // already has its row binding and must keep the row-keyed value write instead of asking for a
+  // second, row-less binding that the engine refuses.
+  if (props.field.rowKey !== undefined) return <MediaListEntryCore {...props} />;
+  return <AddressedMediaListEntry {...props} />;
+}
+
+function AddressedMediaListEntry(props: MediaListEntryProps): ReactElement {
+  const array = useFieldArray(props.field.fieldId);
+  return <MediaListEntryCore {...props} array={array} />;
+}
+
+function MediaListEntryCore({
+  field,
+  id,
+  translate,
+  accept,
+  minBytes,
+  maxBytes,
+  array,
+}: MediaListEntryProps & { readonly array?: FieldArray }): ReactElement {
   const { captureMedia, mediaSrc } = useHostActions();
   const copy = useHostCopy();
   const locale = useLocale();
+  const form = useForm();
   const summary = useFormState();
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
+  const [pending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const values: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
+  // The rows are the session's identities where the container has them, so a removal keeps every
+  // surviving row's player. A row-bound or otherwise unaddressed list has no identity to read, so
+  // it keeps the keys it allocated for the list it committed (`useUnaddressedRowKeys`).
+  const arrayRows = array?.rows ?? [];
+  const unaddressed = useUnaddressedRowKeys(values);
+  const keys =
+    arrayRows.length === values.length ? arrayRows.map((row) => row.bindingKey) : unaddressed.keys;
+  const rows = mediaRows(values, keys);
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
-  const canCapture = captureMedia !== undefined && field.enabled && field.access === 'read_write';
+  // An append needs a list the reader can see. A redacted list is not one: appending would replace
+  // the server's items with `[reference]`. A withheld list is not one either, and `withheld` is the
+  // whole answer: it is false for a `write_only` list the record holds nothing in, which is the
+  // blind list a reader can still fill — the session's own append delivers it — and true for one
+  // that already holds rows, which this control may neither inspect nor append to on the reader's
+  // behalf. `mayWrite` carries the rest.
+  const canCapture = captureMedia !== undefined && field.mayWrite && field.withheld !== true;
   const bounds: MediaBounds = { accept, minBytes, maxBytes };
+  // A settled capture appends to the list the session holds now: the append is the store's own
+  // structural operation, so a write that landed while the picker was open survives it, and the
+  // rows already on screen keep their identities instead of being re-minted under new keys.
+  const appendCaptured = (reference: WireValue): void => {
+    const current = latestMediaItems(form, field);
+    if (current === undefined) return;
+    try {
+      if (array === undefined) {
+        // The appended row needs a key, and the rows on screen keep theirs only if the list about to
+        // be committed is the one they were keyed for.
+        if (sameWireValue(current, values)) unaddressed.expectAppend(reference);
+        if (!writeTo(field, [...current, reference])) setFailure({ kind: 'write' });
+      } else {
+        array.append(reference);
+      }
+    } catch (error) {
+      setFailure(
+        error instanceof WriteRefusedError
+          ? { kind: 'write' }
+          : { kind: 'detail', detail: mediaRefusalDetail(error, copy) },
+      );
+    }
+  };
+  // Removal is the same story: an identity-addressed remove keeps the other rows' players, while
+  // rewriting the whole list re-reconciles a manifest whose length just changed. A list this
+  // binding addresses no rows for falls back to the container write it has always used.
+  const removeAt = (index: number, canonical: string): void => {
+    setFailure(undefined);
+    const identity = arrayRows[index];
+    if (array === undefined || identity === undefined) {
+      // The write is the session's own list, not this render's, for the same reason the append
+      // reads it: a write that landed while the row was on screen survives this removal. Its keys
+      // are planned against this render's list, so a list that already moved is committed without
+      // a plan and re-derives its keys rather than naming a row that is not the one removed.
+      const current = latestMediaItems(form, field);
+      if (current === undefined) return;
+      // A concurrent insertion or removal can move the value this button named away from its
+      // rendered position. Remove that value, not whichever attachment now holds the position.
+      const atExactIndex = current[index];
+      const removeAt =
+        atExactIndex !== undefined && canonicalizeRestricted(atExactIndex) === canonical
+          ? index
+          : current.findIndex((entry) => canonicalizeRestricted(entry) === canonical);
+      if (removeAt === -1) return;
+      if (sameWireValue(current, values)) unaddressed.expectRemoval(removeAt);
+      if (
+        !writeTo(
+          field,
+          current.filter((_, at) => at !== removeAt),
+        )
+      ) {
+        setFailure({ kind: 'write' });
+      }
+      return;
+    }
+    try {
+      array.remove(identity.rowKey);
+    } catch (error) {
+      setFailure(
+        error instanceof WriteRefusedError
+          ? { kind: 'write' }
+          : { kind: 'remove', detail: mediaRefusalDetail(error, copy) },
+      );
+    }
+  };
   const capture = (): void => {
-    if (captureMedia === undefined) return;
+    if (captureMedia === undefined || inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
     setFailure(undefined);
     try {
       void captureMedia(field.fieldId, {
@@ -2432,24 +2679,39 @@ function MediaListEntry({
         ...(maxBytes === undefined ? {} : { maxBytes }),
       }).then(
         (reference) => {
+          inFlight.current = false;
+          if (!mounted.current) return;
+          setPending(false);
           if (reference === undefined) return;
           const refused = mediaOutsideDeclared(reference, bounds);
           if (refused !== undefined) {
             setFailure(refused);
             return;
           }
-          writeTo(field, [...values, reference]);
+          appendCaptured(reference);
         },
-        (error: unknown) => setFailure(mediaCaptureFailure(error, bounds)),
+        (error: unknown) => {
+          inFlight.current = false;
+          if (!mounted.current) return;
+          setPending(false);
+          setFailure(mediaCaptureFailure(error, bounds));
+        },
       );
     } catch (error) {
+      inFlight.current = false;
+      setPending(false);
       setFailure(mediaCaptureFailure(error, bounds));
     }
   };
   // An id may be stated only when its element is rendered: the error node appears when the
-  // failure is painted, so an unconditional `errorId` is a promise to nothing — axe reports it as
-  // incomplete and a screen reader reads no description, or whatever later takes the id.
-  const describedBy = [field.showError ? field.a11y.errorId : undefined, field.a11y.descriptionId]
+  // failure is painted, the description only when declared, the deferral note only when
+  // withheld, so an unconditional id is a promise to nothing: axe reports it as incomplete and a
+  // screen reader reads no description, or whatever later takes the id.
+  const describedBy = [
+    field.showError ? field.a11y.errorId : undefined,
+    field.a11y.descriptionId,
+    field.withheld === true ? `${id}-deferred` : undefined,
+  ]
     .filter((entry) => entry !== undefined && entry !== '')
     .join(' ');
   const failureText =
@@ -2466,17 +2728,19 @@ function MediaListEntry({
       onBlur={field.onBlur}
     >
       <legend className="ax-label">{label}</legend>
-      {values.length === 0 ? <p className="ax-hint">{copy.rowsEmpty()}</p> : null}
-      {values.length === 0 ? null : (
+      {/* A withheld list is not empty: the record holds items this device may not read, so the
+          deferral note is the answer and the empty-list hint would contradict it. */}
+      {field.withheld !== true && rows.length === 0 ? (
+        <p className="ax-hint">{copy.rowsEmpty()}</p>
+      ) : null}
+      {rows.length === 0 ? null : (
         <ul id={`${id}-list`} className="ax-rows ax-media-list">
-          {values.map((value, index) => {
+          {rows.map(({ value, key }, index) => {
             const name = `${label} ${String(index + 1)}`;
             const blockers = mediaBlockersOf(summary.visibleBlockers, field.fieldId, index);
+            let removed = false;
             return (
-              <li
-                key={`${String(index)}:${canonicalizeRestricted(value)}`}
-                className="ax-row ax-media-item"
-              >
+              <li key={key} className="ax-row ax-media-item">
                 <MediaPreview value={value} src={mediaSrcOf(mediaSrc, value)} name={name} />
                 <span className="ax-media-body">
                   <span className="ax-media-line ax-row-key" title={mediaLine(value, locale)}>
@@ -2487,12 +2751,13 @@ function MediaListEntry({
                       <button
                         type="button"
                         className="ax-button ax-button--danger"
-                        onClick={() =>
-                          writeTo(
-                            field,
-                            values.filter((_, at) => at !== index),
-                          )
-                        }
+                        onClick={() => {
+                          // Two events from one stale press must not remove the next attachment
+                          // after the first write moves this row's position.
+                          if (removed) return;
+                          removed = true;
+                          removeAt(index, canonicalizeRestricted(value));
+                        }}
                       >
                         {copy.removeMedia(name)}
                       </button>
@@ -2507,7 +2772,13 @@ function MediaListEntry({
       )}
       {canCapture ? (
         <div className="ax-actions">
-          <button type="button" className="ax-button ax-button--secondary" onClick={capture}>
+          <button
+            type="button"
+            className="ax-button ax-button--secondary"
+            onClick={capture}
+            disabled={pending}
+            aria-busy={pending ? true : undefined}
+          >
             {copy.attachMedia()}
           </button>
         </div>
@@ -3035,8 +3306,9 @@ function BarcodeEntry({
     };
   }, []);
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
-  // A scan is a write, so it is offered only where a write would be accepted.
-  const canScan = scanBarcode !== undefined && field.enabled && field.access === 'read_write';
+  // A scan is a write, so it is offered exactly where a write would be accepted: `mayWrite`,
+  // which admits an empty `write_only` value that an equality against `read_write` hid.
+  const canScan = scanBarcode !== undefined && field.mayWrite;
   const failureId = `${shared.id}-barcode-failure`;
   const described = [shared['aria-describedby'], failure === undefined ? undefined : failureId]
     .filter((entry) => entry !== undefined && entry !== '')
@@ -3271,6 +3543,7 @@ function ListEntry({
   if (node.declaration.items?.primitive === 'media_ref') {
     return (
       <MediaListEntry
+        key={field.bindingKey}
         field={field}
         id={shared.id}
         translate={translate}

@@ -39,6 +39,7 @@ export {
   ERROR_SUMMARY_SUFFIX,
   LayoutTree,
   RenderedForm,
+  renderWebFormError,
   useIssueList,
 } from './render/dom.js';
 export { WizardCheckpoints } from './wizard-checkpoints.js';

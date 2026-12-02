@@ -2,9 +2,8 @@ import { defineConfig } from 'vitest/config';
 import { workspacePackages, workspacePackagePattern } from './tools/workspace-packages.js';
 
 // The packages under `packages/*`, read from the workspace manifest rather than restated here.
-// A package added there is covered without an edit to this file; replacing the derivation with a
-// hand list that misses one fails `test/packaging/harness-integrity.test.ts` instead of
-// double-instrumenting the package silently.
+// A package added there is covered without an edit to this file, so a package cannot be
+// double-instrumented or left un-instrumented by a hand list that missed one.
 const workspace = workspacePackages(import.meta.dirname);
 const publishedPackages = workspace.filter((entry) => entry.directory.startsWith('packages/'));
 if (publishedPackages.length === 0) {

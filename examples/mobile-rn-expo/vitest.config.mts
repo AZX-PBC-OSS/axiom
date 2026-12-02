@@ -24,8 +24,7 @@ const reactNativeWeb = require.resolve('react-native-web');
  *
  * The lane inlines every one it can import, for the same reason the root config does: a package
  * reached through this example's `node_modules` symlink and the root's would execute its `dist`
- * twice. A dependency added to the manifest is inlined without an edit here; the root
- * harness-integrity test holds this file to the manifest.
+ * twice. A dependency added to the manifest is inlined without an edit here.
  */
 function workspaceDependencyNames(manifestText: string): readonly string[] {
   const parsed: unknown = JSON.parse(manifestText);

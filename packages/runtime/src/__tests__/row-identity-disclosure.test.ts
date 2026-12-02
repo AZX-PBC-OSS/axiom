@@ -149,7 +149,9 @@ describe('a withheld natural row key supplies no identity', () => {
 });
 
 /** The overlay that answers one whole container with `access`, everything else readable. */
-function restrictContainer(access: 'masked' | 'hidden' | 'write_only'): EvaluationInput['overlay'] {
+function restrictContainer(
+  access: 'masked' | 'hidden' | 'write_only',
+): NonNullable<EvaluationInput['overlay']> {
   return {
     accessVersion: 1,
     defaultAccess: 'read_write',
@@ -295,6 +297,83 @@ describe('a withheld container supplies no row identity', () => {
       'written-key',
       'written-key-2',
     ]);
+  });
+
+  it.each<{ readonly spelling: string; readonly values: Record<string, unknown> }>([
+    { spelling: 'absent', values: {} },
+    { spelling: 'authored null', values: { f_rows: null } },
+    { spelling: 'an empty list', values: { f_rows: [] } },
+  ])('delivers a write_only container this session filled from $spelling', ({ values }) => {
+    // A blind list the record held nothing in is the control's to fill, exactly as `classifyValue`
+    // says of the empty scalar. The append names one row, so without the container write the
+    // reader's first attachment would be withheld from the control that made it.
+    const engine = createEngine(schema(NATURAL_FIELDS), {
+      input: { values, overlay: restrictContainer('write_only') },
+      ports: {},
+    });
+    expect(
+      engine.append('f_rows', { f_key: 'filled-key', f_cell: 'filled-cell' }, 'user').outcome,
+    ).toBe('committed');
+    expect(engine.getField('f_rows').value).toEqual({
+      kind: 'value',
+      value: [{ f_key: 'filled-key', f_cell: 'filled-cell' }],
+    });
+    expect(engine.getField('f_rows').addressableRows).toEqual(['filled-key']);
+  });
+
+  it('keeps a write_only container the record held rows in withheld when this session appends', () => {
+    // The unlock is the session's own write, not a read grant: a list that already held rows keeps
+    // its withholding, because those rows are not this append's to show.
+    const engine = createEngine(schema(NATURAL_FIELDS), {
+      input: containerInput(restrictContainer('write_only')),
+      ports: {},
+    });
+    expect(
+      engine.append('f_rows', { f_key: 'filled-key', f_cell: 'filled-cell' }, 'user').outcome,
+    ).toBe('committed');
+    expect(engine.getField('f_rows').value).toEqual({ kind: 'withheld', reason: 'write_only' });
+    expect(engine.getField('f_rows').addressableRows).toEqual([]);
+    expect(canonicalizeRestricted(engine.getFormState())).not.toContain(CONTAINER_CELL);
+  });
+
+  it('keeps a record-nested write_only container with stored rows withheld when this session appends', () => {
+    const engine = createEngine(
+      schema([{ fieldId: 'f_record', primitive: 'record', fields: NATURAL_FIELDS }]),
+      {
+        input: {
+          values: { f_record: containerInput(undefined).values },
+          overlay: restrictContainer('write_only'),
+        },
+        ports: {},
+      },
+    );
+
+    expect(
+      engine.append('f_rows', { f_key: 'filled-key', f_cell: 'filled-cell' }, 'user').outcome,
+    ).toBe('committed');
+    expect(engine.getField('f_rows').value).toEqual({ kind: 'withheld', reason: 'write_only' });
+    expect(engine.getField('f_rows').addressableRows).toEqual([]);
+    expect(canonicalizeRestricted(engine.getFormState())).not.toContain(CONTAINER_CELL);
+  });
+
+  it('keeps a redacted write_only container withheld when this session appends', () => {
+    // Redaction states that the server holds a value even when the local record omits it. An absent
+    // raw value is therefore not proof that this append filled an empty list.
+    const engine = createEngine(schema(NATURAL_FIELDS), {
+      input: {
+        values: {},
+        overlay: restrictContainer('write_only'),
+        redacted: [{ fieldId: 'f_rows' }],
+      },
+      ports: {},
+    });
+    expect(
+      engine.append('f_rows', { f_key: 'filled-key', f_cell: 'filled-cell' }, 'user').outcome,
+    ).toBe('committed');
+    // The overlay names the withholding reason here; the safety contract is that the container
+    // stays withheld rather than becoming a readable one-row list.
+    expect(engine.getField('f_rows').value).toEqual({ kind: 'withheld', reason: 'write_only' });
+    expect(engine.getField('f_rows').addressableRows).toEqual([]);
   });
 
   it('sets no row identity when a field-wide mask also carries a row rule', () => {

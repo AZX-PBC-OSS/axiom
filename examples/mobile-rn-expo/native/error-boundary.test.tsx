@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
-import { FormProvider, useForm } from '@azx-pbc/axiom-react';
+import { FormProvider, renderErrorDetail, useForm } from '@azx-pbc/axiom-react';
 import type { FormHandle } from '@azx-pbc/axiom-react';
 import type { CompiledSchema, FieldAccess } from '@azx-pbc/axiom-runtime';
 import type { NativeThemeOverrides } from '@azx-pbc/axiom-native';
@@ -137,6 +137,16 @@ describe('renderNativeFormError', () => {
 
     expect(alert.textContent).toContain(hostCopy('en').formRenderError());
     expect(alert.textContent).toContain('the host threw a plain string');
+  });
+
+  it('paints the shared detail conversion’s answer, the same one the Web fallback states', () => {
+    const { alert } = typeThenFail({ thrown: new Error('a control threw while painting') });
+
+    // Both renderers call `renderErrorDetail` from `@azx-pbc/axiom-react`, so this asserts the
+    // paragraph against that function rather than against a copy of its output.
+    expect(alert.textContent).toContain(
+      renderErrorDetail(new Error('a control threw while painting')),
+    );
   });
 
   it('keeps the alert and session when a thrown value cannot become a string', () => {

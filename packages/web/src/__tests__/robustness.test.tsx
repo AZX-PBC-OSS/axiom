@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type {
   CompiledField,
@@ -8,7 +8,8 @@ import type {
   WireRecord,
 } from '@azx-pbc/axiom-runtime';
 import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
-import { HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
+import { FormCopyContext, HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
+import type { FormRenderError, RenderTranslate } from '@azx-pbc/axiom-react';
 import type { ReactElement } from 'react';
 import { CONTROL_FIXTURES, mountControl, schemaFor, storedValue } from './control-harness.js';
 
@@ -259,5 +260,199 @@ describe('the axe critical on required groups', () => {
         expect(controls.length, `${control} states no required member`).toBeGreaterThan(0);
       }
     }
+  });
+});
+
+function ThrowingControl(): ReactElement {
+  throw new Error('a control threw while painting');
+}
+
+/** A schema whose one control carries the label `translate` is asked for, and nothing else. */
+function labelledSchema(): CompiledSchema {
+  return schemaFor('text', { primitive: 'string' }, { required: false });
+}
+
+describe('a render failure on a localized web form', () => {
+  it('paints the active FormCopy locale sentence instead of hardcoded English', () => {
+    const schema = labelledSchema();
+    render(
+      <FormCopyContext.Provider value={formCopy('es')}>
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_value: null }}
+          access={[{ fieldId: 'f_value', access: 'read_write' }]}
+          idPrefix="render-error-locale"
+          idFactory={seededIdFactory('render-error-locale')}
+        >
+          <RenderedForm
+            fields={schema.fields}
+            translate={(key) => key}
+            locale="es"
+            components={{ text: ThrowingControl }}
+          />
+        </FormProvider>
+      </FormCopyContext.Provider>,
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('No se pudo mostrar');
+    expect(alert.textContent).not.toMatch(/could not be displayed/u);
+    expect(alert.textContent).toContain('a control threw while painting');
+  });
+
+  it('catches a throwing host translate callback, so the layout walk runs inside the boundary', () => {
+    const schema = labelledSchema();
+    // A field label is resolved by `renderLayout`, before any control renders. If the walk ran
+    // above the localized boundary the throw would escape to the provider's English default.
+    const translate: RenderTranslate = (key) => {
+      if (key === 'l.value') throw new Error('the host catalogue is unreadable');
+      return key;
+    };
+    render(
+      <FormCopyContext.Provider value={formCopy('fr')}>
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_value: null }}
+          access={[{ fieldId: 'f_value', access: 'read_write' }]}
+          idPrefix="render-error-translate"
+          idFactory={seededIdFactory('render-error-translate')}
+        >
+          <RenderedForm fields={schema.fields} translate={translate} locale="fr" />
+        </FormProvider>
+      </FormCopyContext.Provider>,
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain(formCopy('fr').formRenderError());
+    expect(alert.textContent).toContain('the host catalogue is unreadable');
+  });
+
+  it('states the language and direction of the locale it paints in', () => {
+    const schema = labelledSchema();
+    render(
+      <FormCopyContext.Provider value={formCopy('ar')}>
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_value: null }}
+          access={[{ fieldId: 'f_value', access: 'read_write' }]}
+          idPrefix="render-error-rtl"
+          idFactory={seededIdFactory('render-error-rtl')}
+        >
+          <RenderedForm
+            fields={schema.fields}
+            translate={(key) => key}
+            locale="ar"
+            components={{ text: ThrowingControl }}
+          />
+        </FormProvider>
+      </FormCopyContext.Provider>,
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.getAttribute('lang')).toBe('ar');
+    expect(alert.getAttribute('dir')).toBe('rtl');
+  });
+
+  it('states no language when the host named no locale', () => {
+    const schema = labelledSchema();
+    render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_value: null }}
+        access={[{ fieldId: 'f_value', access: 'read_write' }]}
+        idPrefix="render-error-unlocalized"
+        idFactory={seededIdFactory('render-error-unlocalized')}
+      >
+        <RenderedForm
+          fields={schema.fields}
+          translate={(key) => key}
+          components={{ text: ThrowingControl }}
+        />
+      </FormProvider>,
+    );
+    const alert = screen.getByRole('alert');
+    // An invented `lang="en"` would overrule a page that owns the language on an ancestor.
+    expect(alert.getAttribute('lang')).toBeNull();
+    expect(alert.getAttribute('dir')).toBeNull();
+  });
+
+  it('keeps a custom renderError the host passed to its provider', () => {
+    const schema = labelledSchema();
+    const custom: FormRenderError = () => (
+      <p data-testid="host-render-error">The form is unavailable.</p>
+    );
+    render(
+      <FormCopyContext.Provider value={formCopy('es')}>
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_value: null }}
+          access={[{ fieldId: 'f_value', access: 'read_write' }]}
+          idPrefix="render-error-custom"
+          idFactory={seededIdFactory('render-error-custom')}
+          renderError={custom}
+        >
+          <RenderedForm
+            fields={schema.fields}
+            translate={(key) => key}
+            locale="es"
+            components={{ text: ThrowingControl }}
+          />
+        </FormProvider>
+      </FormCopyContext.Provider>,
+    );
+    // An unconditional adapter boundary would catch first and paint its own sentence over this.
+    expect(screen.getByTestId('host-render-error').textContent).toBe('The form is unavailable.');
+    expect(screen.queryByText(formCopy('es').formRenderError())).toBeNull();
+  });
+
+  it('preserves an in-progress buffered answer when the host fallback is added or removed', () => {
+    const schema = schemaFor('date', CONTROL_FIXTURES.date as never, { required: false });
+    const custom: FormRenderError = () => <p>The form is unavailable.</p>;
+    const surface = (renderError?: FormRenderError): ReactElement => (
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_value: null }}
+        access={[{ fieldId: 'f_value', access: 'read_write' }]}
+        idPrefix="render-error-live-prop"
+        idFactory={seededIdFactory('render-error-live-prop')}
+        {...(renderError === undefined ? {} : { renderError })}
+      >
+        <RenderedForm fields={schema.fields} translate={(key) => key} />
+      </FormProvider>
+    );
+    const view = render(surface());
+    const input = view.container.querySelector<HTMLInputElement>('[data-binding="f_value"] input');
+    if (input === null) throw new Error('no date input');
+    fireEvent.change(input, { target: { value: '2026-02-30' } });
+    expect(input.value).toBe('2026-02-30');
+
+    view.rerender(surface(custom));
+    expect(view.container.querySelector('[data-binding="f_value"] input')).toBe(input);
+    expect(input.value).toBe('2026-02-30');
+
+    view.rerender(surface());
+    expect(view.container.querySelector('[data-binding="f_value"] input')).toBe(input);
+    expect(input.value).toBe('2026-02-30');
+  });
+
+  it('still propagates a documented binding refusal out of the localized boundary', () => {
+    const schema = labelledSchema();
+    function RefusingControl(): ReactElement {
+      throw new Error('@azx-pbc/axiom-react: an invalid binding');
+    }
+    expect(() =>
+      render(
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_value: null }}
+          access={[{ fieldId: 'f_value', access: 'read_write' }]}
+          idPrefix="render-error-refusal"
+          idFactory={seededIdFactory('render-error-refusal')}
+        >
+          <RenderedForm
+            fields={schema.fields}
+            translate={(key) => key}
+            components={{ text: RefusingControl }}
+          />
+        </FormProvider>,
+      ),
+    ).toThrow(/an invalid binding/u);
   });
 });

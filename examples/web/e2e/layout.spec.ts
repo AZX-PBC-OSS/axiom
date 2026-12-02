@@ -123,6 +123,32 @@ async function expectProseReflows(page: Page, label: string): Promise<void> {
   expect(clipped, `${label}: prose wider than its box`).toEqual([]);
 }
 
+/** A 44-byte PCM WAV header: enough for the server's content sniffer to confirm `audio/wav`. */
+const WAV = Buffer.from('UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=', 'base64');
+
+/** The capture probe: the served page whose host ports answer scan and capture. */
+async function openCaptureProbe(page: Page): Promise<void> {
+  await page.goto('/?probe=capture');
+  await expect(page.locator('[data-render-tree]')).toBeVisible();
+}
+
+/** Attaches a WAV through the host's media panel and waits for the inline player. */
+async function attachRecording(page: Page): Promise<void> {
+  const control = page.locator('[data-binding="f_voice_note"]');
+  await control.getByRole('button', { name: 'Attach file' }).click();
+  const dialog = page.locator('dialog[data-capture-dialog="media"]');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: 'note.wav',
+    mimeType: 'audio/wav',
+    buffer: WAV,
+  });
+  await expect(dialog.getByRole('button', { name: 'Use this recording' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Use this recording' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(control.locator('audio.ax-media-audio')).toBeVisible();
+}
+
 async function openProbe(page: Page): Promise<void> {
   await page.goto('/?probe=layout');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -430,5 +456,45 @@ test.describe('small screens and reflow', () => {
     });
     await expectNoHorizontalOverflow(page, 'probe at 200% zoom');
     await expectProseReflows(page, 'probe at 200% zoom');
+  });
+
+  test('reflows the capture probe at 320px, scan trigger included', async ({ page }) => {
+    // The capture probe is the one served page that paints a barcode row and an inline player,
+    // and the fixture probes above paint neither, so this asks the same measured questions of it.
+    await page.setViewportSize(REFLOW);
+    await openCaptureProbe(page);
+
+    const trigger = page
+      .locator('[data-binding="f_asset_code"]')
+      .getByRole('button', { name: 'Scan barcode for Asset barcode' });
+    await expect(trigger).toBeVisible();
+    const box = await trigger.boundingBox();
+    expect(box, 'the scan trigger has no box').not.toBeNull();
+    if (box === null) return;
+    expect(box.height, 'scan trigger height').toBeGreaterThanOrEqual(44);
+    expect(box.width, 'scan trigger width').toBeGreaterThanOrEqual(44);
+
+    await expectNoHorizontalOverflow(page, 'capture probe at 320px');
+    await expectTouchTargets(page, 'capture probe at 320px');
+  });
+
+  test('keeps a stored recording inside the row it belongs to', async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await openCaptureProbe(page);
+    await attachRecording(page);
+
+    const player = page.locator('[data-binding="f_voice_note"] audio.ax-media-audio');
+    const box = await player.boundingBox();
+    expect(box, 'the recording player has no box').not.toBeNull();
+    if (box === null) return;
+    expect(box.width, 'player width').toBeGreaterThan(0);
+    expect(box.height, 'player height').toBeGreaterThanOrEqual(44);
+    // The player spans its row rather than pushing the row past the viewport.
+    expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width + 0.5);
+    await expectNoHorizontalOverflow(page, 'capture probe with a recording at 390px');
+    await expectTouchTargets(page, 'capture probe with a recording');
+
+    await page.setViewportSize(REFLOW);
+    await expectNoHorizontalOverflow(page, 'capture probe with a recording at 320px');
   });
 });

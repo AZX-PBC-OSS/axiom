@@ -11,6 +11,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import {
   FormProvider,
+  renderErrorDetail,
   useField,
   useFieldArray,
   useForm,
@@ -256,6 +257,43 @@ function boundaryTree(
   );
 }
 
+describe('the shared render-error detail', () => {
+  it('spells the message an Error carries', () => {
+    expect(renderErrorDetail(new Error('a control threw while painting'))).toBe(
+      'a control threw while painting',
+    );
+  });
+
+  it('spells a thrown value that is not an Error', () => {
+    expect(renderErrorDetail('a bare string')).toBe('a bare string');
+    expect(renderErrorDetail(7)).toBe('7');
+  });
+
+  it('contributes no detail for a value with no conversion contract', () => {
+    // A null-prototype object has no `toString`, and a thrown value has no obligation to have
+    // one. The fallback keeps the alert and the session instead of throwing a second time.
+    expect(renderErrorDetail(UNCONVERTIBLE_THROW)).toBe('');
+  });
+
+  it('contributes no detail for an Error whose message cannot become a string', () => {
+    const thrown = new Error('a control threw while painting');
+    Object.defineProperty(thrown, 'message', { value: Object.create(null) });
+
+    expect(renderErrorDetail(thrown)).toBe('');
+  });
+
+  it('contributes no detail when reading an Error message throws', () => {
+    const thrown = new Error('a control threw while painting');
+    Object.defineProperty(thrown, 'message', {
+      get: () => {
+        throw new Error('the message getter failed');
+      },
+    });
+
+    expect(renderErrorDetail(thrown)).toBe('');
+  });
+});
+
 describe('a subtree that throws while painting', () => {
   it('renders a diagnostic inside the provider and keeps the session record', () => {
     // A host could not type into a subtree that throws, so this proves the session outlives the
@@ -328,6 +366,17 @@ describe('a subtree that throws while painting', () => {
     const thrown = new Error('@azx-pbc/axiom-react: an invalid binding');
 
     expect(() => render(boundaryTree(true, () => undefined, undefined, thrown))).toThrow(thrown);
+  });
+
+  it('paints the shared detail conversion’s answer as the fallback’s detail', () => {
+    const thrown = new Error('a control threw while painting');
+    render(boundaryTree(true, () => undefined, undefined, thrown));
+
+    // One conversion answers every renderer, so the Web and Native fallbacks cannot drift from
+    // this module's. The assertion reads the same function the element was built from.
+    expect(
+      screen.getByRole('alert').querySelector('[data-form-render-error-detail]')?.textContent,
+    ).toBe(` ${renderErrorDetail(thrown)}`);
   });
 
   const REACT_NATIVE_MARKERS: readonly {

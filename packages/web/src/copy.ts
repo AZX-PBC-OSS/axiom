@@ -166,6 +166,14 @@ export interface FormCopy {
    * rendered apart from the sentence.
    */
   readonly barcodeFailed: () => string;
+  /**
+   * A form whose subtree threw while painting, shown in place of the subtree.
+   *
+   * `FormProvider` keeps the session while the painted tree is replaced, so the sentence says
+   * the answers are still held: nothing the reader entered was discarded with the subtree.
+   * `renderWebFormError` paints this on a Web form that stated no `renderError` of its own.
+   */
+  readonly formRenderError: () => string;
   /** The collapse toggle a collapsible section or group renders. */
   readonly sectionToggle: (title: string | undefined, expanded: boolean) => string;
   /** The accessible name of the wizard's step navigation. */
@@ -1402,6 +1410,8 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     scanBarcode: (label) => `Scan barcode for ${label}`,
     barcodeScanning: () => 'Scanning barcode…',
     barcodeFailed: () => 'The barcode could not be scanned. Enter the code manually instead.',
+    formRenderError: () =>
+      'This form could not be displayed. The answers already entered are still held.',
     sectionToggle: (title, expanded) =>
       title === undefined
         ? `${expanded ? 'Hide' : 'Show'} this section`
@@ -1608,6 +1618,8 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     barcodeScanning: () => 'Escaneando el código de barras…',
     barcodeFailed: () =>
       'No se pudo escanear el código de barras. Introduce el código manualmente.',
+    formRenderError: () =>
+      'No se pudo mostrar este formulario. Las respuestas ya introducidas se conservan.',
     sectionToggle: (title, expanded) =>
       title === undefined
         ? `${expanded ? 'Ocultar' : 'Mostrar'} sección`
@@ -1813,6 +1825,8 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     scanBarcode: (label) => `Ler o código de barras de ${label}`,
     barcodeScanning: () => 'A ler o código de barras…',
     barcodeFailed: () => 'Não foi possível ler o código de barras. Introduza o código manualmente.',
+    formRenderError: () =>
+      'Não foi possível exibir este formulário. As respostas já introduzidas continuam guardadas.',
     sectionToggle: (title, expanded) =>
       title === undefined
         ? `${expanded ? 'Ocultar' : 'Mostrar'} secção`
@@ -2058,6 +2072,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     scanBarcode: (label) => `مسح الرمز الشريطي لـ ${label}`,
     barcodeScanning: () => 'جارٍ مسح الرمز الشريطي…',
     barcodeFailed: () => 'تعذّر مسح الرمز الشريطي. أدخل الرمز يدويًا.',
+    formRenderError: () => 'تعذّر عرض هذا النموذج. الإجابات المُدخلة ما زالت محفوظة.',
     sectionToggle: (title, expanded) =>
       title === undefined
         ? `${expanded ? 'إخفاء' : 'إظهار'} القسم`
@@ -2280,6 +2295,8 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     scanBarcode: (label) => `Scanner le code-barres de ${label}`,
     barcodeScanning: () => 'Lecture du code-barres…',
     barcodeFailed: () => "Le code-barres n'a pas pu être scanné. Saisissez le code manuellement.",
+    formRenderError: () =>
+      'Ce formulaire n’a pas pu être affiché. Les réponses déjà saisies sont conservées.',
     sectionToggle: (title, expanded) =>
       title === undefined
         ? `${expanded ? 'Masquer' : 'Afficher'} la section`
@@ -2500,6 +2517,8 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     barcodeScanning: () => 'Barcode wird gescannt…',
     barcodeFailed: () =>
       'Der Barcode konnte nicht gescannt werden. Geben Sie den Code stattdessen manuell ein.',
+    formRenderError: () =>
+      'Dieses Formular konnte nicht angezeigt werden. Die bereits eingegebenen Antworten bleiben erhalten.',
     sectionToggle: (title, expanded) =>
       title === undefined
         ? expanded
@@ -2725,6 +2744,8 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     barcodeScanning: () => 'Scansione del codice a barre…',
     barcodeFailed: () =>
       'Non è stato possibile scansionare il codice a barre. Inserisci il codice manualmente.',
+    formRenderError: () =>
+      'Non è stato possibile mostrare questo modulo. Le risposte già inserite sono conservate.',
     sectionToggle: (title, expanded) =>
       title === undefined
         ? expanded
@@ -2976,6 +2997,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     scanBarcode: (label) => `Сканировать штрихкод для ${label}`,
     barcodeScanning: () => 'Сканирование штрихкода…',
     barcodeFailed: () => 'Не удалось отсканировать штрихкод. Введите код вручную.',
+    formRenderError: () => 'Не удалось показать эту форму. Введённые ответы сохранены.',
     sectionToggle: (title, expanded) =>
       title === undefined
         ? expanded
@@ -3187,6 +3209,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     scanBarcode: (label) => `扫描${label}的条形码`,
     barcodeScanning: () => '正在扫描条形码……',
     barcodeFailed: () => '无法扫描条形码。请手动输入代码。',
+    formRenderError: () => '无法显示此表单。已填写的答案仍会保留。',
     sectionToggle: (title, expanded) =>
       title === undefined
         ? expanded

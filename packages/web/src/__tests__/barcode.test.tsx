@@ -704,4 +704,109 @@ describe('the access branches a barcode preserves', () => {
     expect(entry(container).readOnly).toBe(false);
     expect(scanTrigger()).not.toBeNull();
   });
+
+  it('offers an empty write_only value for manual entry and scanning', async () => {
+    const container = mount({
+      initial: null,
+      access: 'write_only',
+      actions: { scanBarcode: async () => 'NEW-2' },
+    });
+    const input = entry(container);
+    expect(input.readOnly).toBe(false);
+    expect(input.disabled).toBe(false);
+    const button = screen.getByRole('button', { name: ENGLISH.scanBarcode('Serial number') });
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(storedValue(container)).toBe('NEW-2');
+    });
+  });
+});
+
+/** The scan the same empty `write_only` binding offers through the public `Control` slot. */
+describe('the barcode control slot', () => {
+  it('offers the scan on an empty write_only value, not only through the layout walk', () => {
+    const schema = schemaFor('barcode', FIXTURE, { required: false });
+    render(
+      <HostActionsContext.Provider value={{ scanBarcode: async () => 'NEW-2' }}>
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_value: null }}
+          access={[{ fieldId: 'f_value', access: 'write_only' }]}
+          idPrefix="control-slot"
+          idFactory={seededIdFactory('control-slot')}
+        >
+          <Control
+            node={barcodeNode(schema, 'f_value')}
+            translate={(key) => (key === 'l.value' ? 'Serial number' : key)}
+          />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    expect(
+      screen.queryByRole('button', { name: ENGLISH.scanBarcode('Serial number') }),
+    ).not.toBeNull();
+  });
+});
+
+/**
+ * The scan port is a JavaScript boundary, not a TypeScript one.
+ *
+ * `HostActions.scanBarcode` is declared `Promise<string | undefined>`, but a host facade written in
+ * plain JavaScript answers with whatever it has: a duck-typed thenable that answers before it
+ * returns, a thenable whose own `then` throws, or a bare value. Each must settle the control: a
+ * decoded code, or the failure sentence. None may escape the event handler as an unhandled
+ * rejection or leave the trigger busy for good. A rejection and a synchronous throw are pinned
+ * above; a `null` answer has its own case ("refuses a malformed null answer").
+ */
+function hostileScan(answer: () => unknown): HostActions {
+  // One assertion at the boundary the test is about: a JavaScript host states no promise type.
+  const scanBarcode = (): Promise<string | undefined> => answer() as Promise<string | undefined>;
+  return { scanBarcode };
+}
+
+describe('a scan answered by something that is not a promise', () => {
+  it('settles a thenable that answers before returning', async () => {
+    const container = mount({
+      initial: 'OLD-1',
+      actions: hostileScan(() => ({
+        then: (onFulfilled: (value: unknown) => void) => {
+          onFulfilled('SYNC-7');
+        },
+      })),
+    });
+    fireEvent.click(trigger());
+    await waitFor(() => {
+      expect(storedValue(container)).toBe('SYNC-7');
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(trigger().disabled).toBe(false);
+  });
+
+  it('states a thenable whose own `then` throws instead of escaping the handler', async () => {
+    const container = mount({
+      initial: 'OLD-1',
+      actions: hostileScan(() => ({
+        then: () => {
+          throw new Error('facade exploded');
+        },
+      })),
+    });
+    fireEvent.click(trigger());
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(ENGLISH.barcodeFailed());
+    expect(alert.textContent).toContain('facade exploded');
+    expect(storedValue(container)).toBe('OLD-1');
+    expect(trigger().disabled).toBe(false);
+  });
+
+  it('refuses a bare value the port types as a promise', async () => {
+    // A facade that forgot to wrap its answer in a promise returns the code itself. It is not a
+    // decode on the settled path, and it may not reach the record.
+    const container = mount({ initial: 'OLD-1', actions: hostileScan(() => 'CODE-1') });
+    fireEvent.click(trigger());
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(ENGLISH.barcodeFailed());
+    expect(storedValue(container)).toBe('OLD-1');
+    expect(trigger().disabled).toBe(false);
+  });
 });

@@ -22,6 +22,7 @@ import { FormContext } from './form-context.js';
 import type { FormSession } from './form-context.js';
 import { FormErrorBoundary } from './FormErrorBoundary.js';
 import type { FormRenderError } from './FormErrorBoundary.js';
+import { HostRenderErrorContext } from './render-error-context.js';
 import { FormStore } from './form-store.js';
 import type { PublishTrace, WriteProposal } from './form-store.js';
 import { WizardCursor } from './store/wizard-cursor.js';
@@ -318,11 +319,15 @@ export function FormProvider(props: FormProviderProps): ReactElement {
   );
   return (
     <FormContext value={session}>
-      <FormErrorBoundary
-        {...(props.renderError === undefined ? {} : { renderError: props.renderError })}
-      >
-        {props.children}
-      </FormErrorBoundary>
+      {/* Stated above the boundary so a renderer below can tell whether the fallback it paints
+          is its own to choose, without the answer reaching `FormSession`'s observed identity. */}
+      <HostRenderErrorContext value={props.renderError !== undefined}>
+        <FormErrorBoundary
+          {...(props.renderError === undefined ? {} : { renderError: props.renderError })}
+        >
+          {props.children}
+        </FormErrorBoundary>
+      </HostRenderErrorContext>
     </FormContext>
   );
 }

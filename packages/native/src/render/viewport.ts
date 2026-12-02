@@ -34,9 +34,12 @@ export interface NativeViewportProviderProps {
 /**
  * Tells descendants which container they are painted in.
  *
- * Nested providers compose: a provider that states only one of the two facts inherits the other
- * from the nearest enclosing provider rather than discarding it, so a pane can narrow the width
- * while keeping the size class its page chose.
+ * The nearest statement wins, fact by fact. A provider that states a band has already made that
+ * decision and keeps it. A provider that states only a width has said the container is this wide,
+ * so the band is derived from *that* width: an enclosing band describes the page around it, and
+ * inheriting it here would paint three columns into a pane measured for one. Only a provider that
+ * states neither fact is transparent, which keeps `LayoutTree`'s permanent wrapper from erasing
+ * what a page above it said.
  */
 export function NativeViewportProvider({
   width,
@@ -46,13 +49,11 @@ export function NativeViewportProvider({
   const outer = useContext(NativeViewportContext);
   const inheritedWidth = outer?.width;
   const inheritedSizeClass = outer?.sizeClass;
-  const value = useMemo<NativeViewport>(
-    () => ({
-      width: width ?? inheritedWidth,
-      sizeClass: sizeClass ?? inheritedSizeClass,
-    }),
-    [width, inheritedWidth, sizeClass, inheritedSizeClass],
-  );
+  const value = useMemo<NativeViewport>(() => {
+    if (sizeClass !== undefined) return { width: width ?? inheritedWidth, sizeClass };
+    if (width !== undefined) return { width, sizeClass: undefined };
+    return { width: inheritedWidth, sizeClass: inheritedSizeClass };
+  }, [width, inheritedWidth, sizeClass, inheritedSizeClass]);
   return createElement(NativeViewportContext.Provider, { value }, children);
 }
 

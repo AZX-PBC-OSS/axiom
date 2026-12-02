@@ -1142,6 +1142,35 @@ function withSessionRow(
   return next;
 }
 
+/**
+ * A structural write that fills a list the record held nothing in makes that list the session's own.
+ *
+ * A `write_only` container is delivered only once this session wrote it, and `withSessionRow` names
+ * one row: an append into a container the record held nothing in therefore leaves the container
+ * withheld, and the reader's first attachment would vanish from the control that made it.
+ * `classifyValue` already calls absent and authored-`null` `write_only` bindings the control's to
+ * fill; this is the same arm one level out, and it does not matter which of the three empty
+ * spellings the record arrived in (absent, `null`, `[]`). A list that held rows keeps its
+ * withholding, because what is there is not this write's to show. The one fact unlocking an empty
+ * list states is that it held no other row, and a blind list a reader is invited to fill cannot
+ * hide that: showing the reader the row they just attached is showing them the first one. A redacted
+ * reference is different even when its raw value is absent: redaction says the server holds a value,
+ * so the append cannot prove the list was empty or unlock the container.
+ */
+function unlockFilledArray(
+  access: AccessWindow,
+  writes: ReadonlyMap<string, FieldRef>,
+  fieldId: string,
+  held: WireValue | undefined,
+  origin: WriteOrigin,
+): ReadonlyMap<string, FieldRef> {
+  const ref: FieldRef = { fieldId };
+  if (access.isRedacted(ref) || access.field(ref).readable) return writes;
+  const empty = held === undefined || held === null || (Array.isArray(held) && held.length === 0);
+  if (!empty) return writes;
+  return withSessionWrite(writes, ref, origin);
+}
+
 /** Every addressable array whose identity a value write can change. */
 function arraysWrittenBy(compiled: CompiledSchema, declaration: Declaration): readonly string[] {
   if (declaration.arrayFieldId !== undefined) return [declaration.arrayFieldId];
@@ -1789,6 +1818,13 @@ export function applyOperation(
             operation.origin,
           );
         }
+        sessionWrites = unlockFilledArray(
+          access,
+          sessionWrites,
+          operation.fieldId,
+          readDeclared(declaredArray, working.values, undefined),
+          operation.origin,
+        );
       }
       // The row this operation gave the array, or the one it took away, with the identity the
       // array resolves it by. A caller reporting a change set names the row the committed state

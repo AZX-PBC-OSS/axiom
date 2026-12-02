@@ -1,6 +1,7 @@
 import {
   freeNaturalKey,
   renderDisplayText,
+  renderErrorDetail,
   renderErrorSummary,
   renderLayout,
   renderRowName,
@@ -1116,19 +1117,9 @@ function NativeFormError({ error }: { readonly error: unknown }): ReactElement {
       accessibilityLiveRegion="assertive"
     >
       <Text style={styles.danger}>{copy.formRenderError()}</Text>
-      <Text style={styles.muted}>{errorDetailText(error)}</Text>
+      <Text style={styles.muted}>{renderErrorDetail(error)}</Text>
     </View>
   );
-}
-
-/** A render failure's own words, spelled the way the Web fallback spells them. */
-function errorDetailText(error: unknown): string {
-  try {
-    return String(error instanceof Error ? error.message : error);
-  } catch {
-    // A thrown value has no conversion contract. Keep the alert and session when it has none.
-    return '';
-  }
 }
 
 /**

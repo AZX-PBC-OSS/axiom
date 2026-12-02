@@ -271,6 +271,9 @@ describe('a barcode with a host scan action', () => {
     expect(trigger.getAttribute('aria-busy')).toBe('true');
     expect(trigger.getAttribute('aria-disabled')).toBe('true');
     expect(scanStatus()).toBe(ENGLISH.barcodeScanning());
+    // The pending sentence is a live region the platform announces: the node is mounted empty
+    // and filled, because a region that arrives together with its text is silent in some readers.
+    expect(screen.getByTestId('barcode-scanning:f_code:').getAttribute('aria-live')).toBe('polite');
 
     pending.resolve('NEW-2');
     await waitFor(() => {
@@ -351,6 +354,8 @@ describe('a barcode with a host scan action', () => {
     expect(alert?.textContent).toContain(ENGLISH.barcodeFailed());
     // The host's own reason is stated apart from the catalogue sentence, not swallowed.
     expect(alert?.textContent).toContain('camera unavailable');
+    // Screen readers need an explicit live region on React Native because alert role alone does not announce.
+    expect(alert?.getAttribute('aria-live')).toBe('assertive');
     // A failed scan is not a dead control: the stored code stands and typing still writes.
     expect(JSON.parse(storedValue())).toBe('OLD-1');
     const input = inputOf();

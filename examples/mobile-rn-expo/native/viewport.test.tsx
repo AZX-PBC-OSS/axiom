@@ -326,6 +326,27 @@ describe('adaptive multi-column sections', () => {
     expect(cellWidths(TWO_COLUMNS)).toEqual([100, 100]);
   });
 
+  it('derives the band from a closer viewportWidth even inside an enclosing explicit sizeClass', () => {
+    const doc = layoutDoc();
+    render(
+      <NativeViewportProvider sizeClass="expanded">
+        <FormProvider
+          compiled={doc}
+          initialValues={{}}
+          idPrefix="narrow-pane"
+          idFactory={seededIdFactory('narrow-pane')}
+        >
+          <RenderedForm
+            fields={doc.fields}
+            translate={TRANSLATE}
+            viewportWidth={NATIVE_BREAKPOINTS.medium - 1}
+          />
+        </FormProvider>
+      </NativeViewportProvider>,
+    );
+    expect(cellWidths(THREE_COLUMNS)).toEqual([100, 100, 100]);
+  });
+
   it('leaves a gutter between neighbouring cells and no inset on a single column', () => {
     renderForm({ viewportWidth: NATIVE_BREAKPOINTS.expanded });
     const twoColumnCell = cellOf('f_a');
@@ -403,7 +424,7 @@ describe('useNativeSizeClass', () => {
     unmount();
   });
 
-  it('keeps an enclosing explicit size class when a nested provider states a width', () => {
+  it('derives the band from a closer stated width rather than inheriting an enclosing band', () => {
     render(
       <NativeViewportProvider sizeClass="expanded">
         <NativeViewportProvider width={NATIVE_BREAKPOINTS.medium - 1}>
@@ -411,7 +432,43 @@ describe('useNativeSizeClass', () => {
         </NativeViewportProvider>
       </NativeViewportProvider>,
     );
-    expect(paintedSizeClass()).toBe('expanded');
+    expect(paintedSizeClass()).toBe('compact');
+  });
+
+  it('narrows a pane an enclosing provider measured wider', () => {
+    render(
+      <NativeViewportProvider width={NATIVE_BREAKPOINTS.expanded}>
+        <FormProvider
+          compiled={layoutDoc()}
+          initialValues={{}}
+          idPrefix="wider-pane"
+          idFactory={seededIdFactory('wider-pane')}
+        >
+          <RenderedForm
+            fields={layoutDoc().fields}
+            translate={TRANSLATE}
+            viewportWidth={NATIVE_BREAKPOINTS.medium - 1}
+          />
+        </FormProvider>
+      </NativeViewportProvider>,
+    );
+    expect(cellWidths(THREE_COLUMNS)).toEqual([100, 100, 100]);
+  });
+
+  it('paints the band the form states over the band an enclosing provider stated', () => {
+    render(
+      <NativeViewportProvider sizeClass="expanded">
+        <FormProvider
+          compiled={layoutDoc()}
+          initialValues={{}}
+          idPrefix="stated-band"
+          idFactory={seededIdFactory('stated-band')}
+        >
+          <RenderedForm fields={layoutDoc().fields} translate={TRANSLATE} sizeClass="compact" />
+        </FormProvider>
+      </NativeViewportProvider>,
+    );
+    expect(cellWidths(THREE_COLUMNS)).toEqual([100, 100, 100]);
   });
 });
 

@@ -70,6 +70,7 @@ const COPY_KEYS = [
   'scanBarcode',
   'barcodeScanning',
   'barcodeFailed',
+  'formRenderError',
   'sectionToggle',
   'stepsLabel',
   'stepAnnouncement',
@@ -178,6 +179,7 @@ const PROBES = {
   scanBarcode: (copy) => copy.scanBarcode('Amount'),
   barcodeScanning: (copy) => copy.barcodeScanning(),
   barcodeFailed: (copy) => copy.barcodeFailed(),
+  formRenderError: (copy) => copy.formRenderError(),
   sectionToggle: (copy) => copy.sectionToggle('Notes', true),
   stepsLabel: (copy) => copy.stepsLabel(),
   stepAnnouncement: (copy) => copy.stepAnnouncement(2, 3, 'Payment'),
@@ -320,6 +322,7 @@ const NATIVE_SHARED = [
   'scanBarcode',
   'barcodeScanning',
   'barcodeFailed',
+  'formRenderError',
   'positionCapture',
   'positionRequesting',
   'positionDenied',
@@ -335,15 +338,13 @@ const NATIVE_SHARED = [
  * The sentences the native example owns, asserted absent from `FormCopy` below.
  *
  * `screenUnavailable` states the screen id because this example has no artifact catalogue;
- * `optionsNeedDependencies` prompts for unanswered host-source prerequisite fields;
- * `formRenderError` is the alert `renderNativeFormError` paints for a subtree that threw; and the
+ * `optionsNeedDependencies` prompts for unanswered host-source prerequisite fields; and the
  * cache keys belong to the offline draft cache screen. The reasons live in
  * `packages/native/src/copy.ts`.
  */
 const NATIVE_OWNED = [
   'screenUnavailable',
   'optionsNeedDependencies',
-  'formRenderError',
   // The offline draft cache is this example's own surface: the reference renderer takes the
   // cache's copy from the host that owns the store.
   'cacheLoading',
@@ -422,7 +423,6 @@ const BUFFER_PARAMS = {
 const NATIVE_OWNED_PROBES = {
   screenUnavailable: (copy) => copy.screenUnavailable('s_verify'),
   optionsNeedDependencies: (copy) => copy.optionsNeedDependencies(['Start date', 'End date']),
-  formRenderError: (copy) => copy.formRenderError(),
   cacheLoading: (copy) => copy.cacheLoading(),
   cacheOpenFailed: (copy) => copy.cacheOpenFailed(),
   cacheOpenFailedDetail: (copy) => copy.cacheOpenFailedDetail(),
@@ -1535,7 +1535,7 @@ describe('the audio media type labels', () => {
     },
   );
 
-  it('names audio/aac and audio/opus, the two types the table used to lack', () => {
+  it('names audio/aac and audio/opus in all nine locales rather than the unknown-type phrase', () => {
     for (const locale of FORM_COPY_LOCALES) {
       const copy = formCopy(locale);
       const fallback = copy.mediaTypeName('application/x-unknown');

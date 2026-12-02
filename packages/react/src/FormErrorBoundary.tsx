@@ -60,21 +60,33 @@ function canPaintDomPrimitives(): boolean {
 }
 
 /**
+ * What a thrown value says about itself, as one guarded conversion every renderer shares.
+ *
+ * A throw is not required to be an `Error`, and JavaScript can even build an `Error` whose
+ * `message` getter throws. A fallback that crashed on either would unmount the provider the
+ * boundary exists to keep, so a value with no conversion contract contributes no detail rather
+ * than an exception. Both reference renderers call this too instead of spelling the same `try`
+ * again, so every fallback reports a failure identically.
+ */
+export function renderErrorDetail(error: unknown): string {
+  try {
+    return String(error instanceof Error ? error.message : error);
+  } catch {
+    return '';
+  }
+}
+
+/**
  * The fallback a host that supplies none gets: a diagnostic on a DOM host, nothing on React Native.
  *
  * The session is mounted either way, so a bare fallback loses no entered value; it only declines
  * to paint primitives the platform would refuse. A React Native host that wants a visible fallback
- * passes `renderError` instead (`renderNativeFormError` from `@azx-pbc/axiom-native`).
+ * passes `renderError` instead (`renderNativeFormError` from the native renderer), and a Web host
+ * passing `<RenderedForm>` gets the localized `renderWebFormError` from the web renderer.
  */
 function defaultRenderError(error: unknown): ReactNode {
   if (!canPaintDomPrimitives()) return null;
-  let detail: string;
-  try {
-    detail = String(error instanceof Error ? error.message : error);
-  } catch {
-    // A thrown value has no conversion contract. Keep the alert and session when it has none.
-    detail = '';
-  }
+  const detail = renderErrorDetail(error);
   return (
     <div role="alert" data-form-render-error="">
       This form could not be displayed. The answers already entered are still held by this page.
