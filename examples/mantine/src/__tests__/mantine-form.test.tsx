@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 import { MantineProvider } from '@mantine/core';
-import { FormProvider } from '@azx-pbc/axiom-react';
+import { FormProvider, renderLayout, useField } from '@azx-pbc/axiom-react';
+import type { RenderControlNode } from '@azx-pbc/axiom-react';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { ReactElement } from 'react';
 import { App } from '../App';
+import { COMPILED, EDITABLE } from '../artifact';
 import { DRAFT_KEY } from '../draft';
+import { BarcodeScanContext } from '../host-actions';
+import { MantineControl } from '../MantineControl';
 import { MantineForm } from '../MantineForm';
 
 /**
@@ -86,6 +91,23 @@ function contactInput(): HTMLInputElement {
     throw new Error('the contact control is not an input');
   }
   return element;
+}
+
+/** One binding's committed text, kept visible while a different control occupies the page. */
+function BindingValue({ fieldId }: { readonly fieldId: string }): ReactElement {
+  const field = useField(fieldId);
+  return <output data-testid={`binding-${fieldId}`}>{field.text}</output>;
+}
+
+/** The same adapter slot, rebound to another barcode without changing its layout identity. */
+function selectedBarcodeNode(schema: CompiledSchema, fieldId: string): RenderControlNode {
+  const node = renderLayout({
+    layout: [{ kind: 'field', nodeId: 'selected', fieldId, colSpan: 1, visible: true }],
+    fields: schema.fields,
+    translate: (key) => key,
+  })[0];
+  if (node?.kind !== 'field') throw new Error('the switch fixture painted no barcode control');
+  return node;
 }
 
 /** One field's painted frame, from the id the render tree places on it. */
@@ -282,11 +304,125 @@ describe('a barcode control', () => {
     expect(input.getAttribute('autocomplete')).toBe('off');
     expect(input.getAttribute('autocorrect')).toBe('off');
     expect(input.getAttribute('autocapitalize')).toBe('none');
+    // This page supplies no scanner, so the manual entry is the whole control: no button is
+    // painted for a port that could not answer.
+    expect(screen.queryByRole('button', { name: /^Scan barcode for/u })).toBeNull();
 
     fireEvent.change(input, { target: { value: 'TR-4471' } });
     await waitFor(() => {
       expect(recordLine('f_barcode')).toBe('TR-4471');
     });
+  });
+
+  it('writes the code the page’s scanner reads through the same binding', async () => {
+    render(<App />);
+
+    const input = within(frame('f_asset_code')).getByRole('textbox');
+    fireEvent.click(screen.getByRole('button', { name: 'Scan barcode for Asset barcode' }));
+
+    await waitFor(() => {
+      expect(recordLine('f_asset_code')).toBe('TRF-2026-0142');
+    });
+    expect(input).toHaveProperty('value', 'TRF-2026-0142');
+  });
+
+  it('refuses a malformed null answer instead of clearing the stored code', async () => {
+    // A JavaScript scanner can cross this host boundary without the TypeScript return contract.
+    // Null is not a cancellation spelling and must not become an instruction to erase the code.
+    const answer = Promise.resolve(null) as unknown as Promise<string | undefined>;
+    render(
+      <MantineProvider>
+        <BarcodeScanContext value={() => answer}>
+          <FormProvider
+            compiled={COMPILED}
+            initialValues={{ f_asset_code: 'OLD-1' }}
+            access={EDITABLE}
+          >
+            <MantineForm />
+          </FormProvider>
+        </BarcodeScanContext>
+      </MantineProvider>,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Scan barcode for Asset barcode' });
+    fireEvent.click(trigger);
+    await waitFor(() => {
+      expect(trigger).toHaveProperty('disabled', false);
+    });
+    expect(recordLine('f_asset_code')).toBe('OLD-1');
+    expect(within(frame('f_asset_code')).getByRole('textbox')).toHaveProperty('value', 'OLD-1');
+    expect(within(frame('f_asset_code')).getByRole('alert').textContent).toContain(
+      'The barcode could not be scanned',
+    );
+  });
+
+  it('ignores a settlement after the control switches to another barcode binding', async () => {
+    const declaration = COMPILED.fields.find((field) => field.fieldId === 'f_asset_code');
+    if (declaration === undefined) throw new Error('the fixture has no barcode declaration');
+    const other = { ...declaration, fieldId: 'f_other' };
+    const schema: CompiledSchema = {
+      ...COMPILED,
+      fields: [declaration, other],
+      layout: [],
+      rules: [],
+    };
+    const pending = Promise.withResolvers<string | undefined>();
+    const surface = (fieldId: string): ReactElement => (
+      <MantineProvider>
+        <BarcodeScanContext value={() => pending.promise}>
+          <FormProvider
+            compiled={schema}
+            initialValues={{ f_asset_code: 'OLD-1', f_other: 'OTHER-2' }}
+            access={[
+              { fieldId: 'f_asset_code', access: 'read_write' },
+              { fieldId: 'f_other', access: 'read_write' },
+            ]}
+          >
+            <MantineControl node={selectedBarcodeNode(schema, fieldId)} translate={(key) => key} />
+            <BindingValue fieldId="f_asset_code" />
+            <BindingValue fieldId="f_other" />
+          </FormProvider>
+        </BarcodeScanContext>
+      </MantineProvider>
+    );
+    const view = render(surface('f_asset_code'));
+    fireEvent.click(screen.getByRole('button', { name: 'Scan barcode for field.asset_code' }));
+    view.rerender(surface('f_other'));
+    expect(screen.getByRole('textbox')).toHaveProperty('value', 'OTHER-2');
+
+    pending.resolve('LATE-5');
+    await pending.promise;
+    await Promise.resolve();
+    expect(screen.getByTestId('binding-f_asset_code').textContent).toBe('OLD-1');
+    expect(screen.getByTestId('binding-f_other').textContent).toBe('OTHER-2');
+  });
+
+  it('states a scan the page could not answer, and keeps the manual entry', async () => {
+    render(
+      <MantineProvider>
+        <BarcodeScanContext value={() => Promise.reject(new Error('the camera is busy'))}>
+          <FormProvider compiled={COMPILED} initialValues={{}} access={EDITABLE}>
+            <MantineForm />
+          </FormProvider>
+        </BarcodeScanContext>
+      </MantineProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Scan barcode for Asset barcode' }));
+    const alert = await within(frame('f_asset_code')).findByRole('alert');
+    expect(alert.textContent).toContain('The barcode could not be scanned');
+    // The host's own reason reaches the reader instead of being discarded.
+    expect(alert.textContent).toContain('the camera is busy');
+    expect(alert.textContent).toContain('Enter the code manually instead.');
+
+    // The sentence asks for the manual path, and that path still writes.
+    fireEvent.change(within(frame('f_asset_code')).getByRole('textbox'), {
+      target: { value: 'TYPED-9' },
+    });
+    await waitFor(() => {
+      expect(recordLine('f_asset_code')).toBe('TYPED-9');
+    });
+    expect(within(frame('f_asset_code')).queryByRole('alert')).toBeNull();
   });
 });
 

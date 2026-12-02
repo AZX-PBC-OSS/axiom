@@ -284,7 +284,8 @@ export function containerTypeLabel(node: IndexedLayoutNode): string {
 
 /** One question the tray adds, with the id it will carry so the page can select it. */
 export interface AddedField {
-  readonly command: AuthoringCommand;
+  /** The `addField` first, then the declarations the tile states afterwards. */
+  readonly commands: readonly AuthoringCommand[];
   readonly fieldId: string;
 }
 
@@ -332,7 +333,7 @@ export function insertionPoint(
   return { parent: undefined, index: undefined, label: undefined };
 }
 
-/** The `addField` one tray tile becomes, placed in `parent` at `index` when one is stated. */
+/** The commands one tray tile becomes, placed in `parent` at `index` when one is stated. */
 export function addFieldFor(
   item: TrayFieldItem,
   document: AuthoringDocument,
@@ -349,7 +350,13 @@ export function addFieldFor(
     ...(parent === undefined ? {} : { parent }),
     ...(index === undefined ? {} : { index }),
   };
-  return { command: { kind: 'addField', field }, fieldId };
+  return {
+    commands: [
+      { kind: 'addField', field },
+      ...(item.declare === undefined ? [] : item.declare(fieldId)),
+    ],
+    fieldId,
+  };
 }
 
 /** A table the sheet added: the commands, and the row the canvas should select afterwards. */

@@ -4051,3 +4051,37 @@ a[href] {
   font-size: var(--ax-text-section);
   font-weight: var(--ax-weight-semibold);
 }
+
+/* The barcode dialog: the sentence, the codes a label carries, the entry beside them, and the
+ * two actions. The code rows are the touch target; the radio itself stays the browser's own. */
+.capture-dialog__hint {
+  margin: 0 0 var(--ax-space-4);
+}
+
+.capture-dialog__codes {
+  display: grid;
+  gap: var(--ax-space-1);
+  margin: 0 0 var(--ax-space-4);
+  padding: var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+}
+
+.capture-dialog__code {
+  display: flex;
+  gap: var(--ax-space-2);
+  align-items: center;
+  min-block-size: var(--ax-touch-height);
+}
+
+.capture-dialog__custom {
+  display: grid;
+  gap: var(--ax-space-1);
+  margin-block-end: var(--ax-space-4);
+}
+
+.capture-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ax-space-3);
+  justify-content: flex-end;
+}

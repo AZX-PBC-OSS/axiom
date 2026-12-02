@@ -38,7 +38,7 @@ imports every Axiom package through its `exports` map, exactly as a host does.
 | Group                        | Stories | Source                                                                                                                                                                                             |
 | ---------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Overview                     | 1       | the map of the surface                                                                                                                                                                             |
-| Controls                     | 31      | one per member of the runtime's closed `CONTROLS` tuple                                                                                                                                            |
+| Controls                     | 33      | one per member of the runtime's closed `CONTROLS` tuple, plus a second `barcode` story with a host scanner supplied                                                                                |
 | Capture                      | 22      | photo, audio and signature capture panels across rest, required, capturing, captured, error, permission-denied and no-device states                                                                |
 | Layouts                      | 12      | all ten layout grammar kinds (`section`, `group`, `wizard`, `step`, `field`, `heading`, `callout`, `divider`, `sop_block`, `summary_card`), closed collapsible, error summary and the tabs finding |
 | Capabilities                 | 8       | branching, conditional field, conditional required, row total, access, deferred check, field-driven options, RTL                                                                                   |
@@ -53,7 +53,10 @@ imports every Axiom package through its `exports` map, exactly as a host does.
 
 The control stories expose the state matrix as args: `state` (`rest`, `invalid`, `required`,
 `read-only`, `disabled`, `masked`), `direction` (`ltr`, `rtl`) and `device` (`auto`, `320`).
-`invalid` and `required` paint the schema catalogue's messages, not Storybook prose.
+`invalid` and `required` paint the schema catalogue's messages, not Storybook prose. The `scanCode`
+arg is the code a host scanner answers with: `Controls/Barcode` leaves it empty and paints the
+manual entry alone, and `Controls/Barcode with a scanner` supplies one, which adds the scan trigger
+the renderer paints beside that entry.
 
 The capability, configurator and capability-document stories read committed artifacts through
 `@azx-pbc/example-shared/fixtures` or `@azx-pbc/axiom-runtime`'s `readArtifact`. The layout and
@@ -76,7 +79,7 @@ stories mount the controlled components from `@azx-pbc/axiom-form-builder`.
    tabs in its own chrome. Manufacturing one in Storybook would demonstrate a component the
    tarball does not ship.
 3. **`media_capture` and `signature_capture` rely on host capture providers.** In `Controls`,
-   their stories mount the declarations without a provider and paint the read-only capability
+   their stories mount the declarations with no capture port and paint the read-only capability
    answer with a note; the `Capture` group exercises both capture panels directly across every
    capture, permission and device state using a deterministic platform double.
 
@@ -101,6 +104,6 @@ remove button's default accessible name was "Delete this check" while its visibl
   `test/packaging/client-exclusion.test.ts` guards Storybook against importing or bundling the
   schema compiler.
 - **Review artifact:** `pnpm storybook:screenshots` writes
-  `examples/storybook/reports/storybook/controls/*.png`: 31 controls at rest plus the six states
+  `examples/storybook/reports/storybook/controls/*.png`: 33 control stories at rest plus the six states
   and the RTL / 320 px variants on `controls--text`. `reports/` and `storybook-static/` are
   gitignored; screenshots are generated, never committed.

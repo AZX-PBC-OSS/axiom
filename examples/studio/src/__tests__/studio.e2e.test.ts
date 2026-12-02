@@ -218,6 +218,53 @@ function captureOrThrow(result: ReturnType<typeof capture>): Captured {
   return result;
 }
 
+describe('the media tray tiles', () => {
+  const tile = (id: string): TrayFieldItem => {
+    const found = TRAY_ITEMS.find(
+      (entry): entry is TrayFieldItem => entry.kind === 'field' && entry.id === id,
+    );
+    if (found === undefined) throw new Error(`the tray declares no ${id} tile`);
+    return found;
+  };
+
+  it('adds a barcode as a string field carrying the barcode hint', () => {
+    const fixture = STUDIO_FIXTURES[0];
+    if (fixture === undefined) throw new Error('no fixture is registered');
+    const store = openDraft(fixture.document);
+
+    const added = addFieldFor(tile('barcode'), store.getState().document, undefined);
+    for (const command of added.commands) expect(store.dispatch(command).ok).toBe(true);
+
+    const field = store.getState().document.fields.find((entry) => entry.fieldId === added.fieldId);
+    expect(field?.primitive).toBe('string');
+    expect(field?.control).toBe('barcode');
+  });
+
+  it('adds an audio recording whose capture admits only audio', () => {
+    const fixture = STUDIO_FIXTURES[0];
+    if (fixture === undefined) throw new Error('no fixture is registered');
+    const store = openDraft(fixture.document);
+
+    // The tile states `media_capture` in `addField` and the media types in the declaration edit
+    // the command list carries behind it, so one click adds a capture that accepts audio.
+    const added = addFieldFor(tile('audio_recording'), store.getState().document, undefined);
+    expect(added.commands.map((command) => command.kind)).toEqual([
+      'addField',
+      'setFieldDeclaration',
+    ]);
+    for (const command of added.commands) expect(store.dispatch(command).ok).toBe(true);
+
+    // Read from the compile rather than the authored document: `accept` is the artifact's
+    // statement of what the capture admits, and a declaration the compile dropped would still
+    // look right in the draft.
+    const compiled = compiledOrThrow(store.getState().document);
+    const recording = compiled.fields.find((entry) => entry.fieldId === added.fieldId);
+    expect(recording?.primitive).toBe('media_ref');
+    expect(recording?.control).toBe('media_capture');
+    expect(recording?.accept).toEqual(['audio/*']);
+  });
+});
+
 describe('the feedback capability fixture', () => {
   it('keeps a four- and a five-point Likert scale through the compile', () => {
     const fixture = STUDIO_FIXTURES.find((entry) => entry.id === 'multi_locale_feedback');
@@ -263,7 +310,7 @@ describe.each(STUDIO_FIXTURES)('the studio over $id', (fixture: StudioFixture) =
     const locale = fixture.document.defaultLocale ?? 'en';
 
     const added = addFieldFor(SHORT_TEXT_TILE, store.getState().document, undefined);
-    expect(store.dispatch(added.command).ok).toBe(true);
+    for (const command of added.commands) expect(store.dispatch(command).ok).toBe(true);
     expect(store.getState().document.fields.map((field) => field.fieldId)).toContain(added.fieldId);
 
     const addedField = store
@@ -303,9 +350,9 @@ describe.each(STUDIO_FIXTURES)('the studio over $id', (fixture: StudioFixture) =
     const group = addContainer(store.getState().document, GROUP_TILE, undefined);
     for (const command of group.commands) expect(store.dispatch(command).ok).toBe(true);
     const first = addFieldFor(SHORT_TEXT_TILE, store.getState().document, group.path);
-    expect(store.dispatch(first.command).ok).toBe(true);
+    for (const command of first.commands) expect(store.dispatch(command).ok).toBe(true);
     const second = addFieldFor(SHORT_TEXT_TILE, store.getState().document, group.path);
-    expect(store.dispatch(second.command).ok).toBe(true);
+    for (const command of second.commands) expect(store.dispatch(command).ok).toBe(true);
 
     const visualEdit = VISUAL_EDITS[fixture.id];
     if (visualEdit === undefined) throw new Error(`no visual edit is stated for ${fixture.id}`);
@@ -360,7 +407,7 @@ describe.each(STUDIO_FIXTURES)('the studio over $id', (fixture: StudioFixture) =
     expect(store.canRedo()).toBe(false);
 
     const added = addFieldFor(SHORT_TEXT_TILE, store.getState().document, undefined);
-    expect(store.dispatch(added.command).ok).toBe(true);
+    for (const command of added.commands) expect(store.dispatch(command).ok).toBe(true);
     const edited = store.getState().document;
     expect(store.canUndo()).toBe(true);
     expect(store.canRedo()).toBe(false);
@@ -519,7 +566,7 @@ describe.each(STUDIO_FIXTURES)('the studio over $id', (fixture: StudioFixture) =
 
     const store = openDraft(fixture.document);
     const added = addFieldFor(SHORT_TEXT_TILE, store.getState().document, undefined);
-    expect(store.dispatch(added.command).ok).toBe(true);
+    for (const command of added.commands) expect(store.dispatch(command).ok).toBe(true);
     const visualEdit = VISUAL_EDITS[fixture.id];
     if (visualEdit === undefined) throw new Error(`no visual edit is stated for ${fixture.id}`);
     expect(

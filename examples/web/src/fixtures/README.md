@@ -29,3 +29,19 @@ node ../../../../packages/compiler/dist/cli.js compile catalog.schema.json --out
 The fixture exists for the search lane (`e2e/catalog.spec.ts`): a combobox over a domain too long
 to page by eye, committed by choosing one match, and left alone by a further search. It is not a
 product screen and has no draft and no starting record.
+
+# The capture probe fixture
+
+`capture-demo.schema.json` and `capture-demo.artifact.json` are the same pair for
+`/?probe=capture`, whose page supplies the host ports a real application supplies: `scanBarcode`
+answers through the demo's barcode dialog, `captureMedia` through the reference capture panel, and
+`mediaSrc` through the server's own media route. Regenerate it the same way:
+
+```sh
+node ../../../../packages/compiler/dist/cli.js compile capture-demo.schema.json --producer-version none --out capture-demo.artifact.json
+```
+
+The fixture exists for the capture lane (`e2e/capture.spec.ts`): a `barcode` field whose code is
+scanned through the dialog, and a `media_capture` field narrowed to `audio/*` whose recording is
+stored and played back inline. It is not a product screen and has no draft, no starting record and
+no sealed answer.

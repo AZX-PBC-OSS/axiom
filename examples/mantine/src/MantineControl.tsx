@@ -34,6 +34,7 @@ import {
   COUNTRY_CODE_PATTERN,
   DECIMAL_TEXT_PATTERN,
   DURATION_UNITS,
+  WriteRefusedError,
   asDecimalString,
   canonicalDecimal,
   compareDecimalTexts,
@@ -44,10 +45,10 @@ import {
 } from '@azx-pbc/axiom-runtime';
 import type { DurationUnit, EngineOperation, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import dayjs from 'dayjs';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, ReactElement, ReactNode } from 'react';
 import { HOST_COPY, errorSentence } from './host-copy';
-import { usePositionCapture } from './host-actions';
+import { useBarcodeScan, usePositionCapture } from './host-actions';
 import type { CapturedPosition } from './host-actions';
 
 /**
@@ -64,6 +65,7 @@ import type { CapturedPosition } from './host-actions';
 /** How one declared hint is painted. */
 type Family =
   | 'text'
+  | 'barcode'
   | 'textarea'
   | 'integer'
   | 'decimal'
@@ -105,11 +107,12 @@ function familyOf(node: RenderControlNode): Family {
     case 'phone':
     case 'url':
     case 'password':
-    // A barcode is a text entry: the value is a string and the hints ask the platform for no
-    // autofill, correction or capitalisation. A host that can scan writes through the same
-    // control, so the manual entry is the baseline rather than a fallback screen.
-    case 'barcode':
       return 'text';
+    // A barcode is a text entry with a host read beside it: the value is a string and the hints
+    // ask the platform for no autofill, correction or capitalisation. The manual entry is the
+    // baseline, so a page with no scanner paints exactly the text field.
+    case 'barcode':
+      return 'barcode';
     case 'textarea':
       return 'textarea';
     case 'integer':
@@ -316,7 +319,7 @@ export function MantineControl({
   // write. A text input is the one exception, and only for the false answer that is exactly
   // `read_only`, where it may stay focusable and copyable.
   if (!field.mayWrite) {
-    if (field.readOnly && (family === 'text' || family === 'textarea')) {
+    if (field.readOnly && (family === 'text' || family === 'textarea' || family === 'barcode')) {
       return <TextInput {...inputProps(field, node, translate)} readOnly value={field.text} />;
     }
     return (
@@ -360,6 +363,17 @@ export function MantineControl({
           onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
             field.setValue(event.currentTarget.value);
           }}
+        />
+      );
+    case 'barcode':
+      // Rebinding retires the old entry's pending scan through its unmount guard.
+      return (
+        <BarcodeControl
+          key={field.bindingKey}
+          node={node}
+          field={field}
+          shared={shared}
+          translate={translate}
         />
       );
     case 'integer':
@@ -575,6 +589,146 @@ function ChoiceControl({
         else field.setValue(chosen);
       }}
     />
+  );
+}
+
+/**
+ * A barcode: the code the reader types, with the page's scan trigger beside it.
+ *
+ * The manual entry is the baseline and is always offered. The trigger exists only when the page
+ * supplies a scanner, so a page with none paints the text field alone rather than a button that
+ * could not answer. A scan replaces the code the reader holds; a cancel (`undefined` or the empty
+ * string) keeps it, because cancelling is not an answer to the question.
+ */
+function BarcodeControl({
+  node,
+  field,
+  shared,
+  translate,
+}: {
+  readonly node: RenderControlNode;
+  readonly field: FieldProps;
+  readonly shared: ReturnType<typeof inputProps>;
+  readonly translate: RenderTranslate;
+}): ReactElement {
+  const scan = useBarcodeScan();
+  const [scanning, setScanning] = useState(false);
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const label = translate(node.declaration.labelKey ?? node.fieldId);
+  const failureId = `${shared.id}-barcode-failure`;
+  const describedBy = [
+    describedByOf(field, shared.error),
+    failure === undefined ? undefined : failureId,
+  ]
+    .filter((entry): entry is string => entry !== undefined && entry !== '')
+    .join(' ');
+  /**
+   * One code written through the binding, whether it came from the scanner or the keyboard.
+   *
+   * An emptied entry records absence rather than the empty string, which `empty("")` does not
+   * count as unanswered. An accepted write retires the scan refusal, because the reader has now
+   * supplied the code that sentence asked them for; a refused one states itself instead.
+   */
+  const write = (code: string | null): void => {
+    try {
+      if (code === null) field.setNull();
+      else field.setValue(code);
+      setFailure(undefined);
+    } catch (error) {
+      if (!(error instanceof WriteRefusedError)) throw error;
+      setFailure(HOST_COPY.barcodeFailed());
+    }
+  };
+  const settle = (scanned: unknown): void => {
+    // The host is a runtime boundary too: only a string is a decoded code. In particular, null
+    // must not become the authored empty value.
+    if (scanned !== undefined && typeof scanned !== 'string') {
+      fail(scanned);
+      return;
+    }
+    inFlight.current = false;
+    if (!mounted.current) return;
+    setScanning(false);
+    if (scanned === undefined || scanned === '') return;
+    write(scanned);
+  };
+  const fail = (reason?: unknown): void => {
+    inFlight.current = false;
+    if (!mounted.current) return;
+    setScanning(false);
+    const detail = reason instanceof Error && reason.message !== '' ? reason.message : undefined;
+    setFailure(HOST_COPY.barcodeFailed(detail));
+  };
+  const startScan = (): void => {
+    if (scan === undefined || inFlight.current) return;
+    inFlight.current = true;
+    setScanning(true);
+    try {
+      void scan(label).then(settle, fail);
+    } catch (error) {
+      fail(error);
+    }
+  };
+  const entry = (
+    <TextInput
+      {...shared}
+      {...(describedBy === '' ? {} : { 'aria-describedby': describedBy })}
+      aria-invalid={shared['aria-invalid'] || failure !== undefined}
+      type={node.hints.web.type}
+      {...(node.hints.web.inputMode === undefined ? {} : { inputMode: node.hints.web.inputMode })}
+      autoComplete={node.hints.web.autoComplete}
+      autoCorrect={node.hints.web.autoCorrect}
+      autoCapitalize={node.hints.web.autoCapitalize}
+      spellCheck={false}
+      value={field.text}
+      onChange={(event: ChangeEvent<HTMLInputElement>) => {
+        const text = event.currentTarget.value;
+        write(text === '' ? null : text);
+      }}
+    />
+  );
+  const alert =
+    failure === undefined ? null : (
+      <Text size="sm" c="red" role="alert" id={failureId}>
+        {failure}
+      </Text>
+    );
+  if (scan === undefined) {
+    return (
+      <>
+        {entry}
+        {alert}
+      </>
+    );
+  }
+  return (
+    <>
+      <Group align="flex-end" gap="xs" wrap="nowrap">
+        <div style={{ flex: 1 }}>{entry}</div>
+        <Button
+          size="compact-md"
+          variant="default"
+          aria-label={HOST_COPY.scanBarcode(label)}
+          disabled={scanning || field.disabled}
+          aria-busy={scanning ? true : undefined}
+          onClick={startScan}
+        >
+          {HOST_COPY.scan}
+        </Button>
+      </Group>
+      <Text size="sm" c="dimmed" role="status">
+        {scanning ? HOST_COPY.barcodeScanning : ''}
+      </Text>
+      {alert}
+    </>
   );
 }
 

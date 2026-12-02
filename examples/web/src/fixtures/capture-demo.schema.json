@@ -1,0 +1,64 @@
+{
+  "schemaId": "s_capture_demo",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "titleKey": "form.title",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "fields": [
+    {
+      "fieldId": "f_asset_code",
+      "primitive": "string",
+      "control": "barcode",
+      "labelKey": "field.asset_code",
+      "descriptionKey": "field.asset_code.help"
+    },
+    {
+      "fieldId": "f_voice_note",
+      "primitive": "media_ref",
+      "control": "media_capture",
+      "labelKey": "field.voice_note",
+      "descriptionKey": "field.voice_note.help",
+      "accept": ["audio/*"]
+    },
+    {
+      "fieldId": "f_site_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.site_note"
+    }
+  ],
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "form.title",
+      "columns": 1,
+      "children": [
+        { "kind": "field", "fieldId": "f_asset_code", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_voice_note", "colSpan": 1 },
+        { "kind": "field", "fieldId": "f_site_note", "colSpan": 1 }
+      ]
+    }
+  ],
+  "rules": [],
+  "messages": {
+    "form.title": {
+      "en": "Site capture"
+    },
+    "field.asset_code": {
+      "en": "Asset barcode"
+    },
+    "field.asset_code.help": {
+      "en": "The code on the equipment label, scanned by the host or typed by hand."
+    },
+    "field.voice_note": {
+      "en": "Voice note"
+    },
+    "field.voice_note.help": {
+      "en": "A spoken note recorded on site. The declaration accepts any audio media type, so a recording the browser captures can be attached and played back here."
+    },
+    "field.site_note": {
+      "en": "Written note"
+    }
+  }
+}

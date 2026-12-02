@@ -446,6 +446,40 @@ describe('fixture previews', () => {
   });
 });
 
+describe('the capture questions', () => {
+  it('adds a barcode and a recording from the tray and exercises both in the preview', () => {
+    const { container } = render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Time-window booking' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Barcode' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Audio recording' }));
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }));
+    const barcode = container.querySelector<HTMLInputElement>(
+      '[data-preview-binding="f_barcode"] input',
+    );
+    if (barcode === null) throw new Error('the barcode field painted no input');
+    // The tile's own preview action: the studio has no scanner, so the demonstration writes the
+    // code a site author would read off a label through the same binding the keyboard writes.
+    fireEvent.click(screen.getByRole('button', { name: 'Scan barcode for Barcode' }));
+    expect(barcode.value).toBe('TRF-2026-0142');
+
+    // The recording tile narrowed the capture to audio, so the stand-in the preview commits is
+    // the media type the declaration admits rather than a photo it would refuse.
+    fireEvent.click(screen.getByRole('button', { name: 'Attach file' }));
+    const captured = container.querySelector('[data-preview-binding="f_audio_recording"] output');
+    expect(captured?.textContent).toContain('M4A');
+
+    // A masked capture still has a value the reader may not inspect; the preview must not paint
+    // that state as an absent answer.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Preview as' }), {
+      target: { value: 'masked' },
+    });
+    expect(
+      container.querySelector('[data-preview-binding="f_audio_recording"] output')?.textContent,
+    ).toBe('••••');
+  });
+});
+
 describe('scenario import and publishing', () => {
   it('keeps a completed run note in the selected locale', () => {
     const { container } = render(<App />);

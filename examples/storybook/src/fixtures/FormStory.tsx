@@ -7,8 +7,8 @@ import type {
   FieldRef,
   WireRecord,
 } from '@azx-pbc/axiom-runtime';
-import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
-import type { FormWidth } from '@azx-pbc/axiom-web';
+import { ErrorSummary, HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
+import type { FormWidth, HostActions } from '@azx-pbc/axiom-web';
 import type { ReactElement, ReactNode } from 'react';
 import { useMemo } from 'react';
 import { translateFor } from './artifacts.js';
@@ -27,6 +27,8 @@ export interface FormStoryProps {
   readonly context?: Readonly<Record<string, unknown>>;
   readonly env?: EvaluationEnv;
   readonly width?: FormWidth;
+  /** The host capabilities the story supplies, so a control with a port paints it. */
+  readonly actions?: HostActions;
   readonly children?: ReactNode;
 }
 
@@ -43,31 +45,36 @@ export function FormStory(props: FormStoryProps): ReactElement {
     [props.schema, props.locale],
   );
   return (
-    <FormProvider
-      compiled={props.schema}
-      initialValues={props.initialValues ?? emptyRecord()}
-      idPrefix="story"
-      idFactory={seededIdFactory('story')}
-      showErrors={props.showErrors ?? 'always'}
-      {...(props.access === undefined ? {} : { access: props.access })}
-      {...(props.redacted === undefined ? {} : { redacted: props.redacted })}
-      {...(props.sessionWrites === undefined ? {} : { sessionWrites: props.sessionWrites })}
-      {...(props.maskedDisplay === undefined ? {} : { maskedDisplay: props.maskedDisplay })}
-      {...(props.optionSources === undefined ? {} : { optionSources: props.optionSources })}
-      {...(props.context === undefined ? {} : { context: props.context })}
-      {...(props.env === undefined ? {} : { env: props.env })}
-    >
-      <ErrorSummary fields={props.schema.fields} translate={translate} />
-      <RenderedForm
-        fields={props.schema.fields}
-        translate={translate}
-        {...(props.locale === undefined ? {} : { locale: props.locale })}
-        {...(props.width === undefined ? {} : { width: props.width })}
-      />
-      {props.children}
-    </FormProvider>
+    <HostActionsContext.Provider value={props.actions ?? NO_ACTIONS}>
+      <FormProvider
+        compiled={props.schema}
+        initialValues={props.initialValues ?? emptyRecord()}
+        idPrefix="story"
+        idFactory={seededIdFactory('story')}
+        showErrors={props.showErrors ?? 'always'}
+        {...(props.access === undefined ? {} : { access: props.access })}
+        {...(props.redacted === undefined ? {} : { redacted: props.redacted })}
+        {...(props.sessionWrites === undefined ? {} : { sessionWrites: props.sessionWrites })}
+        {...(props.maskedDisplay === undefined ? {} : { maskedDisplay: props.maskedDisplay })}
+        {...(props.optionSources === undefined ? {} : { optionSources: props.optionSources })}
+        {...(props.context === undefined ? {} : { context: props.context })}
+        {...(props.env === undefined ? {} : { env: props.env })}
+      >
+        <ErrorSummary fields={props.schema.fields} translate={translate} />
+        <RenderedForm
+          fields={props.schema.fields}
+          translate={translate}
+          {...(props.locale === undefined ? {} : { locale: props.locale })}
+          {...(props.width === undefined ? {} : { width: props.width })}
+        />
+        {props.children}
+      </FormProvider>
+    </HostActionsContext.Provider>
   );
 }
+
+/** The capabilities of a story that supplies none, as one object so it is one identity. */
+const NO_ACTIONS: HostActions = Object.freeze({});
 
 /** The empty starting record, one identity so a story without values does not re-create it. */
 const EMPTY: WireRecord = Object.freeze({});

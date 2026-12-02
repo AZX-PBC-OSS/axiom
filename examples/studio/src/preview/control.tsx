@@ -6,10 +6,12 @@ import type {
   MessageFormatter,
 } from '@azx-pbc/axiom-react';
 import type { CompiledField, WireValue } from '@azx-pbc/axiom-runtime';
+import { WriteRefusedError, isRecord } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useStudioCopy } from '../copy.js';
 import type { StudioCopy } from '../copy.js';
+import { DEMO_SCAN_CODE, demoMediaReference } from './demo-actions.js';
 
 /**
  * The one control painter of the reference preview.
@@ -33,6 +35,7 @@ const PAINTED_CONTROLS: ReadonlySet<string> = new Set([
   'email',
   'phone',
   'url',
+  'barcode',
   'select',
   'radio',
   'rating',
@@ -75,6 +78,170 @@ export function HostControlPlaceholder(props: {
       <span>{label}</span> — <code>{field.descriptor.control ?? field.descriptor.primitive}</code>
     </p>
   );
+}
+
+/** The props every authored preview control spreads onto its own element. */
+interface PreviewElement {
+  readonly id: string;
+  readonly name: string;
+  readonly disabled: boolean;
+  readonly readOnly: boolean;
+  readonly required: boolean;
+  readonly 'aria-invalid': boolean;
+  readonly onBlur: () => void;
+  readonly 'aria-describedby': string | undefined;
+}
+
+/**
+ * A barcode: the code the author types, and the preview's own scan beside it.
+ *
+ * The studio has no scanner wired to it, so the scan is a demonstration that writes the code a
+ * site author would read off an equipment label. Manual entry stays the first affordance and the
+ * one a host without a scanner relies on, so a reader always has a way to answer the field.
+ */
+function BarcodePreviewInput(props: {
+  readonly element: PreviewElement;
+  readonly field: FieldProps;
+  readonly label: string;
+  readonly write: (value: WireValue | undefined) => void;
+  readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
+}): ReactElement {
+  const copy = useStudioCopy();
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const refusalId = `${props.element.id}@scan`;
+  const describedBy = [
+    props.element['aria-describedby'],
+    failure === undefined ? undefined : refusalId,
+  ]
+    .filter((entry): entry is string => entry !== undefined)
+    .join(' ');
+  const scan = (): void => {
+    if (writeOrRefuse(props.field, DEMO_SCAN_CODE)) {
+      setFailure(undefined);
+      props.onValueChange(props.field.fieldId, DEMO_SCAN_CODE);
+      return;
+    }
+    setFailure(copy.form.writeRefused());
+  };
+  return (
+    <>
+      <input
+        {...props.element}
+        type="text"
+        inputMode="text"
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        aria-describedby={describedBy === '' ? undefined : describedBy}
+        value={props.field.text}
+        onChange={(event) =>
+          props.write(event.currentTarget.value === '' ? undefined : event.currentTarget.value)
+        }
+      />
+      {props.field.mayWrite ? (
+        <button type="button" disabled={props.field.disabled} onClick={scan}>
+          {copy.form.scanBarcode(props.label)}
+        </button>
+      ) : null}
+      {failure === undefined ? null : (
+        <span aria-live="polite" id={refusalId}>
+          {failure}
+        </span>
+      )}
+    </>
+  );
+}
+
+/**
+ * A media capture: the stand-in reference the preview commits, with the actions around it.
+ *
+ * The preview stores no bytes, so the capture commits a reference of a media type the
+ * declaration accepts. A capture narrowed to `audio/*` therefore receives audio, and the media
+ * type the reader sees is the one the field admitted rather than the demo's invention.
+ */
+function MediaPreviewInput(props: {
+  readonly element: PreviewElement;
+  readonly field: FieldProps;
+  readonly label: string;
+  readonly write: (value: WireValue | undefined) => void;
+  readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
+}): ReactElement {
+  const copy = useStudioCopy();
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const refusalId = `${props.element.id}@media`;
+  const accept = props.field.descriptor.accept;
+  const mime = mediaMimeOf(props.field.value);
+  const describedBy = [
+    props.element['aria-describedby'],
+    failure === undefined ? undefined : refusalId,
+  ]
+    .filter((entry): entry is string => entry !== undefined)
+    .join(' ');
+  const capture = (): void => {
+    const reference = demoMediaReference(accept);
+    if (writeOrRefuse(props.field, reference)) {
+      setFailure(undefined);
+      props.onValueChange(props.field.fieldId, reference);
+      return;
+    }
+    setFailure(copy.form.writeRefused());
+  };
+  return (
+    <>
+      <output
+        id={props.element.id}
+        aria-invalid={props.element['aria-invalid']}
+        aria-describedby={describedBy === '' ? undefined : describedBy}
+      >
+        {props.field.maskedText ?? (mime === undefined ? '\u2014' : copy.form.mediaTypeName(mime))}
+      </output>
+      {props.field.mayWrite ? (
+        <>
+          <button type="button" disabled={props.field.disabled} onClick={capture}>
+            {copy.form.attachMedia()}
+          </button>
+          {props.field.value === undefined || props.field.value === null ? null : (
+            <button
+              type="button"
+              disabled={props.field.disabled}
+              onClick={() => props.write(undefined)}
+            >
+              {copy.form.removeMedia(props.label)}
+            </button>
+          )}
+        </>
+      ) : null}
+      {failure === undefined ? null : (
+        <span aria-live="polite" id={refusalId}>
+          {failure}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** The media type a stored reference states, or `undefined` when the value carries none. */
+function mediaMimeOf(value: WireValue | undefined): string | undefined {
+  if (!isRecord(value)) return undefined;
+  const mime = value['mime'];
+  return typeof mime === 'string' ? mime : undefined;
+}
+
+/**
+ * One demonstration capture, written through the binding.
+ *
+ * The refusal is an answer to the click, not a fault: a read-only grant that changed between the
+ * paint and the press leaves the value as it was and says so beside the control.
+ */
+function writeOrRefuse(field: FieldProps, value: WireValue): boolean {
+  try {
+    field.setValue(value);
+    return true;
+  } catch (error) {
+    if (error instanceof WriteRefusedError) return false;
+    throw error;
+  }
 }
 
 /** One field of the strict preview: its label, its control and the failures it shows. */
@@ -194,6 +361,22 @@ export function PreviewField(props: {
           step={0.001}
           value={toDateTimeLocalInput(field.text)}
           onChange={(event) => write(fromDateTimeLocalInput(event.currentTarget.value))}
+        />
+      ) : control === 'barcode' ? (
+        <BarcodePreviewInput
+          element={element}
+          field={field}
+          label={label}
+          write={write}
+          onValueChange={props.onValueChange}
+        />
+      ) : control === 'media_capture' ? (
+        <MediaPreviewInput
+          element={element}
+          field={field}
+          label={label}
+          write={write}
+          onValueChange={props.onValueChange}
         />
       ) : buffered === undefined ? (
         <input

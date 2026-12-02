@@ -4,7 +4,12 @@ import type { OptionItem } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
 import { COMPILED, EDITABLE, INITIAL_VALUES, displayValue } from './artifact';
 import { MantineForm } from './MantineForm';
-import { PositionCaptureContext, geolocationCapture } from './host-actions';
+import {
+  BarcodeScanContext,
+  PositionCaptureContext,
+  demoBarcodeScan,
+  geolocationCapture,
+} from './host-actions';
 
 /**
  * The windows this host offers for a follow-up visit.
@@ -55,16 +60,18 @@ export function App(): ReactElement {
   return (
     <MantineProvider defaultColorScheme="light">
       <PositionCaptureContext value={POSITION_CAPTURE}>
-        <FormProvider
-          compiled={COMPILED}
-          initialValues={INITIAL_VALUES}
-          access={EDITABLE}
-          optionSources={OPTION_SOURCES}
-          valueDisplay={displayValue}
-          idPrefix="mantine-example"
-        >
-          <MantineForm />
-        </FormProvider>
+        <BarcodeScanContext value={demoBarcodeScan}>
+          <FormProvider
+            compiled={COMPILED}
+            initialValues={INITIAL_VALUES}
+            access={EDITABLE}
+            optionSources={OPTION_SOURCES}
+            valueDisplay={displayValue}
+            idPrefix="mantine-example"
+          >
+            <MantineForm />
+          </FormProvider>
+        </BarcodeScanContext>
       </PositionCaptureContext>
     </MantineProvider>
   );

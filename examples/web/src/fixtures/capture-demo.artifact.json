@@ -1,0 +1,133 @@
+{
+  "schemaId": "s_capture_demo",
+  "schemaVersion": 1,
+  "exprVersion": 1,
+  "fields": [
+    {
+      "fieldId": "f_asset_code",
+      "primitive": "string",
+      "control": "barcode",
+      "labelKey": "field.asset_code",
+      "descriptionKey": "field.asset_code.help"
+    },
+    {
+      "fieldId": "f_voice_note",
+      "primitive": "media_ref",
+      "control": "media_capture",
+      "labelKey": "field.voice_note",
+      "descriptionKey": "field.voice_note.help",
+      "accept": [
+        "audio/*"
+      ]
+    },
+    {
+      "fieldId": "f_site_note",
+      "primitive": "string",
+      "control": "textarea",
+      "labelKey": "field.site_note"
+    }
+  ],
+  "locales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "titleKey": "form.title",
+  "layout": [
+    {
+      "kind": "section",
+      "titleKey": "form.title",
+      "columns": 1,
+      "children": [
+        {
+          "kind": "field",
+          "fieldId": "f_asset_code",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_voice_note",
+          "colSpan": 1
+        },
+        {
+          "kind": "field",
+          "fieldId": "f_site_note",
+          "colSpan": 1
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "form.title": {
+      "en": {
+        "source": "Site capture",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Site capture"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.asset_code": {
+      "en": {
+        "source": "Asset barcode",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Asset barcode"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.asset_code.help": {
+      "en": {
+        "source": "The code on the equipment label, scanned by the host or typed by hand.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "The code on the equipment label, scanned by the host or typed by hand."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.voice_note": {
+      "en": {
+        "source": "Voice note",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Voice note"
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.voice_note.help": {
+      "en": {
+        "source": "A spoken note recorded on site. The declaration accepts any audio media type, so a recording the browser captures can be attached and played back here.",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "A spoken note recorded on site. The declaration accepts any audio media type, so a recording the browser captures can be attached and played back here."
+          }
+        ],
+        "locale": "en"
+      }
+    },
+    "field.site_note": {
+      "en": {
+        "source": "Written note",
+        "nodes": [
+          {
+            "kind": "content",
+            "value": "Written note"
+          }
+        ],
+        "locale": "en"
+      }
+    }
+  }
+}
