@@ -61,7 +61,9 @@ test('the rail identity line takes every line at 200 percent', async ({ page }) 
   await page.setViewportSize({ width: 640, height: 400 });
   await openSiteName(page);
 
-  const question = page.getByLabel('Question', { exact: true });
+  // The question field belongs to the rail. The Checks panel stays mounted behind another tab
+  // and its own "Question" control would answer a page-wide label lookup.
+  const question = page.locator('[data-region="rail"]').getByLabel('Question', { exact: true });
   await question.fill(LONG_NAME);
   await question.press('Enter');
   await expect(page.locator('.studio-rail__title')).toHaveText(LONG_NAME);
@@ -98,4 +100,45 @@ test('a write row falls back to one column in a narrow rail', async ({ page }) =
   await page.setViewportSize({ width: 640, height: 400 });
   await openWriteRow(page);
   expect(await writeTracks(page)).toBe(1);
+});
+
+test('a container dialog covers the viewport rather than the rail that opened it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.locator('[data-fixture="site_audit"]').click();
+  await page.locator('[data-container-row="section"] .studio-row__label').first().click();
+
+  const rail = page.locator('[data-region="rail"]');
+  await rail.getByRole('button', { name: /^Remove /u }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+
+  const geometry = await page.evaluate(() => {
+    const overlay = document.querySelector('.ui-dialog-overlay');
+    const content = document.querySelector('.ui-dialog-content');
+    if (!(overlay instanceof HTMLElement) || !(content instanceof HTMLElement)) return null;
+    const overlayRect = overlay.getBoundingClientRect();
+    const contentRect = content.getBoundingClientRect();
+    return {
+      overlay: {
+        left: overlayRect.left,
+        top: overlayRect.top,
+        right: overlayRect.right,
+        bottom: overlayRect.bottom,
+      },
+      content: {
+        left: contentRect.left,
+        right: contentRect.right,
+        center: contentRect.left + contentRect.width / 2,
+      },
+    };
+  });
+  expect(geometry).not.toBeNull();
+  if (geometry === null) throw new Error('the dialog has no geometry');
+  expect(geometry.overlay).toEqual({ left: 0, top: 0, right: 1280, bottom: 800 });
+  expect(geometry.content.center).toBeCloseTo(640, 0);
+  expect(geometry.content.left).toBeGreaterThanOrEqual(0);
+  expect(geometry.content.right).toBeLessThanOrEqual(1280);
 });

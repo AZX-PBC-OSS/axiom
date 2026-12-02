@@ -10,7 +10,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   readonly variant?: ButtonVariant;
   readonly leadingIcon?: LucideIcon | undefined;
   readonly trailingIcon?: LucideIcon | undefined;
-  /** Shows the square spinner and disables the control; the name stays from `children`. */
+  /** Shows the spinner and disables the control; the name stays from `children`. */
   readonly loading?: boolean;
 }
 

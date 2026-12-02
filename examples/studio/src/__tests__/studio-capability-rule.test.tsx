@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readDocument } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
 import { IDENTIFIER_PATTERN } from '@azx-pbc/axiom-runtime';
 import { App } from '../App.js';
+import { studioCopy } from '../copy.js';
 import { capabilityRuleId } from '../studio/rule-context.js';
 
 /**
@@ -64,6 +65,45 @@ function restrictions(): readonly { readonly kind?: string }[] {
 }
 
 describe('restricting a page to a permission', () => {
+  it('refuses a missing permission with an inline repair, then writes the rule once it is given', () => {
+    const container = openChecks('multi_locale_feedback');
+    const card = container.querySelector('[data-capability-rule]');
+    if (card === null) throw new Error('the page permission card is not mounted');
+
+    const permission = document.querySelector('#capability-id') as HTMLInputElement;
+    fireEvent.change(permission, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply the permission' }));
+
+    expect(restrictions()).toHaveLength(0);
+    expect(permission.getAttribute('aria-invalid')).toBe('true');
+    const error = card.querySelector('.ui-field-error');
+    expect(error?.textContent).toContain('Enter a permission.');
+    expect(permission.getAttribute('aria-describedby')?.split(' ')).toContain(error?.id);
+
+    fireEvent.change(permission, { target: { value: 'supervisor' } });
+    expect(card.querySelector('.ui-field-error')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply the permission' }));
+    expect(restrictions()).toHaveLength(1);
+  });
+
+  it('re-renders a visible permission error in the locale the author switches to', () => {
+    openChecks('multi_locale_feedback');
+    fireEvent.change(document.querySelector('#capability-id') as Element, {
+      target: { value: '   ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply the permission' }));
+    expect(screen.getByRole('alert').textContent).toContain('Enter a permission.');
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }));
+    const languages = screen.getByRole('navigation', { name: 'Language' });
+    fireEvent.click(within(languages).getByRole('button', { name: 'es' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: studioCopy('es').section.rules }));
+
+    expect(screen.getByRole('alert').textContent).toContain(
+      studioCopy('es').rules.restrictPermissionRequired,
+    );
+  });
+
   it('writes one rule over the page the document ships, whatever its step id spells', () => {
     const container = openChecks('multi_locale_feedback');
 

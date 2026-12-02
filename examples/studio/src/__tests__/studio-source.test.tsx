@@ -111,6 +111,12 @@ describe('applying source', () => {
 
     // The component is the only source of the text; its Apply is the one action.
     render(<Harness session={session} />);
+    // Both source fields keep the ids the editor and the browser lane reach for, and each is
+    // named by its own label rather than by a neighbouring paragraph.
+    expect(screen.getByLabelText('Read the text as')).toBe(
+      document.querySelector('#source-format'),
+    );
+    expect(screen.getByLabelText('Form text')).toBe(document.querySelector('#source-text'));
     fireEvent.change(screen.getByLabelText('Form text'), {
       target: { value: serializeDocument({ ...VALID, schemaId: 'replaced', schemaVersion: 2 }) },
     });

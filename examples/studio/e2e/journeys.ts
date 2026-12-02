@@ -1,5 +1,7 @@
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { ruleTemplateMessageRequirement } from '@azx-pbc/axiom-form-builder';
+import type { RuleTemplateId } from '@azx-pbc/axiom-form-builder';
 
 /**
  * The shared moves a studio journey makes, against the host as it is now: the package's palette,
@@ -104,14 +106,24 @@ export function ruleBuilder(page: Page): Locator {
   return page.locator('[data-rule-builder]');
 }
 
-/** Picks a rule template and commits it with the message the check raises. */
+/**
+ * Picks a rule template and, when the template raises a message, writes it.
+ *
+ * A template whose message requirement is `none` renders no message field, so a caller with
+ * nothing to say about its message omits the argument instead of reaching for a control the
+ * builder does not mount.
+ */
 export async function addTemplateRule(
   page: Page,
-  template: string,
-  message: string,
+  template: RuleTemplateId,
+  message?: string,
 ): Promise<void> {
   await pageTab(page, 'Checks').click();
   await page.locator('#new-rule-template').selectOption(template);
+  if (message === undefined) return;
+  if (ruleTemplateMessageRequirement(template) === 'none') {
+    throw new Error(`the ${template} template raises no message, so there is nothing to write`);
+  }
   await page.locator('#new-rule-message').fill(message);
 }
 

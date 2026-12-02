@@ -64,7 +64,7 @@ test.describe('the admin tasks', () => {
       .getByRole('combobox', { name: 'Question', exact: true })
       .first()
       .selectOption('f_long_text');
-    await builder.getByRole('combobox', { name: 'Show', exact: true }).selectOption('show');
+    await builder.getByRole('combobox', { name: 'Action', exact: true }).selectOption('show');
     await builder
       .locator('.axb-condition')
       .getByRole('combobox', { name: 'Question', exact: true })
@@ -88,7 +88,7 @@ test.describe('the admin tasks', () => {
   test('a line-item table with two columns and a total', async ({ page }) => {
     await page.goto('/');
     await page.locator('[data-template="quote_lines"]').click();
-    await addTemplateRule(page, 'calculate-total', 'The total is the sum of the line totals.');
+    await addTemplateRule(page, 'calculate-total');
 
     const builder = ruleBuilder(page);
     await builder

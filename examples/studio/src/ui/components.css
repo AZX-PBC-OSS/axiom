@@ -7,7 +7,7 @@
  * landing it first.
  *
  * Hierarchy comes from hairlines and background steps. There is no shadow anywhere and every
- * corner is square except the one checkbox tick.
+ * corner reads a shared radius alias.
  */
 
 /* ------------------------------------------------------------------ shared */
@@ -414,7 +414,7 @@
   );
   padding: var(--ui-space-1);
   border: var(--ui-border-width) solid var(--ui-line);
-  border-radius: var(--ui-radius);
+  border-radius: var(--ui-radius-md);
   background: var(--ui-surface);
   color: var(--ui-text);
   font-family: var(--ui-font-sans);
@@ -523,7 +523,7 @@
   overflow: auto;
   padding: var(--ui-space-5);
   border: var(--ui-border-width) solid var(--ui-line);
-  border-radius: var(--ui-radius);
+  border-radius: var(--ui-radius-md);
   background: var(--ui-surface);
   color: var(--ui-text);
   font-family: var(--ui-font-sans);
@@ -593,7 +593,7 @@
   width: min(var(--ui-popover-width), calc(100vw - var(--ui-space-6)));
   padding: var(--ui-space-4);
   border: var(--ui-border-width) solid var(--ui-line);
-  border-radius: var(--ui-radius);
+  border-radius: var(--ui-radius-md);
   background: var(--ui-surface);
   color: var(--ui-text);
   font-family: var(--ui-font-sans);
@@ -624,7 +624,7 @@
   max-width: var(--ui-tooltip-max-width);
   padding: var(--ui-space-1) var(--ui-space-2);
   border: var(--ui-border-width) solid var(--ui-text);
-  border-radius: var(--ui-radius);
+  border-radius: var(--ui-radius-md);
   background: var(--ui-text);
   color: var(--ui-surface);
   font-family: var(--ui-font-sans);

@@ -7,6 +7,7 @@ import type { ButtonVariant } from './Button.js';
 import { Button } from './Button.js';
 import { Icon } from './Icon.js';
 import { IconButton } from './IconButton.js';
+import { PortalRoot } from './PortalRoot.js';
 import { cx } from './shared.js';
 
 export type MenuEntry =
@@ -73,7 +74,7 @@ export interface MenuProps {
   readonly variant?: ButtonVariant;
   readonly icon?: LucideIcon | undefined;
   /**
-   * A square trigger with no visible text. `label` becomes the trigger's accessible name and
+   * An icon-only trigger with no visible text. `label` becomes the trigger's accessible name and
    * `icon` its glyph; the menu opens exactly as the labelled trigger does.
    */
   readonly iconOnly?: boolean;
@@ -83,7 +84,7 @@ export interface MenuProps {
 
 /**
  * The row-actions menu. Enter or Space on the trigger opens it, the arrow keys move between items,
- * Escape closes it and Radix returns focus to the trigger. The kit only supplies the square
+ * Escape closes it and Radix returns focus to the trigger. The kit only supplies the token-rounded
  * surface and the hairline separator.
  */
 
@@ -106,79 +107,83 @@ export function Menu({
   );
 
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        {iconOnly ? (
-          <IconButton
-            label={accessibleLabel ?? label}
-            icon={icon ?? MoreHorizontal}
-            variant={variant}
-            className={cx('ui-menu-trigger', className)}
-            data-ui="menu-trigger"
-          />
-        ) : (
-          <Button
-            variant={variant}
-            className={cx('ui-menu-trigger', className)}
-            leadingIcon={icon}
-            data-ui="menu-trigger"
-            aria-label={accessibleLabel ?? label}
-          >
-            {label}
-            <Icon icon={ChevronDown} />
-          </Button>
-        )}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content className="ui-menu-content" align={align} sideOffset={4}>
-          {items.map((entry, index) => {
-            const key = `${entry.kind}-${index}`;
-
-            if (entry.kind === 'separator') {
-              return <DropdownMenu.Separator key={key} className="ui-menu-separator" />;
-            }
-
-            if (entry.kind === 'label') {
-              return (
-                <DropdownMenu.Label key={key} className="ui-menu-label">
-                  {entry.label}
-                </DropdownMenu.Label>
-              );
-            }
-
-            if (entry.kind === 'checkbox') {
-              return (
-                <MenuCheckbox
-                  key={key}
-                  entry={entry}
-                  checked={checkedItems[entry.label] === true}
-                  onCheckedChange={(checked) => {
-                    setCheckedItems((current) => ({ ...current, [entry.label]: checked }));
-                  }}
-                />
-              );
-            }
-
-            return (
-              <DropdownMenu.Item
-                key={key}
-                className={cx(
-                  'ui-menu-item',
-                  entry.tone === 'danger' ? 'ui-menu-item--danger' : false,
-                )}
-                disabled={entry.disabled === true}
-                onSelect={entry.onSelect}
+    <PortalRoot>
+      {(container) => (
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            {iconOnly ? (
+              <IconButton
+                label={accessibleLabel ?? label}
+                icon={icon ?? MoreHorizontal}
+                variant={variant}
+                className={cx('ui-menu-trigger', className)}
+                data-ui="menu-trigger"
+              />
+            ) : (
+              <Button
+                variant={variant}
+                className={cx('ui-menu-trigger', className)}
+                leadingIcon={icon}
+                data-ui="menu-trigger"
+                aria-label={accessibleLabel ?? label}
               >
-                {entry.icon === undefined ? null : <Icon icon={entry.icon} />}
-                {entry.label}
-                {entry.shortcut === undefined ? null : (
-                  <span className="ui-menu-item__shortcut">{entry.shortcut}</span>
-                )}
-              </DropdownMenu.Item>
-            );
-          })}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+                {label}
+                <Icon icon={ChevronDown} />
+              </Button>
+            )}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal container={container ?? undefined}>
+            <DropdownMenu.Content className="ui-menu-content" align={align} sideOffset={4}>
+              {items.map((entry, index) => {
+                const key = `${entry.kind}-${index}`;
+
+                if (entry.kind === 'separator') {
+                  return <DropdownMenu.Separator key={key} className="ui-menu-separator" />;
+                }
+
+                if (entry.kind === 'label') {
+                  return (
+                    <DropdownMenu.Label key={key} className="ui-menu-label">
+                      {entry.label}
+                    </DropdownMenu.Label>
+                  );
+                }
+
+                if (entry.kind === 'checkbox') {
+                  return (
+                    <MenuCheckbox
+                      key={key}
+                      entry={entry}
+                      checked={checkedItems[entry.label] === true}
+                      onCheckedChange={(checked) => {
+                        setCheckedItems((current) => ({ ...current, [entry.label]: checked }));
+                      }}
+                    />
+                  );
+                }
+
+                return (
+                  <DropdownMenu.Item
+                    key={key}
+                    className={cx(
+                      'ui-menu-item',
+                      entry.tone === 'danger' ? 'ui-menu-item--danger' : false,
+                    )}
+                    disabled={entry.disabled === true}
+                    onSelect={entry.onSelect}
+                  >
+                    {entry.icon === undefined ? null : <Icon icon={entry.icon} />}
+                    {entry.label}
+                    {entry.shortcut === undefined ? null : (
+                      <span className="ui-menu-item__shortcut">{entry.shortcut}</span>
+                    )}
+                  </DropdownMenu.Item>
+                );
+              })}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      )}
+    </PortalRoot>
   );
 }

@@ -13,7 +13,7 @@ export interface IconButtonProps
 }
 
 /**
- * A 32×32 square button whose name is a prop rather than a child. There is no way to render one
+ * A 32×32 icon-only button whose name is a prop rather than a child. There is no way to render one
  * without an accessible name, which is why the gallery's accessibility test is exact rather than
  * heuristic.
  */

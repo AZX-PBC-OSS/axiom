@@ -28,6 +28,7 @@ import { QuestionsPage } from './editor/QuestionsPage.js';
 import type { EditorSelection } from './editor/selection.js';
 import { Button } from './ui/Button.js';
 import { Chip } from './ui/Chip.js';
+import { Field } from './ui/Field.js';
 import { IconButton } from './ui/IconButton.js';
 import { InlineNote } from './ui/InlineNote.js';
 import { Input } from './ui/Input.js';
@@ -45,21 +46,16 @@ import type { StudioTemplate } from './templates.js';
 import {
   RuleBuilder,
   RuleList,
-  ValidationEditor,
-  defaultOperatorFor,
   defaultRuleTemplateDraft,
-  defaultValidationDraft,
-  RULE_TEMPLATES,
-  ruleTemplateNeedsMessage,
-  validationExpression,
+  ruleTemplateMessageRequirement,
 } from '@azx-pbc/axiom-form-builder';
 import type {
+  ConditionEditorLabels,
   EmittedRule,
   InspectorChange,
+  RuleBuilderLabels,
   RuleStatus,
   RuleTemplateDraft,
-  RuleTemplateId,
-  ValidationDraft,
 } from '@azx-pbc/axiom-form-builder';
 import { LocalePicker, StudioPreview } from './preview-pane.js';
 import { PublishPanel } from './publish-panel.js';
@@ -910,6 +906,9 @@ function DraftEditor(props: {
       previous?.text === text ? previous : { text, id: (previous?.id ?? 0) + 1 },
     );
 
+  const announceAction = (text: string): void =>
+    setAnnouncement((previous) => ({ text, id: (previous?.id ?? 0) + 1 }));
+
   const apply = (outcome: DispatchOutcome, announcement?: string): CommandOutcome => {
     // The session records a refusal for the banner itself; this reports only the outcome.
     if (outcome.ok) {
@@ -1065,21 +1064,21 @@ function DraftEditor(props: {
     return statuses;
   }, [draft.artifact, previewValues]);
 
-  const [ruleTemplate, setRuleTemplate] = useState<RuleTemplateId>('require');
   const [ruleDraft, setRuleDraft] = useState<RuleTemplateDraft>(() =>
     defaultRuleTemplateDraft('require', ruleContext),
   );
   const [ruleMessage, setRuleMessage] = useState('');
-  const [validationDraft, setValidationDraft] = useState<ValidationDraft>(() =>
-    defaultValidationDraft(
-      ruleContext.fields[0]?.fieldId ?? '',
-      defaultOperatorFor(ruleContext.fields[0]),
-    ),
-  );
-  const [validationMessage, setValidationMessage] = useState('');
 
   const [capabilitySection, setCapabilitySection] = useState('');
   const [capabilityId, setCapabilityId] = useState('supervisor');
+  const [capabilityInvalid, setCapabilityInvalid] = useState(false);
+  // The page the card shows is the stored choice while it still exists, and the first page
+  // otherwise: a select whose value matches no option paints one page while the action writes
+  // another, and a page removed under the card would keep that split alive.
+  const capabilitySections = ruleContext.sections ?? [];
+  const shownSection =
+    capabilitySections.find((candidate) => candidate.sectionId === capabilitySection) ??
+    capabilitySections[0];
 
   /**
    * Restricts one page to one capability.
@@ -1091,9 +1090,7 @@ function DraftEditor(props: {
    * carries — so the control asks for the id rather than inventing a list.
    */
   const restrictPage = (): void => {
-    const section =
-      ruleContext.sections?.find((candidate) => candidate.sectionId === capabilitySection) ??
-      ruleContext.sections?.[0];
+    const section = shownSection;
     const capability = capabilityId.trim();
     // The context walk and the layout walk can disagree about a field the host just moved into
     // a step; read the step's own children before believing the page is empty. A control that
@@ -1104,11 +1101,19 @@ function DraftEditor(props: {
         : section.fieldIds.length > 0
           ? section.fieldIds
           : stepFieldIds(document, section.sectionId);
-    if (section === undefined || capability === '' || fieldIds.length === 0) {
+    if (capability === '') {
+      // The field's own error is a `role="alert"` and is already spoken; announcing the same
+      // sentence into the page's polite region as well would read it twice.
+      setCapabilityInvalid(true);
+      return;
+    }
+    if (section === undefined || fieldIds.length === 0) {
+      setCapabilityInvalid(false);
       setInspectorNote(copy.templates.pageNoQuestions);
       announce(copy.templates.pageNoQuestions);
       return;
     }
+    setCapabilityInvalid(false);
     setInspectorNote(undefined);
     const baseRuleId = capabilityRuleId(section.sectionId);
     const source = `has_cap('${capability.replaceAll("'", '')}')`;
@@ -1179,39 +1184,28 @@ function DraftEditor(props: {
   };
 
   const commitRule = (rule: EmittedRule): void => {
-    apply(
-      session.dispatch(
-        commandForEmittedRule(
-          rule,
-          ruleMessage === '' ? copy.rules.defaultCheckFailed : ruleMessage,
-        ),
-      ),
-    );
-    setRuleDraft(defaultRuleTemplateDraft(ruleTemplate, ruleContext));
+    // An unnamed check still needs its own identity: two required questions must not compete for
+    // the builder's fallback id. A name the author typed stays exact, including a duplicate the
+    // store must refuse rather than silently rename.
+    const identified = {
+      ...rule,
+      ruleId: rule.ruleId ?? freshRuleId(document, `r_${rule.kind}`),
+    };
+    // Optional messages are genuinely optional: only a template that requires one falls back to
+    // the host's own sentence, and only after trimming, so whitespace never becomes a message key.
+    const written = ruleMessage.trim();
+    const required = ruleTemplateMessageRequirement(ruleDraft.template) === 'required';
+    const message = written === '' ? (required ? copy.rules.defaultCheckFailed : '') : written;
+    const outcome = apply(session.dispatch(commandForEmittedRule(identified, message)));
+    // A refusal leaves the author's draft in place so its duplicate name or stale reference can
+    // be repaired without retyping the rest of the check.
+    if (!outcome.accepted) return;
+    // Each discrete commit is a new event, even when it repeats the previous sentence. The
+    // action-specific result replaces apply's generic verdict in the same React batch.
+    announceAction(copy.changes.ruleAdded(identified.ruleId));
+    setRuleDraft(defaultRuleTemplateDraft(ruleDraft.template, ruleContext));
     setRuleMessage('');
-  };
-
-  const commitValidation = (): void => {
-    const build = validationExpression(validationDraft, ruleContext);
-    if (!build.ok) {
-      announce(copy.rules.incompleteCheck);
-      return;
-    }
-    const ruleId = freshRuleId(document, 'r_validation');
-    apply(
-      session.dispatch({
-        kind: 'addRule',
-        rule: {
-          ruleId,
-          kind: 'validate',
-          scope: 'field',
-          ...(validationDraft.fieldId === '' ? {} : { fieldId: validationDraft.fieldId }),
-          expression: { mode: 'advanced', source: build.source },
-          message: validationMessage === '' ? copy.rules.defaultAnswerFailed : validationMessage,
-        },
-      }),
-    );
-    setValidationMessage('');
+    globalThis.document.getElementById('new-rule-template')?.focus();
   };
 
   /**
@@ -1420,6 +1414,45 @@ function DraftEditor(props: {
     props.onTemplates();
   };
 
+  const ruleWords = copy.rules.builder;
+  const ruleBuilderLabels: Partial<RuleBuilderLabels> = {
+    template: ruleWords.template,
+    ruleId: ruleWords.ruleId,
+    ruleIdHelp: ruleWords.ruleIdHelp,
+    ruleIdPlaceholder: ruleWords.ruleIdPlaceholder,
+    message: ruleWords.message,
+    messagePlaceholder: ruleWords.messagePlaceholder,
+    messageHelp: ruleWords.messageHelp,
+    messageRequiredError: ruleWords.messageRequiredError,
+    messagePreview: ruleWords.messagePreview,
+    noMessageYet: ruleWords.noMessageYet,
+    visibility: ruleWords.visibility,
+    hard: ruleWords.hard,
+    hardHelp: ruleWords.hardHelp,
+    problemsLabel: ruleWords.problemsLabel,
+    diagnosticsLabel: ruleWords.diagnosticsLabel,
+    noOutputColumn: ruleWords.noOutputColumn,
+    commit: ruleWords.commit,
+    ready: ruleWords.ready,
+    notReady: ruleWords.notReady,
+    condition: ruleWords.condition,
+    expression: copy.rules.whatMustBeTrue,
+    templateLabel: (template) => ruleWords.templates[template.id],
+    templateDescription: (template) => ruleWords.descriptions[template.id],
+    conditionHelp: ruleWords.guidance,
+  };
+  const ruleConditionLabels: Partial<ConditionEditorLabels> = {
+    condition: ruleWords.condition,
+    nested: ruleWords.nested,
+    mode: ruleWords.mode,
+    predicateMode: ruleWords.predicateMode,
+    andMode: ruleWords.andMode,
+    orMode: ruleWords.orMode,
+    notMode: ruleWords.notMode,
+    first: ruleWords.first,
+    second: ruleWords.second,
+  };
+
   const settingsItems: readonly MenuEntry[] = [
     {
       kind: 'checkbox',
@@ -1483,8 +1516,7 @@ function DraftEditor(props: {
           section="rules"
           title={copy.section.rules}
           notice={<RefusalNotice name="draft" refusal={refusal} />}
-        >
-          <p>
+          actions={
             <Button
               variant="ghost"
               data-edit-rules-source=""
@@ -1492,7 +1524,8 @@ function DraftEditor(props: {
             >
               {copy.section.source}
             </Button>
-          </p>
+          }
+        >
           <div data-rule-list="">
             <RuleList
               rules={readableRules}
@@ -1508,98 +1541,64 @@ function DraftEditor(props: {
           </div>
           <div className="ax-inline-panel" data-new-rule>
             <h4>{copy.rules.newRule}</h4>
-            <p>
-              <label htmlFor="new-rule-template">{copy.rules.kind}</label>{' '}
-              <select
-                id="new-rule-template"
-                value={ruleTemplate}
-                onChange={(event) => {
-                  const template = event.currentTarget.value as RuleTemplateId;
-                  setRuleTemplate(template);
-                  setRuleDraft(defaultRuleTemplateDraft(template, ruleContext));
-                }}
-              >
-                {RULE_TEMPLATES.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.label}
-                  </option>
-                ))}
-              </select>
-            </p>
-            <p>
-              <label htmlFor="new-rule-message">{copy.rules.message}</label>{' '}
-              <input
-                id="new-rule-message"
-                value={ruleMessage}
-                onChange={(event) => setRuleMessage(event.currentTarget.value)}
-                placeholder={copy.rules.edit.messageText}
-              />
-            </p>
             <div data-rule-builder="">
               <RuleBuilder
+                id="new-rule"
                 value={ruleDraft}
                 context={ruleContext}
-                // The "Message" row above is the one message control this page offers. A template
-                // that raises a sentence is ready only once that row has text, so its key is the
-                // host's placeholder rather than a second field the author has to understand.
-                messageKey={
-                  ruleTemplateNeedsMessage(ruleDraft.template)
-                    ? ruleMessage.trim() === ''
-                      ? ''
-                      : 'host.message'
-                    : undefined
-                }
-                onChange={setRuleDraft}
+                messageValue={ruleMessage}
+                onMessageChange={setRuleMessage}
+                onChange={(draft) => {
+                  setRuleDraft(draft);
+                  // A template that raises no message renders no message field, so the words
+                  // must not survive the switch into a check that never shows them.
+                  if (ruleTemplateMessageRequirement(draft.template) === 'none') {
+                    setRuleMessage('');
+                  }
+                }}
                 onCommit={commitRule}
-                labels={{
-                  condition: copy.rules.whatMustBeTrue,
-                  expression: copy.rules.whatMustBeTrue,
-                }}
-                conditionLabels={{
-                  condition: copy.rules.whatMustBeTrue,
-                  nested: copy.rules.anotherCheck,
-                }}
+                labels={ruleBuilderLabels}
+                conditionLabels={ruleConditionLabels}
               />
             </div>
+          </div>
+          <div className="ax-inline-panel" data-capability-rule="">
             <h4>{copy.rules.restrictPageHeading}</h4>
-            <p>
-              <label htmlFor="capability-section">{copy.rules.restrictPage}</label>{' '}
-              <select
-                id="capability-section"
-                value={capabilitySection}
-                onChange={(event) => setCapabilitySection(event.currentTarget.value)}
-              >
-                {(ruleContext.sections ?? []).map((section) => (
-                  <option key={section.sectionId} value={section.sectionId}>
-                    {section.label}
-                  </option>
-                ))}
-              </select>{' '}
-              <label htmlFor="capability-id">{copy.rules.restrictPermission}</label>{' '}
-              <input
+            <div className="studio-capability">
+              <Field id="capability-section" label={copy.rules.restrictPage}>
+                {(control) => (
+                  <select
+                    {...control}
+                    value={shownSection?.sectionId ?? ''}
+                    onChange={(event) => setCapabilitySection(event.currentTarget.value)}
+                  >
+                    {capabilitySections.map((section) => (
+                      <option key={section.sectionId} value={section.sectionId}>
+                        {section.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+              <Field
                 id="capability-id"
-                value={capabilityId}
-                onChange={(event) => setCapabilityId(event.currentTarget.value)}
-              />{' '}
+                label={copy.rules.restrictPermission}
+                error={capabilityInvalid ? copy.rules.restrictPermissionRequired : undefined}
+              >
+                {(control) => (
+                  <Input
+                    {...control}
+                    value={capabilityId}
+                    aria-required="true"
+                    onChange={(event) => {
+                      setCapabilityId(event.currentTarget.value);
+                      setCapabilityInvalid(false);
+                    }}
+                  />
+                )}
+              </Field>
               <Button onClick={restrictPage}>{copy.rules.applyPermission}</Button>
-            </p>
-            <h4>{copy.rules.newRule}</h4>
-            <p>
-              <label htmlFor="new-validation-message">{copy.rules.message}</label>{' '}
-              <input
-                id="new-validation-message"
-                value={validationMessage}
-                onChange={(event) => setValidationMessage(event.currentTarget.value)}
-                placeholder={copy.rules.edit.messageText}
-              />
-            </p>
-            <ValidationEditor
-              value={validationDraft}
-              context={ruleContext}
-              labels={{ expression: copy.rules.whatMustBeTrue }}
-              onChange={setValidationDraft}
-            />
-            <Button onClick={commitValidation}>{copy.rules.addValidation}</Button>
+            </div>
           </div>
         </PageFrame>
       ),
@@ -2000,14 +1999,17 @@ function TranslationWorkPanel(props: {
             setNewLocale('');
           }}
         >
-          <label htmlFor="studio-add-language">{copy.translations.addLanguage}</label>
-          <input
-            id="studio-add-language"
-            value={newLocale}
-            onChange={(event) => setNewLocale(event.currentTarget.value)}
-            placeholder="es"
-            autoComplete="off"
-          />
+          <Field id="studio-add-language" label={copy.translations.addLanguage}>
+            {(control) => (
+              <Input
+                {...control}
+                value={newLocale}
+                onChange={(event) => setNewLocale(event.currentTarget.value)}
+                placeholder="es"
+                autoComplete="off"
+              />
+            )}
+          </Field>
           <Button type="submit" disabled={!canAdd}>
             {copy.translations.add}
           </Button>
@@ -2083,30 +2085,31 @@ function ScenariosPanel(props: {
       </p>
       <details className="ax-advanced" data-scenario-import="">
         <summary>{copy.scenarios.importLabel}</summary>
-        <p>
-          <label htmlFor="suite-kind">{copy.scenarios.format}</label>{' '}
-          <select
-            id="suite-kind"
-            value={props.suiteKind}
-            onChange={(event) =>
-              props.setSuiteKind(event.currentTarget.value === 'json' ? 'json' : 'csv')
-            }
-          >
-            <option value="csv">{copy.scenarios.csv}</option>
-            <option value="json">{copy.scenarios.json}</option>
-          </select>
-        </p>
-        <p>
-          <label htmlFor="suite-text">{copy.scenarios.suite}</label>
-          <br />
-          <textarea
-            id="suite-text"
-            rows={6}
-            cols={60}
-            value={props.suiteText}
-            onChange={(event) => props.setSuiteText(event.currentTarget.value)}
-          />
-        </p>
+        <Field id="suite-kind" label={copy.scenarios.format}>
+          {(control) => (
+            <select
+              {...control}
+              value={props.suiteKind}
+              onChange={(event) =>
+                props.setSuiteKind(event.currentTarget.value === 'json' ? 'json' : 'csv')
+              }
+            >
+              <option value="csv">{copy.scenarios.csv}</option>
+              <option value="json">{copy.scenarios.json}</option>
+            </select>
+          )}
+        </Field>
+        <Field id="suite-text" label={copy.scenarios.suite}>
+          {(control) => (
+            <textarea
+              {...control}
+              rows={6}
+              cols={60}
+              value={props.suiteText}
+              onChange={(event) => props.setSuiteText(event.currentTarget.value)}
+            />
+          )}
+        </Field>
       </details>
     </div>
   );

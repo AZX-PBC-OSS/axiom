@@ -115,6 +115,11 @@ describe('the translation surface', () => {
     addField('Rate note');
     openTranslations();
 
+    // The language field keeps the id the persona lane types into, and its own label names it.
+    const language = document.querySelector('#studio-add-language');
+    expect(language).not.toBeNull();
+    expect(screen.getByLabelText('Add a language')).toBe(language);
+
     const panel = document.querySelector('[data-missing-translations]');
     expect(panel).not.toBeNull();
     expect(panel?.textContent).toContain('ES');
