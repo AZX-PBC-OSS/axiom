@@ -105,6 +105,7 @@ const FORM_BUILDER_EXPORTS = [
   'resolveTokensInSource',
   'ruleContextOf',
   'ruleSentence',
+  'ruleTemplateMessageRequirement',
   'ruleTemplateNeedsMessage',
   'validationExpression',
   'withValidationField',

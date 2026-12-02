@@ -55,6 +55,10 @@ export interface ReferencePickerProps {
   readonly onPick: (reference: FieldReference) => void;
   readonly labels?: Partial<ReferencePickerLabels> | undefined;
   readonly disabled?: boolean | undefined;
+  /** Mark the search control after its owner has validated the selected reference. */
+  readonly invalid?: boolean | undefined;
+  /** Called when the author leaves the search control. */
+  readonly onBlur?: (() => void) | undefined;
   readonly autoFocus?: boolean | undefined;
   readonly id?: string | undefined;
   readonly className?: string | undefined;
@@ -222,6 +226,8 @@ export function ReferencePicker(props: ReferencePickerProps): ReactElement {
         value={query}
         disabled={props.disabled === true}
         autoFocus={props.autoFocus === true}
+        aria-invalid={props.invalid === true ? true : undefined}
+        onBlur={props.onBlur}
         onChange={(event) => {
           setQuery(event.currentTarget.value);
           setOpen(true);

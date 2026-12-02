@@ -103,6 +103,10 @@ import type { SizeLimitConfig } from 'size-limit';
  *    (5,294 to 5,466 B) because it inlines the token contract. The seeded range also carries the
  *    distinct semantic status hexes in both schemes. Ceilings derive from the new measurements as
  *    always.
+ * 19. Host-owned rule messages and field descriptions: re-measured `form-builder-root` (91,545 to
+ *    93,040 B) for the rule template message requirement, the unified host message slot, the
+ *    template and condition descriptions, and the touched-aware inline error state. Its ceiling
+ *    derives from the new measurement as always.
  */
 
 /**
@@ -234,8 +238,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'form-builder-root',
     path: 'packages/form-builder/dist/index.js',
-    measuredBytes: 91_545,
-    limitKb: 94.3,
+    measuredBytes: 93_040,
+    limitKb: 95.9,
   },
   {
     name: 'axiom-root',

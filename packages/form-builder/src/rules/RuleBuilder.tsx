@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { ReferencePicker } from '../reference/ReferencePicker.js';
 import type { ReferencePickerLabels } from '../reference/ReferencePicker.js';
@@ -14,42 +14,65 @@ import {
 } from './sentence.js';
 import type { RuleSentenceLabels } from './sentence.js';
 import {
+  RULE_TEMPLATES,
   defaultKeyFieldIds,
   defaultRuleTemplateDraft,
   ruleBuilderBuild,
-  ruleTemplateNeedsMessage,
+  ruleTemplateMessageRequirement,
   templatesForContext,
 } from './templates.js';
 import type {
   EmittedRule,
   RuleBuild,
+  RuleMessageRequirement,
   RuleProblem,
   RuleTemplateDefinition,
   RuleTemplateDraft,
+  RuleTemplateId,
 } from './templates.js';
 import type { RuleContext, RuleField } from './types.js';
 import { ValidationEditor } from './ValidationEditor.js';
 import type { ValidationEditorLabels } from './ValidationEditor.js';
 
+/**
+ * The key the builder emits while the host owns the message text.
+ *
+ * The message the respondent reads lives in the host's own control, so nothing here writes human
+ * text into a draft. The emitted rule still has to state that a message exists; a non-empty
+ * sentinel keeps the store's message-bearing shape without pretending it is a catalogue key.
+ */
+const HOST_MESSAGE_KEY = 'host.message';
+
 /** The overridable chrome the rule builder uses. */
 export interface RuleBuilderLabels {
   readonly template: string;
   readonly ruleId: string;
+  readonly ruleIdHelp: string;
+  readonly ruleIdPlaceholder: string;
   readonly messageKey: string;
+  readonly message: string;
+  readonly messagePlaceholder: string;
+  readonly messageHelp: string;
+  readonly messageRequiredError: string;
+  readonly messagePreview: string;
+  readonly noMessageYet: string;
   readonly field: string;
   /** The numeric question a total is written into; distinct from a condition's question. */
   readonly totalField: string;
   readonly target: string;
   readonly targetField: string;
   readonly targetSection: string;
+  readonly visibility: string;
   readonly show: string;
   readonly hide: string;
   readonly table: string;
   readonly column: string;
+  readonly noOutputColumn: string;
   readonly condition: string;
   readonly formula: string;
   readonly addReference: string;
   readonly hard: string;
+  readonly hardHelp: string;
   readonly preview: string;
   readonly sentence: string;
   readonly expression: string;
@@ -57,6 +80,8 @@ export interface RuleBuilderLabels {
   readonly commit: string;
   readonly ready: string;
   readonly notReady: string;
+  readonly problemsLabel: string;
+  readonly diagnosticsLabel: string;
   readonly noTables: string;
   readonly keyField: string;
   readonly outputColumn: string;
@@ -64,26 +89,41 @@ export interface RuleBuilderLabels {
   readonly noField: string;
   readonly noColumn: string;
   readonly templateLabel: (template: RuleTemplateDefinition) => string;
+  /** The sentence under the template select, describing what the chosen template does. */
+  readonly templateDescription: (template: RuleTemplateDefinition) => string;
+  /** Guidance under a condition tree, by the template whose draft carries it. */
+  readonly conditionHelp: Readonly<Partial<Record<RuleTemplateId, string>>>;
   readonly problem: (problem: RuleProblem) => string;
 }
 
 const DEFAULT_LABELS: RuleBuilderLabels = {
   template: 'What it does',
   ruleId: 'Check name (optional)',
+  ruleIdHelp: 'A short name you can use to find this check again.',
+  ruleIdPlaceholder: 'ambient_co_limit',
   messageKey: 'Message name',
+  message: 'Message',
+  messagePlaceholder: 'Enter the message people will see.',
+  messageHelp: 'The words people will see when this check applies.',
+  messageRequiredError: 'Enter the message people will see.',
+  messagePreview: 'Message people will see',
+  noMessageYet: 'No message yet',
   field: 'Question',
   totalField: 'Question to total',
   target: 'Applies to',
   targetField: 'One question',
   targetSection: 'A section',
+  visibility: 'Action',
   show: 'Show',
   hide: 'Hide',
   table: 'Table',
   column: 'Column',
+  noOutputColumn: 'No output column',
   condition: 'Condition',
   formula: 'Formula',
   addReference: 'Insert a question',
   hard: 'A hard blocker cannot be overridden',
+  hardHelp: 'People cannot submit while this condition is false.',
   preview: 'What this check will say',
   sentence: 'This check says',
   expression: 'Condition',
@@ -91,6 +131,8 @@ const DEFAULT_LABELS: RuleBuilderLabels = {
   commit: 'Add check',
   ready: 'Ready to add.',
   notReady: 'Not ready yet.',
+  problemsLabel: 'Why this check is not ready',
+  diagnosticsLabel: 'Problems with this condition',
   noTables: 'Add a table question to use this template.',
   keyField: 'Column that identifies a row',
   outputColumn: 'Output column (optional)',
@@ -98,6 +140,16 @@ const DEFAULT_LABELS: RuleBuilderLabels = {
   noField: 'There is no question to choose.',
   noColumn: 'This table has no columns.',
   templateLabel: (template: RuleTemplateDefinition) => template.label,
+  templateDescription: (template: RuleTemplateDefinition) => template.description,
+  conditionHelp: {
+    require: 'The question is required only while this condition is true.',
+    'show-hide': 'The question is shown or hidden while this condition is true.',
+    'calculate-count': 'Only rows that match this condition are counted.',
+    'calculate-any': 'At least one row must match this condition.',
+    'calculate-all': 'Every row must match this condition.',
+    'block-submission':
+      'Submission is allowed only when this condition is true. Submission is blocked while it is false.',
+  },
   problem: defaultProblem,
 };
 
@@ -139,8 +191,23 @@ function defaultProblem(problem: RuleProblem): string {
   }
 }
 
-/** The rule builder's props: a draft in, a changed draft out, and a complete rule on commit. */
-export interface RuleBuilderProps {
+/**
+ * A host-owned message slot: the text and its setter together, or neither.
+ *
+ * A host that owns the message text supplies both; a host that lets the builder ask for a
+ * catalogue key supplies neither. Half the pair cannot be honoured, so the union refuses it
+ * at compile time instead of leaving a control that never updates.
+ */
+type HostMessageProps =
+  | { readonly messageValue?: undefined; readonly onMessageChange?: undefined }
+  | { readonly messageValue: string; readonly onMessageChange: (message: string) => void };
+
+interface MessageTouchState {
+  readonly template: RuleTemplateId;
+  readonly touched: boolean;
+}
+
+interface RuleBuilderBaseProps {
   readonly value: RuleTemplateDraft;
   readonly context: RuleContext;
   readonly onChange: (draft: RuleTemplateDraft) => void;
@@ -154,15 +221,17 @@ export interface RuleBuilderProps {
   readonly id?: string | undefined;
   readonly className?: string | undefined;
   /**
-   * The host's message slot for a template that raises a sentence.
+   * A message key the host already holds, for hosts that predate the message slot.
    *
-   * A host with its own message control supplies the key the store will mint (or any non-empty
-   * placeholder, since the store mints from the rule id) and the builder stops rendering its own
-   * key field; an empty string keeps the template incomplete, which is how the host says "no
-   * message yet". Absent means the author edits the key here, which is the default.
+   * A defined value (including an empty string) suppresses the builder's own key field, and the
+   * draft is built with that key. An empty string keeps a template that requires a message
+   * incomplete, which is how such a host says "no message yet".
    */
   readonly messageKey?: string | undefined;
 }
+
+/** The rule builder's props: a draft in, a changed draft out, and a complete rule on commit. */
+export type RuleBuilderProps = RuleBuilderBaseProps & HostMessageProps;
 
 /**
  * Sentence templates that compile to rules.
@@ -176,10 +245,11 @@ export function RuleBuilder(props: RuleBuilderProps): ReactElement {
   const labels: RuleBuilderLabels = { ...DEFAULT_LABELS, ...props.labels };
   const reactId = useId();
   const baseId = props.id ?? `axb-rule-builder-${reactId}`;
-  // The host's key is part of the draft the template builds from, so readiness and the emitted
-  // sentence agree with the message the author wrote in the host's control.
-  const draft =
-    props.messageKey === undefined ? props.value : { ...props.value, messageKey: props.messageKey };
+  const requirement = ruleTemplateMessageRequirement(props.value.template);
+  const hostManaged = props.onMessageChange !== undefined;
+  // The host's message is the draft's message, so readiness and the emitted rule agree with the
+  // text the author wrote. The host's own draft object is never mutated.
+  const draft = effectiveDraft(props, requirement);
   const build = ruleBuilderBuild(draft, props.context);
   const sentenceRule =
     build.rule === undefined ? undefined : { ...build.rule, ruleId: build.rule.ruleId ?? '' };
@@ -192,22 +262,61 @@ export function RuleBuilder(props: RuleBuilderProps): ReactElement {
         });
   const expression = displayExpression(build);
   const templates = templatesForContext(props.context);
+  const activeTemplate = RULE_TEMPLATES.find(
+    (definition) => definition.id === props.value.template,
+  );
+  // Keep the touch record with the template it belongs to. A host-driven switch resets during
+  // render, before a returning draft can paint its old error; an effect would repair it a frame late.
+  const [messageTouch, setMessageTouch] = useState<MessageTouchState>({
+    template: props.value.template,
+    touched: false,
+  });
+  if (messageTouch.template !== props.value.template) {
+    setMessageTouch({ template: props.value.template, touched: false });
+  }
+  const messageTouched = messageTouch.template === props.value.template && messageTouch.touched;
+  // Nested editors own their blur records. A template switch or commit gets a fresh subtree so
+  // none of those records crosses into the next draft.
+  const [fieldsResetVersion, setFieldsResetVersion] = useState(0);
+  const hostMessage = hostManaged ? props.messageValue : '';
+  const hostMessageInvalid = hostManaged && requirement === 'required' && hostMessage.trim() === '';
+  const keyMessage = props.value.messageKey ?? '';
+  const standaloneKey =
+    !hostManaged && props.messageKey === undefined && requirement === 'required';
+  const keyMessageInvalid = standaloneKey && keyMessage.trim() === '';
+  const messageRequired = requirement === 'required';
+  const hostMessagePreview = hostMessage.trim() === '' ? labels.noMessageYet : hostMessage.trim();
+
+  const markMessageTouched = (): void => {
+    setMessageTouch({ template: props.value.template, touched: true });
+  };
+  const resetMessageTouched = (): void => {
+    setMessageTouch({ template: props.value.template, touched: false });
+  };
 
   return (
     <div className={['axb-rule-builder', props.className].filter(Boolean).join(' ')}>
       <div className="axb-validation__row">
-        <label className="axb-field" htmlFor={`${baseId}-template`}>
-          <span className="axb-field__label">{labels.template}</span>
+        <div className="axb-field">
+          <label className="axb-field__label" htmlFor={`${baseId}-template`}>
+            {labels.template}
+          </label>
           <select
             id={`${baseId}-template`}
             className="axb-select"
             value={props.value.template}
             disabled={props.disabled === true}
+            aria-describedby={
+              activeTemplate === undefined ? undefined : `${baseId}-template-description`
+            }
             onChange={(event) => {
               const template = event.currentTarget.value;
               const known = templates.find((definition) => definition.id === template);
               if (known === undefined) return;
-              props.onChange(defaultRuleTemplateDraft(known.id, props.context));
+              resetMessageTouched();
+              props.onChange(
+                withIdentity(defaultRuleTemplateDraft(known.id, props.context), props.value),
+              );
             }}
           >
             {templates.map((template) => (
@@ -216,23 +325,36 @@ export function RuleBuilder(props: RuleBuilderProps): ReactElement {
               </option>
             ))}
           </select>
-        </label>
-        <label className="axb-field" htmlFor={`${baseId}-rule-id`}>
-          <span className="axb-field__label">{labels.ruleId}</span>
+          {activeTemplate === undefined ? null : (
+            <p id={`${baseId}-template-description`} className="axb-hint">
+              {labels.templateDescription(activeTemplate)}
+            </p>
+          )}
+        </div>
+        <div className="axb-field">
+          <label className="axb-field__label" htmlFor={`${baseId}-rule-id`}>
+            {labels.ruleId}
+          </label>
           <input
             id={`${baseId}-rule-id`}
             className="axb-input axb-input--mono"
             type="text"
             value={props.value.ruleId ?? ''}
+            placeholder={labels.ruleIdPlaceholder}
             disabled={props.disabled === true}
+            aria-describedby={`${baseId}-rule-id-help`}
             onChange={(event) => {
               const value = event.currentTarget.value;
               props.onChange(setRuleId(props.value, value));
             }}
           />
-        </label>
+          <p id={`${baseId}-rule-id-help`} className="axb-hint">
+            {labels.ruleIdHelp}
+          </p>
+        </div>
       </div>
       <TemplateFields
+        key={`${props.value.template}-${String(fieldsResetVersion)}`}
         draft={props.value}
         context={props.context}
         labels={labels}
@@ -244,25 +366,77 @@ export function RuleBuilder(props: RuleBuilderProps): ReactElement {
         baseId={baseId}
         onChange={props.onChange}
       />
-      {props.messageKey === undefined && needsMessage(props.value) ? (
-        <label className="axb-field">
-          <span className="axb-field__label">{labels.messageKey}</span>
+      {hostManaged && requirement !== 'none' ? (
+        <div className={`axb-field${messageRequired ? ' axb-field--required' : ''}`}>
+          <label className="axb-field__label" htmlFor={`${baseId}-message`}>
+            {labels.message}
+          </label>
           <input
+            id={`${baseId}-message`}
+            className="axb-input"
+            type="text"
+            value={props.messageValue}
+            placeholder={labels.messagePlaceholder}
+            disabled={props.disabled === true}
+            aria-required={messageRequired ? true : undefined}
+            aria-invalid={hostMessageInvalid && messageTouched ? true : undefined}
+            aria-describedby={describedBy(
+              `${baseId}-message-help`,
+              hostMessageInvalid && messageTouched ? `${baseId}-message-error` : undefined,
+            )}
+            onBlur={markMessageTouched}
+            onChange={(event) => {
+              props.onMessageChange?.(event.currentTarget.value);
+            }}
+          />
+          <p id={`${baseId}-message-help`} className="axb-hint">
+            {labels.messageHelp}
+          </p>
+          {hostMessageInvalid && messageTouched ? (
+            <p id={`${baseId}-message-error`} className="axb-field__error">
+              {labels.messageRequiredError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {standaloneKey ? (
+        <div className="axb-field axb-field--required">
+          <label className="axb-field__label" htmlFor={`${baseId}-message-key`}>
+            {labels.messageKey}
+          </label>
+          <input
+            id={`${baseId}-message-key`}
             className="axb-input axb-input--mono"
             type="text"
-            value={props.value.messageKey ?? ''}
+            value={keyMessage}
             disabled={props.disabled === true}
+            aria-required={true}
+            aria-invalid={keyMessageInvalid && messageTouched ? true : undefined}
+            aria-describedby={
+              keyMessageInvalid && messageTouched ? `${baseId}-message-key-error` : undefined
+            }
+            onBlur={markMessageTouched}
             onChange={(event) => {
               const value = event.currentTarget.value;
               props.onChange(setMessageKey(props.value, value));
             }}
           />
-        </label>
+          {keyMessageInvalid && messageTouched ? (
+            <p id={`${baseId}-message-key-error`} className="axb-field__error">
+              {labels.problem({ code: 'missing-message-key' })}
+            </p>
+          ) : null}
+        </div>
       ) : null}
       <div className="axb-rule-preview">
-        <p className="axb-rule-preview__sentence">
-          <span className="axb-rule-preview__label">{labels.sentence}</span> {sentence}
-        </p>
+        <p className="axb-rule-preview__label">{labels.sentence}</p>
+        <p className="axb-rule-preview__sentence">{sentence}</p>
+        {hostManaged && requirement !== 'none' ? (
+          <>
+            <p className="axb-rule-preview__label">{labels.messagePreview}</p>
+            <p className="axb-rule-preview__message">{hostMessagePreview}</p>
+          </>
+        ) : null}
         {expression === undefined ? null : (
           <details className="axb-advanced">
             <summary>{labels.advanced}</summary>
@@ -273,7 +447,7 @@ export function RuleBuilder(props: RuleBuilderProps): ReactElement {
           </details>
         )}
         {build.problems.length === 0 ? null : (
-          <ul className="axb-problems" aria-label={labels.notReady}>
+          <ul className="axb-problems" id={`${baseId}-problems`} aria-label={labels.problemsLabel}>
             {build.problems.map((problem, index) => (
               <li key={`${problem.code}-${String(index)}`} className="axb-problem">
                 {labels.problem(problem)}
@@ -282,7 +456,7 @@ export function RuleBuilder(props: RuleBuilderProps): ReactElement {
           </ul>
         )}
         {build.diagnostics.length === 0 ? null : (
-          <ul className="axb-problems" aria-label={labels.notReady}>
+          <ul className="axb-problems" aria-label={labels.diagnosticsLabel}>
             {build.diagnostics.map((diagnostic) => (
               <li key={`${diagnostic.code}-${String(diagnostic.offset)}`} className="axb-problem">
                 <code>{diagnostic.code}</code> {diagnostic.detail}
@@ -290,32 +464,87 @@ export function RuleBuilder(props: RuleBuilderProps): ReactElement {
             ))}
           </ul>
         )}
-        {/*
-          The live region holds the verdict, not the transcript: the sentence and the problem list
-          above change on every keystroke, and a polite region around them would re-announce the
-          whole preview per character. Readiness flips only when the draft becomes usable.
-        */}
+      </div>
+      {/*
+        The live region holds the verdict, not the transcript: the sentence and the problem list
+        above change on every keystroke, and a polite region around them would re-announce the
+        whole preview per character. Readiness flips only when the draft becomes usable.
+      */}
+      <div className="axb-rule-builder__footer">
         <p className={build.ready ? 'axb-ready' : 'axb-hint'} role="status" aria-live="polite">
           {build.ready ? labels.ready : labels.notReady}
         </p>
+        {props.onCommit === undefined ? null : (
+          <button
+            type="button"
+            className="axb-button axb-button--primary"
+            disabled={props.disabled === true || !build.ready || build.rule === undefined}
+            aria-describedby={build.problems.length === 0 ? undefined : `${baseId}-problems`}
+            onClick={() => {
+              if (build.rule !== undefined) {
+                resetMessageTouched();
+                setFieldsResetVersion((current) => current + 1);
+                props.onCommit?.(build.rule);
+              }
+            }}
+          >
+            {labels.commit}
+          </button>
+        )}
       </div>
-      {props.onCommit === undefined ? null : (
-        <button
-          type="button"
-          className="axb-button axb-button--primary"
-          disabled={props.disabled === true || !build.ready || build.rule === undefined}
-          onClick={() => {
-            if (build.rule !== undefined) props.onCommit?.(build.rule);
-          }}
-        >
-          {labels.commit}
-        </button>
-      )}
     </div>
   );
 }
 
-function TemplateFields(props: {
+/** The draft the builder reads, with the host's message applied as its key. */
+function effectiveDraft(
+  props: RuleBuilderProps,
+  requirement: RuleMessageRequirement,
+): RuleTemplateDraft {
+  if (props.onMessageChange === undefined) {
+    if (props.messageKey !== undefined) return withMessageKey(props.value, props.messageKey);
+    if (requirement === 'required' && props.value.messageKey?.trim() === '') {
+      // The standalone field treats whitespace as no key, so readiness must reach the same
+      // missing-key problem its blur verdict reports. The legacy prop above stays unchanged.
+      return withMessageKey(props.value, undefined);
+    }
+    return props.value;
+  }
+  const written = props.messageValue.trim() !== '';
+  return withMessageKey(
+    props.value,
+    written && requirement !== 'none' ? HOST_MESSAGE_KEY : undefined,
+  );
+}
+
+/** A copy of the draft carrying `messageKey`, or one with the member genuinely absent. */
+function withMessageKey(
+  draft: RuleTemplateDraft,
+  messageKey: string | undefined,
+): RuleTemplateDraft {
+  if (draft.messageKey === messageKey) return draft;
+  if (messageKey === undefined) {
+    const { messageKey: _previous, ...rest } = draft;
+    return rest;
+  }
+  return { ...draft, messageKey };
+}
+
+/** A fresh draft of a new template that keeps the identity the author already typed. */
+function withIdentity(next: RuleTemplateDraft, previous: RuleTemplateDraft): RuleTemplateDraft {
+  return {
+    ...next,
+    ...(previous.ruleId === undefined ? {} : { ruleId: previous.ruleId }),
+    ...(previous.messageKey === undefined ? {} : { messageKey: previous.messageKey }),
+  };
+}
+
+function describedBy(...ids: readonly (string | undefined)[]): string | undefined {
+  const present = ids.filter((id): id is string => id !== undefined);
+  return present.length === 0 ? undefined : present.join(' ');
+}
+
+interface TemplateFieldsProps {
   readonly draft: RuleTemplateDraft;
   readonly context: RuleContext;
   readonly labels: RuleBuilderLabels;
@@ -326,8 +555,11 @@ function TemplateFields(props: {
   readonly disabled: boolean;
   readonly baseId: string;
   readonly onChange: (draft: RuleTemplateDraft) => void;
-}): ReactElement {
+}
+
+function TemplateFields(props: TemplateFieldsProps): ReactElement {
   const draft = props.draft;
+  const conditionDescription = props.labels.conditionHelp[draft.template];
   switch (draft.template) {
     case 'require':
       return (
@@ -341,8 +573,9 @@ function TemplateFields(props: {
             disabled={props.disabled}
             onChange={(fieldId) => props.onChange({ ...draft, fieldId })}
           />
-          <label className="axb-check">
+          <div className="axb-check">
             <input
+              id={`${props.baseId}-require-condition`}
               type="checkbox"
               checked={draft.condition !== undefined}
               disabled={props.disabled}
@@ -358,8 +591,10 @@ function TemplateFields(props: {
                 }
               }}
             />
-            <span>{props.labels.condition}</span>
-          </label>
+            <label className="axb-check__label" htmlFor={`${props.baseId}-require-condition`}>
+              {props.labels.condition}
+            </label>
+          </div>
           {draft.condition === undefined ? null : (
             <ConditionEditor
               value={draft.condition}
@@ -367,6 +602,7 @@ function TemplateFields(props: {
               labels={props.conditionLabels}
               validationLabels={props.validationLabels}
               referencePickerLabels={props.referencePickerLabels}
+              description={conditionDescription}
               disabled={props.disabled}
               onChange={(condition) => props.onChange({ ...draft, condition })}
             />
@@ -376,9 +612,12 @@ function TemplateFields(props: {
     case 'show-hide':
       return (
         <div className="axb-template-fields">
-          <label className="axb-field">
-            <span className="axb-field__label">{props.labels.target}</span>
+          <div className="axb-field">
+            <label className="axb-field__label" htmlFor={`${props.baseId}-show-target`}>
+              {props.labels.target}
+            </label>
             <select
+              id={`${props.baseId}-show-target`}
               className="axb-select"
               value={draft.target.kind}
               disabled={props.disabled}
@@ -401,7 +640,7 @@ function TemplateFields(props: {
               <option value="field">{props.labels.targetField}</option>
               <option value="section">{props.labels.targetSection}</option>
             </select>
-          </label>
+          </div>
           {draft.target.kind === 'field' ? (
             <FieldSelect
               id={`${props.baseId}-show-field`}
@@ -415,9 +654,12 @@ function TemplateFields(props: {
               }
             />
           ) : (
-            <label className="axb-field">
-              <span className="axb-field__label">{props.labels.targetSection}</span>
+            <div className="axb-field">
+              <label className="axb-field__label" htmlFor={`${props.baseId}-show-section`}>
+                {props.labels.targetSection}
+              </label>
               <select
+                id={`${props.baseId}-show-section`}
                 className="axb-select"
                 value={draft.target.sectionId}
                 disabled={props.disabled}
@@ -434,11 +676,14 @@ function TemplateFields(props: {
                   </option>
                 ))}
               </select>
-            </label>
+            </div>
           )}
-          <label className="axb-field">
-            <span className="axb-field__label">{props.labels.show}</span>
+          <div className="axb-field">
+            <label className="axb-field__label" htmlFor={`${props.baseId}-show-action`}>
+              {props.labels.visibility}
+            </label>
             <select
+              id={`${props.baseId}-show-action`}
               className="axb-select"
               value={draft.mode}
               disabled={props.disabled}
@@ -452,13 +697,14 @@ function TemplateFields(props: {
               <option value="show">{props.labels.show}</option>
               <option value="hide">{props.labels.hide}</option>
             </select>
-          </label>
+          </div>
           <ConditionEditor
             value={draft.condition}
             context={props.context}
             labels={props.conditionLabels}
             validationLabels={props.validationLabels}
             referencePickerLabels={props.referencePickerLabels}
+            description={conditionDescription}
             disabled={props.disabled}
             onChange={(condition) => props.onChange({ ...draft, condition })}
           />
@@ -546,6 +792,7 @@ function TemplateFields(props: {
             labels={props.conditionLabels}
             validationLabels={props.validationLabels}
             referencePickerLabels={props.referencePickerLabels}
+            description={conditionDescription}
             disabled={props.disabled}
             onChange={(condition) => props.onChange({ ...draft, condition })}
           />
@@ -565,6 +812,7 @@ function TemplateFields(props: {
             onChange={(fieldId) => props.onChange({ ...draft, fieldId })}
           />
           <FormulaField
+            id={`${props.baseId}-formula`}
             draft={draft}
             context={props.context}
             labels={props.labels}
@@ -628,18 +876,26 @@ function TemplateFields(props: {
             labels={props.conditionLabels}
             validationLabels={props.validationLabels}
             referencePickerLabels={props.referencePickerLabels}
+            description={conditionDescription}
             disabled={props.disabled}
             onChange={(condition) => props.onChange({ ...draft, condition })}
           />
-          <label className="axb-check">
+          <div className="axb-check">
             <input
+              id={`${props.baseId}-hard`}
               type="checkbox"
               checked={draft.hard}
               disabled={props.disabled}
+              aria-describedby={`${props.baseId}-hard-help`}
               onChange={(event) => props.onChange({ ...draft, hard: event.currentTarget.checked })}
             />
-            <span>{props.labels.hard}</span>
-          </label>
+            <label className="axb-check__label" htmlFor={`${props.baseId}-hard`}>
+              {props.labels.hard}
+            </label>
+            <p id={`${props.baseId}-hard-help`} className="axb-hint">
+              {props.labels.hardHelp}
+            </p>
+          </div>
         </div>
       );
     case 'choose-from-table': {
@@ -656,9 +912,12 @@ function TemplateFields(props: {
             disabled={props.disabled}
             onChange={(fieldId) => props.onChange({ ...draft, fieldId })}
           />
-          <label className="axb-field">
-            <span className="axb-field__label">{props.labels.table}</span>
+          <div className="axb-field">
+            <label className="axb-field__label" htmlFor={`${props.baseId}-choose-table`}>
+              {props.labels.table}
+            </label>
             <select
+              id={`${props.baseId}-choose-table`}
               className="axb-select"
               value={draft.tableId}
               disabled={props.disabled}
@@ -681,7 +940,7 @@ function TemplateFields(props: {
                   </option>
                 ))}
             </select>
-          </label>
+          </div>
           {keyColumns.map((column, index) => (
             <FieldSelect
               key={column.columnId}
@@ -698,9 +957,12 @@ function TemplateFields(props: {
               }}
             />
           ))}
-          <label className="axb-field">
-            <span className="axb-field__label">{props.labels.outputColumn}</span>
+          <div className="axb-field">
+            <label className="axb-field__label" htmlFor={`${props.baseId}-choose-output`}>
+              {props.labels.outputColumn}
+            </label>
             <select
+              id={`${props.baseId}-choose-output`}
               className="axb-select"
               value={draft.outputColumnId ?? ''}
               disabled={props.disabled}
@@ -714,7 +976,7 @@ function TemplateFields(props: {
                 }
               }}
             >
-              <option value="">—</option>
+              <option value="">{props.labels.noOutputColumn}</option>
               {(table?.columns ?? [])
                 .filter((column) => column.role === 'output')
                 .map((column) => (
@@ -723,7 +985,7 @@ function TemplateFields(props: {
                   </option>
                 ))}
             </select>
-          </label>
+          </div>
         </div>
       );
     }
@@ -731,6 +993,7 @@ function TemplateFields(props: {
 }
 
 function FormulaField(props: {
+  readonly id: string;
   readonly draft: Extract<RuleTemplateDraft, { template: 'calculate-formula' }>;
   readonly context: RuleContext;
   readonly labels: RuleBuilderLabels;
@@ -749,9 +1012,12 @@ function FormulaField(props: {
   };
   return (
     <div className="axb-formula">
-      <label className="axb-field">
-        <span className="axb-field__label">{props.labels.formula}</span>
+      <div className="axb-field">
+        <label className="axb-field__label" htmlFor={props.id}>
+          {props.labels.formula}
+        </label>
         <textarea
+          id={props.id}
           ref={textarea}
           className="axb-textarea axb-input--mono"
           rows={3}
@@ -761,7 +1027,7 @@ function FormulaField(props: {
             props.onChange({ ...props.draft, source: event.currentTarget.value })
           }
         />
-      </label>
+      </div>
       <ReferencePicker
         fields={props.context.fields}
         disabled={props.disabled}
@@ -785,10 +1051,6 @@ function FormulaField(props: {
       />
     </div>
   );
-}
-
-function needsMessage(draft: RuleTemplateDraft): boolean {
-  return ruleTemplateNeedsMessage(draft.template);
 }
 
 function setRuleId(draft: RuleTemplateDraft, value: string): RuleTemplateDraft {
@@ -858,8 +1120,10 @@ function FieldSelect(props: {
     return <p className="axb-hint">{props.emptyText}</p>;
   }
   return (
-    <label className="axb-field" htmlFor={props.id}>
-      <span className="axb-field__label">{props.label}</span>
+    <div className="axb-field">
+      <label className="axb-field__label" htmlFor={props.id}>
+        {props.label}
+      </label>
       <select
         id={props.id}
         className="axb-select"
@@ -880,7 +1144,7 @@ function FieldSelect(props: {
           );
         })}
       </select>
-    </label>
+    </div>
   );
 }
 
@@ -898,8 +1162,10 @@ function TableFieldSelect(props: {
     return <p className="axb-hint">{props.labels.noTables}</p>;
   }
   return (
-    <label className="axb-field" htmlFor={props.id}>
-      <span className="axb-field__label">{props.label}</span>
+    <div className="axb-field">
+      <label className="axb-field__label" htmlFor={props.id}>
+        {props.label}
+      </label>
       <select
         id={props.id}
         className="axb-select"
@@ -913,7 +1179,7 @@ function TableFieldSelect(props: {
           </option>
         ))}
       </select>
-    </label>
+    </div>
   );
 }
 
@@ -929,8 +1195,10 @@ function ColumnSelect(props: {
   const columns = props.table?.columns ?? [];
   if (columns.length === 0) return <p className="axb-hint">{props.emptyText}</p>;
   return (
-    <label className="axb-field" htmlFor={props.id}>
-      <span className="axb-field__label">{props.label}</span>
+    <div className="axb-field">
+      <label className="axb-field__label" htmlFor={props.id}>
+        {props.label}
+      </label>
       <select
         id={props.id}
         className="axb-select"
@@ -944,6 +1212,6 @@ function ColumnSelect(props: {
           </option>
         ))}
       </select>
-    </label>
+    </div>
   );
 }

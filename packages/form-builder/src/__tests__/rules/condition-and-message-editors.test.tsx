@@ -50,7 +50,7 @@ function Harness({
 
 /** Switches one node's combine mode through the select the editor paints. */
 function combine(mode: 'predicate' | 'and' | 'or' | 'not'): void {
-  const select = screen.getAllByLabelText('Combine')[0];
+  const select = screen.getAllByLabelText('Match')[0];
   if (select === undefined) throw new Error('the combine select is missing');
   fireEvent.change(select, { target: { value: mode } });
 }
@@ -59,9 +59,37 @@ describe('the condition editor', () => {
   it('opens on the predicate it was given', () => {
     render(<Harness initial={PREDICATE} />);
     // The chrome names the tree and its mode; the mode is the one control that changes it.
-    expect(screen.getByText('Condition')).toBeDefined();
-    expect((screen.getByLabelText('Combine') as HTMLSelectElement).value).toBe('predicate');
+    expect(screen.getByRole('group', { name: 'Condition' })).toBeDefined();
+    expect((screen.getByLabelText('Match') as HTMLSelectElement).value).toBe('predicate');
     expect(document.querySelectorAll('.axb-condition__child')).toHaveLength(0);
+  });
+
+  it('describes the whole tree as a labelled group, never inside a control label', () => {
+    const description = 'The question is shown or hidden while this condition is true.';
+    render(
+      <ConditionEditor
+        value={PREDICATE}
+        context={CONTEXT}
+        description={description}
+        onChange={() => undefined}
+      />,
+    );
+    const group = screen.getByRole('group', { name: 'Condition' });
+    const describedBy = group.getAttribute('aria-describedby');
+    expect(describedBy === null ? null : document.getElementById(describedBy)?.textContent).toBe(
+      description,
+    );
+    // The description is an aria-describedby sibling, so no control's accessible name absorbs it.
+    for (const label of document.querySelectorAll('label')) {
+      expect(label.textContent).not.toContain(description);
+    }
+  });
+
+  it('omits the description hook when the host provides none', () => {
+    render(<ConditionEditor value={PREDICATE} context={CONTEXT} onChange={() => undefined} />);
+    expect(screen.getByRole('group', { name: 'Condition' }).getAttribute('aria-describedby')).toBe(
+      null,
+    );
   });
 
   it('wraps the current node when the mode becomes not, keeping what it meant', () => {
@@ -72,7 +100,7 @@ describe('the condition editor', () => {
     expect(last?.kind).toBe('not');
     expect(last?.kind === 'not' ? last.operand : undefined).toEqual(PREDICATE);
     // The nested node is painted inside the one child fieldset the tree renders.
-    expect(screen.getByText('Nested condition')).toBeDefined();
+    expect(screen.getByText('Condition to negate')).toBeDefined();
     expect(document.querySelectorAll('.axb-condition__child')).toHaveLength(1);
   });
 
@@ -88,8 +116,8 @@ describe('the condition editor', () => {
       expect(last.operands[0]).toEqual(PREDICATE);
       // The second operand is a predicate over a field the context declares, never an empty node.
       expect(last.operands[1].kind).toBe('predicate');
-      expect(screen.getByText('First')).toBeDefined();
-      expect(screen.getByText('Second')).toBeDefined();
+      expect(screen.getByText('First condition')).toBeDefined();
+      expect(screen.getByText('Second condition')).toBeDefined();
       expect(document.querySelectorAll('.axb-condition__child')).toHaveLength(2);
     },
   );
@@ -122,7 +150,7 @@ describe('the condition editor', () => {
     render(
       <ConditionEditor value={PREDICATE} context={CONTEXT} disabled onChange={() => undefined} />,
     );
-    expect((screen.getByLabelText('Combine') as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Match') as HTMLSelectElement).disabled).toBe(true);
   });
 
   it('takes host words for its own chrome and keeps the rest', () => {
@@ -219,8 +247,21 @@ describe('the rule message editor', () => {
     render(<MessageHarness initialKey="" initialCatalogue={CATALOGUE} />);
     expect(screen.getByText('Name this message before you edit a language.')).toBeDefined();
     expect(screen.queryAllByRole('textbox')).toHaveLength(0);
-    // With no key the read-only spelling is an em-free dash rather than a blank.
-    expect(screen.getByText('—')).toBeDefined();
+    // With no key the read-only spelling states the absence instead of an em-dash.
+    expect(screen.getByText('No message name yet')).toBeDefined();
+  });
+
+  it('names the read-only key with aria-labelledby, never a label pointing at code', () => {
+    render(<MessageHarness initialKey="rule.r_amount" initialCatalogue={CATALOGUE} />);
+    const code = screen.getByText('rule.r_amount');
+    expect(code.tagName).toBe('CODE');
+    const labelledBy = code.getAttribute('aria-labelledby');
+    expect(labelledBy === null ? null : document.getElementById(labelledBy)?.textContent).toBe(
+      'Message name',
+    );
+    // `<code>` is not a labelable element, so no `for` may point at it.
+    expect(document.querySelector(`label[for="${code.id}"]`)).toBeNull();
+    expect(document.body.textContent).not.toContain('—');
   });
 
   it('offers the key as text when the host cannot rename it, and as a field when it can', () => {
@@ -238,6 +279,19 @@ describe('the rule message editor', () => {
     const keyField = screen.getByLabelText('Message name');
     fireEvent.change(keyField, { target: { value: 'rule.r_total' } });
     expect(keys).toEqual(['rule.r_total']);
+  });
+
+  it('localises the read-only empty key placeholder', () => {
+    render(
+      <RuleMessageEditor
+        messageKey=""
+        catalogue={CATALOGUE}
+        labels={{ keyEmpty: 'Noch kein Nachrichtenname' }}
+        onChange={() => undefined}
+      />,
+    );
+    expect(screen.getByText('Noch kein Nachrichtenname')).toBeDefined();
+    expect(screen.queryByText('No message name yet')).toBeNull();
   });
 
   it('states that the main language has no text rather than copying nothing', () => {

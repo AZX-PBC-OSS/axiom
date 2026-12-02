@@ -102,8 +102,8 @@ export const RULE_TEMPLATES: readonly RuleTemplateDefinition[] = [
   },
   {
     id: 'block-submission',
-    label: 'Block submission',
-    description: 'Until a condition holds.',
+    label: 'Allow submission only when',
+    description: 'Submission is blocked unless this condition is true.',
   },
   {
     id: 'choose-from-table',
@@ -831,21 +831,40 @@ function defaultCondition(context: RuleContext): ConditionDraft {
   };
 }
 
+/** What a template needs from the host's message slot. */
+export type RuleMessageRequirement = 'required' | 'optional' | 'none';
+
 /**
- * Whether a template's rule cannot be built without a message key.
+ * What one template needs from a message.
  *
- * These four raise a sentence to the respondent, so the draft carries the catalogue key the
- * store mints; a host with its own message control reads this to know that the key must be
- * present before the builder will commit. The other templates either raise nothing the author
- * writes or read their message from a validation draft.
+ * A `required` template raises a sentence to the respondent and cannot be committed without one;
+ * an `optional` template raises one only when the author writes it; a `none` template raises no
+ * message of its own. A host with its own message control reads this to decide whether to render
+ * that control, whether an empty value blocks the commit, and whether a non-empty value must
+ * reach the emitted rule.
  */
+export function ruleTemplateMessageRequirement(template: RuleTemplateId): RuleMessageRequirement {
+  switch (template) {
+    case 'check':
+    case 'no-duplicate':
+    case 'block-submission':
+    case 'choose-from-table':
+      return 'required';
+    case 'require':
+    case 'show-hide':
+      return 'optional';
+    case 'calculate-total':
+    case 'calculate-count':
+    case 'calculate-any':
+    case 'calculate-all':
+    case 'calculate-formula':
+      return 'none';
+  }
+}
+
+/** Whether a template's rule cannot be built without a message key. */
 export function ruleTemplateNeedsMessage(template: RuleTemplateId): boolean {
-  return (
-    template === 'check' ||
-    template === 'no-duplicate' ||
-    template === 'block-submission' ||
-    template === 'choose-from-table'
-  );
+  return ruleTemplateMessageRequirement(template) === 'required';
 }
 
 /** The tables a template can use, with the label the editor shows. */

@@ -19,7 +19,11 @@ export { ValidationEditor } from './ValidationEditor.js';
 export type { ValidationEditorLabels, ValidationEditorProps } from './ValidationEditor.js';
 export { ruleSentence, DEFAULT_RULE_SENTENCE_LABELS } from './sentence.js';
 export type { RuleSentenceLabels } from './sentence.js';
-export { RULE_TEMPLATES, ruleTemplateNeedsMessage } from './templates.js';
+export {
+  RULE_TEMPLATES,
+  ruleTemplateMessageRequirement,
+  ruleTemplateNeedsMessage,
+} from './templates.js';
 export {
   defaultOperatorFor,
   defaultRuleTemplateDraft,
@@ -30,6 +34,7 @@ export {
 } from './validation-editor-api.js';
 export type {
   EmittedRule,
+  RuleMessageRequirement,
   RuleProblem,
   RuleTemplateDefinition,
   RuleTemplateDraft,

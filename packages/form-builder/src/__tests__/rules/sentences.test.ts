@@ -158,7 +158,35 @@ const CASES: readonly SentenceCase[] = [
         items: [{ itemId: 'i_1', expr: 'f_amount > 1.5', messageKey: 'rule.gate' }],
       },
     },
-    expected: 'Block submission until Amount is greater than 1.5',
+    expected: 'Block submission unless Amount is greater than 1.5',
+  },
+  {
+    name: 'gate with no items',
+    rule: {
+      ruleId: 'r',
+      kind: 'gate',
+      scope: 'record',
+      expr: 'true',
+      messageKey: 'rule.gate',
+      gate: { hard: true, items: [] },
+    },
+    expected: 'Block submission',
+  },
+  {
+    name: 'gate active only inside a window',
+    rule: {
+      ruleId: 'r',
+      kind: 'gate',
+      scope: 'record',
+      expr: 'true',
+      messageKey: 'rule.gate',
+      gate: {
+        hard: false,
+        items: [{ itemId: 'i_1', expr: 'f_amount > 1.5', messageKey: 'rule.gate' }],
+        activeWhen: 'present(f_due)',
+      },
+    },
+    expected: 'Block submission unless Amount is greater than 1.5 when Due is not empty',
   },
   {
     name: 'screen',
