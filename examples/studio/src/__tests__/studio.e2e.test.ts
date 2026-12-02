@@ -16,7 +16,12 @@ import type {
 import { exportScenarioCsv, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
 import { evaluate } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, EvaluationInput, WireValue } from '@azx-pbc/axiom-runtime';
-import { addContainer, addFieldFor, setContainerColumns } from '../editor/commands.js';
+import {
+  addContainer,
+  addFieldFor,
+  fieldTypeLabel,
+  setContainerColumns,
+} from '../editor/commands.js';
 import { TRAY_ITEMS } from '../editor/tray-items.js';
 import type { TrayContainerItem, TrayFieldItem } from '../editor/tray-items.js';
 import { STUDIO_FIXTURES } from '../fixtures/index.js';
@@ -238,6 +243,7 @@ describe('the media tray tiles', () => {
     const field = store.getState().document.fields.find((entry) => entry.fieldId === added.fieldId);
     expect(field?.primitive).toBe('string');
     expect(field?.control).toBe('barcode');
+    expect(field === undefined ? '' : fieldTypeLabel(field)).toBe('Barcode');
   });
 
   it('adds an audio recording whose capture admits only audio', () => {
@@ -262,6 +268,22 @@ describe('the media tray tiles', () => {
     expect(recording?.primitive).toBe('media_ref');
     expect(recording?.control).toBe('media_capture');
     expect(recording?.accept).toEqual(['audio/*']);
+    const declared = store
+      .getState()
+      .document.fields.find((entry) => entry.fieldId === added.fieldId);
+    expect(declared === undefined ? '' : fieldTypeLabel(declared)).toBe('Audio');
+
+    expect(
+      store.dispatch({
+        kind: 'setFieldDeclaration',
+        fieldId: added.fieldId,
+        declaration: { accept: ['.opus'] },
+      }).ok,
+    ).toBe(true);
+    const extensionDeclared = store
+      .getState()
+      .document.fields.find((entry) => entry.fieldId === added.fieldId);
+    expect(extensionDeclared === undefined ? '' : fieldTypeLabel(extensionDeclared)).toBe('Audio');
   });
 });
 

@@ -285,7 +285,7 @@ function declares(declarations: string, identifier: string): boolean {
  * skipped.
  */
 /**
- * PascalCase names a guide legitimately mentions that are not this project's.
+ * Foreign names a guide legitimately mentions that are not this project's.
  *
  * Naming a foreign API is not a defect: a guide that says "the same mechanism a Mantine
  * `DateInput` uses" is explaining the seam, and one that stores through Node's `DatabaseSync` is
@@ -299,6 +299,7 @@ const FOREIGN_IDENTIFIERS: ReadonlySet<string> = new Set([
   'SafeAreaView', // react-native layout primitive
   'ScrollView', // react-native layout primitive
   'openDeviceStore', // the host function an offline guide invents
+  'useWindowDimensions', // react-native hook
 ]);
 
 function apiIdentifiersIn(markdown: string): readonly string[] {

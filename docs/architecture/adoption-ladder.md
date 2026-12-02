@@ -9,7 +9,7 @@ The same compiled schema works at every level. Compile a document once into a `C
 | Level                     | Package                                        | What you import               | What you get                                                       | What you write                                   |
 | ------------------------- | ---------------------------------------------- | ----------------------------- | ------------------------------------------------------------------ | ------------------------------------------------ |
 | **L4** composition        | `@azx-pbc/axiom`                               | One umbrella import           | React bindings and runtime under one package name (no renderer)    | Your schema, provider, and controls              |
-| **L3** default components | `@azx-pbc/axiom-web` / `@azx-pbc/axiom-native` | Reference renderer            | All 31 controls, layout containers, 9-locale copy, and theming     | Provider setup, copy overrides, and host actions |
+| **L3** default components | `@azx-pbc/axiom-web` / `@azx-pbc/axiom-native` | Reference renderer            | All 32 controls, layout containers, 9-locale copy, and theming     | Provider setup, copy overrides, and host actions |
 | **L2** headless React     | `@azx-pbc/axiom-react`                         | Hooks and render tree         | State store, rule evaluation, accessibility props, and layout tree | All visual markup and styling                    |
 | **L1** build-time         | `@azx-pbc/axiom-compiler`                      | `compile`                     | Schema-to-artifact compilation and diagnostics                     | Build pipeline or authoring tooling              |
 | **L0** engine             | `@azx-pbc/axiom-runtime`                       | `evaluate`, wire types, ports | Evaluation verdict, canonical report, and submission projections   | Hosting, storage, and transport                  |
@@ -77,12 +77,12 @@ L4 measures 51 bytes smaller than L2 because `@azx-pbc/axiom` is a pure re-expor
 | `@azx-pbc/axiom-runtime/docs`                        | 46.1 kB          | 47.5 kB          | Built-in operator reference metadata                           |
 | `@azx-pbc/axiom-compiler` (`.`)                      | 304.0 kB         | 313.2 kB         | Build-time and authoring studio compiler                       |
 | `@azx-pbc/axiom-react` (`.`)                         | 165.5 kB         | 170.5 kB         | Headless React 19 bindings                                     |
-| `@azx-pbc/axiom-web` (`.`)                           | 171.7 kB         | 176.9 kB         | Reference web renderer (31 controls, 9-locale copy, pickers)   |
+| `@azx-pbc/axiom-web` (`.`)                           | 171.7 kB         | 176.9 kB         | Reference web renderer (32 controls, 9-locale copy, pickers)   |
 | `@azx-pbc/axiom-web/format`                          | 17.9 kB          | 18.5 kB          | Standalone 9-locale formatting tables (no `Intl`)              |
-| `@azx-pbc/axiom-web/styles.css` + `./tokens.css`     | 9.9 kB + 2.5 kB  | 10.3 kB + 2.6 kB | Opt-in CSS component sheet and `--ax-*` token sheet            |
+| `@azx-pbc/axiom-web/styles.css` + `./tokens.css`     | 10.3 kB + 2.5 kB | 10.7 kB + 2.6 kB | Opt-in CSS component sheet and `--ax-*` token sheet            |
 | `@azx-pbc/axiom-native` (`.`)                        | 81.9 kB          | 84.4 kB          | Reference React Native renderer (`react-native` externalized)  |
 | `@azx-pbc/axiom-native/copy`                         | 35.3 kB          | 36.4 kB          | 9-locale native `HostCopy` catalog (no RN import)              |
-| `@azx-pbc/axiom-native/projection`                   | 0.8 kB           | 0.8 kB           | Accessibility projection helpers (no RN import)                |
+| `@azx-pbc/axiom-native/projection`                   | 0.9 kB           | 1.0 kB           | Accessibility projection and breakpoint helpers (no RN import) |
 | `@azx-pbc/axiom-builder` (`.`)                       | 329.7 kB         | 339.7 kB         | Headless authoring store (host-side only)                      |
 | `@azx-pbc/axiom-form-builder` (`.` + `./styles.css`) | 91.6 kB + 5.1 kB | 94.4 kB + 5.3 kB | Controlled authoring surfaces and opt-in stylesheet            |
 | `@azx-pbc/axiom` (`.`)                               | 181.6 kB         | 187.1 kB         | Runtime and React bindings umbrella                            |
@@ -166,7 +166,7 @@ export const Page = ({ compiled, record }: { compiled: CompiledSchema; record: W
 
 **Best for:** Apps that want Axiom's built-in controls, CSS tokens, and theming while controlling page composition and surrounding chrome.
 
-**What you import:** On web, `@azx-pbc/axiom-web` with opt-in `./tokens.css`, `./styles.css`, and `./format` subpath exports, 31 built-in controls, `--ax-*` tokens, 9-locale copy, and host-action hooks. On React Native, `@azx-pbc/axiom-native` provides the mobile counterpart with `./copy`, `./projection`, and a JS `NativeTheme` object.
+**What you import:** On web, `@azx-pbc/axiom-web` with opt-in `./tokens.css`, `./styles.css`, and `./format` subpath exports, 32 built-in controls, `--ax-*` tokens, 9-locale copy, and host-action hooks. On React Native, `@azx-pbc/axiom-native` provides the mobile counterpart with `./copy`, `./projection`, responsive breakpoints, and a JS `NativeTheme` object.
 
 **Out of scope:** Compilation, server evaluation, persistence, and routing. Renders the form body while your app owns navigation and submit actions.
 

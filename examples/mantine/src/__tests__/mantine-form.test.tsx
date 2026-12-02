@@ -356,6 +356,69 @@ describe('a barcode control', () => {
     );
   });
 
+  it('does not overwrite a newer manual edit when the pending scan settles', async () => {
+    const pending = Promise.withResolvers<string | undefined>();
+    render(
+      <MantineProvider>
+        <BarcodeScanContext value={() => pending.promise}>
+          <FormProvider
+            compiled={COMPILED}
+            initialValues={{ f_asset_code: 'OLD-1' }}
+            access={EDITABLE}
+          >
+            <MantineForm />
+          </FormProvider>
+        </BarcodeScanContext>
+      </MantineProvider>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Scan barcode for Asset barcode' });
+    const input = within(frame('f_asset_code')).getByRole('textbox');
+    fireEvent.click(trigger);
+    fireEvent.change(input, { target: { value: 'MANUAL-3' } });
+    await waitFor(() => {
+      expect(recordLine('f_asset_code')).toBe('MANUAL-3');
+    });
+
+    pending.resolve('LATE-5');
+    await waitFor(() => {
+      expect(trigger).toHaveProperty('disabled', false);
+    });
+    expect(recordLine('f_asset_code')).toBe('MANUAL-3');
+    expect(input).toHaveProperty('value', 'MANUAL-3');
+  });
+
+  it('does not resurrect a stale failure after a newer manual edit', async () => {
+    const pending = Promise.withResolvers<string | undefined>();
+    render(
+      <MantineProvider>
+        <BarcodeScanContext value={() => pending.promise}>
+          <FormProvider
+            compiled={COMPILED}
+            initialValues={{ f_asset_code: 'OLD-1' }}
+            access={EDITABLE}
+          >
+            <MantineForm />
+          </FormProvider>
+        </BarcodeScanContext>
+      </MantineProvider>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Scan barcode for Asset barcode' });
+    const input = within(frame('f_asset_code')).getByRole('textbox');
+    fireEvent.click(trigger);
+    fireEvent.change(input, { target: { value: 'MANUAL-3' } });
+    await waitFor(() => {
+      expect(recordLine('f_asset_code')).toBe('MANUAL-3');
+    });
+
+    pending.reject(new Error('late camera failure'));
+    await waitFor(() => {
+      expect(trigger).toHaveProperty('disabled', false);
+    });
+    expect(recordLine('f_asset_code')).toBe('MANUAL-3');
+    expect(input).toHaveProperty('value', 'MANUAL-3');
+    expect(within(frame('f_asset_code')).queryByRole('alert')).toBeNull();
+  });
+
   it('ignores a settlement after the control switches to another barcode binding', async () => {
     const declaration = COMPILED.fields.find((field) => field.fieldId === 'f_asset_code');
     if (declaration === undefined) throw new Error('the fixture has no barcode declaration');

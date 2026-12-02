@@ -1366,10 +1366,11 @@ function invokeBarcodeScan(
  * string, and the adapter writes it through the same path a keystroke uses.
  *
  * The scan is host code on the other side of a boundary, so a synchronous throw and a rejected
- * promise are the same failure, and neither may escape a press handler unhandled. Two guards are
- * refs rather than state because neither may wait for a render: a second trigger that arrives
- * while one scan is in flight is ignored, and a settlement that arrives after the control is gone
- * touches neither the state nor the record.
+ * promise are the same failure, and neither may escape a press handler unhandled. The guards are
+ * refs rather than state because none may wait for a render: a second trigger that arrives while
+ * one scan is in flight is ignored, a settlement after the control is gone touches neither the
+ * state nor the record, and a settlement after a newer manual edit cannot replace that answer or
+ * its recovery.
  */
 function BarcodeEntry({
   node,

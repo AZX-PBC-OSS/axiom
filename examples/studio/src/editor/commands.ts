@@ -10,6 +10,7 @@ import type {
 } from '@azx-pbc/axiom-builder';
 import { layoutIndex, suggestFieldId } from '@azx-pbc/axiom-builder';
 import type { IndexedLayoutNode, LayoutKind } from '@azx-pbc/axiom-builder';
+import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
 import type { EditorSelection } from './selection.js';
 import type { TrayContainerItem, TrayFieldItem, TrayTableItem } from './tray-items.js';
 import { memberForColumn, idsTaken } from './table-columns.js';
@@ -121,6 +122,17 @@ function locationOf(
   return undefined;
 }
 
+/** Whether a capture's whole accept list names audio, including the model's audio extensions. */
+function declaresOnlyAudio(field: AuthoringField): boolean {
+  const accept = field.accept;
+  if (accept === undefined || accept.length === 0) return false;
+  return accept.every((entry) =>
+    entry.startsWith('.')
+      ? MEDIA_EXTENSION_TYPES.get(entry)?.startsWith('audio/') === true
+      : entry.startsWith('audio/'),
+  );
+}
+
 /** The human name of a field's shape, as the type chip and the read-only type row state it. */
 export function fieldTypeLabel(field: AuthoringField): string {
   if (field.primitive === 'array') {
@@ -147,6 +159,8 @@ export function fieldTypeLabel(field: AuthoringField): string {
           return 'Link';
         case 'password':
           return 'Password';
+        case 'barcode':
+          return 'Barcode';
         case 'select':
         case 'radio':
         case 'combobox':
@@ -186,7 +200,7 @@ export function fieldTypeLabel(field: AuthoringField): string {
     case 'time':
       return 'Time';
     case 'media_ref':
-      return 'Photo';
+      return declaresOnlyAudio(field) ? 'Audio' : 'Photo';
     case 'signature_ref':
       return 'Signature';
     case 'timeslot':

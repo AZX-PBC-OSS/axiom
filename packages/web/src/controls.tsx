@@ -2454,6 +2454,8 @@ function MediaListEntry({
     .join(' ');
   const failureText =
     failure === undefined ? undefined : mediaFailureText(failure, label, copy, locale);
+  // Capture and removal already follow `canCapture`. Disabling the fieldset itself would also
+  // disable every audio player in it, even though playing a stored attachment writes nothing.
   return (
     <fieldset
       className="ax-checklist"
@@ -2461,7 +2463,6 @@ function MediaListEntry({
       tabIndex={-1}
       aria-invalid={field.a11y.invalid || failure !== undefined}
       {...(describedBy === '' ? {} : { 'aria-describedby': describedBy })}
-      disabled={field.disabled}
       onBlur={field.onBlur}
     >
       <legend className="ax-label">{label}</legend>
@@ -3004,10 +3005,10 @@ function barcodeFailureSentence(failure: BarcodeFailure, copy: HostCopy): string
  * the decoded string, and the adapter writes it through the same path a keystroke uses.
  *
  * The scan is host code on the other side of a boundary, so a synchronous throw and a rejected
- * promise are the same failure, and neither may escape an event handler unhandled. Two guards
- * are refs rather than state because neither may wait for a render: a second trigger that
- * arrives while one scan is in flight is ignored, and a settlement that arrives after the
- * control is gone touches neither the state nor the record.
+ * promise are the same failure, and neither may escape an event handler unhandled. The guards
+ * are refs rather than state because none may wait for a render: a second trigger that arrives
+ * while one scan is in flight is ignored, a settlement after unmount touches neither state nor
+ * record, and a settlement after a newer manual edit cannot replace that answer or its recovery.
  */
 function BarcodeEntry({
   node,
@@ -3025,6 +3026,7 @@ function BarcodeEntry({
   const [failure, setFailure] = useState<BarcodeFailure | undefined>(undefined);
   const [scanning, setScanning] = useState(false);
   const inFlight = useRef(false);
+  const manualEditVersion = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -3045,24 +3047,28 @@ function BarcodeEntry({
   const commit = (value: WireValue): void => {
     setFailure(writeTo(field, value) ? undefined : { kind: 'write' });
   };
-  const settle = (scanned: unknown): void => {
+  const settle = (scanned: unknown, editVersion: number): void => {
     // The host is a runtime boundary too: JavaScript can answer outside the Promise's type. Only
     // a string is a decoded code; in particular, null must not become the authored empty value.
     if (scanned !== undefined && typeof scanned !== 'string') {
-      fail(scanned);
+      fail(scanned, editVersion);
       return;
     }
     inFlight.current = false;
     if (!mounted.current) return;
     setScanning(false);
+    // The reader's newer manual answer owns the field. The old scan still clears its pending
+    // state, but neither its value nor its failure may replace what the reader has since typed.
+    if (editVersion !== manualEditVersion.current) return;
     // A cancel keeps the code the reader already has; only a decode replaces it.
     if (scanned === undefined || scanned === '') return;
     commit(scanned);
   };
-  const fail = (error: unknown): void => {
+  const fail = (error: unknown, editVersion: number): void => {
     inFlight.current = false;
     if (!mounted.current) return;
     setScanning(false);
+    if (editVersion !== manualEditVersion.current) return;
     setFailure({
       kind: 'scan',
       ...(error instanceof Error && error.message !== '' ? { detail: error.message } : {}),
@@ -3072,10 +3078,14 @@ function BarcodeEntry({
     if (scanBarcode === undefined || inFlight.current) return;
     inFlight.current = true;
     setScanning(true);
+    const editVersion = manualEditVersion.current;
     try {
-      void scanBarcode(field.fieldId, { label }).then(settle, fail);
+      void scanBarcode(field.fieldId, { label }).then(
+        (scanned) => settle(scanned, editVersion),
+        (error: unknown) => fail(error, editVersion),
+      );
     } catch (error) {
-      fail(error);
+      fail(error, editVersion);
     }
   };
   const entry = (
@@ -3092,9 +3102,10 @@ function BarcodeEntry({
       spellCheck={false}
       placeholder={node.placeholder}
       value={typeof field.value === 'string' ? field.value : ''}
-      onChange={(event: ChangeEvent<HTMLInputElement>) =>
-        commit(event.target.value === '' ? null : event.target.value)
-      }
+      onChange={(event: ChangeEvent<HTMLInputElement>) => {
+        manualEditVersion.current += 1;
+        commit(event.target.value === '' ? null : event.target.value);
+      }}
     />
   );
   return (

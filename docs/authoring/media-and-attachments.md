@@ -146,10 +146,13 @@ and file sizes:
 }
 ```
 
-- `accept` is a non-empty list of MIME types (`image/*`, `application/pdf`, `image/png`) or
+- `accept` is a non-empty list of MIME types (`image/*`, `application/pdf`, `image/png`, `audio/*`) or
   leading-dot file extensions (`.pdf`, `.jpg`). The compiler normalises entries to lowercase and
   rejects empty, malformed, or duplicate entries. Extensions map to MIME types using the model's
-  extension table.
+  extension table, which includes the audio extensions `.aac` (`audio/aac`), `.flac`
+  (`audio/flac`), `.m4a` (`audio/mp4`), `.ogg` (`audio/ogg`), and `.opus` (`audio/opus`), so an
+  `accept` list of `["audio/*"]` admits recorded audio with its own `minBytes` and `maxBytes`
+  bounds.
 - `minBytes` and `maxBytes` must be positive safe integers, and `minBytes > maxBytes` fails
   compilation.
 - Like `minItems`, media constraints are blocking field declarations. A file outside the allowed
@@ -188,13 +191,16 @@ or camera, upload the file, compute `sha256`, `byteSize`, and `mime`, and write 
 object through the form session. The engine validates the reference object's structure and metadata
 without inspecting the raw file bytes.
 
-The reference web package provides two action hooks and two UI panels to help wire this up:
+The reference web package provides three action hooks and two UI panels to help wire this up:
 
 - `HostActions.captureMedia(fieldId, request)` receives the field's `accept`, `minBytes`, and
   `maxBytes` constraints and returns a `media_ref` object. The adapter writes it directly to a
   single field or appends it to a `media_ref[]` array.
 - `HostActions.captureSignature(fieldId, request)` receives the field label and returns either an
   error string or `undefined` on success. Your app writes the resulting signature record.
+- `HostActions.mediaSrc(reference)` resolves a preview URI for a stored reference. Audio references
+  (MIME type `audio/*`) then play back inline: the rendered preview includes an `<audio controls>`
+  player (the `.ax-media-audio` hook) so captured audio plays in place without a custom player.
 - `MediaCapture` (from `@azx-pbc/axiom-web`) is a ready-made panel you can mount in your own dialog.
   It provides live camera or microphone capture, a recorder with start/stop controls and elapsed
   time, and a file picker fallback in every state. If permissions are denied, it tells the user

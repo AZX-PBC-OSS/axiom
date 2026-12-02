@@ -615,6 +615,7 @@ function BarcodeControl({
   const [scanning, setScanning] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const inFlight = useRef(false);
+  const manualEditVersion = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -647,23 +648,27 @@ function BarcodeControl({
       setFailure(HOST_COPY.barcodeFailed());
     }
   };
-  const settle = (scanned: unknown): void => {
+  const settle = (scanned: unknown, editVersion: number): void => {
     // The host is a runtime boundary too: only a string is a decoded code. In particular, null
     // must not become the authored empty value.
     if (scanned !== undefined && typeof scanned !== 'string') {
-      fail(scanned);
+      fail(scanned, editVersion);
       return;
     }
     inFlight.current = false;
     if (!mounted.current) return;
     setScanning(false);
+    // A newer manual answer owns the field. The old scan still clears pending, but neither its
+    // value nor its failure may replace what the reader has since typed.
+    if (editVersion !== manualEditVersion.current) return;
     if (scanned === undefined || scanned === '') return;
     write(scanned);
   };
-  const fail = (reason?: unknown): void => {
+  const fail = (reason: unknown, editVersion: number): void => {
     inFlight.current = false;
     if (!mounted.current) return;
     setScanning(false);
+    if (editVersion !== manualEditVersion.current) return;
     const detail = reason instanceof Error && reason.message !== '' ? reason.message : undefined;
     setFailure(HOST_COPY.barcodeFailed(detail));
   };
@@ -671,10 +676,14 @@ function BarcodeControl({
     if (scan === undefined || inFlight.current) return;
     inFlight.current = true;
     setScanning(true);
+    const editVersion = manualEditVersion.current;
     try {
-      void scan(label).then(settle, fail);
+      void scan(label).then(
+        (scanned) => settle(scanned, editVersion),
+        (error: unknown) => fail(error, editVersion),
+      );
     } catch (error) {
-      fail(error);
+      fail(error, editVersion);
     }
   };
   const entry = (
@@ -690,6 +699,7 @@ function BarcodeControl({
       spellCheck={false}
       value={field.text}
       onChange={(event: ChangeEvent<HTMLInputElement>) => {
+        manualEditVersion.current += 1;
         const text = event.currentTarget.value;
         write(text === '' ? null : text);
       }}

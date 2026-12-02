@@ -48,15 +48,31 @@ import type { SizeLimitConfig } from 'size-limit';
  *    same 3% tripwire rather than a chosen number, and the global `SIZE_SEED_COMMIT` /
  *    `SIZE_SEED_DATE` stay at the last full-tree measurement; the assembled workspace re-seed
  *    happens with the release alignment pass.
+ * 8. v0.0.8 release alignment pass: all 26 doors were re-measured live with
+ *    `pnpm exec size-limit --json` after the `barcode` control, 9-locale barcode copy, and
+ *    responsive native viewport helpers landed. Every door stayed within its ceiling except
+ *    `native-projection`, re-measured here (752 to 896 B) for the breakpoint helpers
+ *    (`NATIVE_BREAKPOINTS`, `sizeClassForWidth`, `effectiveColumns`) that joined the projection
+ *    module; its ceiling derives from the new measurement as always. The global
+ *    `SIZE_SEED_COMMIT` / `SIZE_SEED_DATE` advanced to this full-tree measurement; doors whose
+ *    ceilings did not move retain their earlier exact seeds.
  */
 
-export const SIZE_SEED_COMMIT = '538c8e5';
-export const SIZE_SEED_DATE = '2026-11-28';
+/**
+ * The commit the last full-tree measurement was taken from, door by door.
+ *
+ * A door whose ceiling did not move then keeps the exact `measuredBytes` of its own earlier seed,
+ * so this commit dates the comparison rather than every number below, and a door's live bytes can
+ * sit above its seed by work that predates it. The history above dates each re-seed.
+ */
+export const SIZE_SEED_COMMIT = 'd600a6b';
+/** The date of the `SIZE_SEED_COMMIT` measurement. */
+export const SIZE_SEED_DATE = '2026-12-02';
 
 export interface SizeDoorSeed {
   readonly name: string;
   readonly path: string;
-  /** Exact gzipped byte count reported by `size-limit --json` on `SIZE_SEED_COMMIT`. */
+  /** Exact gzipped byte count recorded for this door's seed by `size-limit --json`. */
   readonly measuredBytes: number;
   /** Ceiling in kB (1 kB = 1000 B): `measuredBytes * 1.03`, rounded up to 0.1 kB. */
   readonly limitKb: number;
@@ -194,8 +210,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'native-projection',
     path: 'packages/native/dist/render/native.js',
-    measuredBytes: 752,
-    limitKb: 0.8,
+    measuredBytes: 896,
+    limitKb: 1.0,
   },
   {
     name: 'door-compile',
@@ -213,8 +229,6 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'web-styles',
     path: 'packages/web/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    // Re-measured after the inline audio player rules, so this door's seed is newer than
-    // `SIZE_SEED_COMMIT`, which dates the last full-tree measurement.
     measuredBytes: 10_310,
     limitKb: 10.7,
   },

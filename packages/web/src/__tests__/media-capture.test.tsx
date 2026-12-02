@@ -338,6 +338,44 @@ describe('an attached audio reference', () => {
     expect(screen.queryByRole('button', { name: /Attach file|Remove Photos/u })).toBeNull();
   });
 
+  it('keeps inline players usable when a repeated field is disabled for writing', () => {
+    const disabledDocument: CompiledSchema = {
+      ...DOCUMENT,
+      schemaId: 'theme_media_audio_disabled',
+      rules: [
+        {
+          ruleId: 'r_disabled',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_photos',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: false },
+        },
+      ],
+    };
+    render(
+      <HostActionsContext.Provider
+        value={{ mediaSrc: () => 'blob:voice-1', captureMedia: async () => AUDIO }}
+      >
+        <FormProvider
+          compiled={disabledDocument}
+          initialValues={{ f_photos: [AUDIO] }}
+          access={[{ fieldId: 'f_photos', access: 'read_write' }]}
+          idFactory={seededIdFactory('media-disabled')}
+          idPrefix="media-disabled"
+        >
+          <RenderedForm fields={disabledDocument.fields} translate={translate} />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    expect(screen.getByLabelText(/^Photos 1: .*M4A/u).tagName).toBe('AUDIO');
+    // HTML disables every interactive descendant of a disabled fieldset, including audio
+    // controls. Playback writes nothing, so the group must not disable the player with the writes.
+    expect(screen.getByRole('group', { name: 'Photos' })).toHaveProperty('disabled', false);
+    expect(screen.queryByRole('button', { name: /Attach file|Remove Photos/u })).toBeNull();
+  });
+
   it('falls back to the neutral glyph when the host resolves no URL', () => {
     const { container } = render(
       <HostActionsContext.Provider value={{ mediaSrc: () => undefined }}>

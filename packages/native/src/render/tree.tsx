@@ -115,7 +115,8 @@ export interface LayoutTreeProps {
   readonly theme?: NativeTheme | NativeThemeOverrides | undefined;
   /**
    * The width of the container this tree is painted in, in points, for a pane narrower than the
-   * device window. Supplying either this or `sizeClass` wraps the tree in `NativeViewportProvider`.
+   * device window. The tree always paints inside a `NativeViewportProvider`, so an omitted width
+   * leaves an enclosing provider's width, or the device window's, in force.
    */
   readonly viewportWidth?: number | undefined;
   /** The width band to paint at, when the host already decided it rather than measured it. */
@@ -1020,7 +1021,8 @@ export interface RenderedFormProps {
   readonly theme?: NativeTheme | NativeThemeOverrides | undefined;
   /**
    * The width of the container this form is painted in, in points, for a pane narrower than the
-   * device window. Supplying either this or `sizeClass` wraps the form in `NativeViewportProvider`.
+   * device window. The form always paints inside a `NativeViewportProvider`, so an omitted width
+   * leaves an enclosing provider's width, or the device window's, in force.
    */
   readonly viewportWidth?: number | undefined;
   /** The width band to paint at, when the host already decided it rather than measured it. */

@@ -168,6 +168,37 @@ describe('a barcode with a host scan action', () => {
     expect(scanStatus(container).textContent).toBe('');
   });
 
+  it('does not overwrite a newer manual edit when the pending scan settles', async () => {
+    const pending = Promise.withResolvers<string | undefined>();
+    const container = mount({ initial: 'OLD-1', actions: { scanBarcode: () => pending.promise } });
+    fireEvent.click(trigger());
+    fireEvent.change(entry(container), { target: { value: 'MANUAL-3' } });
+    expect(storedValue(container)).toBe('MANUAL-3');
+
+    pending.resolve('LATE-5');
+    await waitFor(() => {
+      expect(trigger().disabled).toBe(false);
+    });
+    expect(storedValue(container)).toBe('MANUAL-3');
+    expect(entry(container).value).toBe('MANUAL-3');
+  });
+
+  it('does not resurrect a stale failure after a newer manual edit', async () => {
+    const pending = Promise.withResolvers<string | undefined>();
+    const container = mount({ initial: 'OLD-1', actions: { scanBarcode: () => pending.promise } });
+    fireEvent.click(trigger());
+    fireEvent.change(entry(container), { target: { value: 'MANUAL-3' } });
+    expect(storedValue(container)).toBe('MANUAL-3');
+
+    pending.reject(new Error('late camera failure'));
+    await waitFor(() => {
+      expect(trigger().disabled).toBe(false);
+    });
+    expect(storedValue(container)).toBe('MANUAL-3');
+    expect(entry(container).value).toBe('MANUAL-3');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('treats an undefined answer as a cancel that keeps the stored code and permits a retry', async () => {
     let attempts = 0;
     const container = mount({

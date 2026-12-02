@@ -7,7 +7,7 @@ This guide walks through building a design-system adapter step by step. You can 
 If you prefer to start from Axiom's reference web renderer (`@azx-pbc/axiom-web`) and swap in only a few custom widgets, `RenderedForm` and `LayoutTree` support that too:
 
 - `RenderedForm` accepts a `width` prop: `'measure'` (default, centered 46 rem column), `'fill'` (full container up to 72 rem), `'narrow'` (390 px mobile column), or a custom number in rem. It sets `data-width` on `.ax-form` for `@azx-pbc/axiom-web`'s stylesheet; your own headless adapters do not need to read it.
-- `RenderedForm` and `LayoutTree` accept `components?: Partial<Record<Control | 'signature' | 'media', ControlComponent>>`. Each custom slot receives `{ controlId, descriptionId, errorId, field, value, setValue, trySetValue, error, required, disabled, readOnly, mayWrite, locale, options, constraints }` (where `constraints` contains `minimum`, `maximum`, `step`, `units`, `accept`, `maxBytes`, `scale`, and `currency`). The wrapper still renders the label, description, and error message, so your slot only needs to attach `controlId`, `descriptionId`, and `errorId`. Any control you omit falls back to the built-in component, letting you plug in a Mantine `DateInput` or internal widget cleanly.
+- `RenderedForm` and `LayoutTree` accept `components?: Partial<Record<Control | 'signature' | 'media', ControlComponent>>`. Each custom slot receives `{ controlId, descriptionId, errorId, field, value, setValue, trySetValue, error, required, disabled, readOnly, mayWrite, locale, options, constraints }` (where `constraints` contains `minimum`, `maximum`, `step`, `units`, `accept`, `minBytes`, `maxBytes`, `scale`, and `currency`). The wrapper still renders the label, description, and error message, so your slot only needs to attach `controlId`, `descriptionId`, and `errorId`. Any control you omit falls back to the built-in component, letting you plug in a Mantine `DateInput` or internal widget cleanly.
 
 ## 1. Mount a form session
 
@@ -64,21 +64,22 @@ import '@mantine/dates/styles.css';
 
 A field's `control` property is a semantic UI hint that your adapter maps to your component library:
 
-| Schema `control`                            | Mantine component              | How to write values                                            |
-| ------------------------------------------- | ------------------------------ | -------------------------------------------------------------- |
-| `text`, `email`, `phone`, `url`, `password` | TextInput                      | `setValue(event.currentTarget.value)`                          |
-| `textarea`                                  | Textarea                       | `setValue(event.currentTarget.value)`                          |
-| `integer`                                   | NumberInput                    | Pass the integer, or call `setNull()` when cleared             |
-| `decimal`, `money`, `percentage`            | TextInput + `useBufferedInput` | Commit the buffer's canonical decimal string                   |
-| `select`, `combobox`                        | Select                         | Pass the selected option code coerced to the field's primitive |
-| `multiselect`                               | MultiSelect                    | Pass the selected option codes as a string array               |
-| `checkbox`                                  | Checkbox                       | `event.currentTarget.checked`                                  |
-| `switch`                                    | Switch                         | `event.currentTarget.checked`                                  |
-| `radio`                                     | Radio.Group + Radio            | Pass the selected option code                                  |
-| `date`                                      | DateInput                      | Pass a `YYYY-MM-DD` string or `null`                           |
-| `datetime`                                  | Custom date-time control       | Pass a canonical UTC instant string                            |
-| `media_capture`                             | FileInput                      | Write the `media_ref` object created by your upload handler    |
-| `signature_capture`                         | Button                         | Commit via `form.batch` with `origin: 'system'`                |
+| Schema `control`                            | Mantine component                | How to write values                                            |
+| ------------------------------------------- | -------------------------------- | -------------------------------------------------------------- |
+| `text`, `email`, `phone`, `url`, `password` | TextInput                        | `setValue(event.currentTarget.value)`                          |
+| `barcode`                                   | TextInput + optional scan button | Write the typed or decoded string through the same binding     |
+| `textarea`                                  | Textarea                         | `setValue(event.currentTarget.value)`                          |
+| `integer`                                   | NumberInput                      | Pass the integer, or call `setNull()` when cleared             |
+| `decimal`, `money`, `percentage`            | TextInput + `useBufferedInput`   | Commit the buffer's canonical decimal string                   |
+| `select`, `combobox`                        | Select                           | Pass the selected option code coerced to the field's primitive |
+| `multiselect`                               | MultiSelect                      | Pass the selected option codes as a string array               |
+| `checkbox`                                  | Checkbox                         | `event.currentTarget.checked`                                  |
+| `switch`                                    | Switch                           | `event.currentTarget.checked`                                  |
+| `radio`                                     | Radio.Group + Radio              | Pass the selected option code                                  |
+| `date`                                      | DateInput                        | Pass a `YYYY-MM-DD` string or `null`                           |
+| `datetime`                                  | Custom date-time control         | Pass a canonical UTC instant string                            |
+| `media_capture`                             | FileInput                        | Write the `media_ref` object created by your upload handler    |
+| `signature_capture`                         | Button                           | Commit via `form.batch` with `origin: 'system'`                |
 
 For any control type your adapter has not implemented yet (for instance, `rank`, `tags`, `rating`, or `timeslot` in the Mantine example), render `field.text` as static text so users are never shown an input that writes an invalid format.
 
