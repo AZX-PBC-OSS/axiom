@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.8](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.7...v0.0.8) (2026-12-02)
+
+
+### Added
+
+* add barcode control, audio capture extensions, adaptive native layout, and RN-safe error fallback ([#12](https://github.com/AZX-PBC-OSS/axiom/issues/12)) ([8483ef5](https://github.com/AZX-PBC-OSS/axiom/commit/8483ef524de8c6ea2576e10a171b8936090b29f2))
+
 ## [0.0.7](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.6...v0.0.7) (2026-12-01)
 
 
