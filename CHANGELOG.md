@@ -3,6 +3,13 @@
 User-visible changes to the packages and the compiled artifact. The expression language has its
 own record in [`docs/expr/CHANGELOG.md`](./docs/expr/CHANGELOG.md).
 
+## [0.0.9](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.8...v0.0.9) (2026-12-02)
+
+
+### Added
+
+* **web,form-builder,studio:** customizable theme tokens and Checks/RuleBuilder UX overhaul ([0c21801](https://github.com/AZX-PBC-OSS/axiom/commit/0c218014328709e70cf77eafb04abb09207fe366))
+
 ## [0.0.8](https://github.com/AZX-PBC-OSS/axiom/compare/v0.0.7...v0.0.8) (2026-12-02)
 
 
