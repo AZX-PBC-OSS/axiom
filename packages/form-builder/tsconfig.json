@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
-  "references": [{ "path": "../runtime" }, { "path": "../builder" }],
+  "references": [{ "path": "../runtime" }, { "path": "../compiler" }, { "path": "../builder" }],
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "dist",

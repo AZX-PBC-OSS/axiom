@@ -9,7 +9,8 @@
     { "path": "../../packages/runtime" },
     { "path": "../../packages/react" },
     { "path": "../../packages/web" },
-    { "path": "../../packages/native" }
+    { "path": "../../packages/native" },
+    { "path": "../../packages/form-builder" }
   ],
   "compilerOptions": {
     "composite": true,
