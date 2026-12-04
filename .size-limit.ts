@@ -120,6 +120,10 @@ import type { SizeLimitConfig } from 'size-limit';
  *    plain-string `content` fallback beside it for the browsers that cannot parse alternative
  *    text. Every other door measured inside its 1% band, so its earlier exact seed stands.
  *    Ceilings derive from the new measurements as always.
+ * 22. Native duration draft and media previews: re-measured `native-root` (84,518 to 85,395 B) for
+ *    the duration entry's draft and refusal, the signer and position capture guards, and the host
+ *    `mediaSrc` preview; and `native-copy` (36,104 to 36,339 B) for the nine-locale duration-unit
+ *    labels. Both door ceilings derive from the new measurements as always.
  */
 
 /**
@@ -131,9 +135,9 @@ import type { SizeLimitConfig } from 'size-limit';
  * re-measures every door through `pnpm exec size-limit --json` and refuses a seed more than 1% away
  * from it, which no stale commit reference can satisfy.
  */
-export const SIZE_SEED_BASE = '1626d83';
+export const SIZE_SEED_BASE = '36cb810';
 /** The date of the `SIZE_SEED_BASE` measurement. */
-export const SIZE_SEED_DATE = '2026-12-02';
+export const SIZE_SEED_DATE = '2026-12-04';
 
 export interface SizeDoorSeed {
   readonly name: string;
@@ -264,14 +268,14 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'native-root',
     path: 'packages/native/dist/index.js',
     ignore: ['react-native'],
-    measuredBytes: 84_518,
-    limitKb: 87.1,
+    measuredBytes: 85_395,
+    limitKb: 88.0,
   },
   {
     name: 'native-copy',
     path: 'packages/native/dist/copy.js',
-    measuredBytes: 36_104,
-    limitKb: 37.2,
+    measuredBytes: 36_339,
+    limitKb: 37.5,
   },
   {
     name: 'native-projection',

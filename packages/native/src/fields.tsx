@@ -34,7 +34,7 @@ import type { BufferRefusalReason } from '@azx-pbc/axiom-react';
 import type { CompiledField, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import type { TextInputInstance } from 'react-native';
 import { useControlComponents } from './controls.js';
 import { InputChainContext, InputOrderContext } from './input-chain.js';
@@ -43,7 +43,7 @@ import type { NativeNodeProps } from './render/native.js';
 import { useNativeTheme } from './theme.js';
 import type { NativeTheme } from './theme.js';
 import { useHostCopy } from './copy.js';
-import type { HostCopy } from './copy.js';
+import type { BufferParams, ExtraBufferReason, HostCopy } from './copy.js';
 import { useHostActions } from './host.js';
 import type {
   BarcodeScanRequest,
@@ -593,7 +593,15 @@ function Entry({
           />
         );
       case 'signature':
-        return <SignatureEntry field={field} styles={styles} translate={translate} />;
+        // Rebinding retires the old entry's pending ceremony through its unmount guard.
+        return (
+          <SignatureEntry
+            key={field.bindingKey}
+            field={field}
+            styles={styles}
+            translate={translate}
+          />
+        );
       case 'media':
         // Rebinding retires the old entry's pending capture through its unmount guard.
         return (
@@ -622,7 +630,16 @@ function Entry({
           />
         );
       case 'position':
-        return <PositionEntry field={field} write={write} styles={styles} translate={translate} />;
+        // Rebinding retires the old entry's pending reading through its unmount guard.
+        return (
+          <PositionEntry
+            key={field.bindingKey}
+            field={field}
+            write={write}
+            styles={styles}
+            translate={translate}
+          />
+        );
       case 'duration':
         if (field.readOnly) return <ReadOnlyValue field={field} styles={styles} />;
         return (
@@ -1015,6 +1032,12 @@ function OptionPagesStatus({
  * wire contract did not produce, and the action asks the host to sign the record as it stands.
  * A device with no signer paints the value and the localized unavailability explanation rather
  * than a button that could only fail.
+ *
+ * The signer is host code on the other side of a boundary, so a synchronous throw and a rejected
+ * promise are the same failure, and neither may escape a press handler unhandled. The guards are
+ * refs rather than state because none may wait for a render: a second press while the signer's
+ * sheet is open is ignored, so two ceremonies can never race over one attestation, and a
+ * settlement after the control is gone touches neither its state nor the record.
  */
 function SignatureEntry({
   field,
@@ -1027,7 +1050,17 @@ function SignatureEntry({
 }): ReactElement {
   const { captureSignature } = useHostActions();
   const copy = useHostCopy();
+  const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      inFlight.current = false;
+    };
+  }, []);
   // A read-only or disabled viewer must not be offered the signer, matching the Web adapter.
   if (!field.enabled || field.access !== 'read_write')
     return <ReadOnlyValue field={field} styles={styles} />;
@@ -1040,15 +1073,23 @@ function SignatureEntry({
       </>
     );
   }
-  const paintFailure = (detail: string | undefined): void => setFailure(detail);
+  const settle = (detail: string | undefined): void => {
+    inFlight.current = false;
+    if (!mounted.current) return;
+    setPending(false);
+    setFailure(detail);
+  };
   const capture = (): void => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
     setFailure(undefined);
     try {
-      void captureSignature(field.fieldId).then(paintFailure, (error: unknown) => {
-        paintFailure(error instanceof Error ? error.message : copy.signerFailed());
+      void captureSignature(field.fieldId, { label }).then(settle, (error: unknown) => {
+        settle(error instanceof Error ? error.message : copy.signerFailed());
       });
     } catch (error) {
-      paintFailure(error instanceof Error ? error.message : copy.signerFailed());
+      settle(error instanceof Error ? error.message : copy.signerFailed());
     }
   };
   return (
@@ -1057,6 +1098,10 @@ function SignatureEntry({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={copy.captureSignature(label)}
+        accessibilityState={{ disabled: pending, busy: pending }}
+        aria-disabled={pending}
+        aria-busy={pending}
+        disabled={pending}
         onPress={capture}
         style={styles.option}
       >
@@ -1118,6 +1163,59 @@ function mediaItemLabel(item: WireValue, index: number): string {
   return `#${String(index + 1)}`;
 }
 
+/**
+ * A captured reference's preview image, when the host can supply one.
+ *
+ * The port states a URI for a reference the host already stores; the adapter draws nothing itself
+ * and never uploads. Only an image is painted: a document or a recording has no thumbnail, and
+ * the text row below already names it. The accessible name is the file's own name, the text the
+ * row states beside the picture, because an image with no name is announced as nothing useful and
+ * a reader who lands on it needs to know which attachment it belongs to.
+ */
+function MediaPreview({
+  item,
+  name,
+  mediaSrc,
+  styles,
+}: {
+  readonly item: WireValue | undefined;
+  readonly name: string;
+  readonly mediaSrc: HostActions['mediaSrc'];
+  readonly styles: FieldStyles;
+}): ReactElement | null {
+  if (mediaSrc === undefined || !isRecord(item)) return null;
+  const mime = item['mime'];
+  if (typeof mime !== 'string' || !mime.startsWith('image/')) return null;
+  const src = mediaSrc(item);
+  if (src === undefined) return null;
+  return <Image source={{ uri: src }} accessibilityLabel={name} style={styles.preview} />;
+}
+
+/**
+ * A single captured reference as it reads: its preview, when the host supplies one, and its line.
+ */
+function MediaValue({
+  field,
+  mediaSrc,
+  styles,
+}: {
+  readonly field: FieldProps;
+  readonly mediaSrc: HostActions['mediaSrc'];
+  readonly styles: FieldStyles;
+}): ReactElement {
+  return (
+    <>
+      <MediaPreview
+        item={field.value}
+        name={mediaItemLabel(field.value ?? null, 0)}
+        mediaSrc={mediaSrc}
+        styles={styles}
+      />
+      <ReadOnlyValue field={field} styles={styles} />
+    </>
+  );
+}
+
 /** Projects a host capture error into a `MediaFailure` without repeating the generic headline. */
 function mediaFailureOf(error: unknown, copy: HostCopy): MediaFailure {
   const detail =
@@ -1133,9 +1231,12 @@ function mediaFailureOf(error: unknown, copy: HostCopy): MediaFailure {
  * Reading through `form.getField(field.fieldId, field.rowKey)` resolves top-level arrays, members
  * nested inside a `record` container, and repeating-row arrays uniformly against committed state.
  *
- * `undefined` means the committed state withholds the list. Appending a captured reference to an
- * array this device may not read would commit `[reference]`, replacing every item the server holds
- * with the one just taken, so a caller that gets `undefined` must write nothing at all.
+ * `undefined` means the committed state withholds the list, or the session could not answer for
+ * it at all. Appending a captured reference to an array this device may not read would commit
+ * `[reference]`, replacing every item the server holds with the one just taken, so a caller that
+ * gets `undefined` must write nothing at all. The render-time `field.value` is not a fallback: it
+ * is the copy the caller already holds, and committing an append onto it is exactly the stale
+ * overwrite this read exists to prevent.
  */
 function latestMediaItems(
   form: ReturnType<typeof useForm>,
@@ -1150,7 +1251,7 @@ function latestMediaItems(
     }
     return [];
   } catch {
-    return Array.isArray(field.value) ? field.value : [];
+    return undefined;
   }
 }
 
@@ -1192,7 +1293,7 @@ interface MediaRemovalRefusal {
 }
 
 /**
- * The rows of one `media_ref[]`, each with its own remove button.
+ * The rows of one `media_ref[]`, with a remove button where the host offers writes.
  *
  * A row is the session's identity for it, so attaching or removing a file leaves every other row
  * mounted. Removal is the store's identity-addressed operation for the same reason: rewriting the
@@ -1209,6 +1310,7 @@ interface MediaRowListProps {
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
   readonly copy: HostCopy;
+  readonly canRemove: boolean;
   /** The keys of an unaddressed list, kept by the binding that appends to it as well as removes. */
   readonly unaddressed: UnaddressedRowKeys;
 }
@@ -1231,10 +1333,12 @@ function MediaRowListCore({
   write,
   styles,
   copy,
+  canRemove,
   unaddressed,
   array,
 }: MediaRowListProps & { readonly array?: FieldArray }): ReactElement {
   const form = useForm();
+  const { mediaSrc } = useHostActions();
   const [refusal, setRefusal] = useState<MediaRemovalRefusal | undefined>(undefined);
   // The rows are the session's identities where the container has them, so a removal keeps every
   // surviving row's element. A row-bound or otherwise unaddressed list has no identity to read, so
@@ -1248,6 +1352,8 @@ function MediaRowListCore({
     setRefusal(undefined);
     const identity = arrayRows[index];
     if (array === undefined || identity === undefined) {
+      // A list the session cannot answer for is one this removal cannot address: writing the
+      // render-time copy instead would delete an item the record holds and this render never saw.
       const current = latestMediaItems(form, field);
       if (current === undefined) return;
       const atExactIndex = current[index];
@@ -1280,21 +1386,24 @@ function MediaRowListCore({
           let removed = false;
           return (
             <View key={key} style={styles.row}>
+              <MediaPreview item={item} name={itemName} mediaSrc={mediaSrc} styles={styles} />
               <Text style={styles.body}>{itemName}</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={copy.removeMedia(itemName)}
-                onPress={() => {
-                  // A second event from this stale press must not remove the row that moves into
-                  // its place after the first write.
-                  if (removed) return;
-                  removed = true;
-                  removeRow(index, canonical);
-                }}
-                style={styles.option}
-              >
-                <Text style={styles.body}>{copy.removeMedia(itemName)}</Text>
-              </Pressable>
+              {canRemove ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={copy.removeMedia(itemName)}
+                  onPress={() => {
+                    // A second event from this stale press must not remove the row that moves into
+                    // its place after the first write.
+                    if (removed) return;
+                    removed = true;
+                    removeRow(index, canonical);
+                  }}
+                  style={styles.option}
+                >
+                  <Text style={styles.body}>{copy.removeMedia(itemName)}</Text>
+                </Pressable>
+              ) : null}
             </View>
           );
         })}
@@ -1339,6 +1448,10 @@ function invokeMediaCapture(
  * offering a button that could only fail. With one, pressing attach passes the field's declared
  * bounds to the host, validates the returned `media_ref` against `accept`/`minBytes`/`maxBytes`,
  * and commits it (or appends it to the latest committed `media_ref[]` array).
+ *
+ * The host's `mediaSrc` port is what turns a stored reference into a picture: the adapter holds no
+ * bytes, so every preview comes from the host, and a reference the host answers no URI for keeps
+ * the text row it always had.
  */
 function MediaEntry({
   node,
@@ -1354,7 +1467,7 @@ function MediaEntry({
   readonly translate: RenderTranslate;
 }): ReactElement {
   const form = useForm();
-  const { captureMedia } = useHostActions();
+  const { captureMedia, mediaSrc } = useHostActions();
   const copy = useHostCopy();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
@@ -1383,10 +1496,11 @@ function MediaEntry({
   const unaddressed = useUnaddressedRowKeys(items);
   const hasValue = isArray ? items.length > 0 : field.value !== undefined && field.value !== null;
 
-  if (!canCapture) return <ReadOnlyValue field={field} styles={styles} />;
+  if (!canCapture && !isArray)
+    return <MediaValue field={field} mediaSrc={mediaSrc} styles={styles} />;
 
   const capture = (): void => {
-    if (inFlightRef.current || pending) return;
+    if (captureMedia === undefined || inFlightRef.current || pending) return;
     inFlightRef.current = true;
     setPending(true);
     setFailure(undefined);
@@ -1412,6 +1526,10 @@ function MediaEntry({
           return;
         }
         if (isArray) {
+          // A list the session cannot answer for is not the list on screen: appending to the copy
+          // this render holds would replace the items the record carries with the one just taken,
+          // so nothing is written. The control has already painted its unreadable state, which is
+          // the whole answer here.
           const current = latestMediaItems(form, field);
           if (current === undefined) return;
           // The appended row needs a key, and the rows on screen keep theirs only if the list about
@@ -1440,34 +1558,37 @@ function MediaEntry({
           write={write}
           styles={styles}
           copy={copy}
+          canRemove={canCapture}
           unaddressed={unaddressed}
         />
       ) : (
-        <ReadOnlyValue field={field} styles={styles} />
+        <MediaValue field={field} mediaSrc={mediaSrc} styles={styles} />
       )}
-      <View style={styles.row}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={copy.attachMedia()}
-          accessibilityState={{ disabled: pending }}
-          aria-disabled={pending}
-          disabled={pending}
-          onPress={capture}
-          style={styles.option}
-        >
-          <Text style={styles.body}>{copy.attachMedia()}</Text>
-        </Pressable>
-        {!isArray && hasValue ? (
+      {canCapture ? (
+        <View style={styles.row}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={copy.removeMedia(label)}
-            onPress={() => write(null)}
+            accessibilityLabel={copy.attachMedia()}
+            accessibilityState={{ disabled: pending }}
+            aria-disabled={pending}
+            disabled={pending}
+            onPress={capture}
             style={styles.option}
           >
-            <Text style={styles.body}>{copy.removeMedia(label)}</Text>
+            <Text style={styles.body}>{copy.attachMedia()}</Text>
           </Pressable>
-        ) : null}
-      </View>
+          {!isArray && hasValue ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={copy.removeMedia(label)}
+              onPress={() => write(null)}
+              style={styles.option}
+            >
+              <Text style={styles.body}>{copy.removeMedia(label)}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       {failure === undefined ? null : failure.kind === 'constraint' ? (
         <Text style={styles.danger} accessibilityRole="alert">
           {failure.sentence}
@@ -1727,7 +1848,9 @@ function canonicalPositionOf(
  *
  * Without a host position reader, the control paints the recorded value read-only. With one,
  * pressing the button requests a reading and commits the canonicalized coordinate record or
- * states the refusal outcome in the active locale.
+ * states the refusal outcome in the active locale. The reading is host code on the other side of
+ * a boundary, so the same guards the media and barcode ports carry apply: one request at a time,
+ * and a settlement after the control is gone touches neither its state nor the record.
  */
 function PositionEntry({
   field,
@@ -1744,12 +1867,29 @@ function PositionEntry({
   const copy = useHostCopy();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      inFlight.current = false;
+    };
+  }, []);
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
 
-  if (capturePosition === undefined || !field.enabled)
+  if (capturePosition === undefined || !field.mayWrite)
     return <ReadOnlyValue field={field} styles={styles} />;
 
+  const fail = (sentence: string): void => {
+    inFlight.current = false;
+    if (!mounted.current) return;
+    setPending(false);
+    setFailure(sentence);
+  };
   const settle = (result: HostPositionResult): void => {
+    inFlight.current = false;
+    if (!mounted.current) return;
     setPending(false);
     switch (result.outcome) {
       case 'granted': {
@@ -1777,16 +1917,16 @@ function PositionEntry({
   };
 
   const capture = (): void => {
+    if (inFlight.current || capturePosition === undefined) return;
+    inFlight.current = true;
     setPending(true);
     setFailure(undefined);
     try {
       void capturePosition(field.fieldId).then(settle, () => {
-        setPending(false);
-        setFailure(copy.positionFailed());
+        fail(copy.positionFailed());
       });
     } catch {
-      setPending(false);
-      setFailure(copy.positionFailed());
+      fail(copy.positionFailed());
     }
   };
 
@@ -1796,8 +1936,9 @@ function PositionEntry({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={copy.positionCapture(label)}
-        accessibilityState={{ disabled: pending }}
+        accessibilityState={{ disabled: pending, busy: pending }}
         aria-disabled={pending}
+        aria-busy={pending}
         disabled={pending}
         onPress={capture}
         style={styles.option}
@@ -2593,11 +2734,58 @@ function QuantityEntry({
 }
 
 /**
+ * How one duration text entry reads against the declaration: a whole number of units, at least
+ * zero.
+ *
+ * `partial` is an entry the wire cannot hold yet and the reader is still typing (a lone `+`);
+ * `invalid` is one the record may never take, and it names the reason so the control can state it.
+ */
+type DurationParse =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'partial' }
+  | { readonly kind: 'value'; readonly amount: number }
+  | {
+      readonly kind: 'invalid';
+      readonly reason: BufferRefusalReason | ExtraBufferReason;
+      readonly params?: BufferParams;
+    };
+
+/**
+ * Reads one duration entry, refusing a fractional or negative amount rather than discarding it.
+ *
+ * The refusal keys are the buffered layer's own, so a duration states what a money or quantity
+ * entry states in the same words instead of inventing a second vocabulary for one defect.
+ */
+function parseDurationAmount(raw: string): DurationParse {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { kind: 'empty' };
+  if (trimmed === '+') return { kind: 'partial' };
+  const body = trimmed.startsWith('+') ? trimmed.slice(1) : trimmed;
+  if (body.startsWith('-')) {
+    return { kind: 'invalid', reason: 'buffer.integer.minimum', params: { minimum: 0 } };
+  }
+  if (/^[0-9]*[.,][0-9]*$/u.test(body)) {
+    return { kind: 'invalid', reason: 'buffer.integer.no_point' };
+  }
+  if (!/^[0-9]+$/u.test(body)) {
+    return { kind: 'invalid', reason: 'buffer.integer.digits' };
+  }
+  const amount = Number(body);
+  if (!Number.isSafeInteger(amount)) {
+    return { kind: 'invalid', reason: 'buffer.integer.not_safe' };
+  }
+  return { kind: 'value', amount };
+}
+
+/**
  * A duration: one whole amount in the unit the declaration names.
  *
  * The wire value is `{ amount, unit }` and the unit is the field's, so the entry writes both
- * members and never a bare number. A partial or unsafe entry writes nothing, which leaves the
- * committed value in place rather than storing an amount the declaration cannot hold.
+ * members and never a bare number. The text is a draft held beside the binding it was typed for:
+ * an amount the declaration cannot hold (`1.5`, `-3`, or a paste of either) stays exactly as typed
+ * with the localized refusal under it, because a controlled input that reverted to the committed
+ * amount on every keystroke is what let a fractional entry read back as ten times the amount.
+ * A whole number is written on the keystroke that completes it.
  */
 function DurationEntry({
   node,
@@ -2616,37 +2804,89 @@ function DurationEntry({
   readonly activeTheme: NativeTheme;
   readonly rowKey?: string | number;
 }): ReactElement {
+  const copy = useHostCopy();
   const record = isRecord(field.value) ? field.value : undefined;
-  const amount =
+  const committed =
     record !== undefined && typeof record['amount'] === 'number' ? record['amount'] : undefined;
   const unit = node.declaration.unit ?? 'minutes';
+  const unitLabel = copy.durationUnit(unit);
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
+  const [draft, setDraft] = useState<{ readonly key: string; readonly text: string } | undefined>(
+    undefined,
+  );
+  const text =
+    draft !== undefined && draft.key === field.bindingKey
+      ? draft.text
+      : committed === undefined
+        ? ''
+        : String(committed);
+  const parsed = parseDurationAmount(text);
+  const parseErrorText =
+    parsed.kind === 'invalid' ? copy.buffer(parsed.reason, parsed.params) : undefined;
+  const parseErrorId = parseErrorText === undefined ? undefined : `${field.a11y.errorId}-duration`;
+  const mergedHint = joinTokens(a11y.errorHint, parseErrorText);
+  const mergedDescribedBy = joinTokens(a11y.describedBy, parseErrorId);
+  const inputA11y = controlA11yProps(a11y.props, {
+    ...(mergedHint === undefined ? {} : { errorHint: mergedHint }),
+    ...(mergedDescribedBy === undefined ? {} : { describedBy: mergedDescribedBy }),
+    ...(a11y.invalid === true || parseErrorText !== undefined ? { invalid: true } : {}),
+  });
+  const commit = (raw: string): void => {
+    const next = parseDurationAmount(raw);
+    if (next.kind === 'empty') {
+      if (committed !== undefined) write(null);
+      setDraft(undefined);
+      return;
+    }
+    if (next.kind === 'value') {
+      if (next.amount !== committed) write({ amount: next.amount, unit });
+      // A spelling the canonical text does not state (`090`, `+7`) stays as typed until the reader
+      // leaves the field, so an entry is never rewritten under their cursor.
+      setDraft(raw === String(next.amount) ? undefined : { key: field.bindingKey, text: raw });
+      return;
+    }
+    setDraft({ key: field.bindingKey, text: raw });
+  };
   return (
-    <View style={styles.row}>
-      <TextInput
-        {...controlA11yProps(a11y.props, a11y)}
-        style={styles.input}
-        placeholderTextColor={activeTheme.color.muted}
-        editable={field.enabled}
-        keyboardType="number-pad"
-        value={amount === undefined ? '' : String(amount)}
-        onChangeText={(text) => {
-          const trimmed = text.trim();
-          if (trimmed === '') {
-            write(null);
-            return;
-          }
-          const parsed = Number(trimmed);
-          if (Number.isSafeInteger(parsed) && parsed >= 0) write({ amount: parsed, unit });
-        }}
-        onBlur={field.onBlur}
-        returnKeyType="next"
-        blurOnSubmit={false}
-        onSubmitEditing={() => focusNext()}
-        ref={setInputRef}
-      />
-      <Text style={styles.currency}>{unit}</Text>
-    </View>
+    <>
+      <View style={styles.row}>
+        <TextInput
+          {...inputA11y}
+          style={styles.input}
+          placeholderTextColor={activeTheme.color.muted}
+          editable={field.enabled}
+          keyboardType={node.hints.native.keyboardType}
+          {...(node.placeholder === undefined ? {} : { placeholder: node.placeholder })}
+          value={text}
+          onChangeText={commit}
+          onBlur={() => {
+            // The visit is recorded whether or not the entry was a value: the refusal is painted
+            // either way and must not keep the touched state from showing.
+            commit(text);
+            if (parsed.kind === 'value') setDraft(undefined);
+            field.onBlur();
+          }}
+          returnKeyType="next"
+          blurOnSubmit={false}
+          onSubmitEditing={() => {
+            commit(text);
+            focusNext();
+          }}
+          ref={setInputRef}
+        />
+        <Text style={styles.currency}>{unitLabel}</Text>
+      </View>
+      {parseErrorText === undefined ? null : (
+        <Text
+          style={styles.danger}
+          {...(parseErrorId === undefined ? {} : { nativeID: parseErrorId })}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+        >
+          {parseErrorText}
+        </Text>
+      )}
+    </>
   );
 }
 
@@ -3208,6 +3448,15 @@ function createFieldStyles(activeTheme: NativeTheme) {
       alignSelf: 'center',
       color: activeTheme.color.muted,
       fontSize: activeTheme.text.body,
+    },
+    // A captured image's thumbnail: a square at the touch-size floor, so a preview is never
+    // smaller than the smallest thing the rest of a row expects a fingertip to hit.
+    preview: {
+      width: activeTheme.size.target,
+      height: activeTheme.size.target,
+      borderRadius: activeTheme.radius.chip,
+      borderWidth: 1,
+      borderColor: activeTheme.color.border,
     },
   });
 }

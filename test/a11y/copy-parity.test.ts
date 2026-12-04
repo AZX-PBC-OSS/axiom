@@ -330,6 +330,7 @@ const NATIVE_SHARED = [
   'positionTimedOut',
   'positionFailed',
   'positionInvalidReading',
+  'durationUnit',
   'buffer',
   'display',
 ] as const satisfies readonly (keyof HostCopy & CopyKey)[];
@@ -999,6 +1000,12 @@ describe('the native example copy', () => {
       for (const key of NATIVE_SHARED) {
         expect(native[key].length, `${locale}:${key} arity`).toBe(reference[key].length);
         expect(PROBES[key](mixed), `${locale}:${key}`).toBe(PROBES[key](reference));
+      }
+      // The shared probe reads hours; the other two units are separate cells in every table.
+      for (const unit of ['hours', 'minutes', 'seconds'] as const) {
+        expect(native.durationUnit(unit), `${locale}:durationUnit:${unit}`).toBe(
+          reference.durationUnit(unit),
+        );
       }
       // Byte-size media constraints (bytes, kilobytes, and fractional megabytes) and localized
       // display formatting must agree across web and native in every shipped locale.

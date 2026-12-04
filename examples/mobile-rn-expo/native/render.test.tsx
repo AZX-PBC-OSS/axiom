@@ -544,7 +544,9 @@ describe('the device adapters host capabilities', () => {
       </HostActionsContext.Provider>,
     );
     fireEvent.click(screen.getByLabelText('Sign field.signature'));
-    await waitFor(() => expect(capture).toHaveBeenCalledWith('f_signature'));
+    await waitFor(() =>
+      expect(capture).toHaveBeenCalledWith('f_signature', { label: 'field.signature' }),
+    );
   });
 
   it('keeps a signature read-only when the device has no signer', () => {

@@ -31,7 +31,7 @@ import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cach
  * `rowKey`, `sectionToggle`, the row controls (`rowsEmpty`, `nestedListRefused`, `rowRemoved`,
  * `rowAtPosition`, `addRow`, `removeRow`, `rowRemoveFailed`, `rowAddFailed`, `rowRefused`),
  * `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`, `scanBarcode`,
- * `barcodeScanning`, `barcodeFailed`, `formRenderError`, and `buffer` must
+ * `barcodeScanning`, `barcodeFailed`, `formRenderError`, `durationUnit`, and `buffer` must
  * read exactly as `@azx-pbc/axiom-web`'s `FormCopy` does.
  * This example cannot import that package (it is the DOM renderer, and a native bundle must not
  * carry `react-dom`), so the table is duplicated deliberately and `test/a11y/copy-parity.test.ts`
@@ -199,6 +199,8 @@ export interface HostCopy {
    * replaced.
    */
   readonly formRenderError: () => string;
+  /** The localized unit label shown beside a duration entry (`minutes`, `hours`, `seconds`). */
+  readonly durationUnit: (unit: DurationUnit) => string;
   /** One refused buffered entry, from the stable reason key the layer states. */
   readonly buffer: (
     reason: BufferRefusalReason | ExtraBufferReason,
@@ -880,6 +882,26 @@ function formatDraftTimestamp(updatedAt: string, locale: HostCopyLocale): string
   }
   return updatedAt;
 }
+
+/**
+ * Localized duration-unit labels, matching `@azx-pbc/axiom-web`.
+ *
+ * These are the words a duration entry's unit affix shows: a bare unit name, not a count, so
+ * they carry no plural forms and no numeral.
+ */
+const DURATION_UNIT_LABELS: Readonly<
+  Record<HostCopyLocale, Readonly<Record<DurationUnit, string>>>
+> = Object.freeze({
+  en: Object.freeze({ hours: 'hours', minutes: 'minutes', seconds: 'seconds' }),
+  es: Object.freeze({ hours: 'horas', minutes: 'minutos', seconds: 'segundos' }),
+  pt: Object.freeze({ hours: 'horas', minutes: 'minutos', seconds: 'segundos' }),
+  fr: Object.freeze({ hours: 'heures', minutes: 'minutes', seconds: 'secondes' }),
+  ar: Object.freeze({ hours: 'ساعات', minutes: 'دقائق', seconds: 'ثوانٍ' }),
+  de: Object.freeze({ hours: 'Stunden', minutes: 'Minuten', seconds: 'Sekunden' }),
+  it: Object.freeze({ hours: 'ore', minutes: 'minuti', seconds: 'secondi' }),
+  ru: Object.freeze({ hours: 'часы', minutes: 'минуты', seconds: 'секунды' }),
+  zh: Object.freeze({ hours: '小时', minutes: '分钟', seconds: '秒' }),
+});
 
 /** Localized plural forms for duration units, matching `@azx-pbc/axiom-web`. */
 const DURATION_UNIT_FORMS: Readonly<
@@ -1690,6 +1712,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       'This form cannot be submitted yet. One of its checks could not be decided, so try again when the connection returns.',
     formRenderError: () =>
       'This form could not be displayed. The answers already entered are still held.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.en[unit],
     buffer: (reason, params) => bufferText('en', reason, params),
     display: displayFor('en'),
     requiredMarker: () => 'required',
@@ -1859,6 +1882,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     screenUnavailable: (screenId) => `Este formulario no se puede enviar (${screenId}).`,
     formRenderError: () =>
       'No se pudo mostrar este formulario. Las respuestas ya introducidas se conservan.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.es[unit],
     buffer: (reason, params) => bufferText('es', reason, params),
     display: displayFor('es'),
     requiredMarker: () => 'obligatorio',
@@ -2029,6 +2053,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     screenUnavailable: (screenId) => `Este formulário não pode ser submetido (${screenId}).`,
     formRenderError: () =>
       'Não foi possível exibir este formulário. As respostas já introduzidas continuam guardadas.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.pt[unit],
     buffer: (reason, params) => bufferText('pt', reason, params),
     display: displayFor('pt'),
     requiredMarker: () => 'obrigatório',
@@ -2227,6 +2252,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () => 'أعاد الجهاز موضعًا خارج النطاق الصالح. أدخل الإحداثيات أدناه.',
     screenUnavailable: (screenId) => `لا يمكن إرسال هذا النموذج (${screenId}).`,
     formRenderError: () => 'تعذّر عرض هذا النموذج. الإجابات المُدخلة ما زالت محفوظة.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.ar[unit],
     buffer: (reason, params) => bufferText('ar', reason, params),
     display: displayFor('ar'),
     requiredMarker: () => 'مطلوب',
@@ -2396,6 +2422,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     screenUnavailable: (screenId) => `Ce formulaire ne peut pas être envoyé (${screenId}).`,
     formRenderError: () =>
       'Ce formulaire n’a pas pu être affiché. Les réponses déjà saisies sont conservées.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.fr[unit],
     buffer: (reason, params) => bufferText('fr', reason, params),
     display: displayFor('fr'),
     requiredMarker: () => 'obligatoire',
@@ -2579,6 +2606,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     screenUnavailable: (screenId) => `Dieses Formular kann nicht abgesendet werden (${screenId}).`,
     formRenderError: () =>
       'Dieses Formular konnte nicht angezeigt werden. Die bereits eingegebenen Antworten bleiben erhalten.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.de[unit],
     buffer: (reason, params) => bufferText('de', reason, params),
     display: displayFor('de'),
     requiredMarker: () => 'erforderlich',
@@ -2764,6 +2792,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     screenUnavailable: (screenId) => `Questo modulo non può essere inviato (${screenId}).`,
     formRenderError: () =>
       'Non è stato possibile mostrare questo modulo. Le risposte già inserite sono conservate.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.it[unit],
     buffer: (reason, params) => bufferText('it', reason, params),
     display: displayFor('it'),
     requiredMarker: () => 'obbligatorio',
@@ -2967,6 +2996,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       'Устройство вернуло координаты вне допустимого диапазона. Укажите координаты ниже.',
     screenUnavailable: (screenId) => `Эту форму нельзя отправить (${screenId}).`,
     formRenderError: () => 'Не удалось показать эту форму. Введённые ответы сохранены.',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.ru[unit],
     buffer: (reason, params) => bufferText('ru', reason, params),
     display: displayFor('ru'),
     requiredMarker: () => 'обязательно',
@@ -3132,6 +3162,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     positionInvalidReading: () => '设备返回的位置超出有效范围。请在下方填写坐标。',
     screenUnavailable: (screenId) => `无法提交此表单（${screenId}）。`,
     formRenderError: () => '无法显示此表单。已填写的答案仍会保留。',
+    durationUnit: (unit) => DURATION_UNIT_LABELS.zh[unit],
     buffer: (reason, params) => bufferText('zh', reason, params),
     display: displayFor('zh'),
     requiredMarker: () => '必填',
