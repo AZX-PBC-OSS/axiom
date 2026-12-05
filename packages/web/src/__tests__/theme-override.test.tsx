@@ -292,6 +292,178 @@ describe('applyTheme with controlled tokens', () => {
     applyTheme(element, { scheme: 'light', tokens: {} });
     expect(element.style.getPropertyValue('--ax-accent')).toBe('#1f46cc');
   });
+
+  it('can withdraw a controlled information token after a brand hands the role back', () => {
+    const element = root();
+    applyTheme(element, {
+      tokens: { '--ax-info': '#6a1b9a', '--ax-info-soft': '#f3e8fb' },
+    });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#1f46cc',
+        accentHover: '#1a3aa8',
+        accentSoft: '#eef2ff',
+        accentContrast: '#1b2f6e',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#157347',
+        accentHover: '#0f5132',
+        accentSoft: '#eaf7f0',
+        accentContrast: '#0f5132',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#6a1b9a');
+
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+    expect(element.style.getPropertyValue('--ax-info-soft')).toBe('');
+  });
+
+  it('does not resurrect a controlled information token withdrawn under a brand', () => {
+    const element = root();
+    applyTheme(element, { tokens: { '--ax-info': '#6a1b9a' } });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#1f46cc',
+        accentHover: '#1a3aa8',
+        accentSoft: '#eef2ff',
+        accentContrast: '#1b2f6e',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+
+    // The brand stays visible, but the host has withdrawn the controlled value it superseded.
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#1f46cc');
+    expect(
+      applyBrandAccent(element, {
+        accent: '#157347',
+        accentHover: '#0f5132',
+        accentSoft: '#eaf7f0',
+        accentContrast: '#0f5132',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+  });
+
+  it('withdraws only the latest controlled information token after a brand hands it back', () => {
+    const element = root();
+    applyTheme(element, { tokens: { '--ax-info': '#6a1b9a' } });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#1f46cc',
+        accentHover: '#1a3aa8',
+        accentSoft: '#eef2ff',
+        accentContrast: '#1b2f6e',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    applyTheme(element, { tokens: { '--ax-info': '#00838f' } });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#157347',
+        accentHover: '#0f5132',
+        accentSoft: '#eaf7f0',
+        accentContrast: '#0f5132',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#00838f');
+
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+  });
+
+  it('does not resurrect an earlier controlled value when the latest is withdrawn under a brand', () => {
+    const element = root();
+    applyTheme(element, { tokens: { '--ax-info': '#6a1b9a' } });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#1f46cc',
+        accentHover: '#1a3aa8',
+        accentSoft: '#eef2ff',
+        accentContrast: '#1b2f6e',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    applyTheme(element, { tokens: { '--ax-info': '#00838f' } });
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#1f46cc');
+
+    expect(
+      applyBrandAccent(element, {
+        accent: '#157347',
+        accentHover: '#0f5132',
+        accentSoft: '#eaf7f0',
+        accentContrast: '#0f5132',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+  });
+
+  it('restores a host value that preceded a controlled token under a retired brand', () => {
+    const element = root();
+    expect(
+      applyBrandAccent(element, {
+        accent: '#1f46cc',
+        accentHover: '#1a3aa8',
+        accentSoft: '#eef2ff',
+        accentContrast: '#1b2f6e',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    element.style.setProperty('--ax-info', '#6a1b9a');
+    applyTheme(element, { tokens: { '--ax-info': '#00838f' } });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#157347',
+        accentHover: '#0f5132',
+        accentSoft: '#eaf7f0',
+        accentContrast: '#0f5132',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#00838f');
+
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#6a1b9a');
+  });
+
+  it('does not restore a retired brand over a newer controlled information token', () => {
+    const element = root();
+    expect(
+      applyBrandAccent(element, {
+        accent: '#1f46cc',
+        accentHover: '#1a3aa8',
+        accentSoft: '#eef2ff',
+        accentContrast: '#1b2f6e',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    applyTheme(element, {
+      tokens: { '--ax-info': '#6a1b9a', '--ax-info-soft': '#f3e8fb' },
+    });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#157347',
+        accentHover: '#0f5132',
+        accentSoft: '#eaf7f0',
+        accentContrast: '#0f5132',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#6a1b9a');
+
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+    expect(element.style.getPropertyValue('--ax-info-soft')).toBe('');
+  });
 });
 
 describe('ThemeScope', () => {

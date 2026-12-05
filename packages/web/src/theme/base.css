@@ -974,50 +974,19 @@ output.ax-control {
   padding-inline: var(--ax-space-2);
 }
 
+/* The popover is a calendar column, not a paragraph: `20rem` gives seven day cells and their
+ * captions room on wider screens, and the viewport bound keeps a 320 CSS-pixel page from
+ * scrolling sideways when the calendar opens. The table inside is the shared one below. */
 .ax-date-popover {
   position: absolute;
   z-index: 20;
   inset-block-start: calc(100% + var(--ax-space-1));
   inset-inline-start: 0;
+  inline-size: min(20rem, calc(100vw - 2 * var(--ax-space-4)));
   padding: var(--ax-space-2);
   border: 1px solid var(--ax-border);
   border-radius: var(--ax-radius-md);
   background: var(--ax-surface);
-}
-
-.ax-date-popover .rdp-root {
-  --rdp-accent-color: var(--ax-accent);
-  --rdp-accent-background-color: var(--ax-accent-soft);
-  color: var(--ax-fg);
-  font-family: var(--ax-font-sans);
-  font-size: var(--ax-text-body);
-}
-
-.ax-date-popover .rdp-day_button {
-  min-block-size: var(--ax-control-height);
-  border: 1px solid transparent;
-  border-radius: var(--ax-radius-sm);
-  background: transparent;
-  color: var(--ax-fg);
-  font: inherit;
-  cursor: pointer;
-}
-
-.ax-date-popover .rdp-selected .rdp-day_button {
-  border-color: var(--ax-accent);
-  background: var(--ax-accent);
-  color: var(--ax-fg-on-accent);
-}
-
-.ax-date-popover .rdp-today .rdp-day_button {
-  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
-  outline-offset: calc(-1 * var(--ax-focus-ring-width));
-}
-
-.ax-date-popover .rdp-disabled .rdp-day_button {
-  color: var(--ax-fg-subtle);
-  cursor: not-allowed;
-  text-decoration: line-through;
 }
 
 .ax-duration {
@@ -1200,17 +1169,18 @@ output.ax-control {
   min-inline-size: 0;
 }
 
-.ax-schedule .rdp-root {
-  --rdp-accent-color: var(--ax-accent);
-  --rdp-accent-background-color: var(--ax-accent-soft);
-  --rdp-today-color: var(--ax-accent);
+/* The month the schedule composes and the month the date entry opens are one table with one set
+ * of day rules: the popover is the same seven-column grid inside a narrower box, so a change to a
+ * day's shape cannot land on one surface and miss the other. `--rdp-*` custom properties are not
+ * part of that set; they are read only by the react-day-picker stylesheet this package replaces. */
+:is(.ax-schedule, .ax-date-popover) .rdp-root {
   color: var(--ax-fg);
   font-family: var(--ax-font-sans);
   font-size: var(--ax-text-body);
 }
 
-.ax-schedule .rdp-months,
-.ax-schedule .rdp-month {
+:is(.ax-schedule, .ax-date-popover) .rdp-months,
+:is(.ax-schedule, .ax-date-popover) .rdp-month {
   inline-size: 100%;
 }
 
@@ -1237,7 +1207,9 @@ output.ax-control {
   font-weight: var(--ax-weight-semibold);
 }
 
-.ax-schedule .rdp-month_grid {
+/* A fixed layout with a full width is what keeps seven day cells inside the popover at 320 CSS
+ * pixels: the table takes the column's width instead of asking for its widest content. */
+:is(.ax-schedule, .ax-date-popover) .rdp-month_grid {
   inline-size: 100%;
   border-collapse: collapse;
   table-layout: fixed;
@@ -1250,13 +1222,19 @@ output.ax-control {
   font-weight: var(--ax-weight-medium);
 }
 
-.ax-schedule .rdp-day {
+:is(.ax-schedule, .ax-date-popover) .rdp-day {
   padding: 2px;
   text-align: center;
 }
 
-.ax-schedule .rdp-day_button {
+:is(.ax-schedule, .ax-date-popover) .rdp-day_button {
+  /* A fixed table divides the column; a host that gives every button a minimum width would
+   * push the seven day cells past the grid and make the calendar scroll sideways. */
   inline-size: 100%;
+  min-inline-size: 0;
+  /* The cell is the target, so the button's own padding would only squeeze the digits inside
+   * a column that is already divided seven ways. */
+  padding-inline: 0;
   min-block-size: var(--ax-control-height);
   border: 1px solid transparent;
   border-radius: var(--ax-radius-sm);
@@ -1271,18 +1249,18 @@ output.ax-control {
   background: var(--ax-surface-2);
 }
 
-.ax-schedule .rdp-selected .rdp-day_button {
+:is(.ax-schedule, .ax-date-popover) .rdp-selected .rdp-day_button {
   border-color: var(--ax-accent);
   background: var(--ax-accent);
   color: var(--ax-fg-on-accent);
 }
 
-.ax-schedule .rdp-today .rdp-day_button {
+:is(.ax-schedule, .ax-date-popover) .rdp-today .rdp-day_button {
   outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
   outline-offset: calc(-1 * var(--ax-focus-ring-width));
 }
 
-.ax-schedule .rdp-disabled .rdp-day_button {
+:is(.ax-schedule, .ax-date-popover) .rdp-disabled .rdp-day_button {
   color: var(--ax-fg-subtle);
   cursor: not-allowed;
   text-decoration: line-through;
@@ -1584,7 +1562,7 @@ a.ax-media-link {
 
 .ax-rank-list [role="option"][data-active] {
   border-radius: var(--ax-radius-xs);
-  outline: var(--ax-focus-ring-width) solid var(--ax-accent);
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
   outline-offset: calc(-1 * var(--ax-focus-ring-width));
 }
 
@@ -1767,7 +1745,8 @@ button.ax-checkpoint__item:focus-visible {
  * ---------------------------------------------------------------------------------------- */
 
 .ax-summary {
-  padding: 0 0 0 var(--ax-space-3);
+  padding: 0;
+  padding-inline-start: var(--ax-space-3);
   border: 0;
   border-inline-start: 2px solid var(--ax-danger);
   border-radius: var(--ax-radius-md);
@@ -2036,8 +2015,19 @@ button.ax-checkpoint__item:focus-visible {
   border: 0;
 }
 
+/* The fallback ring for anything the sheet has not styled itself. It is `:where()` on purpose:
+ * zero specificity keeps it below every component rule, so a component that suppresses or moves
+ * its own ring (the stepper does) is not overridden by a catch-all several sections later. */
 .ax-form
-  :is(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+  :where(
+    a,
+    button,
+    input,
+    select,
+    textarea,
+    summary,
+    [tabindex]:not([tabindex="-1"])
+  ):focus-visible {
   outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
   outline-offset: var(--ax-focus-ring-offset);
 }
@@ -2059,6 +2049,12 @@ button.ax-checkpoint__item:focus-visible {
 @media (max-width: 34rem) {
   .ax-form .ax-grid {
     grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  /* A member that spanned two columns would otherwise create a second implicit track inside the
+   * single-column grid, so it is pinned to the one track the grid now has. */
+  .ax-form .ax-grid > .axiom-grid-item {
+    grid-column: 1 / -1 !important;
   }
 
   /* At 390 px two 183 px address or coordinate columns would leave no room for a 44 px target
@@ -2096,7 +2092,7 @@ button.ax-checkpoint__item:focus-visible {
   }
 
   .ax-form
-    :is(
+    :where(
       a,
       button,
       input,

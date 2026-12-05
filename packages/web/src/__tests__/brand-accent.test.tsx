@@ -68,6 +68,20 @@ const PASSING: AccentBrand = {
   onAccent: '#ffffff',
 };
 
+/**
+ * A corporate green brand: the hue the shipped `--ax-ok` already uses for success.
+ *
+ * It is a valid brand on its own terms (every pair it carries clears AA), and that is exactly the
+ * danger: branding information with it would paint a notice in the same colour as a saved state.
+ */
+const GREEN: AccentBrand = {
+  accent: '#157347',
+  accentHover: '#0f5132',
+  accentSoft: '#eaf7f0',
+  accentContrast: '#0f5132',
+  onAccent: '#ffffff',
+};
+
 describe('applyBrandAccent', () => {
   it('writes the accent role as scoped overrides and follows with information', () => {
     const element = root();
@@ -103,6 +117,50 @@ describe('applyBrandAccent', () => {
     const result = applyBrandAccent(element, { ...PASSING, focusRing: '#0f2fa0' });
     expect(result).toEqual({ kind: 'applied' });
     expect(element.style.getPropertyValue('--ax-focus-ring')).toBe('#0f2fa0');
+  });
+
+  it('leaves the information role to the sheet when the brand reads as success', () => {
+    const element = root();
+    expect(applyBrandAccent(element, GREEN)).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('#157347');
+    // Nothing is written for information, so the sheet's own distinct hue stays in force; the
+    // information and success roles cannot become the same colour, and the words are not the
+    // only thing telling a notice from a saved state.
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+    expect(element.style.getPropertyValue('--ax-info-soft')).toBe('');
+    expect(element.style.getPropertyValue('--ax-ok')).toBe('');
+    expect(element.style.getPropertyValue('--ax-ok-soft')).toBe('');
+  });
+
+  it('hands information back to the sheet when a brand turns success green', () => {
+    const element = root();
+    expect(applyBrandAccent(element, PASSING)).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#1f46cc');
+
+    // The second brand replaces the first: information must not keep the previous brand's blue
+    // once the new accent is the success green.
+    expect(applyBrandAccent(element, GREEN)).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('#157347');
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+    expect(element.style.getPropertyValue('--ax-info-soft')).toBe('');
+  });
+
+  it('keeps a host’s own information override when a green brand leaves the role alone', () => {
+    const element = root();
+    element.style.setProperty('--ax-info', '#6a1b9a');
+    expect(applyBrandAccent(element, GREEN)).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#6a1b9a');
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('#157347');
+  });
+
+  it('leaves an information value a host wrote after the brand alone', () => {
+    const element = root();
+    expect(applyBrandAccent(element, PASSING)).toEqual({ kind: 'applied' });
+    // The host restated the role itself after the brand, so retiring the brand's information
+    // override must not take the host's value with it.
+    element.style.setProperty('--ax-info', '#6a1b9a');
+    expect(applyBrandAccent(element, GREEN)).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#6a1b9a');
   });
 
   it('refuses an accent below the threshold and states the measured ratio', () => {
@@ -236,7 +294,7 @@ describe('applyBrandAccent', () => {
     expect(element.style.getPropertyValue('--ax-accent')).toBe('#8ca4ff');
   });
 
-  it('pins the fallback surfaces to the sheet', () => {
+  it('pins the fallback palette to the sheet', () => {
     const tokens = readFileSync(
       path.resolve(process.cwd(), 'packages/web/src/theme/tokens.css'),
       'utf8',
@@ -245,6 +303,16 @@ describe('applyBrandAccent', () => {
     const dark = /\[data-ax-scheme="dark"\]\s*\{[^}]*--ax-surface:\s*(#[0-9a-f]{6})/i.exec(tokens);
     expect(light?.[1]?.toLowerCase()).toBe('#ffffff');
     expect(dark?.[1]?.toLowerCase()).toBe('#161618');
+
+    // The collision check compares a brand against the success ink, so its fallback has to be
+    // the hue the sheet actually paints; a drifted copy would let a green brand collapse
+    // information onto success in every environment without a stylesheet.
+    const successLight = /:root\s*\{[^}]*--ax-ok:\s*(#[0-9a-f]{6})/i.exec(tokens);
+    const successDark = /\[data-ax-scheme="dark"\]\s*\{[^}]*--ax-ok:\s*(#[0-9a-f]{6})/i.exec(
+      tokens,
+    );
+    expect(successLight?.[1]?.toLowerCase()).toBe('#157347');
+    expect(successDark?.[1]?.toLowerCase()).toBe('#4ade80');
   });
 });
 

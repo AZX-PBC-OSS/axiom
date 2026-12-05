@@ -15,8 +15,10 @@
 
 /*
  * The demo runs on the shared token contract. There is one palette, one type scale, one spacing
- * scale and one shape, and it is the same file the shared renderer and the builder ship; the
- * only value this sheet adds is the height of the demo's own application bar.
+ * scale and one shape, and it is the same file the shared renderer and the builder ship. This
+ * sheet adds two host values: the height of the demo's own application bar, and a 44px control
+ * height, because this demo promises a 44px pointer target where the reference sheet's control
+ * is 40px. Both host values are token overrides rather than replacement component rules.
  */
 @import "@azx-pbc/axiom-web/tokens.css";
 @import "@azx-pbc/axiom-web/styles.css";
@@ -24,6 +26,7 @@
 
 :root {
   --app-bar-height: 3rem;
+  --ax-control-height: var(--ax-touch-height);
 }
 
 /* ---------------------------------------------------------------------------------------
@@ -152,19 +155,6 @@ hr {
   line-height: var(--ax-leading-body);
 }
 
-.axiom-visually-hidden,
-.ax-visually-hidden {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-
 /* The wrapper that carries the shared renderer's English chrome; it must add no box. */
 .axiom-lang-scope {
   display: contents;
@@ -247,19 +237,7 @@ textarea:not(.ax-control) {
   border-radius: var(--ax-radius-0);
 }
 
-/* The shipped `.ax-control` states the 40px visual height; this host promises a 44px target,
- * and a class-qualified `select` or `textarea` must not keep the library's number. */
-.ax-form
-  :is(select, textarea, input:not([type="checkbox"]):not([type="radio"]):not(.ax-control--switch)) {
-  min-block-size: var(--ax-touch-height);
-}
-
-/* The stepper's two cells are controls: square at the touch height, like the field they flank. */
-.ax-stepper__button {
-  min-block-size: var(--ax-touch-height);
-  inline-size: var(--ax-touch-height);
-}
-
+/* Long-form answers get the room to write in; every other field keeps one control height. */
 textarea {
   min-block-size: 6rem;
   padding-block: var(--ax-space-2);
@@ -302,7 +280,8 @@ select[aria-invalid="true"] {
 
 .notice {
   margin-block: var(--ax-space-4);
-  padding: var(--ax-space-3) 0 var(--ax-space-3) var(--ax-space-4);
+  padding-block: var(--ax-space-3);
+  padding-inline: var(--ax-space-4) 0;
   border: 0;
   border-inline-start: 2px solid var(--ax-accent);
   background: transparent;
@@ -1077,10 +1056,6 @@ pre {
   min-inline-size: 0;
 }
 
-.axiom-grid-item {
-  min-inline-size: 0;
-}
-
 [data-control] {
   margin-block-end: var(--ax-space-3);
 }
@@ -1123,178 +1098,6 @@ pre {
 [data-control] select,
 [data-control] textarea {
   display: block;
-}
-
-/* A choice mark is a 20 px box with a 4 px corner, filled with the accent when chosen, in a
- * 44 px row. The shared reference theme (`examples/shared/src/theme/base.css`) states exactly
- * this; this demo paints its own theme sheet rather than importing that one, so the mark is
- * declared here in the host's tokens. A host rule that forced the mark to the control height
- * made a boolean a giant native square. */
-input.ax-control--checkbox,
-input.ax-control--radio,
-.ax-check input[type="checkbox"] {
-  appearance: none;
-  display: grid;
-  place-content: center;
-  flex: none;
-  inline-size: var(--ax-control-mark);
-  block-size: var(--ax-control-mark);
-  min-block-size: 0;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--ax-border-strong);
-  border-radius: var(--ax-radius-xs);
-  background: var(--ax-surface);
-  cursor: pointer;
-}
-
-input.ax-control--checkbox::after,
-.ax-check input[type="checkbox"]::after {
-  content: "";
-  inline-size: 0.5rem;
-  block-size: 0.3rem;
-  border: solid var(--ax-fg-on-accent);
-  border-width: 0 0 2px 2px;
-  opacity: 0;
-  transform: rotate(-45deg) translateY(-1px);
-}
-
-input.ax-control--checkbox:checked,
-.ax-check input[type="checkbox"]:checked {
-  border-color: var(--ax-accent);
-  background: var(--ax-accent);
-}
-
-input.ax-control--checkbox:checked::after,
-.ax-check input[type="checkbox"]:checked::after {
-  opacity: 1;
-}
-
-input.ax-control--radio {
-  border-radius: var(--ax-radius-xs);
-}
-
-input.ax-control--radio::after {
-  content: "";
-  inline-size: 0.5rem;
-  block-size: 0.5rem;
-  border-radius: var(--ax-radius-xs);
-  background: var(--ax-fg-on-accent);
-  opacity: 0;
-}
-
-input.ax-control--radio:checked {
-  border-color: var(--ax-accent);
-  background: var(--ax-accent);
-}
-
-input.ax-control--radio:checked::after {
-  opacity: 1;
-}
-
-/* A switch keeps the same mark language: a compact track with the thumb on one side. */
-input.ax-control--switch {
-  appearance: none;
-  display: inline-block;
-  flex: none;
-  inline-size: 2.25rem;
-  block-size: 1.25rem;
-  margin: 0;
-  padding: 1px;
-  border: 1px solid var(--ax-border-strong);
-  border-radius: var(--ax-radius-0);
-  background: var(--ax-surface-2);
-  cursor: pointer;
-  vertical-align: middle;
-}
-
-input.ax-control--switch::after {
-  content: "";
-  display: block;
-  inline-size: 1rem;
-  block-size: 1rem;
-  border-radius: var(--ax-radius-0);
-  background: var(--ax-fg-subtle);
-  transition: transform var(--ax-duration-fast) var(--ax-ease);
-}
-
-input.ax-control--switch:checked {
-  border-color: var(--ax-accent);
-  background: var(--ax-accent);
-}
-
-input.ax-control--switch:checked::after {
-  background: var(--ax-fg-on-accent);
-  transform: translateX(1rem);
-}
-
-[dir="rtl"] input.ax-control--switch:checked::after {
-  transform: translateX(-1rem);
-}
-
-input.ax-control--checkbox:focus-visible,
-input.ax-control--radio:focus-visible,
-input.ax-control--switch:focus-visible,
-.ax-check input:focus-visible {
-  outline: 2px solid var(--ax-accent);
-  outline-offset: 2px;
-}
-
-input.ax-control--checkbox:disabled,
-input.ax-control--radio:disabled,
-input.ax-control--switch:disabled,
-.ax-check input:disabled {
-  border-color: var(--ax-border);
-  border-style: dashed;
-  background: var(--ax-surface-2);
-  cursor: not-allowed;
-}
-
-/* The standalone boolean and each checklist choice: one 44 px row with the label beside it. */
-.ax-choice,
-.ax-check {
-  display: flex;
-  align-items: center;
-  gap: var(--ax-space-3);
-  min-block-size: var(--ax-touch-height);
-  cursor: pointer;
-}
-
-.ax-checklist {
-  display: grid;
-  gap: var(--ax-space-1);
-  min-inline-size: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-/* A bare boolean's label is painted above its input by the field wrapper; lay that one field
- * out as a row so the mark and its label share the 44 px target. */
-[data-control]:has(> input.ax-control--checkbox),
-[data-control]:has(> input.ax-control--switch) {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  column-gap: var(--ax-space-3);
-  min-block-size: var(--ax-touch-height);
-}
-
-[data-control]:has(> input.ax-control--checkbox) > label,
-[data-control]:has(> input.ax-control--switch) > label {
-  margin: 0;
-}
-
-[data-control]:has(> input.ax-control--checkbox) > input,
-[data-control]:has(> input.ax-control--switch) > input {
-  grid-column: 1;
-  grid-row: 1;
-}
-
-[data-control]:has(> input.ax-control--checkbox) > label,
-[data-control]:has(> input.ax-control--switch) > label {
-  grid-column: 2;
-  grid-row: 1;
 }
 
 [data-readonly] {
@@ -1417,7 +1220,8 @@ dd bdi,
 [data-callout],
 [role="note"] {
   margin-block: var(--ax-space-3);
-  padding: var(--ax-space-3) 0 var(--ax-space-3) var(--ax-space-4);
+  padding-block: var(--ax-space-3);
+  padding-inline: var(--ax-space-4) 0;
   border: 0;
   border-inline-start: 2px solid var(--ax-accent);
   border-radius: var(--ax-radius-0);
@@ -1543,24 +1347,11 @@ button.status-chip {
   font-size: var(--ax-text-sm);
 }
 
-/* The one summary: a plain list with a left rule, not a filled red block. The shared adapter's
- * `.ax-summary` already states this; a host block that filled it was the duplicate the audit
- * saw. Kept here only so the list sits close to the title. */
+/* The one summary: a plain list with an inline-start rule, not a filled red block. The shipped
+ * `.ax-summary` states the rule, the padding and the radius, so the workspace adds placement.
+ * The rule the rail needs is spacing from the heading above, and nothing else. */
 .workspace__issues:empty {
   display: none;
-}
-
-.workspace__issues {
-  margin-block-start: var(--ax-space-2);
-}
-
-[data-error-summary] {
-  margin: 0;
-  padding: 0 0 0 var(--ax-space-3);
-  border: 0;
-  border-inline-start: 2px solid var(--ax-danger);
-  border-radius: var(--ax-radius-0);
-  background: transparent;
 }
 
 [data-error-summary] a {
@@ -2130,20 +1921,6 @@ button.status-chip {
 /* Readability corrections the respondent audit measured. */
 .eyebrow {
   color: var(--ax-fg-muted);
-}
-
-.ax-readout dt {
-  color: var(--ax-fg-muted);
-}
-
-.ax-row-key {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 [data-records] fieldset > legend {
@@ -2730,31 +2507,8 @@ html {
   padding-block-start: var(--ax-space-4);
 }
 
-/* The chosen width is the shared renderer's prop; the host theme only sizes it. */
-.ax-form-width {
-  margin-inline: auto;
-}
-
-[data-render-tree][data-width="narrow"] {
-  max-inline-size: 390px;
-  margin-inline: auto;
-}
-
-[data-render-tree][data-width="measure"] {
-  max-inline-size: 46rem;
-  margin-inline: auto;
-}
-
-[data-render-tree][data-width="fill"] {
-  max-inline-size: 72rem;
-}
-
-[data-render-tree][data-width="narrow"] .ax-grid {
-  grid-template-columns: minmax(0, 1fr) !important;
-}
-
-/* On the widest mode a long textarea and prose keep the readable measure; a two-column
- * section still uses the grid it declared. */
+/* The form root carries `data-width`; the shipped sheet sizes it from the measure tokens, so
+ * the host adds only the reading measure of a long field on the widest mode. */
 [data-render-tree][data-width="fill"] [data-control] textarea,
 [data-render-tree][data-width="fill"] .ax-hint,
 [data-render-tree][data-width="fill"] .ax-readout,
@@ -3040,43 +2794,6 @@ html {
   min-inline-size: var(--ax-touch-height);
 }
 
-/* A phone keeps every authored grid one column, whatever the chosen width. An item that spans
- * two columns would otherwise make the grid create a second implicit track, so the items are
- * pinned to the full width as well as the tracks. */
-@media (max-width: 34rem) {
-  .ax-grid {
-    grid-template-columns: minmax(0, 1fr) !important;
-  }
-
-  .ax-grid > .axiom-grid-item {
-    grid-column: 1 / -1 !important;
-  }
-}
-
-/* A money entry is a currency prefix and the amount on one line. */
-.ax-money {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: stretch;
-  min-inline-size: 0;
-}
-
-.ax-money-prefix {
-  display: inline-flex;
-  align-items: center;
-  padding-inline: var(--ax-space-3);
-  border: 1px solid var(--ax-border);
-  border-inline-end: 0;
-  background: var(--ax-surface-2);
-  color: var(--ax-fg-muted);
-  font-size: var(--ax-text-control);
-}
-
-.ax-money > .ax-control {
-  border-start-start-radius: var(--ax-radius-0);
-  border-end-start-radius: var(--ax-radius-0);
-}
-
 /* A sealed record is the receipt's history: the receipt is the page after it is sent. */
 [data-sealed] {
   display: none;
@@ -3234,12 +2951,6 @@ main {
 
 .workspace__issues {
   margin-block-start: var(--ax-space-3);
-}
-
-.workspace__issues .ax-summary {
-  margin: 0;
-  padding-inline-start: var(--ax-space-3);
-  border-inline-start: 1px solid var(--ax-danger);
 }
 
 /* The tab strip: 40px, one line, the active underline on the hairline. */
@@ -3981,7 +3692,10 @@ main {
 
 /* The host's one target contract: every control a pointer or a thumb can hit is 44 by 44, at
  * every width and whatever the chrome's visual scale says. A checkbox or a radio is the mark
- * inside a 44px label row, so the mark itself keeps its size. */
+ * inside a 44px label row, so the mark itself keeps its size. A calendar day is the one
+ * exception to the width: seven cells share the popover's fixed width, so a forced 44px cell
+ * would make the calendar scroll sideways at 320px; the cell is still 44px tall and the whole
+ * cell is the target. */
 button,
 [role="button"],
 a[href],
@@ -3991,7 +3705,7 @@ input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]) {
   min-block-size: var(--ax-touch-height) !important;
 }
 
-button,
+button:not(.rdp-day_button),
 [role="button"],
 a[href] {
   min-inline-size: var(--ax-touch-height) !important;

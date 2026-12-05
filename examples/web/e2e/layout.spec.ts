@@ -235,6 +235,37 @@ test.describe('right-to-left', () => {
     await expectProseReflows(page, 'probe in Arabic');
   });
 
+  test('keeps the error summary clear of its rule in Arabic', async ({ page }) => {
+    await openFixture(page, 'signup');
+    await switchLocale(page, 'ar');
+    await closeSettings(page);
+
+    // A cleared required answer asks the workspace for its summary: the failure sentence is
+    // what a reader reading right to left needs beside the danger rule.
+    await input(page, 'f_full_name').fill('');
+    await input(page, 'f_full_name').blur();
+    const summary = page.locator('[data-error-summary]');
+    await expect(summary).toBeVisible();
+
+    const measured = await summary.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        paddingInlineStart: style.paddingInlineStart,
+        paddingLeft: style.paddingLeft,
+        paddingRight: style.paddingRight,
+        borderLeftWidth: style.borderLeftWidth,
+        borderRightWidth: style.borderRightWidth,
+      };
+    });
+    // The rule moved to the right with the text, and the 12px gap moved with it; physical left
+    // padding would leave the two-pixel border alone against the Arabic heading.
+    expect(measured.borderRightWidth).toBe('2px');
+    expect(measured.borderLeftWidth).toBe('0px');
+    expect(measured.paddingInlineStart).toBe('12px');
+    expect(measured.paddingRight).toBe('12px');
+    expect(measured.paddingLeft).toBe('0px');
+  });
+
   test('serves an RTL locale on a committed fixture', async ({ page }) => {
     await openFixture(page, 'signup');
     await openSettings(page);
@@ -476,6 +507,44 @@ test.describe('small screens and reflow', () => {
 
     await expectNoHorizontalOverflow(page, 'capture probe at 320px');
     await expectTouchTargets(page, 'capture probe at 320px');
+  });
+
+  test('opens the date picker at 320px with the calendar inside the page', async ({ page }) => {
+    // The calendar is the one control that paints a wider box than its field, so opening it is
+    // the state a 320px reflow gate has to measure; the closed form already fits.
+    await page.setViewportSize(REFLOW);
+    await openFixture(page, 'scheduling');
+    const field = page.locator('[data-binding="f_start_date"]');
+    await field.locator('.ax-date-toggle').click();
+    const popover = field.locator('.ax-date-popover');
+    await expect(popover).toBeVisible();
+
+    const box = await popover.boundingBox();
+    expect(box, 'the date popover has no box').not.toBeNull();
+    if (box === null) return;
+    expect(box.x, 'popover left edge').toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, 'popover right edge').toBeLessThanOrEqual(REFLOW.width + 0.5);
+
+    // Seven day cells live inside the grid rather than inside a scrollable overflow.
+    const grid = await popover.locator('.rdp-month_grid').evaluate((element) => ({
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    }));
+    expect(grid.scrollWidth).toBeLessThanOrEqual(grid.clientWidth + 1);
+    expect(await popover.locator('.rdp-day_button').count()).toBeGreaterThanOrEqual(28);
+
+    await expectNoHorizontalOverflow(page, 'scheduling with the date picker open at 320px');
+
+    // And the calendar is usable at that width: choosing another day closes it and commits the
+    // date into the entry.
+    const day = popover
+      .locator('.rdp-day:not(.rdp-outside):not(.rdp-selected) .rdp-day_button:not(:disabled)')
+      .first();
+    await expect(day).toBeInViewport();
+    const before = await field.locator('input').inputValue();
+    await day.click();
+    await expect(popover).toBeHidden();
+    await expect(field.locator('input')).not.toHaveValue(before);
   });
 
   test('keeps a stored recording inside the row it belongs to', async ({ page }) => {

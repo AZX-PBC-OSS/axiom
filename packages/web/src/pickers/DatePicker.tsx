@@ -130,7 +130,7 @@ function boundDate(bound: number | string | undefined): Date | undefined {
  * A date as a text field with a calendar popover.
  *
  * The text accepts `YYYY-MM-DD` and displays the host locale's spelling while the field is at
- * rest. The popover is a real dialog: selecting a day closes it, Escape closes it and returns
+ * rest. The popover is a non-modal dialog: selecting a day closes it, Escape closes it and returns
  * focus to the input, and the compiled bounds disable days outside the declared range.
  */
 export function DatePicker(props: DatePickerProps): ReactElement {
@@ -189,17 +189,24 @@ export function DatePicker(props: DatePickerProps): ReactElement {
     };
   }, [open]);
   const close = (): void => {
-    setOpen(false);
+    // Focus returns before the popover unmounts: removing the element that holds focus would
+    // otherwise drop the reader back to the document body.
     input.current?.focus();
+    setOpen(false);
   };
   const commit = (): void => {
-    if (draft === undefined) return;
+    if (draft === undefined) {
+      // A calendar pick leaves no draft to commit, but leaving the entry still records the visit.
+      props.onBlur();
+      return;
+    }
     const parsed = parseText(draft, props.locale);
     if (parsed === undefined) {
       if (draft.trim() !== '') {
         // The typed entry is kept so the reader can correct it; the store is unchanged and the
         // field says why instead of snapping back to the old value.
         setError(text.invalidDate);
+        props.onBlur();
         return;
       }
       setError(undefined);
@@ -282,9 +289,14 @@ export function DatePicker(props: DatePickerProps): ReactElement {
               : { defaultMonth: selected })}
             onSelect={(date) => {
               if (date === undefined) return;
+              // A picked day is an answer: it clears a refusal, writes the date and returns focus
+              // to the entry. The draft is dropped last, because returning focus seeds it from
+              // the value the props still held; the last write is what makes the entry show the
+              // date the record now holds rather than the one it opened on.
+              setError(undefined);
               props.setValue(civilKey(date));
-              setDraft(undefined);
               close();
+              setDraft(undefined);
             }}
             disabled={[
               ...(minimum === undefined ? [] : [{ before: minimum }]),

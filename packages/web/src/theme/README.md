@@ -36,12 +36,14 @@ One flat, editorial surface:
   a row is 36px, a form control 40px, a touch target 44px, editor chrome 32px.
 - **Neutral roles plus a status set.** Canvas, two surface steps, hairline, text and secondary
   text; a distinct green, amber, danger and information role, each with a soft fill. Information
-  tracks the accent by design. `--ax-border` is the one darker boundary, because WCAG 1.4.11 asks
-  an input's edge to reach 3:1.
+  tracks the accent by design, except under a brand that would read as success (see below), when
+  the sheet's own information hue stays in force. `--ax-border` is the one darker boundary, because
+  WCAG 1.4.11 asks an input's edge to reach 3:1.
 - **One accent, restated through a call.** A host rebrands with `applyBrandAccent`, which writes
   the accent role as scoped overrides and refuses a pair below the AA threshold with the
-  measured ratio. The brand follows into `--ax-info`; success keeps its own semantic green. Type
-  is fixed by design: density re-scales spacing only, never type.
+  measured ratio. The brand follows into `--ax-info` unless it sits in the same hue family as
+  `--ax-ok`, where information keeps the sheet's distinct hue instead; success keeps its own
+  semantic green either way. Type is fixed by design: density re-scales spacing only, never type.
 - **Focus.** A focus ring whose width is `--ax-focus-ring-width` and whose offset is
   `--ax-focus-ring-offset`, 2px each by default. The ring follows `--ax-focus-ring`, which
   defaults to the accent, so a brand restates it with the accent role.
@@ -81,9 +83,13 @@ if (panel !== null) {
 ```
 
 The brand is scoped overrides on the element it is given, so two forms on one page can carry
-two brands and a later `applyTheme` leaves them alone. Information follows the one accent;
-success keeps its own semantic green. A pair below the AA minimum refuses the whole brand and
-writes nothing; the reason
+two brands and a later `applyTheme` leaves them alone. Information follows the one accent, so a
+notice is never painted in a second, unbranded accent. That rule stops at a brand whose hue is
+the success green's own family (within 45 degrees on the colour wheel): there the brand leaves
+`--ax-info` and `--ax-info-soft` to the sheet, whose information hue is distinct from `--ax-ok`
+and clears AA on the surface and on its soft fill. A green corporate brand therefore restyles the
+accent without making information and success the same colour. Success is never restated by a
+brand. A pair below the AA minimum refuses the whole brand and writes nothing; the reason
 names the failing pair and the ratio it measured, for example `Brand accent refused: #777777
 on #ffffff measures 4.48:1, below the 4.5:1 AA minimum for accent text on the surface.`
 
@@ -163,8 +169,8 @@ The light column applies to `:root`, `[data-ax-scheme="light"]`, and `[data-ax-s
 | `--ax-warn-soft`       | `#fff4e5`             | `#2b2110`          | Warning fill                                        |
 | `--ax-danger`          | `#b42318`             | `#ff8a80`          | The one danger                                      |
 | `--ax-danger-soft`     | `#fdf1f0`             | `#2b1715`          | Danger fill                                         |
-| `--ax-info`            | `#2b5cff`             | `#6d8bff`          | Information uses the accent                         |
-| `--ax-info-soft`       | `#eef2ff`             | `#1a2240`          | Information fill                                    |
+| `--ax-info`            | `#2b5cff`             | `#6d8bff`          | The accent, or the sheet hue under a green brand    |
+| `--ax-info-soft`       | `#eef2ff`             | `#1a2240`          | Information fill, kept with the hue above           |
 | `--ax-focus-ring`      | `#2b5cff`             | `#6d8bff`          | Focus outline (≥3:1 on every surface)               |
 | `--ax-overlay-scrim`   | `rgb(17 17 19 / 0.5)` | `rgb(0 0 0 / 0.6)` | The scrim behind a dialog; the one translucent fill |
 | `--ax-dialog-surface`  | `#ffffff`             | `#161618`          | A dialog's surface                                  |
@@ -288,7 +294,7 @@ sheet has no rule of its own, the hook is still stable and a host may style it.
 | `.ax-date-field`             | A date entry: the input beside its toggle                                                          | Owns the popover                                                                                                 |
 | `.ax-date-row`               | The input-and-toggle row                                                                           | —                                                                                                                |
 | `.ax-date-toggle`            | The button that opens the calendar                                                                 | —                                                                                                                |
-| `.ax-date-popover`           | The calendar popover                                                                               | A real `dialog`; Escape closes it and returns focus                                                              |
+| `.ax-date-popover`           | The calendar popover                                                                               | A non-modal dialog; Escape closes it and returns focus                                                           |
 | `.ax-time`                   | A clock-time entry                                                                                 | —                                                                                                                |
 | `.ax-time-segments`          | The hour/minute segments                                                                           | Tabular figures                                                                                                  |
 | `.ax-time-period`            | The AM/PM half                                                                                     | —                                                                                                                |
@@ -314,15 +320,12 @@ sheet has no rule of its own, the hook is still stable and a host may style it.
 | `.ax-media-item`             | One media value and its actions                                                                    | —                                                                                                                |
 | `.ax-schedule`               | A timeslot picker: the month grid beside the day column                                            | —                                                                                                                |
 | `.ax-schedule-calendar`      | The month grid                                                                                     | —                                                                                                                |
-| `.ax-schedule-day`           | The proportional day column                                                                        | —                                                                                                                |
+| `.ax-schedule-day`           | The selected day's chronological slot column                                                       | —                                                                                                                |
 | `.ax-schedule-day-title`     | The day column's heading                                                                           | A live `role="status"`                                                                                           |
-| `.ax-schedule-slots`         | The positioned slot list                                                                           | —                                                                                                                |
+| `.ax-schedule-slots`         | The stacked slot list                                                                              | —                                                                                                                |
 | `.ax-schedule-slot`          | One bookable slot                                                                                  | `data-selected`, `data-active`                                                                                   |
 | `.ax-schedule-slot-time`     | The slot's time                                                                                    | Tabular figures                                                                                                  |
 | `.ax-schedule-slot-duration` | The slot's duration                                                                                | Secondary ink                                                                                                    |
-| `.ax-schedule-axis`          | The day column's time gutter                                                                       | —                                                                                                                |
-| `.ax-schedule-axis--start`   | The gutter's top label                                                                             | —                                                                                                                |
-| `.ax-schedule-axis--end`     | The gutter's bottom label                                                                          | —                                                                                                                |
 | `.ax-schedule-skeleton`      | The loading placeholder                                                                            | `aria-busy`                                                                                                      |
 | `.ax-schedule-error`         | The loader failure                                                                                 | Danger ink on the danger fill                                                                                    |
 | `.ax-capture`                | A media capture `<fieldset>`                                                                       | Touch targets throughout; state is stated in words                                                               |

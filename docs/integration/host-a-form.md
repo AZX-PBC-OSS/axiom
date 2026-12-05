@@ -925,7 +925,7 @@ export function mountBrandAccent(panel: HTMLElement): void {
 }
 ```
 
-Because overrides are scoped to the target element, multiple forms on one page can use different brand accents, and subsequent `applyTheme` calls keep them intact. A brand restates the accent role and the information role together (`--ax-info` / `--ax-info-soft` track the accent by design) but never touches the semantic status colours: `--ax-ok` / `--ax-ok-soft` keep their distinct green, so success states stay recognizable under any brand.
+Because overrides are scoped to the target element, multiple forms on one page can use different brand accents, and subsequent `applyTheme` calls keep them intact. A brand restates the accent role, and the information role with it (`--ax-info` / `--ax-info-soft` track the accent by design), but never touches the semantic status colours: `--ax-ok` / `--ax-ok-soft` keep their distinct green, so success states stay recognizable under any brand. A brand whose accent sits in the success green's own hue family is the one exception: it leaves `--ax-info` / `--ax-info-soft` to the shipped sheet, whose information hue is distinct from success and meets the same AA contrast, so a green brand never makes information and success the same colour.
 
 ### Example: compact density for field tablets
 
