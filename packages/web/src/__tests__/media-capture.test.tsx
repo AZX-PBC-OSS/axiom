@@ -472,6 +472,41 @@ describe('an attached audio reference', () => {
 });
 
 describe('a media byte constraint', () => {
+  it('paints a row constraint only under the row whose file violates it', () => {
+    const container = NESTED_MEDIA_DOCUMENT.fields[0];
+    const photos = container?.fields?.[0];
+    if (container === undefined || photos === undefined) throw new Error('no nested media field');
+    const compiled: CompiledSchema = {
+      ...NESTED_MEDIA_DOCUMENT,
+      schemaId: 'nested_media_limit',
+      fields: [{ ...container, fields: [{ ...photos, maxBytes: 1024 }] }],
+    };
+    const { container: painted } = render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{
+          f_visits: [{ f_photos: [MEDIA] }, { f_photos: [{ ...MEDIA, byteSize: 512 }] }],
+        }}
+        access={[
+          { fieldId: 'f_visits', access: 'read_write' },
+          { fieldId: 'f_photos', access: 'read_write' },
+        ]}
+        idFactory={seededIdFactory('nested-media-limit')}
+        idPrefix="nested-media-limit"
+        showErrors="always"
+      >
+        <RenderedForm fields={compiled.fields} translate={translate} />
+      </FormProvider>,
+    );
+
+    const rows = painted.querySelectorAll('[data-records="f_visits"] [data-row]');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.querySelector('.ax-error')?.textContent).toBe(
+      'Photos is 4.1 KB; the limit is 1 KB.',
+    );
+    expect(rows[1]?.querySelector('.ax-error')).toBeNull();
+  });
+
   it('paints the host sentence under the file the blocker names', () => {
     render(
       <FormProvider

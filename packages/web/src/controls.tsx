@@ -2316,9 +2316,13 @@ function mediaBlockersOf(
   blockers: readonly FormBlocker[],
   fieldId: string,
   index: number | undefined,
+  rowKey: string | number | undefined,
 ): readonly Extract<FormBlocker, { readonly kind: 'media' }>[] {
   return blockers.flatMap((blocker) =>
-    blocker.kind === 'media' && blocker.fieldId === fieldId && blocker.index === index
+    blocker.kind === 'media' &&
+    blocker.fieldId === fieldId &&
+    blocker.index === index &&
+    blocker.rowKey === rowKey
       ? [blocker]
       : [],
   );
@@ -2494,7 +2498,7 @@ function MediaEntry({
   // against `read_write` hid.
   const canCapture = captureMedia !== undefined && field.mayWrite;
   const src = value === undefined || value === null ? undefined : mediaSrcOf(mediaSrc, value);
-  const blockers = mediaBlockersOf(summary.visibleBlockers, field.fieldId, undefined);
+  const blockers = mediaBlockersOf(summary.visibleBlockers, field.fieldId, undefined, field.rowKey);
   const bounds: MediaBounds = { accept, minBytes, maxBytes };
   const capture = (): void => {
     if (captureMedia === undefined || inFlight.current) return;
@@ -2556,6 +2560,8 @@ function MediaEntry({
       {hasValue ? (
         <output
           id={id}
+          // A summary's media-constraint link lands here; programmatic focus must follow it.
+          tabIndex={-1}
           className={`${controlClassName('media_capture')} ax-media`}
           data-readonly={field.fieldId}
           aria-invalid={invalid}
@@ -2603,6 +2609,7 @@ function MediaEntry({
         // does not claim it.
         <output
           id={id}
+          tabIndex={-1}
           className={controlClassName('media_capture')}
           {...(canCapture ? {} : { 'data-readonly': field.fieldId })}
           aria-invalid={invalid}
@@ -2852,7 +2859,12 @@ function MediaListEntryCore({
         <ul id={`${id}-list`} className="ax-rows ax-media-list">
           {rows.map(({ value, key }, index) => {
             const name = `${label} ${String(index + 1)}`;
-            const blockers = mediaBlockersOf(summary.visibleBlockers, field.fieldId, index);
+            const blockers = mediaBlockersOf(
+              summary.visibleBlockers,
+              field.fieldId,
+              index,
+              field.rowKey,
+            );
             let removed = false;
             return (
               <li key={key} className="ax-row ax-media-item">

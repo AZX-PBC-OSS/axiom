@@ -4,6 +4,7 @@ import {
   freeNaturalKey,
   renderDisplayText,
   renderErrorDetail,
+  renderErrorSummary,
   renderFieldText,
   renderLayout,
   renderRowName,
@@ -20,6 +21,7 @@ import {
 import type {
   FieldError,
   RenderErrorInput,
+  RenderErrorItem,
   RenderHeadingLevel,
   RenderNode,
   RenderRecordNode,
@@ -911,7 +913,7 @@ function ErrorSummaryView({
   failed,
   summaryId,
 }: {
-  readonly items: readonly RenderErrorInput[];
+  readonly items: readonly RenderErrorItem[];
   /** Whether any of them is a decided failure, so the region is an alert rather than a status. */
   readonly failed: boolean;
   /** The id this element carries; an item that would point at it is painted as text instead. */
@@ -922,8 +924,9 @@ function ErrorSummaryView({
     <div
       id={summaryId}
       className="ax-summary"
-      // A painted failure is an alert; a list of questions still waiting is a polite status.
-      // Both are focusable so a refused submit always has somewhere to move the user.
+      // A decided failure is an alert, whatever the reveal policy is still holding off its own
+      // control; a list of questions still waiting is a polite status. Both are focusable so a
+      // refused submit always has somewhere to move the user.
       role={failed ? 'alert' : 'status'}
       tabIndex={-1}
       data-error-summary=""
@@ -940,7 +943,7 @@ function ErrorSummaryView({
               item.targetId === undefined || item.targetId === summaryId
                 ? undefined
                 : `#${item.targetId}`;
-            const text = item.message;
+            const text = item.label === undefined ? item.message : `${item.label}: ${item.message}`;
             return (
               <li key={key} className="ax-summary-item">
                 {/* The item is a link to the control it names, so a reader reaches the field
@@ -956,7 +959,7 @@ function ErrorSummaryView({
 }
 
 /**
- * The one issue list: every painted failure, then every question still waiting for an answer,
+ * The one issue list: every decided failure, then every question still waiting for an answer,
  * then the issues the host states from outside the session.
  *
  * The chip, the floating action, the summary and its count are all this list, so they cannot
@@ -995,43 +998,43 @@ export function useIssueList(
   const copy = useHostCopy();
   const idPrefix = useIdPrefix();
   const summaryId = structuralId(idPrefix, ERROR_SUMMARY_SUFFIX, '');
-  const failures = useMemo(
-    () =>
-      blockingOf(
-        // The painted failures, not every fact the record carries: the session's reveal policy
-        // has already decided which of them a control is announcing now.
-        summary.visibleBlockers,
-        summary.visibleBlockingErrors,
-        fields,
-        translate,
-        copy,
-        idPrefix,
-      ),
-    [summary, fields, translate, copy, idPrefix],
-  );
-  const waiting = useMemo(
-    () =>
-      summary.hasUnansweredBlockers
-        ? unansweredOf(summary.unansweredBlockers, fields, translate, copy, idPrefix)
-        : [],
-    [summary, fields, translate, copy, idPrefix],
-  );
-  const sessionItems = useMemo<readonly RenderErrorInput[]>(
-    () => [...failures, ...waiting],
-    [failures, waiting],
-  );
+  const stated = useMemo(() => {
+    const waiting = splitWaiting(summary.unansweredBlockers);
+    // A decided failure the reveal policy is holding off its control is still a failure: the
+    // policy decides what a control paints, never whether a decided fact is one. Only a missing
+    // requirement joins the questions below.
+    const failures = blockingOf(
+      waiting.decided.length === 0
+        ? summary.visibleBlockers
+        : [...summary.visibleBlockers, ...waiting.decided],
+      summary.visibleBlockingErrors,
+      fields,
+      translate,
+      copy,
+      idPrefix,
+    );
+    const questions =
+      waiting.questions.length === 0
+        ? []
+        : unansweredOf(waiting.questions, fields, translate, copy, idPrefix);
+    // One list, built once: the failures first, then the questions still waiting.
+    return {
+      failureCount: failures.length,
+      items: [...failures, ...questions],
+    };
+  }, [summary, fields, translate, copy, idPrefix]);
   const host = extraItems ?? NO_EXTRA_ITEMS;
   // A host states its own list from its own state and may hand a fresh array on every paint, so
   // the join is not memoised on that identity; the session's half keeps the one array it had.
   const items: readonly RenderErrorInput[] =
-    host.length === 0 ? sessionItems : [...sessionItems, ...host];
+    host.length === 0 ? stated.items : [...stated.items, ...host];
   useInvalidMarking(items);
   return {
     summaryId,
     items,
     // A host states an issue because the record stands blocked by something the session cannot
     // see, so its own entry is a decided failure rather than a question.
-    failed: failures.length > 0 || host.length > 0,
+    failed: stated.failureCount > 0 || host.length > 0,
     count: items.length,
   };
 }
@@ -1257,22 +1260,27 @@ export function ErrorSummary({
   // The extras are part of the one list, not a second list beside it: the summary paints, counts
   // and marks the items the host states exactly as it does the session's own.
   const issues = useIssueList(fields, translate, extraItems);
-  const hasStatement = issues.items.length > 0;
   // The submit this effect has already answered. A refusal is handled once; a later keystroke
   // that changes `failed` or the verdict must not move focus out of the control being typed in.
   const handledSubmit = useRef(0);
   const idPrefix = useIdPrefix();
+  const rendered = renderErrorSummary({
+    errors: issues.items,
+    fields,
+    translate,
+    idPrefix,
+    summaryId: issues.summaryId,
+  });
   useEffect(() => {
     if (summary.submitCount === 0 || summary.submitCount === handledSubmit.current) return;
     handledSubmit.current = summary.submitCount;
     // A submit that succeeded is not a refusal, even if a non-blocking failure remains. The
     // verdict is the summary's one answer to "may this be sent"; there is no second boolean.
     if (summary.verdict === 'SUBMIT') return;
-    // A refused submit moves the user to the announcement once the pass that produced it has
-    // committed; the element is this component's own, so the id is the only handle needed.
-    // A refused submit moves the reader to the first control that needs them, and the summary
-    // states the rest through its live region. A refusal with no control to move to (a record
-    // blocker, a gate) still lands on the announcement rather than on the submit button.
+    // A refused submit moves the reader to the first control that needs them once that pass has
+    // committed, and the summary states the rest through its live region. A refusal with no
+    // control to move to (a record blocker, a gate) still lands on the announcement rather than
+    // on the submit button.
     const firstInvalid = firstInvalidControl(idPrefix);
     if (firstInvalid !== undefined) {
       firstInvalid.focus();
@@ -1280,9 +1288,9 @@ export function ErrorSummary({
     }
     document.getElementById(issues.summaryId)?.focus();
   }, [summary.submitCount, summary.verdict, issues.summaryId, idPrefix]);
-  return hasStatement ? (
-    <ErrorSummaryView items={issues.items} failed={issues.failed} summaryId={issues.summaryId} />
-  ) : null;
+  return rendered === undefined ? null : (
+    <ErrorSummaryView items={rendered.items} failed={issues.failed} summaryId={issues.summaryId} />
+  );
 }
 
 /** The first control of one session the browser reports as invalid, in document order. */
@@ -1294,20 +1302,20 @@ function firstInvalidControl(idPrefix: string): HTMLElement | undefined {
 }
 
 /**
- * Every blocking reason as the summary states it, resolved to text.
+ * Every decided failure as the summary states it, resolved to text.
  *
- * Three sources make one list, because readiness is the union of them: a rule or gate blocker
- * carries a message key and no field name, so the tree is told which field it belongs to and
- * prepends that field's label; a missing required value is a `required` blocker whose field and
- * resolved row name are named (the host writes the whole sentence in the selected locale, and
- * naming the field again in the tree would announce "Full name: Full name is required"); and the
- * binding errors state the two reasons no blocker shape carries — a refusal by the field's option
- * domain, and a blocking screen.
+ * Blockers and visible binding errors make one list, because readiness is the union of them. A
+ * field-named rule carries that name so the summary projection can prepend the field's label; a
+ * missing required value is a `required` blocker whose declared
+ * sentence is stated when it has one, and whose field and resolved row name are named in the
+ * host's own sentence when it does not (naming the field again in the tree would announce
+ * "Full name: Full name is required"). Binding errors supply any validation reason the blocker
+ * list did not already state.
  *
  * A reason that appears in more than one list is stated once. A `required` blocker is collected
  * after the rule and gate reasons so the announcement keeps its order; a `validate` error is the
- * same failure a `rule` blocker already carries under its `(ruleId, messageKey)`; and
- * `access`/`row-key` never block.
+ * same failure a `rule` blocker already carries under its `(ruleId, messageKey)`; invalid values
+ * and screens are stated from their blockers; and `access`/`row-key` never block.
  */
 function blockingOf(
   blockers: readonly FormBlocker[],
@@ -1317,7 +1325,7 @@ function blockingOf(
   copy: HostCopy,
   idPrefix: string,
 ): readonly RenderErrorInput[] {
-  const labels = labelKeysOf(fields);
+  const labelOf = labelReaderOf(fields, translate);
   const items: RenderErrorInput[] = [];
   const required: RenderErrorInput[] = [];
   const ruleKeys = new Set<string>();
@@ -1327,15 +1335,12 @@ function blockingOf(
     // declaration's addressing is known. It is collected here and appended after the rule and
     // gate reasons so the announcement keeps the order it had before the two lists were merged.
     if (blocker.kind === 'required') {
-      const labelKey = labels.get(blocker.fieldId);
       required.push({
-        targetId:
-          blocker.rowKey === undefined
-            ? fieldDomId(idPrefix, blocker.fieldId)
-            : fieldDomId(idPrefix, fieldKey({ fieldId: blocker.fieldId, rowKey: blocker.rowKey })),
-        message: copy.required(
-          labelKey === undefined ? blocker.fieldId : translate(labelKey),
-          blocker.rowName,
+        targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+        // The artifact's own sentence wins when its requirement declared one: a control and the
+        // summary naming the same requirement must not state two different sentences for it.
+        message: declaredText(translate, blocker.messageKey, blocker.params, () =>
+          copy.required(labelOf(blocker.fieldId), blocker.rowName),
         ),
       });
       continue;
@@ -1343,9 +1348,8 @@ function blockingOf(
     // A cardinality failure carries no artifact message either, so the host states the count and
     // the limit in its own words, naming the record they belong to.
     if (blocker.kind === 'cardinality') {
-      const labelKey = labels.get(blocker.fieldId);
       const message = copy.cardinality(
-        labelKey === undefined ? blocker.fieldId : translate(labelKey),
+        labelOf(blocker.fieldId),
         blocker.bound,
         blocker.count,
         blocker.limit,
@@ -1361,30 +1365,28 @@ function blockingOf(
       // The declaration requires `maxScaleMessageKey`, so the artifact states the sentence; a
       // hand-built artifact that omitted it names the field rather than inventing host copy.
       items.push({
-        targetId:
-          blocker.rowKey === undefined
-            ? fieldDomId(idPrefix, blocker.fieldId)
-            : fieldDomId(idPrefix, fieldKey({ fieldId: blocker.fieldId, rowKey: blocker.rowKey })),
-        message: blocker.messageKey === undefined ? blocker.fieldId : translate(blocker.messageKey),
+        targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+        message: declaredText(translate, blocker.messageKey, undefined, () => blocker.fieldId),
       });
       continue;
     }
     if (blocker.kind === 'media') {
-      const labelKey = labels.get(blocker.fieldId);
-      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
       items.push({
-        targetId: fieldDomId(idPrefix, blocker.fieldId),
-        message: copy.mediaConstraint(label, blocker.member, blocker.limit, blocker.value),
+        targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+        message: copy.mediaConstraint(
+          labelOf(blocker.fieldId),
+          blocker.member,
+          blocker.limit,
+          blocker.value,
+        ),
       });
       continue;
     }
     if (blocker.kind === 'rowCount') {
-      const labelKey = labels.get(blocker.fieldId);
-      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
       items.push({
         targetId: fieldDomId(idPrefix, blocker.fieldId),
         message: copy.rowCount(
-          label,
+          labelOf(blocker.fieldId),
           blocker.expected,
           blocker.actual,
           blocker.source,
@@ -1395,33 +1397,17 @@ function blockingOf(
       continue;
     }
     if (blocker.kind === 'invalidOption') {
-      const labelKey = labels.get(blocker.fieldId);
-      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
       items.push({
-        targetId: fieldDomId(idPrefix, blocker.fieldId),
-        message: copy.invalidValue(label),
+        targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+        message: copy.invalidValue(labelOf(blocker.fieldId)),
       });
       continue;
     }
     if (blocker.kind === 'unavailableOption') {
-      const targetId = fieldDomId(
-        idPrefix,
-        blocker.rowKey === undefined
-          ? blocker.fieldId
-          : fieldKey({ fieldId: blocker.fieldId, rowKey: blocker.rowKey }),
-      );
-      if (blocker.messageKey !== undefined) {
-        items.push({
-          targetId,
-          message: translate(blocker.messageKey, blocker.params),
-        });
-        continue;
-      }
-      const labelKey = labels.get(blocker.fieldId);
       items.push({
-        targetId,
-        message: copy.unavailableOption(
-          labelKey === undefined ? blocker.fieldId : translate(labelKey),
+        targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+        message: declaredText(translate, blocker.messageKey, blocker.params, () =>
+          copy.unavailableOption(labelOf(blocker.fieldId)),
         ),
       });
       continue;
@@ -1433,19 +1419,23 @@ function blockingOf(
       }
       continue;
     }
-    if (blocker.kind === 'rule') ruleKeys.add(ruleKeyOf(blocker.ruleId, blocker.messageKey));
-    else gateKeys.add(gateKeyOf(blocker.gateId, blocker.itemId));
-    const fieldId = 'fieldId' in blocker ? blocker.fieldId : undefined;
-    // A row-scoped rule names its row, and the row's control is the element the item is about.
-    const rowKey = 'rowKey' in blocker ? blocker.rowKey : undefined;
-    // The element id, not the binding key: a natural row key is user text and an IDREF is not.
-    const targetId =
-      fieldId === undefined || rowKey === undefined
-        ? undefined
-        : fieldDomId(idPrefix, fieldKey({ fieldId, rowKey }));
+    if (blocker.kind === 'gate') {
+      gateKeys.add(gateKeyOf(blocker.gateId, blocker.itemId));
+      // A gate item names the record, not a control: the sentence is the item's whole answer.
+      items.push({ message: translate(blocker.messageKey, blocker.params) });
+      continue;
+    }
+    ruleKeys.add(ruleKeyOf(blocker.ruleId, blocker.messageKey));
     items.push({
-      ...(fieldId === undefined ? {} : { fieldId }),
-      ...(targetId === undefined ? {} : { targetId }),
+      ...(blocker.fieldId === undefined
+        ? {}
+        : {
+            fieldId: blocker.fieldId,
+            // A field-named check links at the control it is about, at this field's own row when
+            // the rule is one row's: the element id, not the binding key, because a natural row
+            // key is user text and an IDREF is not.
+            targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+          }),
       message: translate(blocker.messageKey, blocker.params),
     });
   }
@@ -1463,17 +1453,10 @@ function blockingOf(
         items.push({ message: translate(error.messageKey, error.params) });
         break;
       case 'invalid-value':
-        // The summary has no binding for this error, so it uses the host's form-level sentence.
-        items.push({ message: copy.invalidSelection() });
+        // Already stated from the invalidOption blocker, which names the field and its row.
         break;
       case 'screen':
-        // The artifact states the sentence and, for each reason its screen declared, the words
-        // to show. The screen id is identity, not text: a reader sees the authored copy, and a
-        // screen with no message falls back to its id in the projection rather than to a blank.
-        items.push({ message: translate(error.messageKey) });
-        for (const reason of error.reasons) {
-          items.push({ message: translate(reason.messageKey, reason.params) });
-        }
+        // Already stated from the screen blocker, including each declared reason.
         break;
       case 'gate':
         if (gateKeys.has(gateKeyOf(error.gateId, error.itemId))) break;
@@ -1491,126 +1474,94 @@ function blockingOf(
   return items;
 }
 
+/** One requirement nobody has answered yet, as the runtime states it. */
+type RequiredBlocker = Extract<FormBlocker, { readonly kind: 'required' }>;
+
 /**
- * The questions still waiting for an answer, one line each.
+ * The two halves of one blocker list, by what the summary can honestly call them.
+ *
+ * The reveal policy decides what a *control* paints; it does not decide what a fact is. A missing
+ * required value is the one blocker the reader has not been asked for yet, so it is stated in the
+ * host's "not answered" words. Every other kind is a decided failure about a value the record
+ * already holds, so the summary states it as the failure it is even while its control is quiet.
+ */
+function splitWaiting(waiting: readonly FormBlocker[]): {
+  readonly decided: readonly FormBlocker[];
+  readonly questions: readonly RequiredBlocker[];
+} {
+  const decided: FormBlocker[] = [];
+  const questions: RequiredBlocker[] = [];
+  for (const blocker of waiting) {
+    if (blocker.kind === 'required') questions.push(blocker);
+    else decided.push(blocker);
+  }
+  return { decided, questions };
+}
+
+/**
+ * The requirements still waiting for an answer, one line each.
  *
  * A requirement nobody has answered is a question, not a failure, so each line states that in
- * the host's own words and links to the control that would answer it. A blocker that names no
- * control (a gate item, a screen) is stated as its own sentence with no link.
+ * the host's own words and links to the control that would answer it.
  */
 function unansweredOf(
-  blockers: readonly FormBlocker[],
+  blockers: readonly RequiredBlocker[],
   fields: readonly CompiledField[],
   translate: RenderTranslate,
   copy: HostCopy,
   idPrefix: string,
 ): readonly RenderErrorInput[] {
+  const labelOf = labelReaderOf(fields, translate);
+  return blockers.map((blocker) => ({
+    targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+    // The artifact's own sentence wins when the requirement declared one; the host's generic
+    // sentence exists for a requirement the artifact states no message for.
+    message: declaredText(translate, blocker.messageKey, blocker.params, () =>
+      copy.notAnswered(labelOf(blocker.fieldId), blocker.rowName),
+    ),
+  }));
+}
+
+/** The element id of one field's control, or of one row's, under this session's prefix. */
+function targetOf(idPrefix: string, fieldId: string, rowKey: string | number | undefined): string {
+  return fieldDomId(
+    idPrefix,
+    rowKey === undefined ? fieldKey({ fieldId }) : fieldKey({ fieldId, rowKey }),
+  );
+}
+
+/**
+ * The sentence an artifact declared for a fact, or the host's own words when it declared none.
+ *
+ * A requirement, an unavailable option and a scale bound each let the artifact state the words;
+ * the host's copy is the fallback for the facts that carry no message by design. One path means a
+ * control and the summary that names it cannot state two different sentences for one reason.
+ */
+function declaredText(
+  translate: RenderTranslate,
+  messageKey: string | undefined,
+  params: Readonly<Record<string, WireValue>> | undefined,
+  fallback: () => string,
+): string {
+  return messageKey === undefined ? fallback() : translate(messageKey, params);
+}
+
+/**
+ * One reader of declared labels for this artifact, resolved through the host's translate.
+ *
+ * A field the artifact declared no label for is named by its identifier, which is the only name
+ * left. Nested declarations are indexed once and read many times, because every blocked row and
+ * member asks for the same label.
+ */
+function labelReaderOf(
+  fields: readonly CompiledField[],
+  translate: RenderTranslate,
+): (fieldId: string) => string {
   const labels = labelKeysOf(fields);
-  const labelOf = (fieldId: string): string => {
+  return (fieldId) => {
     const key = labels.get(fieldId);
     return key === undefined ? fieldId : translate(key);
   };
-  const targetOf = (fieldId: string, rowKey: string | number | undefined): string =>
-    fieldDomId(
-      idPrefix,
-      rowKey === undefined ? fieldKey({ fieldId }) : fieldKey({ fieldId, rowKey }),
-    );
-  return blockers.flatMap((blocker): readonly RenderErrorInput[] => {
-    switch (blocker.kind) {
-      case 'required':
-        return [
-          {
-            targetId: targetOf(blocker.fieldId, blocker.rowKey),
-            // The artifact's own sentence wins when the requirement declared one; the host's
-            // generic sentence exists for a requirement the artifact states no message for.
-            message:
-              blocker.messageKey === undefined
-                ? copy.notAnswered(labelOf(blocker.fieldId), blocker.rowName)
-                : translate(blocker.messageKey, blocker.params),
-          },
-        ];
-      case 'invalidOption':
-        return [
-          {
-            targetId: targetOf(blocker.fieldId, blocker.rowKey),
-            message: copy.invalidValue(labelOf(blocker.fieldId)),
-          },
-        ];
-      case 'unavailableOption':
-        return [
-          {
-            targetId: targetOf(blocker.fieldId, blocker.rowKey),
-            message:
-              blocker.messageKey === undefined
-                ? copy.unavailableOption(labelOf(blocker.fieldId))
-                : translate(blocker.messageKey, blocker.params),
-          },
-        ];
-      case 'cardinality': {
-        const message = copy.cardinality(
-          labelOf(blocker.fieldId),
-          blocker.bound,
-          blocker.count,
-          blocker.limit,
-        );
-        return message === undefined
-          ? []
-          : [{ targetId: targetOf(blocker.fieldId, undefined), message }];
-      }
-      case 'scale':
-        return [
-          {
-            targetId: targetOf(blocker.fieldId, blocker.rowKey),
-            message:
-              blocker.messageKey === undefined ? blocker.fieldId : translate(blocker.messageKey),
-          },
-        ];
-      case 'media':
-        return [
-          {
-            targetId: targetOf(blocker.fieldId, undefined),
-            message: copy.mediaConstraint(
-              labelOf(blocker.fieldId),
-              blocker.member,
-              blocker.limit,
-              blocker.value,
-            ),
-          },
-        ];
-      case 'rowCount':
-        return [
-          {
-            targetId: targetOf(blocker.fieldId, undefined),
-            message: copy.rowCount(
-              labelOf(blocker.fieldId),
-              blocker.expected,
-              blocker.actual,
-              blocker.source,
-              blocker.reason,
-              blocker.ceiling,
-            ),
-          },
-        ];
-      case 'rule':
-        return [
-          {
-            ...(blocker.fieldId === undefined
-              ? {}
-              : { targetId: targetOf(blocker.fieldId, blocker.rowKey) }),
-            message: translate(blocker.messageKey, blocker.params),
-          },
-        ];
-      case 'gate':
-        return [{ message: translate(blocker.messageKey, blocker.params) }];
-      case 'screen':
-        return [
-          {
-            message:
-              blocker.messageKey === undefined ? blocker.screenId : translate(blocker.messageKey),
-          },
-        ];
-    }
-  });
 }
 
 /** Every declared field's label key, a repeating record's members included. */

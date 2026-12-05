@@ -418,6 +418,13 @@
   border-color: var(--ax-danger);
 }
 
+/* A choice or ranking group is the invalid control, but it has no `.ax-control` box. Give that
+ * semantic target the same visible danger boundary without marking any of its options. */
+.ax-form fieldset[aria-invalid="true"] {
+  padding-inline-start: var(--ax-space-3);
+  border-inline-start: 2px solid var(--ax-danger);
+}
+
 .ax-control[aria-busy="true"] {
   border-color: var(--ax-accent);
   cursor: progress;

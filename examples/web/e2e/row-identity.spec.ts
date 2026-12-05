@@ -4,14 +4,15 @@ import { goToStep, openFixture, readiness, submitControl } from './journeys.js';
 /**
  * **A repeating record's identity is stated, never guessed.**
  *
- * `site-visit` declares a required `f_room_name` on every measure row, so a summary that
- * named only the array would leave three indistinguishable controls to repair. The host's
- * sentence names the row key the record itself holds. A duplicate natural key is a decided
- * refusal of one write — shown beside the control that made it — not an exception that unmounts
- * the form.
+ * `site-visit` declares a required `f_room_name` on every measure row, so a summary that named
+ * only the array would leave three indistinguishable controls to repair. The artifact's own
+ * sentence is stated, on the control and in the announcement alike, and the announcement links at
+ * the control of the one row whose answer is missing. A duplicate natural key is a decided
+ * refusal of one write, shown beside the control that made it, not an exception that unmounts the
+ * form.
  */
 test.describe('row identity', () => {
-  test('names the row whose required member is missing', async ({ page }) => {
+  test('targets the row whose required member is missing', async ({ page }) => {
     await openFixture(page, 'site-visit');
     await goToStep(page, 'Rooms and measures');
 
@@ -20,14 +21,20 @@ test.describe('row identity', () => {
     const first = rows.first();
     const rowKey = await first.getAttribute('data-row');
     if (rowKey === null) throw new Error('the first measure row states no key');
-
-    await first.locator('[data-binding="f_room_name"] input').fill('');
+    // The row states the identity the record holds, so a reader can tell it from its siblings.
+    await expect(first).toContainText(rowKey);
+    const room = first.locator('[data-binding="f_room_name"]');
+    await room.locator('input').fill('');
 
     await expect(readiness(page)).toHaveAttribute('data-readiness', 'BLOCKED');
-    // The row, not only the array: the sentence carries the key the record holds.
-    await expect(page.locator('[data-error-summary]')).toContainText(
-      `Room in ${rowKey} is required`,
-    );
+    // One sentence for one requirement: the artifact's, on the control and in the announcement.
+    await expect(room).toContainText('Every measure needs a room.');
+    const summary = page.locator('[data-error-summary]');
+    await expect(summary).toContainText('Every measure needs a room.');
+    // The row, not only the array: following the announcement lands on that row's own answer, so
+    // the reader repairs the row the record names rather than the first of three lookalikes.
+    await summary.getByRole('link', { name: 'Every measure needs a room.' }).click();
+    await expect(room.locator('input')).toBeFocused();
     await expect(submitControl(page)).toBeDisabled();
   });
 

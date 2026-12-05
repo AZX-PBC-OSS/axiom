@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
+import { fieldKey } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
   CompiledMessage,
@@ -114,7 +115,7 @@ describe('the summary and the record container', () => {
     expect(document.activeElement).toBe(target);
   });
 
-  it.each(['always', 'touched'] as const)(
+  it.each(['always', 'touched', 'submit'] as const)(
     'links a row-scoped unavailable option to the row control with %s reveal',
     (reveal) => {
       const schema: CompiledSchema = {
@@ -170,6 +171,7 @@ describe('the summary and the record container', () => {
           <RenderedForm fields={schema.fields} translate={TRANSLATE} />
         </FormProvider>,
       );
+      expect(document.querySelector('[data-error-summary]')?.getAttribute('role')).toBe('alert');
       const item = document.querySelector('[data-error-summary] li a');
       if (!(item instanceof HTMLAnchorElement)) throw new Error('no summary link');
       const href = item.getAttribute('href');
@@ -180,6 +182,139 @@ describe('the summary and the record container', () => {
       expect(target?.closest('[data-row]')?.getAttribute('data-row')).toBe('r1');
     },
   );
+
+  it.each(['always', 'touched', 'submit'] as const)(
+    'states one row-scoped invalid option linked at its control with %s reveal',
+    (reveal) => {
+      const schema: CompiledSchema = {
+        schemaId: 'invalid_option_summary_row',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_rows',
+            primitive: 'array',
+            rowKey: { mode: 'natural', fieldId: 'f_row_id' },
+            labelKey: 'l.rows',
+            fields: [
+              { fieldId: 'f_row_id', primitive: 'string', control: 'text' },
+              {
+                fieldId: 'f_choice',
+                primitive: 'string',
+                control: 'select',
+                labelKey: 'l.choice',
+                options: [{ code: 'current', labelKey: 'l.a' }],
+              },
+            ],
+          },
+        ],
+        layout: [
+          {
+            kind: 'section',
+            titleKey: 'l.rows',
+            columns: 1,
+            children: [{ kind: 'field', fieldId: 'f_rows', colSpan: 1 }],
+          },
+        ],
+      };
+      render(
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_rows: [{ f_row_id: 'r1', f_choice: 'stale' }] }}
+          access={[
+            { fieldId: 'f_rows', access: 'read_write' },
+            { fieldId: 'f_row_id', access: 'read_write' },
+            { fieldId: 'f_choice', access: 'read_write' },
+          ]}
+          idPrefix="rel-invalid"
+          showErrors={reveal}
+        >
+          <ErrorSummary fields={schema.fields} translate={TRANSLATE} />
+          <RenderedForm fields={schema.fields} translate={TRANSLATE} />
+        </FormProvider>,
+      );
+
+      expect(document.querySelectorAll('[data-error-summary] li')).toHaveLength(1);
+      const item = document.querySelector('[data-error-summary] li a');
+      if (!(item instanceof HTMLAnchorElement)) throw new Error('no summary link');
+      const target = document.getElementById(item.getAttribute('href')?.slice(1) ?? '');
+      expect(target?.closest('[data-row]')?.getAttribute('data-row')).toBe('r1');
+      expect(target?.closest('[data-binding]')?.getAttribute('data-binding')).toBe('f_choice');
+    },
+  );
+
+  it('links a row-scoped media constraint at its own control before submit reveal', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'media_summary_row',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_row_id' },
+          labelKey: 'l.rows',
+          fields: [
+            { fieldId: 'f_row_id', primitive: 'string', control: 'text' },
+            {
+              fieldId: 'f_photo',
+              primitive: 'media_ref',
+              control: 'media_capture',
+              labelKey: 'l.photo',
+              maxBytes: 1024,
+            },
+          ],
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.rows',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_rows', colSpan: 1 }],
+        },
+      ],
+    };
+    render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{
+          f_rows: [
+            {
+              f_row_id: 'r1',
+              f_photo: {
+                id: 'photo_1',
+                sha256: 'a'.repeat(64),
+                mime: 'image/jpeg',
+                byteSize: 2048,
+                status: 'READY',
+                tags: [],
+              },
+            },
+          ],
+        }}
+        access={[
+          { fieldId: 'f_rows', access: 'read_write' },
+          { fieldId: 'f_row_id', access: 'read_write' },
+          { fieldId: 'f_photo', access: 'read_write' },
+        ]}
+        idPrefix="rel-media"
+        showErrors="submit"
+      >
+        <ErrorSummary fields={schema.fields} translate={TRANSLATE} />
+        <RenderedForm fields={schema.fields} translate={TRANSLATE} />
+      </FormProvider>,
+    );
+
+    expect(document.querySelector('[data-error-summary]')?.getAttribute('role')).toBe('alert');
+    const item = document.querySelector('[data-error-summary] li a');
+    if (!(item instanceof HTMLAnchorElement)) throw new Error('no summary link');
+    const target = document.getElementById(item.getAttribute('href')?.slice(1) ?? '');
+    expect(target?.closest('[data-row]')?.getAttribute('data-row')).toBe('r1');
+    expect(target?.closest('[data-binding]')?.getAttribute('data-binding')).toBe('f_photo');
+    target?.focus();
+    expect(document.activeElement).toBe(target);
+  });
 
   it('drops the deferred note once a permitted write replaces the withheld value', () => {
     render(
@@ -228,6 +363,18 @@ function requiredRule(fieldId: string): CompiledRule {
   };
 }
 
+/** A requirement the artifact wrote no words for, so the host's own sentence names the field. */
+function silentRequirementRule(fieldId: string): CompiledRule {
+  return {
+    ruleId: `r_${fieldId}_silent`,
+    kind: 'required',
+    scope: 'field',
+    fieldId,
+    evaluateOn: 'client',
+    expr: TRUE,
+  };
+}
+
 /** Every label these cases state, in the one table the artifact and the host both read. */
 const MARK_LABELS: Readonly<Record<string, string>> = {
   'l.section': 'Record',
@@ -250,6 +397,15 @@ const MARK_LABELS: Readonly<Record<string, string>> = {
   'l.re_place': 'Recap place',
   'l.note': 'Stored note',
   'l.re_note': 'Recap note',
+  'l.score': 'Score',
+  'l.kitchen': 'Kitchen',
+  'l.kitchen_note': 'Kitchen note',
+  'l.kitchen_items': 'Kitchen items',
+  'l.qty': 'Quantity',
+  'm.score_low': 'The score must be at least 3.',
+  'm.qty_low': 'A quantity must be at least one.',
+  'm.gate': 'A reviewer must approve this record.',
+  'm.amount_scale': 'Use at most one decimal place.',
 };
 
 const labelOf = (key: string): string => MARK_LABELS[key] ?? key;
@@ -292,6 +448,13 @@ function sectionOf(fieldIds: readonly string[]): readonly LayoutNode[] {
   ];
 }
 
+/** Every declared binding id, a nested record's or array's members included. */
+function declaredIdsOf(fields: readonly CompiledField[]): readonly string[] {
+  return fields.flatMap((field) =>
+    field.fields === undefined ? [field.fieldId] : [field.fieldId, ...declaredIdsOf(field.fields)],
+  );
+}
+
 /** The summary and the form it announces, mounted as the reference host mounts them. */
 function mountSummary(
   schema: CompiledSchema,
@@ -310,7 +473,7 @@ function mountSummary(
     <FormProvider
       compiled={schema}
       initialValues={options.initialValues ?? {}}
-      access={schema.fields.map((field) => ({ fieldId: field.fieldId, access }))}
+      access={declaredIdsOf(schema.fields).map((fieldId) => ({ fieldId, access }))}
       idPrefix={PREFIX}
       idFactory={seededIdFactory(PREFIX)}
       showErrors={options.showErrors ?? 'touched'}
@@ -820,6 +983,279 @@ describe('the summary follows a control the page replaces', () => {
       expect(painted?.getAttribute('data-summary-invalid')).toBe('');
     });
     expect(container.querySelector('select[multiple]')).toBeNull();
+  });
+});
+
+/**
+ * A decided check is a failure even while the reveal policy is holding it off its control, and a
+ * requirement nobody has answered is still a question.
+ *
+ * The reader is told which is which by the region itself (an alert with a heading, or a polite
+ * status), by the words an item uses, and by where the item links: the exact control the reader
+ * has to act on, at this field's own row when the failure is one row's.
+ */
+describe('the summary states what kind of obstacle it announces', () => {
+  const SCORE_FIELDS: readonly CompiledField[] = [
+    { fieldId: 'f_score', primitive: 'integer', control: 'integer', labelKey: 'l.score' },
+    { fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' },
+  ];
+
+  /** A check that reads only its own field, so nothing else has to be answered first. */
+  const SCORE_RULE: CompiledRule = {
+    ruleId: 'r_score_low',
+    kind: 'validate',
+    scope: 'field',
+    fieldId: 'f_score',
+    evaluateOn: 'client',
+    severity: 'block',
+    messageKey: 'm.score_low',
+    expr: {
+      kind: 'compare',
+      op: '>=',
+      args: [
+        { kind: 'path', path: 'f_score' },
+        { kind: 'literal', domain: 'integer', value: 3 },
+      ],
+    },
+  };
+
+  /** A requirement the artifact wrote no words for, so the host's own sentence is the fallback. */
+  const SILENT_REQUIREMENT = silentRequirementRule('f_note');
+
+  /** The summary's line stating exactly this sentence, whether it is painted as a link or as text. */
+  function summaryLine(text: string): HTMLElement {
+    for (const line of document.querySelectorAll<HTMLElement>('[data-error-summary] li')) {
+      if (line.textContent === text) return line;
+    }
+    throw new Error(`the summary states no line reading ${text}`);
+  }
+
+  function summaryRegion(): HTMLElement {
+    const region = document.querySelector<HTMLElement>('[data-error-summary]');
+    if (region === null) throw new Error('the summary was not painted');
+    return region;
+  }
+
+  it('announces a failing check as an alert before its control is visited', () => {
+    mountSummary(
+      schemaOf({
+        schemaId: 'summary_decided_check',
+        fields: SCORE_FIELDS,
+        layout: sectionOf(['f_score', 'f_note']),
+        rules: [SCORE_RULE, requiredRule('f_note')],
+      }),
+      { initialValues: { f_score: 1, f_note: null }, showErrors: 'touched' },
+    );
+
+    const region = summaryRegion();
+    // The check decided against the record, so the region is an alert with its heading even
+    // though the policy has not yet put the sentence inside the control's own field.
+    expect(region.getAttribute('role')).toBe('alert');
+    expect(region.getAttribute('aria-live')).toBe('assertive');
+    expect(region.querySelector('.ax-summary-title')?.textContent).toBe(
+      formCopy('en').summaryHeading(),
+    );
+
+    // The failing check is stated in its own words and links at the control it is about, so the
+    // announcement is the reader's way into the exact answer that needs changing.
+    const checkId = fieldDomId(PREFIX, 'f_score');
+    expect(
+      summaryLine(`${labelOf('l.score')}: ${labelOf('m.score_low')}`)
+        .querySelector('a')
+        ?.getAttribute('href'),
+    ).toBe(`#${checkId}`);
+    expect(document.getElementById(checkId)?.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('announces a submission gate before submit reveal', () => {
+    const gate: CompiledRule = {
+      ruleId: 'r_approval',
+      kind: 'gate',
+      scope: 'record',
+      evaluateOn: 'client',
+      expr: TRUE,
+      gate: {
+        hard: true,
+        items: [
+          {
+            itemId: 'i_approval',
+            expr: { kind: 'literal', domain: 'boolean', value: false },
+            messageKey: 'm.gate',
+          },
+        ],
+      },
+    };
+    mountSummary(
+      schemaOf({
+        schemaId: 'summary_decided_gate',
+        fields: SCORE_FIELDS,
+        layout: sectionOf(['f_score']),
+        rules: [gate],
+      }),
+      { initialValues: { f_score: 3 }, showErrors: 'submit' },
+    );
+
+    expect(summaryRegion().getAttribute('role')).toBe('alert');
+    // A gate speaks about the record, so its sentence has no control link to invent.
+    expect(summaryLine(labelOf('m.gate')).querySelector('a')).toBeNull();
+  });
+
+  it('announces scale and expected-row-count failures before submit reveal', () => {
+    const fields: readonly CompiledField[] = [
+      {
+        fieldId: 'f_amount',
+        primitive: 'decimal',
+        control: 'decimal',
+        labelKey: 'l.amount',
+        maxScale: 1,
+        maxScaleMessageKey: 'm.amount_scale',
+      },
+      {
+        fieldId: 'f_items',
+        primitive: 'array',
+        control: 'tags',
+        items: { primitive: 'string' },
+        labelKey: 'l.kitchen_items',
+        rowKey: { mode: 'assigned' },
+        rowsFrom: { kind: 'literal', domain: 'integer', value: 2 },
+        rowsFromSource: '2',
+      },
+    ];
+    mountSummary(
+      schemaOf({
+        schemaId: 'summary_decided_declared_constraints',
+        fields,
+        layout: sectionOf(['f_amount', 'f_items']),
+      }),
+      { initialValues: { f_amount: '1.25', f_items: ['one'] }, showErrors: 'submit' },
+    );
+
+    expect(summaryRegion().getAttribute('role')).toBe('alert');
+    expect(summaryLine(labelOf('m.amount_scale')).querySelector('a')?.getAttribute('href')).toBe(
+      `#${fieldDomId(PREFIX, 'f_amount')}`,
+    );
+    expect(
+      summaryLine(formCopy('en').rowCount(labelOf('l.kitchen_items'), 2, 1, '2'))
+        .querySelector('a')
+        ?.getAttribute('href'),
+    ).toBe(`#${fieldDomId(PREFIX, 'f_items')}`);
+  });
+
+  it('keeps a requirement nobody has answered a polite status', () => {
+    mountSummary(
+      schemaOf({
+        schemaId: 'summary_unanswered_requirement',
+        fields: SCORE_FIELDS,
+        layout: sectionOf(['f_note']),
+        rules: [SILENT_REQUIREMENT],
+      }),
+      { initialValues: { f_note: null }, showErrors: 'touched' },
+    );
+
+    const region = summaryRegion();
+    expect(region.getAttribute('role')).toBe('status');
+    expect(region.getAttribute('aria-live')).toBe('polite');
+    expect(region.querySelector('.ax-summary-title')).toBeNull();
+    // The reader has nothing to correct yet, so the line asks in the host's own words.
+    expect(summaryLine(formCopy('en').notAnswered(labelOf('l.note')))).not.toBeNull();
+  });
+
+  it('states one required sentence in the control and in the summary', () => {
+    mountSummary(
+      schemaOf({
+        schemaId: 'summary_required_sentence',
+        fields: SCORE_FIELDS,
+        layout: sectionOf(['f_note']),
+        rules: [requiredRule('f_note')],
+      }),
+      { initialValues: { f_note: null }, showErrors: 'always' },
+    );
+
+    // The artifact declared the sentence, so both surfaces state it: a control and the summary
+    // that names it may not accuse the reader in two different sets of words.
+    const inline = document.querySelector('[data-binding="f_note"] .ax-error');
+    expect(inline?.textContent).toBe(labelOf('m.required'));
+    expect(summaryLine(labelOf('m.required'))).not.toBeNull();
+  });
+
+  it('names a nested member and links a repeating row failure at the row control', () => {
+    const fields: readonly CompiledField[] = [
+      {
+        fieldId: 'f_kitchen',
+        primitive: 'record',
+        labelKey: 'l.kitchen',
+        fields: [
+          {
+            fieldId: 'f_kitchen_note',
+            primitive: 'string',
+            control: 'text',
+            labelKey: 'l.kitchen_note',
+          },
+        ],
+      },
+      {
+        fieldId: 'f_items',
+        primitive: 'array',
+        labelKey: 'l.kitchen_items',
+        rowKey: { mode: 'natural', fieldId: 'f_item_code' },
+        fields: [
+          { fieldId: 'f_item_code', primitive: 'string', control: 'text' },
+          { fieldId: 'f_item_qty', primitive: 'integer', control: 'integer', labelKey: 'l.qty' },
+        ],
+      },
+    ];
+    /** One row's own check: the shape the corpus declares for a member of a repeating record. */
+    const itemRule: CompiledRule = {
+      ruleId: 'r_item_qty_low',
+      kind: 'validate',
+      scope: 'item',
+      fieldId: 'f_items',
+      targetFieldId: 'f_item_qty',
+      evaluateOn: 'client',
+      severity: 'block',
+      messageKey: 'm.qty_low',
+      expr: {
+        kind: 'or',
+        args: [
+          { kind: 'call', op: 'empty', args: [{ kind: 'path', path: '$it.f_item_qty' }] },
+          {
+            kind: 'compare',
+            op: '>=',
+            args: [
+              { kind: 'path', path: '$it.f_item_qty' },
+              { kind: 'literal', domain: 'integer', value: 1 },
+            ],
+          },
+        ],
+      },
+    };
+    mountSummary(
+      schemaOf({
+        schemaId: 'summary_nested_targets',
+        fields,
+        layout: sectionOf(['f_kitchen', 'f_items']),
+        rules: [silentRequirementRule('f_kitchen_note'), itemRule],
+      }),
+      {
+        initialValues: {
+          f_kitchen: { f_kitchen_note: null },
+          f_items: [{ f_item_code: 'aa', f_item_qty: 0 }],
+        },
+        showErrors: 'touched',
+      },
+    );
+
+    expect(summaryRegion().getAttribute('role')).toBe('alert');
+    // A requirement on a nested record's member names that member: the label is resolved through
+    // the declaration, and the question is still asked in the host's words.
+    expect(summaryLine(formCopy('en').notAnswered(labelOf('l.kitchen_note')))).not.toBeNull();
+    // One row's failure links at that row's own control, so the reader lands on the answer that
+    // is wrong rather than on the list it belongs to.
+    const rowInputId = fieldDomId(PREFIX, fieldKey({ fieldId: 'f_item_qty', rowKey: 'aa' }));
+    const rowLine = summaryLine(`${labelOf('l.qty')}: ${labelOf('m.qty_low')}`);
+    expect(rowLine.querySelector('a')?.getAttribute('href')).toBe(`#${rowInputId}`);
+    const target = document.getElementById(rowInputId);
+    expect(target?.closest('[data-row]')?.getAttribute('data-row')).toBe('aa');
   });
 });
 

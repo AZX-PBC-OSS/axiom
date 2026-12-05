@@ -272,9 +272,12 @@ textarea[readonly] {
   color: var(--ax-fg);
 }
 
-input[aria-invalid="true"],
-textarea[aria-invalid="true"],
-select[aria-invalid="true"] {
+/* A failed entry is painted on the control itself, and the control is where the state is stated:
+ * `aria-invalid` is the same fact whether the binding or the announced summary put it there. The
+ * text-field box above carries a `:not()` chain that makes it very specific, so this rule restates
+ * that weight; a lighter one would lose to the box rule and paint a failing answer as a rested
+ * one. Group marks stay with the group, so a checkbox or radio option is never singled out. */
+.ax-field [aria-invalid="true"]:not([type="checkbox"]):not([type="radio"]) {
   border-color: var(--ax-danger);
 }
 
