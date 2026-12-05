@@ -4,8 +4,11 @@ import type {
   AuthoringField,
   GateItemSpec,
 } from '@azx-pbc/axiom-builder';
+import { documentTextLocale, gateItemMessageKey, ruleMessageKey } from '@azx-pbc/axiom-builder';
 import type { EmittedRule } from '../rules/templates.js';
+import { HOST_MESSAGE_KEY } from '../rules/host-message.js';
 import type { ReadableRule, RuleContext, RuleField, RuleSection } from '../rules/types.js';
+import { catalogueEntry, textInLocale } from './catalogue.js';
 
 /**
  * Pure, stateless document-bridge helpers connecting `@azx-pbc/axiom-builder` documents to the
@@ -32,9 +35,10 @@ export interface RuleCommandOptions {
   /**
    * Additional locale texts to write after the rule is added, keyed by canonical locale tag.
    *
-   * `addRule` mints the rule's message key (and any gate item's key) in the document's default
-   * locale. Supplying `translations` appends one `setMessageText` command per non-empty locale
-   * entry so a host can commit a rule and its translations in one sequence.
+   * `addRule` files the rule's own text, and every gate item's, under the key that text landed in
+   * the document's default locale. Supplying `translations` appends one `setMessageText` command per
+   * non-empty locale entry, addressed to those same keys, so a host can commit a rule and its
+   * translations in one sequence.
    */
   readonly translations?: Readonly<Record<string, string>> | undefined;
   /**
@@ -49,33 +53,11 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null;
 }
 
-/** The document's fallback locale when the requested locale has no entry. */
-function fallbackLocaleOf(document: AuthoringDocument): string | undefined {
-  return document.defaultLocale ?? document.locales?.[0];
-}
-
-/** One catalogue entry looked up as an own property so prototype names never resolve. */
-function messageEntryOf(
-  document: AuthoringDocument,
-  key: string,
-): Readonly<Record<string, string>> | undefined {
-  return Object.hasOwn(document.messages, key) ? document.messages[key] : undefined;
-}
-
-/** One locale text looked up as an own property of a catalogue entry. */
-function localeTextOf(
-  entry: Readonly<Record<string, string>> | undefined,
-  locale: string | undefined,
-): string | undefined {
-  if (entry === undefined || locale === undefined) return undefined;
-  return Object.hasOwn(entry, locale) ? entry[locale] : undefined;
-}
-
-/** The text of one message key in `locale`, falling back to the document's default. */
+/** The text of one message key in `locale`, falling back to the document's text locale. */
 function textOf(document: AuthoringDocument, key: string | undefined, locale: string): string {
   if (key === undefined) return '';
-  const entry = messageEntryOf(document, key);
-  return localeTextOf(entry, locale) ?? localeTextOf(entry, fallbackLocaleOf(document)) ?? key;
+  const entry = catalogueEntry(document, key);
+  return textInLocale(entry, locale) ?? textInLocale(entry, documentTextLocale(document)) ?? key;
 }
 
 /** One declaration as the rule editors name it, with its members for an array of rows. */
@@ -273,7 +255,12 @@ function mappedGateItems(
   ruleId: string,
   gate: NonNullable<EmittedRule['gate']>,
   message: string,
+  pendingKey: string | undefined,
 ): readonly [GateItemSpec, ...GateItemSpec[]] {
+  // A host that supplies the literal text sends it and lets the store mint the item's key. A host
+  // that named the key itself and holds the text elsewhere sends that key instead, so the item's
+  // slot is declared with no sentence written into it.
+  const text = pendingKey === undefined ? { message } : { messageKey: pendingKey };
   const [first, ...rest] = gate.items;
   if (first === undefined) {
     // A gate declares at least one item, which is the shape the union states; a gate
@@ -282,14 +269,14 @@ function mappedGateItems(
     return [
       {
         itemId: `${stem}_item`,
-        message,
+        ...text,
         expression: { mode: 'advanced', source: 'true' },
       },
     ];
   }
   const toSpec = (item: NonNullable<EmittedRule['gate']>['items'][number]): GateItemSpec => ({
     itemId: item.itemId,
-    message,
+    ...text,
     expression: { mode: 'advanced', source: item.expr },
   });
   return [toSpec(first), ...rest.map(toSpec)];
@@ -298,10 +285,14 @@ function mappedGateItems(
 /**
  * The command sequence a committed `EmittedRule` becomes.
  *
- * `RuleBuilder` hands back an `EmittedRule` whose expression is canonical Expr v1 source.
- * `addRule` mints the message key from the rule id in the document's default locale, so this
- * mapping sends `message` text rather than `messageKey`. When `options.translations` is supplied,
- * a `setMessageText` command is appended for each non-empty additional locale.
+ * `RuleBuilder` hands back an `EmittedRule` whose expression is canonical Expr v1 source. A host
+ * that supplies a sentence can also name its key; otherwise `addRule` mints the key the text is
+ * filed under. A host that names the key and supplies no text declares the slot for its own message
+ * editor to fill. The `HOST_MESSAGE_KEY` placeholder a host-driven builder emits is neither: it
+ * never reaches a document, and the host's text is filed under the minted key instead.
+ *
+ * When `options.translations` is supplied, a `setMessageText` command is appended for every
+ * non-empty additional locale, addressed to the key the text actually landed under.
  */
 export function commandsForRule(
   rule: EmittedRule,
@@ -309,8 +300,15 @@ export function commandsForRule(
   options?: RuleCommandOptions,
 ): readonly [AuthoringCommand, ...AuthoringCommand[]] {
   const ruleId = rule.ruleId ?? `r_${rule.kind}`;
+  // The key the author named, unless it is the placeholder the host-driven builder emits.
+  const authorKey =
+    rule.messageKey === undefined || rule.messageKey === HOST_MESSAGE_KEY
+      ? undefined
+      : rule.messageKey;
+  // The author's key stands in for the text only when there is no text to mint a key from.
+  const pendingKey = authorKey !== undefined && message.trim() === '' ? authorKey : undefined;
   const gateItems =
-    rule.gate === undefined ? undefined : mappedGateItems(ruleId, rule.gate, message);
+    rule.gate === undefined ? undefined : mappedGateItems(ruleId, rule.gate, message, pendingKey);
   const hasRuleMessage =
     rule.messageKey !== undefined ||
     rule.kind === 'validate' ||
@@ -337,7 +335,8 @@ export function commandsForRule(
                 : { activeWhen: { mode: 'advanced', source: rule.gate.activeWhen } }),
             },
           }),
-      ...(hasRuleMessage ? { message } : {}),
+      ...(hasRuleMessage && pendingKey === undefined ? { message } : {}),
+      ...(authorKey === undefined ? {} : { messageKey: authorKey }),
     },
   };
 
@@ -345,27 +344,18 @@ export function commandsForRule(
     return [addRule];
   }
 
+  // The keys the text landed under: the rule's own, and every gate item's. A key-only rule and
+  // its item name one slot, so the set deduplicates them into one write per locale.
+  const translationKeys = new Set([
+    ...(hasRuleMessage ? [authorKey ?? ruleMessageKey(ruleId)] : []),
+    ...(gateItems ?? []).map((item) => pendingKey ?? gateItemMessageKey(ruleId, item.itemId)),
+  ]);
   const extra: AuthoringCommand[] = [];
   for (const [entryLocale, entryText] of Object.entries(options.translations)) {
     const trimmed = entryText.trim();
     if (entryLocale === options.defaultLocale || trimmed === '') continue;
-    if (hasRuleMessage) {
-      extra.push({
-        kind: 'setMessageText',
-        messageKey: `rule.${ruleId}`,
-        locale: entryLocale,
-        text: trimmed,
-      });
-    }
-    if (gateItems !== undefined) {
-      for (const item of gateItems) {
-        extra.push({
-          kind: 'setMessageText',
-          messageKey: `gate.${ruleId}.${item.itemId}`,
-          locale: entryLocale,
-          text: trimmed,
-        });
-      }
+    for (const messageKey of translationKeys) {
+      extra.push({ kind: 'setMessageText', messageKey, locale: entryLocale, text: trimmed });
     }
   }
   return [addRule, ...extra];

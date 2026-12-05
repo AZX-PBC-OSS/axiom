@@ -357,8 +357,24 @@ export interface SetFieldDeclarationCommand {
 export interface GateItemSpec {
   readonly itemId: string;
   readonly expression: RuleExpression;
-  /** The literal message text, written into `defaultLocale` under the minted `messageKey`. */
-  readonly message: string;
+  /**
+   * The literal message text, written into `defaultLocale` under `messageKey` or the minted
+   * `gate.<ruleId>.<itemId>`.
+   *
+   * A gate item raises a sentence of its own, so the metaschema requires a `messageKey` on it;
+   * stating the text here is how the store mints one. A host that files the text itself states
+   * `messageKey` instead and writes the text through `setMessageText`.
+   */
+  readonly message?: string;
+  /**
+   * The message key the item's text is filed under, for a host that supplies the text separately.
+   *
+   * With no `message`, the key declares the catalogue slot and writes no text into it, so
+   * `setMessageText` can fill it afterwards. With `message`, that text is filed under this key.
+   * Omitted, the store mints `gateItemMessageKey(ruleId, itemId)` from the item's own id, exactly
+   * as it always has.
+   */
+  readonly messageKey?: string;
   /** The item's own message arguments, each an expression source. */
   readonly params?: Readonly<Record<string, string>>;
 }
@@ -432,13 +448,25 @@ export interface AddRuleSpec {
   readonly fieldIds?: readonly string[];
   readonly targetFieldId?: string;
   /**
-   * The literal message text, written into `defaultLocale` under `rule.<ruleId>`.
+   * The literal message text, written into `defaultLocale` under `messageKey` or `rule.<ruleId>`.
    *
-   * Required wherever the metaschema requires a `messageKey`: a `validate`, `gate` or `screen`
-   * rule. The store mints the key from this text, so a rule that needs a message and states none
-   * is refused at the member rather than by a compile that cannot name the repair.
+   * Required wherever the metaschema requires a `messageKey` unless `messageKey` names the slot:
+   * a `validate`, `gate` or `screen` rule. The store mints the key from this text, so a rule that
+   * needs a message and states neither member is refused at the boundary rather than by a compile
+   * that cannot name the repair.
    */
   readonly message?: string;
+  /**
+   * The message key the rule's text is filed under, for a host that supplies the text separately.
+   *
+   * With no `message`, the rule is stored under this key and no text is written into it, so a
+   * host's own message editor can fill the slot afterwards with `setMessageText`. With `message`,
+   * that text is filed under this key. The key is the rule's own, so editing and removing the rule
+   * follow it. Omitted, the store files the literal `message` under `ruleMessageKey(ruleId)`,
+   * exactly as it always has, and a rule that states neither member stays keyless unless its kind
+   * requires a message.
+   */
+  readonly messageKey?: string;
   readonly params?: Readonly<Record<string, string>>;
   /** A screen rule's referral condition, `schema.v1.json` `rule.referWhen`. */
   readonly referWhen?: RuleExpression;

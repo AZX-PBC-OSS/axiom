@@ -7,6 +7,7 @@ import { ConditionEditor } from './ConditionEditor.js';
 import type { ConditionEditorLabels } from './ConditionEditor.js';
 import { defaultConditionDraft } from './condition.js';
 import { rowContext } from './expression.js';
+import { HOST_MESSAGE_KEY } from './host-message.js';
 import {
   DEFAULT_RULE_SENTENCE_LABELS,
   deriveRuleSentence,
@@ -33,15 +34,6 @@ import type {
 import type { RuleContext, RuleField } from './types.js';
 import { ValidationEditor } from './ValidationEditor.js';
 import type { ValidationEditorLabels } from './ValidationEditor.js';
-
-/**
- * The key the builder emits while the host owns the message text.
- *
- * The message the respondent reads lives in the host's own control, so nothing here writes human
- * text into a draft. The emitted rule still has to state that a message exists; a non-empty
- * sentinel keeps the store's message-bearing shape without pretending it is a catalogue key.
- */
-const HOST_MESSAGE_KEY = 'host.message';
 
 /** The overridable chrome the rule builder uses. */
 export interface RuleBuilderLabels {
@@ -532,10 +524,15 @@ function withMessageKey(
 
 /** A fresh draft of a new template that keeps the identity the author already typed. */
 function withIdentity(next: RuleTemplateDraft, previous: RuleTemplateDraft): RuleTemplateDraft {
+  const previousKey = previous.messageKey;
   return {
     ...next,
     ...(previous.ruleId === undefined ? {} : { ruleId: previous.ruleId }),
-    ...(previous.messageKey === undefined ? {} : { messageKey: previous.messageKey }),
+    // The key editor belongs to a message-requiring template. Carrying the key into a template
+    // whose editor is not rendered would persist a slot no field names, so the switch drops it.
+    ...(previousKey === undefined || ruleTemplateMessageRequirement(next.template) !== 'required'
+      ? {}
+      : { messageKey: previousKey }),
   };
 }
 

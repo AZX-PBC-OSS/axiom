@@ -450,6 +450,46 @@ const CASES: readonly RefusalCase[] = [
     member: 'code',
   },
   {
+    label: 'a rule whose message key is not a key',
+    command: untyped({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_validate',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_text',
+        messageKey: 'Check Amount',
+        expression: { mode: 'advanced', source: 'true' },
+      },
+    }),
+    code: 'MALFORMED_COMMAND',
+    member: 'messageKey',
+  },
+  {
+    label: 'a gate item that states neither text nor a key',
+    command: untyped({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_gate',
+        kind: 'gate',
+        scope: 'record',
+        message: 'The gate did not pass',
+        expression: { mode: 'advanced', source: 'true' },
+        gate: {
+          hard: true,
+          items: [
+            {
+              itemId: 'i_one',
+              expression: { mode: 'advanced', source: 'true' },
+            },
+          ],
+        },
+      },
+    }),
+    code: 'MALFORMED_COMMAND',
+    member: 'gate.items[0].message',
+  },
+  {
     label: 'a test case that is not an object',
     command: untyped({ kind: 'addRuleTestCase', ruleId: 'r_note', testCase: [] }),
     code: 'MALFORMED_COMMAND',

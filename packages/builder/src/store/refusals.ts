@@ -35,6 +35,11 @@ export type AuthoringRefusalCode =
    * and not a locale of any entry it already states.
    */
   | 'UNDECLARED_LOCALE'
+  /**
+   * A locale the command states is not a canonical locale tag: a language name, or a tag whose
+   * spelling the catalogue would never match.
+   */
+  | 'INVALID_LOCALE'
   /** The command names a rule the document does not declare. */
   | 'UNKNOWN_RULE'
   /** The command names a `gate` rule the document does not declare as that kind. */
@@ -114,6 +119,7 @@ export const AUTHORING_REFUSAL_CODES: readonly AuthoringRefusalCode[] = Object.f
   'MISSING_OPTION_DOMAIN',
   'UNKNOWN_MESSAGE',
   'UNDECLARED_LOCALE',
+  'INVALID_LOCALE',
   'UNKNOWN_RULE',
   'UNKNOWN_GATE',
   'UNKNOWN_SCREEN',
@@ -193,6 +199,8 @@ export const AUTHORING_REFUSAL_REPAIRS: Readonly<Record<AuthoringRefusalCode, st
     UNKNOWN_MESSAGE:
       'write the text of a message key the document names (`addField`, `addOption` and `addRule` mint one) or of a key `messages` already holds; a text nothing renders is unreachable and reserves the slot',
     UNDECLARED_LOCALE: 'Add this language under Languages before you translate it.',
+    INVALID_LOCALE:
+      'write a language as a canonical locale tag such as `en`, `pt-BR` or `es-419`; a language name like `Spanish` is not a tag',
     DUPLICATE_ID:
       'choose an unused `fieldId` (`suggestFieldId` mints one), rule id, option code, step id, message key or placement; retire an existing field with `deprecateField` instead of replacing it',
     PUBLISHED_FIELD:

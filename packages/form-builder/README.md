@@ -163,9 +163,9 @@ Some hosts store a rule's human-facing message text in their own state or catalo
 - `optional` templates (`require`, `show-hide`): the input renders but never blocks.
 - `none` templates (`calculate-*`): no message input renders.
 
-On commit the human text stays in your `messageValue`: when its trimmed value is non-empty and the template carries a message, the emitted rule carries the neutral `host.message` key rather than a sentence written into `draft.messageKey`. Empty optional messages and templates whose requirement is `none` omit `messageKey`. Localize the field through `RuleBuilderLabels` (`message`, `messagePlaceholder`, `messageHelp`, `messageRequiredError`, `messagePreview`, `noMessageYet`).
+On commit the human text stays in your `messageValue`. When its trimmed value is non-empty and the template carries a message, the emitted rule carries the placeholder key `host.message`, which says a sentence exists without pretending it is a catalogue key. `commandsForRule` drops that placeholder and lets the store file your literal text under the key it mints (`rule.<ruleId>`, and `gate.<ruleId>.<itemId>` for a gate's items), so the placeholder never reaches a document; a host that builds `addRule` itself must strip it the same way. Empty optional messages and templates whose requirement is `none` omit `messageKey`. Localize the field through `RuleBuilderLabels` (`message`, `messagePlaceholder`, `messageHelp`, `messageRequiredError`, `messagePreview`, `noMessageYet`).
 
-Without the pair, `RuleBuilder` falls back to the original contract: a template that requires a message renders the standalone Message name field bound to `messageKey`, edited through `RuleMessageEditor`.
+Without the pair, `RuleBuilder` renders the standalone Message name field instead, for a template whose `ruleTemplateMessageRequirement` is `required`. The name the author types is the message key the emitted rule carries, and it is the slot `RuleMessageEditor` fills: pass the emitted rule to `commandsForRule(rule, '')` and the store declares that key with no text, so the editor's text writes land under the key the author named rather than under `rule.<ruleId>`. Switching to a template that shows no key field (`require`, `show-hide`, `calculate-*`) drops the key, so a rule never persists a message slot no field could show.
 
 ## What your app owns
 

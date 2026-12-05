@@ -311,23 +311,26 @@ function fieldFromSpec(spec: AddFieldSpec, trail: readonly string[]): BuiltMembe
  * A message key one command would mint that is already taken, or that it mints twice.
  *
  * A key is derived from the declaration it labels, so two declarations whose ids or option codes'
- * slugs coincide would file two texts under one key and one of them would be unreadable. The
- * catalogue is the whole namespace, so this is checked against it and within the batch at once.
- * Two identical option codes collide here by construction, because equal codes slug equally; the
+ * slugs coincide would file two texts under one key and one of them would be unreadable. Existing
+ * catalogue entries and members that name a key both own it, including a key-only slot waiting for
+ * text; the batch itself is checked at the same time. Two identical option codes collide here by
+ * construction, because equal codes slug equally; the
  * compiler's own `DUPLICATE_IDENTIFIER` stays the authority for a document it reaches another way.
  */
 interface KeyCollision {
   readonly key: string;
-  readonly scope: 'catalogue' | 'command';
+  readonly scope: 'catalogue' | 'named' | 'command';
 }
 
 function collidingKey(
   document: AuthoringDocument,
   messages: readonly MintedMessage[],
 ): KeyCollision | undefined {
+  const named = messages.length === 0 ? undefined : namedMessageKeys(document);
   const seen = new Set<string>();
   for (const [key] of messages) {
     if (Object.hasOwn(document.messages, key)) return { key, scope: 'catalogue' };
+    if (named?.has(key) === true) return { key, scope: 'named' };
     if (seen.has(key)) return { key, scope: 'command' };
     seen.add(key);
   }
@@ -340,8 +343,22 @@ function refuseCollision(collision: KeyCollision, path: string): ApplyResult {
     'DUPLICATE_ID',
     path,
     collision.scope === 'catalogue'
-      ? `the message key \`${collision.key}\` this command mints is already in the catalogue`
-      : `this command mints the message key \`${collision.key}\` twice; two ids, codes or labels that slug alike file one text`,
+      ? `the message key \`${collision.key}\` this command files text under is already in the catalogue`
+      : collision.scope === 'named'
+        ? `the message key \`${collision.key}\` is already named by another member, so this command cannot declare the same slot`
+        : `this command declares the message key \`${collision.key}\` twice; two members naming one key would file one text`,
+  );
+}
+
+/** The refusal for a new slot that would adopt another member's key or catalogue text. */
+function refuseAdoptedMessageKey(document: AuthoringDocument, key: string): ApplyResult {
+  const catalogued = Object.hasOwn(document.messages, key);
+  return refuse(
+    'DUPLICATE_ID',
+    '$.rules',
+    catalogued
+      ? `the message key \`${key}\` is already in the catalogue, so this rule cannot declare the same slot and share another member's text`
+      : `the message key \`${key}\` is already named by another member, so this rule cannot declare the same slot`,
   );
 }
 
@@ -356,7 +373,6 @@ function buildMember(member: MemberSpec, trail: readonly string[]): BuiltMember 
   }
 }
 
-/** The message key and literal a minted message is refused for, when the catalogue holds one. */
 /**
  * The catalogue after writing the texts a command minted, or the refusal that says where they go.
  *
@@ -932,9 +948,15 @@ function addRuleToDocument(document: AuthoringDocument, rule: AddRuleCommand): A
   if (!stored.ok) return stored;
 
   const minted: MintedMessage[] = [];
-  const messageKey = spec.message === undefined ? undefined : ruleMessageKey(spec.ruleId);
-  if (messageKey !== undefined && spec.message !== undefined) {
-    minted.push([messageKey, spec.message]);
+  const textless: string[] = [];
+  // The rule's own slot: the author's when they named one, otherwise the key literal text is
+  // minted under. A rule that states neither member stays keyless unless its kind needs a
+  // message, which the command parse has already refused.
+  const messageKey =
+    spec.messageKey ?? (spec.message === undefined ? undefined : ruleMessageKey(spec.ruleId));
+  if (messageKey !== undefined) {
+    if (spec.message === undefined) textless.push(messageKey);
+    else minted.push([messageKey, spec.message]);
   }
 
   let gate: AuthoringGate | undefined;
@@ -943,8 +965,9 @@ function addRuleToDocument(document: AuthoringDocument, rule: AddRuleCommand): A
     for (const item of spec.gate.items) {
       const itemSource = storeExpression(document, item.expression, target);
       if (!itemSource.ok) return itemSource;
-      const itemKey = gateItemMessageKey(spec.ruleId, item.itemId);
-      minted.push([itemKey, item.message]);
+      const itemKey = item.messageKey ?? gateItemMessageKey(spec.ruleId, item.itemId);
+      if (item.message === undefined) textless.push(itemKey);
+      else minted.push([itemKey, item.message]);
       items.push({
         itemId: item.itemId,
         expr: itemSource.source,
@@ -995,6 +1018,13 @@ function addRuleToDocument(document: AuthoringDocument, rule: AddRuleCommand): A
 
   const collision = collidingKey(document, minted);
   if (collision !== undefined) return refuseCollision(collision, '$.rules');
+  // A key-only slot has no minted entry for the collision check above. Its name is still a claim:
+  // adopting another member's slot would show that member's sentence here and let an edit rewrite it.
+  if (textless.length > 0) {
+    const owned = namedMessageKeys(document);
+    const adopted = textless.find((key) => Object.hasOwn(document.messages, key) || owned.has(key));
+    if (adopted !== undefined) return refuseAdoptedMessageKey(document, adopted);
+  }
   // A validate rule defaults to `block`: the metaschema requires it to state a severity, and a
   // validation that only warns is a deliberate downgrade the author states.
   const severity = spec.severity ?? (spec.kind === 'validate' ? 'block' : undefined);
@@ -1211,6 +1241,24 @@ function ruleOwnedMessageKeys(rule: AuthoringRule): readonly string[] {
   ];
 }
 
+/** A claimed key another member owns, allowing slots the edited rule itself already names. */
+function foreignRuleMessageKey(
+  document: AuthoringDocument,
+  rule: AuthoringRule,
+  claimed: readonly string[],
+): string | undefined {
+  if (claimed.length === 0) return undefined;
+  const named = namedMessageKeyCounts(document);
+  const own = new Map<string, number>();
+  for (const key of ruleOwnedMessageKeys(rule)) own.set(key, (own.get(key) ?? 0) + 1);
+  return claimed.find((key) => {
+    const ownCount = own.get(key) ?? 0;
+    return (
+      (named.get(key) ?? 0) > ownCount || (ownCount === 0 && Object.hasOwn(document.messages, key))
+    );
+  });
+}
+
 /** The catalogue without the keys a rewrite dropped; an entry is never left empty. */
 function withoutMessages(
   document: AuthoringDocument,
@@ -1225,7 +1273,7 @@ function withoutMessages(
 }
 
 /**
- * The message keys a rewrite minted that the catalogue already holds under another owner.
+ * The message keys a rewrite minted that another member's catalogue entry or declaration owns.
  *
  * Unlike `collidingKey`, a key the edited slot already owns is not a collision: an edited gate
  * item keeps its id and therefore its key, and writing the author's new text under it is the
@@ -1237,11 +1285,13 @@ function foreignKeyCollision(
   written: readonly MintedMessage[],
   allowed: ReadonlySet<string>,
 ): KeyCollision | undefined {
+  const named = written.length === 0 ? undefined : namedMessageKeys(document);
   const seen = new Set<string>();
   for (const [key] of written) {
     if (Object.hasOwn(document.messages, key) && !allowed.has(key)) {
       return { key, scope: 'catalogue' };
     }
+    if (named?.has(key) === true && !allowed.has(key)) return { key, scope: 'named' };
     if (seen.has(key)) return { key, scope: 'command' };
     seen.add(key);
   }
@@ -1269,8 +1319,11 @@ function buildGate(
   for (const item of spec.items) {
     const itemSource = storeExpression(document, item.expression, target);
     if (!itemSource.ok) return itemSource;
-    const itemKey = prior.get(item.itemId) ?? gateItemMessageKey(rule.ruleId, item.itemId);
-    written.push([itemKey, item.message]);
+    // The item's id is its identity, so a slot the rule already files text under stays; a new item
+    // uses the key the command states, or the one its id mints.
+    const itemKey =
+      prior.get(item.itemId) ?? item.messageKey ?? gateItemMessageKey(rule.ruleId, item.itemId);
+    if (item.message !== undefined) written.push([itemKey, item.message]);
     items.push({
       itemId: item.itemId,
       expr: itemSource.source,
@@ -1500,7 +1553,25 @@ function editRuleIn(document: AuthoringDocument, command: EditRuleCommand): Appl
   if (spec.suggests === undefined) {
     for (const suggestion of rule.suggests ?? []) protectedKeys.add(suggestion.labelKey);
   }
-  const allowed = new Set(ruleOwnedMessageKeys(rule).filter((key) => !protectedKeys.has(key)));
+  // A slot the edit restates under the key it already held is that slot's own, even when the
+  // rule's own message shares it: a key-only rule and its gate item name one sentence, and the
+  // edit rewrites the sentence rather than another member's.
+  const restated = new Set<string>();
+  for (const item of spec.gate?.items ?? []) {
+    const priorKey = rule.gate?.items.find(
+      (declared) => declared.itemId === item.itemId,
+    )?.messageKey;
+    if (priorKey !== undefined) restated.add(priorKey);
+  }
+  const allowed = new Set(
+    ruleOwnedMessageKeys(rule).filter((key) => !protectedKeys.has(key) || restated.has(key)),
+  );
+  const priorItemIds = new Set((rule.gate?.items ?? []).map((item) => item.itemId));
+  const claimed = (spec.gate?.items ?? []).flatMap((item) =>
+    item.messageKey !== undefined && !priorItemIds.has(item.itemId) ? [item.messageKey] : [],
+  );
+  const adopted = foreignRuleMessageKey(document, rule, claimed);
+  if (adopted !== undefined) return refuseAdoptedMessageKey(document, adopted);
   const collision = foreignKeyCollision(document, written, allowed);
   if (collision !== undefined) return refuseCollision(collision, '$.rules');
 

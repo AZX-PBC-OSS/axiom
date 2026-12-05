@@ -6,9 +6,11 @@ import type {
   FieldDeclarationSpec,
 } from '@azx-pbc/axiom-builder';
 import { assertNever } from '@azx-pbc/axiom-runtime';
+import { documentTextLocale, optionMessageKey, ruleMessageKey } from '@azx-pbc/axiom-builder';
 import type { InspectorChange, PaletteValidationDraft } from '../inspector.js';
 import type { ExpressionProblem, ValidationDraft, ValidationOperator } from '../rules/types.js';
 import { validationExpression } from '../rules/validation.js';
+import { catalogueEntry, textInLocale } from './catalogue.js';
 import { freshRuleId, ruleContextOf } from './rule-context.js';
 
 /**
@@ -109,31 +111,9 @@ function generatedKey(fieldId: string, member: keyof GeneratedDeclarationMessage
   return `${fieldId}.${member.toLowerCase()}`;
 }
 
-/** The document's fallback locale when the requested locale has no entry. */
-function fallbackLocaleOf(document: AuthoringDocument): string | undefined {
-  return document.defaultLocale ?? document.locales?.[0];
-}
-
-/** One catalogue entry looked up as an own property so prototype names never resolve. */
-function messageEntryOf(
-  document: AuthoringDocument,
-  key: string,
-): Readonly<Record<string, string>> | undefined {
-  return Object.hasOwn(document.messages, key) ? document.messages[key] : undefined;
-}
-
-/** One locale text looked up as an own property of a catalogue entry. */
-function localeTextOf(
-  entry: Readonly<Record<string, string>> | undefined,
-  locale: string | undefined,
-): string | undefined {
-  if (entry === undefined || locale === undefined) return undefined;
-  return Object.hasOwn(entry, locale) ? entry[locale] : undefined;
-}
-
 /** Whether `document.messages` already holds an own entry for `key` in `locale`. */
 function hasMessageInLocale(document: AuthoringDocument, key: string, locale: string): boolean {
-  return localeTextOf(messageEntryOf(document, key), locale) !== undefined;
+  return textInLocale(catalogueEntry(document, key), locale) !== undefined;
 }
 
 /** The command that writes one generated message under `messageKey`. */
@@ -149,21 +129,6 @@ function setGeneratedMessage(
     locale,
     text: generatedText[member],
   };
-}
-
-/** The ASCII slug an option code becomes, matching `@azx-pbc/axiom-builder`'s `optionMessageKey`. */
-function optionCodeSegment(code: string | number): string {
-  const slug = String(code)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, '_')
-    .replace(/^_+|_+$/gu, '');
-  if (slug === '') return 'value';
-  return /^[a-z]/u.test(slug) ? slug : `code_${slug}`;
-}
-
-/** The message key `addOption` mints for `code` on the field at `fieldTrail`. */
-function optionMessageKey(fieldTrail: readonly string[], code: string | number): string {
-  return ['option', ...fieldTrail, optionCodeSegment(code)].join('.');
 }
 
 /** Every declared field, at any depth, with its ancestor trail for minted message keys. */
@@ -232,11 +197,6 @@ function validationDraftOf(draft: PaletteValidationDraft): ValidationDraft {
   }
 }
 
-/** The message key a rule's own sentence is filed under, as the store mints it. */
-function ruleTextKey(ruleId: string): string {
-  return `rule.${ruleId}`;
-}
-
 /** The commands one inspector validation becomes: the rule, then its translations. */
 function validationCommands(
   document: AuthoringDocument,
@@ -246,8 +206,8 @@ function validationCommands(
 ): InspectorOutcome {
   const build = validationExpression(validationDraftOf(draft), ruleContextOf(document, locale));
   if (!build.ok) return { commands: [], note: notes.validationProblem(build.problem) };
-  const defaultLocale = document.defaultLocale ?? document.locales?.[0] ?? locale;
-  const text = (localeTextOf(draft.messageByLocale, defaultLocale) ?? '').trim();
+  const defaultLocale = documentTextLocale(document) ?? locale;
+  const text = (textInLocale(draft.messageByLocale, defaultLocale) ?? '').trim();
   if (text === '') return { commands: [], note: notes.missingValidationMessage };
   const ruleId = freshRuleId(document, 'r_validation');
   const translations: AuthoringCommand[] = [];
@@ -256,7 +216,7 @@ function validationCommands(
     if (entryLocale === defaultLocale || trimmed === '') continue;
     translations.push({
       kind: 'setMessageText',
-      messageKey: ruleTextKey(ruleId),
+      messageKey: ruleMessageKey(ruleId),
       locale: entryLocale,
       text: trimmed,
     });
@@ -512,7 +472,7 @@ export function commandsForInspectorChange(
         return { commands: [], note: notes.missingField };
       }
       const { field, trail } = found;
-      const defaultLocale = fallbackLocaleOf(document);
+      const defaultLocale = documentTextLocale(document);
       const declared = new Map<string, AuthoringOption>();
       for (const option of field.options ?? []) {
         declared.set(String(option.code), option);
@@ -546,8 +506,8 @@ export function commandsForInspectorChange(
         // `locale` and compared with the same fallback the row displayed: a locale with no text yet
         // shows the default language's label, so leaving that line alone writes nothing.
         const entry =
-          existing.labelKey === undefined ? undefined : messageEntryOf(document, existing.labelKey);
-        const current = localeTextOf(entry, locale) ?? localeTextOf(entry, defaultLocale) ?? '';
+          existing.labelKey === undefined ? undefined : catalogueEntry(document, existing.labelKey);
+        const current = textInLocale(entry, locale) ?? textInLocale(entry, defaultLocale) ?? '';
         if (option.label !== current) {
           if (existing.labelKey === undefined) {
             return { commands: [], note: notes.choiceLabelKeyMissing };

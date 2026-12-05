@@ -861,15 +861,25 @@ import {
   createAuthoringStore,
   createEmptySchema,
   diagnosticCardField,
+  documentTextLocale,
   exportMissingTranslations,
   fieldCards,
+  fieldDeclarationMessageKeys,
+  fieldMessageKey,
+  gateItemMessageKey,
   importTranslations,
   documentIndex,
   emitVisual,
+  optionAvailabilityMessageKey,
+  optionMessageKey,
   projectRule,
   referencesOf,
+  ruleMessageKey,
+  screenReasonMessageKey,
   serializeDocument,
   suggestFieldId,
+  suggestionMessageKey,
+  titleMessageKey,
   toVisual,
   translationGaps,
   unattachedDiagnostics,
@@ -902,6 +912,7 @@ import type {
   DispatchOutcome,
   FieldCard,
   FieldPaletteEntry,
+  GateItemSpec,
   HistoryOutcome,
   HistoryRefusal,
   LayoutPath,
@@ -1026,11 +1037,37 @@ export function consume(): readonly string[] {
   const palette: readonly FieldPaletteEntry[] = FIELD_PALETTE;
   const published: PublishedBaseline = { schemaVersion: 1, fields: [field.fieldId] };
   const error = new AuthoringError('probe');
+
+  // A host that files its own rule message declares the slot with no text, then writes it: the
+  // key constructors are this package's, so the host never restates the grammar the store mints.
+  const keyedRule: AddRuleSpec = {
+    ruleId: 'r_positive_key',
+    kind: 'validate',
+    scope: 'field',
+    fieldId: field.fieldId,
+    expression: { mode: 'advanced', source: 'f_measure > 0' },
+    messageKey: ruleMessageKey('r_positive_key'),
+  };
+  const gateItem: GateItemSpec = {
+    itemId: 'i_one',
+    expression: { mode: 'advanced', source: 'true' },
+    messageKey: gateItemMessageKey('r_gate', 'i_one'),
+  };
+  const messageKeys: readonly string[] = [
+    documentTextLocale(state.document) ?? 'en',
+    titleMessageKey(),
+    fieldMessageKey([field.fieldId]),
+    ...fieldDeclarationMessageKeys(created),
+    optionMessageKey([field.fieldId], 'a'),
+    optionAvailabilityMessageKey([field.fieldId], 'a'),
+    suggestionMessageKey(ruleMessageKey('r_positive'), 'Try again'),
+    screenReasonMessageKey('r_screen', 's_reason'),
+  ];
   void [
     option, memberField, member, array, kind, declaredOption, declaredItem, declaredRule, declaredNode,
     catalogue, text, gaps, work, imported, cards, placed, unattached, failure, engine, palette,
     candidate, explanation, published, error, code, clamped, reason, HISTORY_LIMIT,
-    expression, reparsed, impact,
+    expression, reparsed, impact, keyedRule, gateItem, messageKeys,
   ];
   return [text];
 }
@@ -1046,27 +1083,36 @@ export function consume(): readonly string[] {
  */
 const FORM_BUILDER_CONSUMER = `
 import type { ReactElement } from 'react';
+import type { AuthoringCommand, AuthoringDocument } from '@azx-pbc/axiom-builder';
 import {
   ConditionEditor,
+  DEFAULT_RULE_SENTENCE_LABELS,
   RULE_TEMPLATES,
   ReferencePicker,
   RuleBuilder,
   RuleList,
   RuleMessageEditor,
   ValidationEditor,
+  capabilityRuleId,
+  commandsForInspectorChange,
+  commandsForRule,
   copyMessageFromDefault,
   defaultOperatorFor,
   defaultRuleTemplateDraft,
   defaultValidationDraft,
+  freshRuleId,
   insertReferenceAtCaret,
   insertTokenAtCaret,
   messageRows,
   missingMessageLocales,
+  readableRulesOf,
   referenceIndex,
   referenceTokenOf,
+  renameMessageKey,
   resolveReferenceField,
   resolveReferenceToken,
   resolveTokensInSource,
+  ruleContextOf,
   ruleSentence,
   ruleTemplateMessageRequirement,
   ruleTemplateNeedsMessage,
@@ -1075,10 +1121,20 @@ import {
   withValidationOperator,
 } from '@azx-pbc/axiom-form-builder';
 import type {
+  ConditionDraft,
+  ConditionEditorLabels,
+  ConditionEditorProps,
   EmittedRule,
   ExpressionProblem,
   FieldReference,
+  GeneratedDeclarationMessages,
   InspectorChange,
+  InspectorCommandNotes,
+  InspectorCommandOptions,
+  InspectorOutcome,
+  MessageCatalogue,
+  MessageKeyRename,
+  MessageRow,
   PaletteColumnDraft,
   PaletteColumnType,
   PaletteValidationDraft,
@@ -1087,16 +1143,28 @@ import type {
   ReferableField,
   ReferencePickerLabels,
   ReferencePickerProps,
+  RuleBuilderLabels,
   RuleBuilderProps,
+  RuleCommandOptions,
   RuleContext,
+  RuleContextOptions,
   RuleField,
+  RuleListLabels,
   RuleListProps,
-  RuleSection,
-  RuleStatus,
+  RuleMessageEditorProps,
+  RuleMessageLabels,
   RuleMessageRequirement,
+  RuleProblem,
+  RuleSection,
+  RuleSentenceLabels,
+  RuleStatus,
+  RuleTable,
+  RuleTableColumn,
+  RuleTemplateDefinition,
   RuleTemplateDraft,
   RuleTemplateId,
   ValidationDraft,
+  ValidationEditorLabels,
   ValidationEditorProps,
   ValidationOperator,
 } from '@azx-pbc/axiom-form-builder';
@@ -1104,25 +1172,33 @@ import type {
 /** Every surviving value, named so the compiler proves the door and not a README. */
 export const SURFACES = {
   ConditionEditor,
+  DEFAULT_RULE_SENTENCE_LABELS,
   RULE_TEMPLATES,
   ReferencePicker,
   RuleBuilder,
   RuleList,
   RuleMessageEditor,
   ValidationEditor,
+  capabilityRuleId,
+  commandsForInspectorChange,
+  commandsForRule,
   copyMessageFromDefault,
   defaultOperatorFor,
   defaultRuleTemplateDraft,
   defaultValidationDraft,
+  freshRuleId,
   insertReferenceAtCaret,
   insertTokenAtCaret,
   messageRows,
   missingMessageLocales,
+  readableRulesOf,
   referenceIndex,
   referenceTokenOf,
+  renameMessageKey,
   resolveReferenceField,
   resolveReferenceToken,
   resolveTokensInSource,
+  ruleContextOf,
   ruleSentence,
   ruleTemplateMessageRequirement,
   ruleTemplateNeedsMessage,
@@ -1133,10 +1209,20 @@ export const SURFACES = {
 
 /** Every surviving type, named for the same reason. */
 export type SurfaceTypes = readonly [
+  ConditionDraft,
+  ConditionEditorLabels,
+  ConditionEditorProps,
   EmittedRule,
   ExpressionProblem,
   FieldReference,
+  GeneratedDeclarationMessages,
   InspectorChange,
+  InspectorCommandNotes,
+  InspectorCommandOptions,
+  InspectorOutcome,
+  MessageCatalogue,
+  MessageKeyRename,
+  MessageRow,
   PaletteColumnDraft,
   PaletteColumnType,
   PaletteValidationDraft,
@@ -1145,16 +1231,28 @@ export type SurfaceTypes = readonly [
   ReferableField,
   ReferencePickerLabels,
   ReferencePickerProps,
+  RuleBuilderLabels,
   RuleBuilderProps,
+  RuleCommandOptions,
   RuleContext,
+  RuleContextOptions,
   RuleField,
+  RuleListLabels,
   RuleListProps,
-  RuleSection,
-  RuleStatus,
+  RuleMessageEditorProps,
+  RuleMessageLabels,
   RuleMessageRequirement,
+  RuleProblem,
+  RuleSection,
+  RuleSentenceLabels,
+  RuleStatus,
+  RuleTable,
+  RuleTableColumn,
+  RuleTemplateDefinition,
   RuleTemplateDraft,
   RuleTemplateId,
   ValidationDraft,
+  ValidationEditorLabels,
   ValidationEditorProps,
   ValidationOperator,
 ];
@@ -1175,6 +1273,83 @@ export function ReferenceSurface(props: ReferencePickerProps): ReactElement {
 /** The rule list and the condition editor, mounted the same way. */
 export function ListSurface(props: RuleListProps): ReactElement {
   return <RuleList {...props} />;
+}
+
+/**
+ * The bridge, driven the way a host drives it: project the document, commit an emitted rule and an
+ * inspector edit, and name the keys the store writes them under.
+ */
+export function BridgeSurface(
+  document: AuthoringDocument,
+  rule: EmittedRule,
+  change: InspectorChange,
+): readonly AuthoringCommand[] {
+  const generatedText: GeneratedDeclarationMessages = {
+    required: 'Required.',
+    minLength: 'Too short.',
+    maxLength: 'Too long.',
+    minimum: 'Too small.',
+    maximum: 'Too large.',
+  };
+  const notes: InspectorCommandNotes = {
+    missingField: 'That question is gone.',
+    missingChoice: 'That choice is gone.',
+    choiceAtBoundary: 'That choice is already last.',
+    choiceRemovalRefused: 'Retire the choice instead.',
+    choiceLabelKeyMissing: 'This choice has no label key.',
+    choicesUnchanged: 'Nothing changed.',
+    unsupportedBound: 'That limit does not apply.',
+    columnsReadOnly: 'Add a new table instead.',
+    missingValidationMessage: 'Write the message.',
+    validationProblem: (problem: ExpressionProblem): string => problem.code,
+  };
+  const contextOptions: RuleContextOptions = {
+    defaultSectionLabel: 'Section',
+    defaultStepLabel: 'Page',
+  };
+  const commandOptions: RuleCommandOptions = {
+    defaultLocale: 'en',
+    translations: { en: 'Text', fr: 'Texte' },
+  };
+  const inspectorOptions: InspectorCommandOptions = {
+    generatedText,
+    notes,
+  };
+  const context: RuleContext = ruleContextOf(document, 'en', contextOptions);
+  const readable: readonly ReadableRule[] = readableRulesOf(document);
+  const ruleId: string = freshRuleId(document, 'r_check');
+  const capabilityId: string = capabilityRuleId('s_main');
+  const inspector: InspectorOutcome = commandsForInspectorChange(
+    document,
+    change,
+    'en',
+    inspectorOptions,
+  );
+  const messages: MessageCatalogue = {
+    locales: document.locales ?? ['en'],
+    defaultLocale: document.defaultLocale ?? 'en',
+    messages: document.messages,
+  };
+  const rows: readonly MessageRow[] = messageRows(messages, 'rule.r_check');
+  const rename: MessageKeyRename = renameMessageKey(messages, 'rule.r_check', 'rule.r_check_2');
+  const labels: Partial<RuleBuilderLabels> = { template: 'What it does' };
+  const sentenceLabels: RuleSentenceLabels = DEFAULT_RULE_SENTENCE_LABELS;
+  const template: RuleTemplateDefinition | undefined = RULE_TEMPLATES[0];
+  void [
+    context,
+    readable,
+    ruleId,
+    capabilityId,
+    inspector,
+    rows,
+    rename,
+    labels,
+    sentenceLabels,
+    template,
+    ruleTemplateMessageRequirement,
+    ruleTemplateNeedsMessage,
+  ];
+  return [...commandsForRule(rule, 'Message', commandOptions), ...inspector.commands];
 }
 `;
 

@@ -291,6 +291,45 @@ describe('a host-owned message slot', () => {
     expect(latest?.messageKey).toBe('rule.custom');
   });
 
+  it.each(['require', 'show-hide'] as const)(
+    'drops the standalone key when the %s template hides its editor',
+    (template) => {
+      let latest: RuleTemplateDraft | undefined;
+      const emitted: EmittedRule[] = [];
+      function SwitchingHarness(): ReactElement {
+        const [draft, setDraft] = useState<RuleTemplateDraft>(() => ({
+          ...defaultRuleTemplateDraft('check', CONTEXT),
+          messageKey: 'rule.custom',
+        }));
+        return (
+          <RuleBuilder
+            id="new-rule"
+            value={draft}
+            context={CONTEXT}
+            onChange={(next) => {
+              latest = next;
+              setDraft(next);
+            }}
+            onCommit={(rule) => emitted.push(rule)}
+          />
+        );
+      }
+      render(<SwitchingHarness />);
+
+      fireEvent.change(screen.getByLabelText('What it does'), { target: { value: template } });
+
+      // The key editor belongs to the template that was left, so the key goes with it rather than
+      // riding into an optional-message rule no field could show.
+      expect(latest?.template).toBe(template);
+      expect(latest).not.toHaveProperty('messageKey');
+      expect(screen.queryByLabelText('Message name')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add check' }));
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0]).not.toHaveProperty('messageKey');
+    },
+  );
+
   it('takes host words for the message field and its preview', () => {
     render(
       <HostMessageHarness
