@@ -101,24 +101,23 @@ test.describe('the unsaved draft', () => {
     expect(pointer).not.toBeNull();
   });
 
-  test('two tabs share one draft entry; the last write wins, and no document is blended', async ({
+  test('two tabs on one draft: another tab’s document is a stated conflict, never a silent overwrite', async ({
     context,
   }) => {
     // The draft key is per surface, so two tabs on the same document share one `localStorage`
-    // entry. The chosen behaviour is last-writer-wins per whole document: a tab writes its entire
-    // draft on the autosave timer and again on `pagehide`, so whichever tab writes or reloads last
-    // is the document a later reload opens. Tabs never merge, and a tab that stays open keeps its
-    // own in-memory draft until its next write. This test pins that behaviour rather than leaving
-    // two tabs to corrupt each other silently.
+    // entry. Each tab writes its whole draft on the autosave timer and again on `pagehide`, and
+    // the entry states one of those documents, never a blend. When the document it holds is not
+    // the one a tab is editing, that tab stops writing and says so: replacing work it has never
+    // seen is the author's decision, and keeping the tab's own work is the other choice.
     const first = await context.newPage();
     await first.goto('/');
     await first.locator('[data-fixture="time_window_booking"]').click();
     await first.getByRole('tab', { name: 'Source' }).click();
 
-    // The second tab opens the same fixture before either tab edits, so boot has no draft payload
-    // to restore: both tabs start from the fixture's own text and each makes the edit it asserts.
-    // Opening it after the first edit let `readBoot` restore that payload and the second edit
-    // replaced a sentence that was no longer there, so the test could pass with one edit only.
+    // The second tab opens the same fixture before either tab edits, so both tabs start from the
+    // fixture's own text and each makes the edit it asserts. Opening it after the first edit let
+    // `readBoot` restore that payload and the second edit replaced a sentence that was no longer
+    // there, so the test could pass with one edit only.
     const second = await context.newPage();
     await second.goto('/');
     await second.locator('[data-fixture="time_window_booking"]').click();
@@ -145,18 +144,62 @@ test.describe('the unsaved draft', () => {
     const secondSaved = await sourceText(second);
     expect(secondSaved).not.toBe(firstSaved);
 
-    // Reloading the first tab flushes *its* in-memory draft on pagehide, so the last write is
-    // first's document — whole, with no field from the second tab. That is the pinned behaviour:
-    // the shared entry always holds one complete document, and the banner says it was restored.
-    await first.reload();
-    await expect(first.getByText(/Restored your unsaved work from \d{2}:\d{2}/u)).toBeVisible();
-    const restoredFirst = await sourceText(first);
-    expect(restoredFirst).toBe(firstSaved);
-    expect(restoredFirst).not.toBe(secondSaved);
+    // The second tab writes last, so its write is the one that would replace a document it has
+    // never seen: it states the choice instead of making it. Its own edit stays on screen, and
+    // nothing it holds is blended into the entry.
+    await expect(second.locator('[data-adopt-foreign]')).toBeVisible();
+    await expect(second.locator('[data-keep-mine]')).toBeVisible();
+    expect(await sourceText(second)).toBe(secondSaved);
 
-    // The second tab still holds its own draft in memory; reloading it after its own write
-    // restores that whole document, not a blend of the two.
+    // The entry holds the first tab's document whole, so reloading that tab restores it.
+    await first.reload();
+    expect(await sourceText(first)).toBe(firstSaved);
+
+    // The blocked write never landed: reloading the second tab opens the first tab's document,
+    // not a blend of the two.
     await second.reload();
+    expect(await sourceText(second)).toBe(firstSaved);
+  });
+
+  test('a tab that keeps its own draft writes it, and the next reload opens it', async ({
+    context,
+  }) => {
+    const first = await context.newPage();
+    await first.goto('/');
+    await first.locator('[data-fixture="time_window_booking"]').click();
+    await first.getByRole('tab', { name: 'Source' }).click();
+
+    const second = await context.newPage();
+    await second.goto('/');
+    await second.locator('[data-fixture="time_window_booking"]').click();
+    await second.getByRole('tab', { name: 'Source' }).click();
+
+    const firstSource = (await sourceText(first)).replace(
+      'What is this window for?',
+      'Which window does the visitor want?',
+    );
+    const secondSource = (await sourceText(second)).replace(
+      'What is this window for?',
+      'Which slot would you like?',
+    );
+    await writeSource(first, firstSource);
+    await first.getByRole('button', { name: 'Apply changes' }).click();
+    await expect(first.locator('[data-source-status="applied"]')).toBeVisible();
+    const firstSourceSaved = await sourceText(first);
+
+    await writeSource(second, secondSource);
+    await second.getByRole('button', { name: 'Apply changes' }).click();
+    await expect(second.locator('[data-source-status="applied"]')).toBeVisible();
+    const secondSaved = await sourceText(second);
+    expect(secondSaved).not.toBe(firstSourceSaved);
+
+    await expect(second.locator('[data-keep-mine]')).toBeVisible();
+    await second.locator('[data-keep-mine]').click();
+    // The conflict is resolved, so the notice goes and the next write is this tab's own.
+    await expect(second.locator('[data-keep-mine]')).toHaveCount(0);
+
+    await second.reload();
+    await expect(second.getByText(/Restored your unsaved work from \d{2}:\d{2}/u)).toBeVisible();
     expect(await sourceText(second)).toBe(secondSaved);
   });
 });

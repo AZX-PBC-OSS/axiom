@@ -1,6 +1,8 @@
 import { readDocument } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument, PublishedBaseline } from '@azx-pbc/axiom-builder';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { canonicalHash } from '@azx-pbc/axiom-runtime';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { MachineTextRecord } from './machine-text.js';
 
 /**
  * The studio's persisted entries: one working document per surface, plus a pointer to the last
@@ -18,7 +20,19 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
  * document to the builder's own `readDocument` door, so a stored document is the same
  * `AuthoringDocument` a template supplies or it is refused. A refusal moves the bytes to a
  * quarantine key and the page offers to start from them; a malformed entry never reaches React
- * and is never deleted on the author's behalf.
+ * and is never deleted on the author's behalf. That copy's key is derived from the source key, so
+ * a payload read on every boot replaces one copy instead of adding another.
+ *
+ * The entry also carries the machine-text ledger, the copied sentences the publish gate reads as
+ * translation debt. A reload that dropped the ledger would show that debt as settled, so it is
+ * written beside the document and narrowed back the same way.
+ *
+ * Two sessions on one entry are coordinated by the work each holds — the document together with
+ * the copied-text ledger, because both are what the publish gate reads. A write lands while the
+ * entry still holds that work, and different work is a conflict the page states, so the author
+ * chooses which draft wins instead of one being lost silently. Each session's own metadata (its
+ * clock, its open tab, its publish badge) is not part of that identity: two windows saving one
+ * draft state different values for those and neither replaced the other's work.
  *
  * A reload opens a fresh store over the restored document, so the draft survives and the history
  * does not. The builder's `history()` exposes `HistoryStep` (`kind`, `summary`, `actor` and `at`)
@@ -74,10 +88,8 @@ export interface StoredPublished {
   readonly state: StoredPublishState;
 }
 
-/** Everything one reload restores. */
-export interface StoredDraft {
-  /** When the last write happened, as the host's clock stated it. */
-  readonly savedAt: string;
+/** Everything one write stores: the document, the surface that offered it, and the session's shape. */
+export interface DraftSnapshot {
   readonly surface: DraftSurface;
   readonly document: AuthoringDocument;
   readonly locale: string;
@@ -85,7 +97,34 @@ export interface StoredDraft {
   /** Whether the document differed from its clean baseline when it was written. */
   readonly dirty: boolean;
   readonly published: StoredPublished | undefined;
+  /** The copied-text ledger, so a reload keeps the translation debt the publish gate reads. */
+  readonly machineRecords: readonly MachineTextRecord[];
 }
+
+/** Everything one reload restores. */
+export interface StoredDraft extends DraftSnapshot {
+  /** When the last write happened, as the host's clock stated it. */
+  readonly savedAt: string;
+}
+
+/** One write's input: the persisted shape, plus the identity of the work it holds. */
+export interface AutosaveSnapshot extends DraftSnapshot {
+  /**
+   * The identity `draftIdentity` derives; not persisted, because a stored entry rebuilds it.
+   *
+   * It covers the document *and* the copied-text ledger: both are inputs the publish gate reads,
+   * so a session that wrote one of them over another's is not writing over its own work.
+   */
+  readonly draftIdentity: string;
+}
+
+/**
+ * The work a session holds: the identity `draftIdentity` derives, or `undefined` when the surface
+ * had no entry when this session read it. A write states which of the two it holds, so the first
+ * write of a fresh surface can create the entry while a session that read a document cannot
+ * replace another's.
+ */
+export type HeldDraft = string | undefined;
 
 /** Why an entry was set aside rather than opened. */
 export type DraftRejection = 'unknown-version' | 'malformed' | 'unknown-surface';
@@ -104,29 +143,39 @@ export interface DraftRecovery {
 /** What reading the entry found. `unreadable` means the bytes were not a draft this build owns. */
 export type DraftLoad =
   | { readonly kind: 'empty' }
-  | { readonly kind: 'restored'; readonly draft: StoredDraft }
+  | {
+      readonly kind: 'restored';
+      readonly draft: StoredDraft;
+      /** False when a readable legacy draft's promotion was refused and no current entry exists. */
+      readonly entryExisted: boolean;
+    }
   | { readonly kind: 'unreadable'; readonly recovery: DraftRecovery };
 
-/** Why a write did not land. The page says one sentence for all three. */
-export type SaveFailure = 'quota' | 'unavailable' | 'serialise';
+/** Why a write did not land. */
+export type SaveFailure = 'conflict' | 'quota' | 'unavailable' | 'serialise';
 
 /** The outcome of one write. */
 export type SaveResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: SaveFailure };
 
-/** The visible state of the autosave writer. */
-export interface DraftSaveState {
-  readonly failure: SaveFailure | undefined;
+/** What the autosave writer last observed about this session's entry. */
+export type DraftSaveState =
+  | { readonly kind: 'saved' }
+  | { readonly kind: 'unsaved'; readonly reason: Exclude<SaveFailure, 'conflict'> }
+  | { readonly kind: 'conflict' };
+
+/** The autosave writer: what it observed, and the one decision only the author can make. */
+export interface DraftAutosave {
+  readonly state: DraftSaveState;
+  /** Writes this session's draft over the entry's current document, because the author chose it. */
+  readonly overwrite: () => void;
 }
 
 /** The payload as it is serialised: the restored members plus the version that names the shape. */
 interface PersistedDraft extends StoredDraft {
   readonly version: typeof PAYLOAD_VERSION;
 }
-
-/** The write's own shape, with the clock supplied by the caller. */
-type DraftWrite = Omit<StoredDraft, 'savedAt'>;
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -211,8 +260,55 @@ function readPublished(value: unknown): StoredPublished | undefined {
   return { document: document.document, baseline, state };
 }
 
-/** Narrows one whole entry's members, ignoring the version that says which shape it is. */
-function readDraftBody(value: unknown): StoredDraft | undefined {
+/** Narrows one machine-text record, `(messageKey, locale)` of copied text and its evidence. */
+function readMachineRecord(value: unknown): MachineTextRecord | undefined {
+  if (!isRecord(value)) return undefined;
+  const messageKey = value['messageKey'];
+  const locale = value['locale'];
+  const text = value['text'];
+  const recordedBy = value['recordedBy'];
+  const recordedAt = value['recordedAt'];
+  const source = value['source'];
+  if (!isNonEmptyString(messageKey) || !isNonEmptyString(locale)) return undefined;
+  if (typeof text !== 'string' || !isNonEmptyString(recordedBy)) return undefined;
+  if (!isNonEmptyString(recordedAt) || !Number.isFinite(Date.parse(recordedAt))) return undefined;
+  if (source !== 'copied-from-default' && source !== 'inspector-copy') return undefined;
+  return { messageKey, locale, text, recordedBy, recordedAt, source };
+}
+
+/**
+ * The ledger a stored entry carries, or `undefined` when a ledger is present but unreadable.
+ *
+ * An entry written before the ledger existed states none, and that is a readable draft with no
+ * recorded debt rather than a corrupt one: the member was added to the version this build already
+ * reads, and a draft saved by an older build must still open.
+ */
+function readMachineRecords(value: unknown): readonly MachineTextRecord[] | undefined {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return undefined;
+  const records: MachineTextRecord[] = [];
+  for (const entry of value) {
+    const record = readMachineRecord(entry);
+    if (record === undefined) return undefined;
+    records.push(record);
+  }
+  return records;
+}
+
+/** Recovery keeps every readable debt while setting aside rows from a shape it does not know. */
+function readableMachineRecords(value: unknown): readonly MachineTextRecord[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const record = readMachineRecord(entry);
+    return record === undefined ? [] : [record];
+  });
+}
+
+/** Narrows one whole entry around a ledger the caller has already narrowed. */
+function readDraftBody(
+  value: unknown,
+  machineRecords: readonly MachineTextRecord[],
+): StoredDraft | undefined {
   if (!isRecord(value)) return undefined;
   const savedAt = value['savedAt'];
   const locale = value['locale'];
@@ -229,7 +325,16 @@ function readDraftBody(value: unknown): StoredDraft | undefined {
   const storedPublished = value['published'];
   const published = storedPublished === undefined ? undefined : readPublished(storedPublished);
   if (storedPublished !== undefined && published === undefined) return undefined;
-  return { savedAt, surface, document: document.document, locale, tab, dirty, published };
+  return {
+    savedAt,
+    surface,
+    document: document.document,
+    locale,
+    tab,
+    dirty,
+    published,
+    machineRecords,
+  };
 }
 
 /** What one payload's version says about how to read it. */
@@ -243,7 +348,11 @@ function readDraftPayload(
   const version = value['version'];
   // Version 1 carried the same members this build reads; the migration is the version gate.
   if (version !== 1 && version !== PAYLOAD_VERSION) return { kind: 'unknown-version' };
-  const draft = readDraftBody(value);
+  const ledger = readMachineRecords(value['machineRecords']);
+  // A ledger this build cannot read would state the copied-text debt as settled. The entry is set
+  // aside for the recovery offer instead of opening with its evidence missing and the gate green.
+  if (ledger === undefined) return { kind: 'malformed' };
+  const draft = readDraftBody(value, ledger);
   return draft === undefined ? { kind: 'malformed' } : { kind: 'readable', draft };
 }
 
@@ -368,7 +477,87 @@ function newestSurfaceKey(storage: Storage): string | undefined {
   return newest?.key;
 }
 
-/** Copies the bytes aside and describes what the page can offer. The source is left in place. */
+/** The exact bytes one key holds now, or `null` when it holds none or refuses the read. */
+function entryText(storage: Storage, key: string): string | null {
+  try {
+    return storage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a key is present, treating a refused read as present so discard deletes no other draft. */
+function entryExists(storage: Storage, key: string): boolean {
+  try {
+    return storage.getItem(key) !== null;
+  } catch {
+    return true;
+  }
+}
+
+/** Where a refused entry's bytes are copied: one key per source, so a reload cannot multiply it. */
+function quarantineKeyFor(sourceKey: string): string {
+  return `${DRAFT_QUARANTINE_PREFIX}${sourceKey}`;
+}
+
+/**
+ * The copied text a ledger states, as one sorted row per `(messageKey, locale)`.
+ *
+ * Sorted, because the order two sessions recorded the same copies in is each session's own; the
+ * rows are the debt. Each row is JSON so a key or a sentence cannot run into the next field.
+ */
+function ledgerDebt(records: readonly MachineTextRecord[]): readonly string[] {
+  return records
+    .map((record) => JSON.stringify([record.messageKey, record.locale, record.text]))
+    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+}
+
+/**
+ * The identity two sessions share when they hold the same work.
+ *
+ * The document is half of it. The other half is the copied-text ledger, because the ledger is a
+ * persisted input the publish gate reads: an entry that keeps the document but drops the rows
+ * would reopen a gate nobody proved, so a session that holds no rows must not replace one that
+ * does. What the identity deliberately leaves out is each session's own metadata — the clock, the
+ * open tab and the publish badge — because two windows saving one draft state different values
+ * for those and neither replaced the other's work. A row's own provenance (`recordedBy`,
+ * `recordedAt`, `source`) is left out for the same reason: two tabs recording one copy state the
+ * same debt with two different instants and authors, and one of them writing over the other loses
+ * nothing. The row's text *is* in the identity, because a row stating other text is other evidence.
+ */
+export function draftIdentity(documentHash: string, records: readonly MachineTextRecord[]): string {
+  return canonicalHash({ documentHash, debt: ledgerDebt(records) });
+}
+
+/** The identity of the work one draft states, which is what a write is compared on. */
+function draftWorkIdentity(draft: DraftSnapshot): string {
+  return draftIdentity(canonicalHash(draft.document), draft.machineRecords);
+}
+
+/**
+ * The identity of a stored entry's work, or `undefined` when the entry does not read.
+ *
+ * Two sessions saving one draft write different bytes: each entry states its own clock, its own
+ * open tab and its own publish badge. The document and the copied-text ledger are what they
+ * actually share, so those are what decide whether one of them overwrote the other's work.
+ */
+function storedDraftIdentity(text: string | null): string | undefined {
+  if (text === null) return undefined;
+  try {
+    const read = readDraftPayload(JSON.parse(text));
+    return read.kind === 'readable' ? draftWorkIdentity(read.draft) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Copies the bytes aside and describes what the page can offer. The source is left in place.
+ *
+ * The copy owns one key, derived from the source key, so reading the same refused entry on every
+ * boot replaces one copy instead of adding another. A corrupt payload then cannot multiply until
+ * the quota that protects every other entry is gone.
+ */
 function quarantine(
   storage: Storage,
   sourceKey: string,
@@ -376,9 +565,7 @@ function quarantine(
   reason: DraftRejection,
   fallbackSurface: DraftSurface | undefined,
 ): DraftRecovery {
-  const quarantineKey = `${DRAFT_QUARANTINE_PREFIX}${String(Date.now())}.${Math.random()
-    .toString(36)
-    .slice(2, 8)}`;
+  const quarantineKey = quarantineKeyFor(sourceKey);
   let stored = false;
   try {
     storage.setItem(quarantineKey, text);
@@ -435,14 +622,48 @@ function readAt(storage: Storage, key: string): DraftLoad {
     };
   }
   const read = readDraftPayload(parsed);
-  if (read.kind === 'readable') return { kind: 'restored', draft: read.draft };
+  if (read.kind === 'readable') {
+    return { kind: 'restored', draft: read.draft, entryExisted: true };
+  }
   return {
     kind: 'unreadable',
     recovery: quarantine(storage, key, text, read.kind, undefined),
   };
 }
 
-/** Reads the persisted draft once, at boot: the pointer's document, the legacy entry, or the newest. */
+/**
+ * Reads the legacy single-key entry, promoting a readable one onto its surface's own key.
+ *
+ * The promotion keeps the entry's own `savedAt`, so the restored banner still states when the work
+ * was written, and removes the legacy key so no later boot can read it again. It writes only onto
+ * an absent key: a current entry for that surface is the newer work, and the legacy copy must
+ * never replace it.
+ */
+function readLegacy(storage: Storage): DraftLoad {
+  const legacy = readAt(storage, DRAFT_STORAGE_KEY);
+  if (legacy.kind !== 'restored') return legacy;
+  const key = draftKeyFor(legacy.draft.surface);
+  if (entryText(storage, key) !== null) return { kind: 'empty' };
+  const payload: PersistedDraft = { version: PAYLOAD_VERSION, ...legacy.draft };
+  try {
+    storage.setItem(key, JSON.stringify(payload));
+  } catch {
+    // The bytes stay under the legacy key, so a later boot promotes them; this session can open
+    // the draft it just read, and its first write creates the surface entry itself.
+    return { kind: 'restored', draft: legacy.draft, entryExisted: false };
+  }
+  rememberSurface(legacy.draft.surface, storage);
+  removeKey(storage, DRAFT_STORAGE_KEY);
+  return { kind: 'restored', draft: legacy.draft, entryExisted: true };
+}
+
+/**
+ * Reads the persisted draft once, at boot: the pointer's document, the newest entry, then legacy.
+ *
+ * Current entries always come first, so a legacy draft cannot shadow or overwrite newer work. The
+ * legacy key is consulted last and only when this build holds nothing else, which is what makes
+ * its migration a one-time promotion rather than a second source of truth.
+ */
 export function loadDraft(storage: Storage | undefined = defaultStorage()): DraftLoad {
   if (storage === undefined) return { kind: 'empty' };
   const pointed = pointerSurface(storage);
@@ -450,10 +671,12 @@ export function loadDraft(storage: Storage | undefined = defaultStorage()): Draf
     const loaded = readAt(storage, draftKeyFor(pointed));
     if (loaded.kind !== 'empty') return loaded;
   }
-  const legacy = readAt(storage, DRAFT_STORAGE_KEY);
-  if (legacy.kind !== 'empty') return legacy;
   const newest = newestSurfaceKey(storage);
-  return newest === undefined ? { kind: 'empty' } : readAt(storage, newest);
+  if (newest !== undefined) {
+    const loaded = readAt(storage, newest);
+    if (loaded.kind !== 'empty') return loaded;
+  }
+  return readLegacy(storage);
 }
 
 /** Reads the draft stored for one surface, so opening it again restores that document's work. */
@@ -476,14 +699,8 @@ export function quarantineSurface(
   storage: Storage | undefined = defaultStorage(),
 ): DraftRecovery | undefined {
   if (storage === undefined) return undefined;
-  const candidates = [draftKeyFor(surface), DRAFT_STORAGE_KEY];
-  for (const key of candidates) {
-    let text: string | null;
-    try {
-      text = storage.getItem(key);
-    } catch {
-      continue;
-    }
+  for (const key of [draftKeyFor(surface), DRAFT_STORAGE_KEY]) {
+    const text = entryText(storage, key);
     if (text === null) continue;
     return quarantine(storage, key, text, 'unknown-surface', surface);
   }
@@ -494,7 +711,10 @@ export function quarantineSurface(
  * Reads a refused entry through the same member checks but without the version gate.
  *
  * The author asked for these bytes. Recovering a version this build does not know is safer than
- * deleting it: the members are still validated, and a document that does not read is refused.
+ * deleting it: the members are still validated, and a document that does not read is refused. An
+ * evidence row this build cannot narrow is dropped here rather than refusing the entry outright:
+ * the author asked for the document, and the page has already stated that the payload comes from
+ * another release.
  */
 export function recoverDraft(
   recovery: DraftRecovery,
@@ -502,20 +722,18 @@ export function recoverDraft(
 ): StoredDraft | undefined {
   if (storage === undefined) return undefined;
   for (const key of [recovery.sourceKey, recovery.quarantineKey]) {
-    let text: string | null;
-    try {
-      text = storage.getItem(key);
-    } catch {
-      continue;
-    }
+    const text = entryText(storage, key);
     if (text === null) continue;
+    let parsed: unknown;
     try {
-      const parsed: unknown = JSON.parse(text);
-      const draft = readDraftBody(parsed);
-      if (draft !== undefined) return draft;
+      parsed = JSON.parse(text);
     } catch {
       continue;
     }
+    if (!isRecord(parsed)) continue;
+    const ledger = readableMachineRecords(parsed['machineRecords']);
+    const draft = readDraftBody(parsed, ledger);
+    if (draft !== undefined) return draft;
   }
   return undefined;
 }
@@ -526,7 +744,11 @@ export function discardRecovery(
   storage: Storage | undefined = defaultStorage(),
 ): void {
   if (storage === undefined) return;
-  const keys = new Set([recovery.sourceKey, recovery.quarantineKey]);
+  const keys = new Set([
+    recovery.sourceKey,
+    recovery.quarantineKey,
+    quarantineKeyFor(recovery.sourceKey),
+  ]);
   for (const key of keys) removeKey(storage, key);
   const pointed = pointerSurface(storage);
   if (
@@ -538,13 +760,33 @@ export function discardRecovery(
   }
 }
 
-/** Removes the entry a reload would restore, and the pointer that names it. */
+/**
+ * Forgets the draft a reload would restore, and every key that could bring it back.
+ *
+ * Discard is the page's one destructive action, so it removes the entry, the recovery copy of it,
+ * the pointer that names it and the legacy single-key entry an older release wrote. Another
+ * document's entry is that document's own work and is left alone.
+ */
 export function clearDraft(storage: Storage | undefined = defaultStorage()): void {
   if (storage === undefined) return;
   const pointed = pointerSurface(storage);
+  const pointedKey = pointed === undefined ? undefined : draftKeyFor(pointed);
+  // A stale pointer can name an entry another session already removed. In that case the newest
+  // entry is the one `loadDraft` restored, and it is the draft this discard must remove.
   const key =
-    pointed === undefined ? (newestSurfaceKey(storage) ?? DRAFT_STORAGE_KEY) : draftKeyFor(pointed);
-  removeKey(storage, key);
+    pointedKey !== undefined && entryExists(storage, pointedKey)
+      ? pointedKey
+      : newestSurfaceKey(storage);
+  const discarded = key === undefined ? [DRAFT_STORAGE_KEY] : [key, DRAFT_STORAGE_KEY];
+  for (const sourceKey of discarded) {
+    removeKey(storage, sourceKey);
+    removeKey(storage, quarantineKeyFor(sourceKey));
+  }
+  // The fallback discards the entry a reload would open, but a stale pointer can still own a
+  // quarantine copy. Remove that copy without removing a pointed entry another tab may recreate.
+  if (pointedKey !== undefined && pointedKey !== key) {
+    removeKey(storage, quarantineKeyFor(pointedKey));
+  }
   removeKey(storage, LAST_OPENED_KEY);
 }
 
@@ -556,16 +798,18 @@ function removeKey(storage: Storage, key: string): void {
   }
 }
 
-/** Writes one draft, or states why the browser would not take it. */
-export function saveDraft(
-  draft: DraftWrite,
-  storage: Storage | undefined = defaultStorage(),
-): SaveResult {
-  if (storage === undefined) return { ok: false, reason: 'unavailable' };
+/** Stores one payload under its surface's key, and remembers the surface a reload opens. */
+function writeEntry(draft: DraftSnapshot, storage: Storage): SaveResult {
   const payload: PersistedDraft = {
     version: PAYLOAD_VERSION,
     savedAt: new Date().toISOString(),
-    ...draft,
+    surface: draft.surface,
+    document: draft.document,
+    locale: draft.locale,
+    tab: draft.tab,
+    dirty: draft.dirty,
+    published: draft.published,
+    machineRecords: draft.machineRecords,
   };
   let text: string;
   try {
@@ -582,25 +826,51 @@ export function saveDraft(
   return { ok: true };
 }
 
-/** One render's worth of state, written after the last change settles and once on `pagehide`. */
-export interface AutosaveSnapshot {
-  readonly surface: DraftSurface;
-  readonly document: AuthoringDocument;
-  readonly locale: string;
-  readonly tab: EditorTab;
-  readonly dirty: boolean;
-  readonly published: StoredPublished | undefined;
+/**
+ * Writes one draft while the entry still holds the work this session last read or wrote.
+ *
+ * The work is the document *and* the copied-text ledger, not the entry's bytes: another session
+ * saving the same draft states its own clock and its own open tab, and replacing those is not a
+ * lost edit. A document or a set of rows this session has never seen is work somebody else did, so
+ * the write is refused and the author chooses which draft wins.
+ */
+export function saveDraft(
+  draft: DraftSnapshot,
+  held: HeldDraft,
+  storage: Storage | undefined = defaultStorage(),
+): SaveResult {
+  if (storage === undefined) return { ok: false, reason: 'unavailable' };
+  let current: string | null;
+  try {
+    current = storage.getItem(draftKeyFor(draft.surface));
+  } catch {
+    return { ok: false, reason: 'unavailable' };
+  }
+  const currentIdentity = storedDraftIdentity(current);
+  // An entry this session cannot read is not an empty surface: replacing bytes nobody can parse
+  // would delete work the recovery offer is there to keep.
+  if (current !== null && currentIdentity === undefined) return { ok: false, reason: 'conflict' };
+  // A write lands while the entry holds the work this session holds. A fresh session may also
+  // create an absent entry, or save the identical work another fresh session wrote before its
+  // storage event arrived. Once a session has read an entry, different work is a conflict even
+  // when its candidate now matches the foreign one: only the author's explicit choice resolves it.
+  const freshMatch = held === undefined && currentIdentity === draftWorkIdentity(draft);
+  if (currentIdentity === held || freshMatch) return writeEntry(draft, storage);
+  return { ok: false, reason: 'conflict' };
 }
 
-function writeSnapshot(snapshot: AutosaveSnapshot): SaveResult {
-  return saveDraft({
-    surface: snapshot.surface,
-    document: snapshot.document,
-    locale: snapshot.locale,
-    tab: snapshot.tab,
-    dirty: snapshot.dirty,
-    published: snapshot.published,
-  });
+/** Writes one draft over whatever the entry holds, for the choice an author made explicitly. */
+export function replaceDraft(
+  draft: DraftSnapshot,
+  storage: Storage | undefined = defaultStorage(),
+): SaveResult {
+  if (storage === undefined) return { ok: false, reason: 'unavailable' };
+  return writeEntry(draft, storage);
+}
+
+/** One write's failure as the state the page paints. */
+function stateOfFailure(reason: SaveFailure): DraftSaveState {
+  return reason === 'conflict' ? { kind: 'conflict' } : { kind: 'unsaved', reason };
 }
 
 /**
@@ -614,33 +884,83 @@ function writeSnapshot(snapshot: AutosaveSnapshot): SaveResult {
  *
  * Failures are state, not exceptions: a full quota or a storage the browser refuses leaves the
  * snapshot returning a reason and the page working in memory. The next successful write clears it.
+ *
+ * A write from another session reaches this one as a `storage` event, and it stops this session
+ * writing until the author decides: the entry may hold work this session has never seen. A write
+ * that carries the same document and the same copied text is only another window saving the same
+ * work, and that identity — not the entry's clock — is what says so.
  */
-export function useDraftAutosave(snapshot: AutosaveSnapshot): DraftSaveState {
-  const [failure, setFailure] = useState<SaveFailure | undefined>(undefined);
+export function useDraftAutosave(snapshot: AutosaveSnapshot, entryExisted: boolean): DraftAutosave {
+  const [state, setState] = useState<DraftSaveState>({ kind: 'saved' });
+  // The work this session last read or wrote: the one it opened with, or nothing when its surface
+  // had no entry yet, which is what lets its first write create that entry.
+  const held = useRef<HeldDraft>(entryExisted ? snapshot.draftIdentity : undefined);
   const latest = useRef<AutosaveSnapshot>(snapshot);
-  const { surface, document, locale, tab, dirty, published } = snapshot;
+  const {
+    surface,
+    document,
+    draftIdentity: identity,
+    locale,
+    tab,
+    dirty,
+    published,
+    machineRecords,
+  } = snapshot;
+  const key = draftKeyFor(surface);
+
+  /** Records one write's outcome: the work this session now holds, or why it did not land. */
+  const observe = useCallback((outcome: SaveResult, candidate: AutosaveSnapshot): void => {
+    if (outcome.ok) {
+      held.current = candidate.draftIdentity;
+      setState({ kind: 'saved' });
+      return;
+    }
+    setState(stateOfFailure(outcome.reason));
+  }, []);
+
+  /** Writes one snapshot, at the entry only while it still holds the work this session holds. */
+  const commit = useCallback(
+    (candidate: AutosaveSnapshot): void => {
+      observe(saveDraft(candidate, held.current), candidate);
+    },
+    [observe],
+  );
 
   // A layout effect, not a passive one: `pagehide` can run in the same frame as the commit that
   // carried a keystroke, and the flush must see that keystroke rather than the render before it.
   useLayoutEffect(() => {
-    latest.current = { surface, document, locale, tab, dirty, published };
-  }, [surface, document, locale, tab, dirty, published]);
+    latest.current = {
+      surface,
+      document,
+      draftIdentity: identity,
+      locale,
+      tab,
+      dirty,
+      published,
+      machineRecords,
+    };
+  }, [surface, document, identity, locale, tab, dirty, published, machineRecords]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      const outcome = writeSnapshot({ surface, document, locale, tab, dirty, published });
-      setFailure(outcome.ok ? undefined : outcome.reason);
+      commit({
+        surface,
+        document,
+        draftIdentity: identity,
+        locale,
+        tab,
+        dirty,
+        published,
+        machineRecords,
+      });
     }, DRAFT_AUTOSAVE_DELAY_MS);
     return () => {
       clearTimeout(timer);
     };
-  }, [surface, document, locale, tab, dirty, published]);
+  }, [commit, surface, document, identity, locale, tab, dirty, published, machineRecords]);
 
   useEffect(() => {
-    const flush = (): void => {
-      const outcome = writeSnapshot(latest.current);
-      if (!outcome.ok) setFailure(outcome.reason);
-    };
+    const flush = (): void => commit(latest.current);
     // A reload fires `pagehide`; a tab switch or a browser-initiated navigation can hide the page
     // without it, and a same-frame reload under load can outrun the debounce. All three are the
     // same "the document may be about to go away" boundary, and the write is synchronous.
@@ -655,9 +975,34 @@ export function useDraftAutosave(snapshot: AutosaveSnapshot): DraftSaveState {
       globalThis.removeEventListener('beforeunload', flush);
       globalThis.document.removeEventListener('visibilitychange', hidden);
     };
-  }, []);
+  }, [commit]);
 
-  return { failure };
+  useEffect(() => {
+    const foreign = (event: StorageEvent): void => {
+      // `key === null` is `localStorage.clear()`, which removes this entry with every other.
+      if (event.key !== null && event.key !== key) return;
+      // The same work saved from another window is this session's own draft written again.
+      // Remember seeing it even when it is only the pending local draft: the next edit may then
+      // build on it instead of conflicting with the work this session last wrote.
+      const foreignIdentity = storedDraftIdentity(event.newValue);
+      if (foreignIdentity === latest.current.draftIdentity) {
+        held.current = foreignIdentity;
+        return;
+      }
+      setState((current) => (current.kind === 'conflict' ? current : { kind: 'conflict' }));
+    };
+    globalThis.addEventListener('storage', foreign);
+    return () => {
+      globalThis.removeEventListener('storage', foreign);
+    };
+  }, [key]);
+
+  const overwrite = useCallback((): void => {
+    const candidate = latest.current;
+    observe(replaceDraft(candidate), candidate);
+  }, [observe]);
+
+  return { state, overwrite };
 }
 
 /**

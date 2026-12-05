@@ -88,8 +88,9 @@ function buildInputs(options: BuildDocumentOptions): readonly unknown[] {
   ];
 }
 
-/** One held compile, with the inputs it answered. */
+/** One held compile, with the document and the inputs it answered. */
 interface HeldCompile<T> {
+  readonly document: AuthoringDocument;
   readonly inputs: readonly unknown[];
   readonly value: T;
 }
@@ -99,17 +100,32 @@ function sameInputs(left: readonly unknown[], right: readonly unknown[]): boolea
   return left.length === right.length && left.every((entry, at) => entry === right[at]);
 }
 
+/** Whether a slot already answers this document and these inputs. */
+function answers<T>(
+  slot: HeldCompile<T> | undefined,
+  document: AuthoringDocument,
+  inputs: readonly unknown[],
+): slot is HeldCompile<T> {
+  return slot !== undefined && slot.document === document && sameInputs(slot.inputs, inputs);
+}
+
 /**
- * The last build of each document this session has read.
+ * The last build this session asked for, and the document and inputs it answered.
  *
  * A build is a pure function of the document and the declarations it supplies, and a document is
- * an immutable snapshot, so the same document answers the same artifact. Holding it there is what
- * keeps the artifact's *identity* a fact of the document rather than of the render that asked for
- * it: React may discard a `useMemo`, and the React binding keys a form session on the artifact and
- * refuses a provider handed a different object. A session React merely re-rendered would otherwise
- * be refused for an artifact that is the one it already holds.
+ * an immutable snapshot, so the same document answers the same artifact. Holding it is what keeps
+ * the artifact's *identity* a fact of the document rather than of the render that asked for it:
+ * React may discard a `useMemo`, and the React binding keys a form session on the artifact and
+ * refuses a provider handed a different object.
+ *
+ * **One slot, not a map.** This was a `WeakMap` keyed by every document the session saw, and the
+ * store retains one document per undo step: two hundred steps then retained two hundred compiled
+ * artifacts. Only the document asked about next can reuse a build, so one slot answers every reuse
+ * a session can offer and a second document replaces it rather than filing a second entry. Asking
+ * again about an older document compiles again, which is the price of a bound that does not grow
+ * with the history.
  */
-const heldBuilds = new WeakMap<AuthoringDocument, HeldCompile<CompileResult>>();
+let heldBuild: HeldCompile<CompileResult> | undefined;
 
 /** The strict artifact of a document, or the reasons there is none. */
 export function buildDraft(
@@ -117,22 +133,22 @@ export function buildDraft(
   options: BuildDocumentOptions = {},
 ): CompileResult {
   const inputs = buildInputs(options);
-  const held = heldBuilds.get(document);
-  if (held !== undefined && sameInputs(held.inputs, inputs)) return held.value;
+  if (answers(heldBuild, document, inputs)) return heldBuild.value;
   const value = buildDocument(document, options);
-  heldBuilds.set(document, { inputs, value });
+  heldBuild = { document, inputs, value };
   return value;
 }
 
-/** One held review, with the inputs it answered. */
-const heldReviews = new WeakMap<AuthoringDocument, HeldCompile<DocumentReview>>();
+/** The last review this session asked for, for the same reason one build is held. */
+let heldReview: HeldCompile<DocumentReview> | undefined;
 
 /**
- * One review per document, for the same reason one build per document is held.
+ * One review per document, because a review compiles the document the preview also builds.
  *
- * The review compiles the document, so two reviews of one document are two artifacts with the same
- * content and different identities. A caller that hands the artifact to the React binding needs the
- * one its form session was opened over, so the document, not the render, decides which it is.
+ * Two reviews of one document are two artifacts with the same content and different identities,
+ * and a caller that hands the artifact to the React binding needs the one its form session was
+ * opened over. The document, not the render, decides which it is, and one slot bounds what that
+ * costs.
  */
 export function reviewedDocument(
   document: AuthoringDocument,
@@ -145,10 +161,9 @@ export function reviewedDocument(
     options.suites,
     options.verify,
   ];
-  const held = heldReviews.get(document);
-  if (held !== undefined && sameInputs(held.inputs, inputs)) return held.value;
+  if (answers(heldReview, document, inputs)) return heldReview.value;
   const value = reviewDocument(document, options);
-  heldReviews.set(document, { inputs, value });
+  heldReview = { document, inputs, value };
   return value;
 }
 

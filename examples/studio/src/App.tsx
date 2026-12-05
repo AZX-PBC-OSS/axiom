@@ -64,11 +64,14 @@ import { SourcePanel } from './source-panel.js';
 import {
   clearDraft,
   discardRecovery,
+  draftIdentity,
+  draftKeyFor,
   loadDraft,
   loadDraftFor,
   quarantineSurface,
   recoverDraft,
   rememberSurface,
+  replaceDraft,
   savedAtClock,
   useDraftAutosave,
 } from './studio/draft-storage.js';
@@ -186,12 +189,16 @@ function runNoteText(copy: StudioCopy, note: RunNote | undefined): string {
  * restored draft's own document or the blank the gallery minted, never a third copy.
  */
 type Opened =
-  | { readonly kind: 'restored'; readonly draft: StoredDraft }
+  | {
+      readonly kind: 'restored';
+      readonly draft: StoredDraft;
+      readonly entryExisted: boolean;
+    }
   | { readonly kind: 'blank'; readonly document: AuthoringDocument };
 
 /** What the first read of the persisted draft found, and whether the page must offer recovery. */
 interface Boot {
-  readonly draft: StoredDraft | undefined;
+  readonly opened: Opened | undefined;
   readonly recovery: DraftRecovery | undefined;
 }
 
@@ -220,15 +227,22 @@ function readBoot(): Boot {
   const loaded = loadDraft();
   switch (loaded.kind) {
     case 'empty':
-      return { draft: undefined, recovery: undefined };
+      return { opened: undefined, recovery: undefined };
     case 'unreadable':
-      return { draft: undefined, recovery: loaded.recovery };
+      return { opened: undefined, recovery: loaded.recovery };
     case 'restored':
       if (knowsSurface(loaded.draft.surface)) {
-        return { draft: loaded.draft, recovery: undefined };
+        return {
+          opened: {
+            kind: 'restored',
+            draft: loaded.draft,
+            entryExisted: loaded.entryExisted,
+          },
+          recovery: undefined,
+        };
       }
       return {
-        draft: undefined,
+        opened: undefined,
         recovery: quarantineSurface(loaded.draft.surface) ?? undefined,
       };
     default:
@@ -267,9 +281,13 @@ export function App(): ReactElement {
   // teaches a demo rather than offering the product. A template selection is what opens an
   // editor; the fixtures remain one click away in the masthead.
   const [boot] = useState<Boot>(readBoot);
-  const [open, setOpen] = useState<DraftSurface | undefined>(boot.draft?.surface);
+  const [open, setOpen] = useState<DraftSurface | undefined>(
+    boot.opened?.kind === 'restored' ? boot.opened.draft.surface : undefined,
+  );
   const [locale, setLocale] = useState<string>(
-    boot.draft?.locale ?? STUDIO_FIXTURES[0]?.document.defaultLocale ?? 'en',
+    (boot.opened?.kind === 'restored' ? boot.opened.draft.locale : undefined) ??
+      STUDIO_FIXTURES[0]?.document.defaultLocale ??
+      'en',
   );
   // One copy object per locale: the tree reads it through context, and the source editor's effect
   // compares it by identity to reconfigure the library's translated words only when it changes.
@@ -286,9 +304,10 @@ export function App(): ReactElement {
   // What a fresh open put in front of the editor: a restored session's own facts (the document
   // and the banner it states), or the blank document a "start empty" minted. One state, so the
   // document the editor reads and the restored session it announces cannot be two facts.
-  const [opened, setOpened] = useState<Opened | undefined>(
-    boot.draft === undefined ? undefined : { kind: 'restored', draft: boot.draft },
-  );
+  const [opened, setOpened] = useState<Opened | undefined>(boot.opened);
+  // A session the editor holds in its own store is replaced only by reopening it: adopting another
+  // session's draft keeps the surface, so the generation is what gives the editor a fresh session.
+  const [sessionGeneration, setSessionGeneration] = useState(0);
   const restored = opened?.kind === 'restored' ? opened.draft : undefined;
   const draftDocument =
     opened === undefined
@@ -298,6 +317,7 @@ export function App(): ReactElement {
         : opened.document;
   // A payload this build could not open is kept on disk; this is what the page offers about it.
   const [recovery, setRecovery] = useState<DraftRecovery | undefined>(boot.recovery);
+  const [recoverySaveFailed, setRecoverySaveFailed] = useState(false);
   useEffect(() => {
     const root = globalThis.document.documentElement;
     const previousScheme = root.getAttribute('data-ax-scheme');
@@ -337,13 +357,18 @@ export function App(): ReactElement {
     const loaded = loadDraftFor(surface);
     setOpen(surface);
     setRecovery(undefined);
+    setRecoverySaveFailed(false);
     setOpened(blank === undefined ? undefined : { kind: 'blank', document: blank });
     setLocale(fallbackLocale);
     switch (loaded.kind) {
       case 'empty':
         return;
       case 'restored':
-        setOpened({ kind: 'restored', draft: loaded.draft });
+        setOpened({
+          kind: 'restored',
+          draft: loaded.draft,
+          entryExisted: loaded.entryExisted,
+        });
         setLocale(loaded.draft.locale);
         return;
       case 'unreadable':
@@ -377,6 +402,7 @@ export function App(): ReactElement {
     setOpen(undefined);
     setOpened(undefined);
     setRecovery(undefined);
+    setRecoverySaveFailed(false);
   };
   /**
    * Opens the bytes the page kept for an entry it could not read.
@@ -386,16 +412,76 @@ export function App(): ReactElement {
    */
   const startFromRecovery = (): void => {
     if (recovery === undefined) return;
+    setRecoverySaveFailed(false);
     const draft = recoverDraft(recovery);
     if (draft === undefined || !knowsSurface(draft.surface)) {
       setRecovery({ ...recovery, reason: 'malformed' });
       return;
     }
+    // Starting from refused bytes is the author's explicit choice to continue them in the
+    // current format. Promote them now so the guarded autosave opens over a readable entry rather
+    // than reporting a second, unrelated conflict with the payload it was asked to recover. A
+    // legacy offer can outlive that first read, though: if another tab has since created the
+    // current entry, leave it alone so the guarded write states the conflict instead.
+    if (
+      recovery.sourceKey === draftKeyFor(draft.surface) ||
+      loadDraftFor(draft.surface).kind === 'empty'
+    ) {
+      const promoted = replaceDraft({
+        surface: draft.surface,
+        document: draft.document,
+        locale: draft.locale,
+        tab: draft.tab,
+        dirty: draft.dirty,
+        published: draft.published,
+        machineRecords: draft.machineRecords,
+      });
+      if (!promoted.ok) {
+        // Recovery has not opened a new session, so the refused source is still the offer the
+        // author can retry or discard. Opening now would misreport that refusal as a conflict.
+        setRecoverySaveFailed(true);
+        return;
+      }
+    }
     rememberSurface(draft.surface);
     setOpen(draft.surface);
-    setOpened({ kind: 'restored', draft });
+    setOpened({ kind: 'restored', draft, entryExisted: true });
     setLocale(draft.locale);
     setRecovery(undefined);
+    // Recovered bytes are a different session even when the surface and schema id are the ones the
+    // editor already shows, so the editor is reopened over them rather than patched.
+    setSessionGeneration((count) => count + 1);
+  };
+  /**
+   * Replaces this session with the draft another session wrote, after the author chose it.
+   *
+   * The editor holds its document in the builder's store, so adopting is a new session over the
+   * bytes on disk rather than a state patch: the same surface reopens from a fresh read, and the
+   * generation moves so the editor is rebuilt over it.
+   */
+  const adoptStoredDraft = (surface: DraftSurface): void => {
+    const loaded = loadDraftFor(surface);
+    switch (loaded.kind) {
+      case 'restored':
+        setOpened({
+          kind: 'restored',
+          draft: loaded.draft,
+          entryExisted: loaded.entryExisted,
+        });
+        setLocale(loaded.draft.locale);
+        setSessionGeneration((count) => count + 1);
+        return;
+      case 'unreadable':
+        // The other session left bytes this build cannot open: the recovery offer is the only
+        // honest way in, and the author's own draft is still on screen behind it.
+        setRecovery(loaded.recovery);
+        return;
+      case 'empty':
+        // Nothing foreign is left to open, so keeping this session's work is the only choice.
+        return;
+      default:
+        return assertNever(loaded);
+    }
   };
   const openedDocument = draftDocument ?? fixture?.document ?? template?.document;
   const openedTitle =
@@ -423,6 +509,15 @@ export function App(): ReactElement {
             </Button>
           </div>
         ) : null}
+        {recoverySaveFailed ? (
+          <InlineNote
+            tone="error"
+            className="studio-banner"
+            title={copy.persistence.saveFailedTitle}
+          >
+            {copy.persistence.recoverySaveFailed}
+          </InlineNote>
+        ) : null}
         {restored !== undefined && open !== undefined ? (
           <div className="studio-restored" role="status" data-restored-draft="">
             <p>
@@ -437,7 +532,7 @@ export function App(): ReactElement {
         ) : null}
         {editing ? (
           <DraftEditor
-            key={`${open.kind}:${openedDocument.schemaId}`}
+            key={`${open.kind}:${openedDocument.schemaId}:${String(sessionGeneration)}`}
             surface={open}
             document={openedDocument}
             title={openedTitle}
@@ -453,6 +548,9 @@ export function App(): ReactElement {
             initialMode={restored?.tab ?? 'fields'}
             initialDirty={restored?.dirty ?? false}
             restoredPublished={restored?.published}
+            initialMachineRecords={restored?.machineRecords ?? []}
+            initialEntryExists={opened?.kind === 'restored' ? opened.entryExisted : false}
+            onAdoptForeign={adoptStoredDraft}
           />
         ) : (
           <>
@@ -597,6 +695,12 @@ function DraftEditor(props: {
   readonly initialDirty: boolean;
   /** The revision a restored session had published. */
   readonly restoredPublished: StoredPublished | undefined;
+  /** The copied-text ledger a restored session recorded, so its debt survives the reload. */
+  readonly initialMachineRecords: readonly MachineTextRecord[];
+  /** Whether this surface had a saved entry when the session opened it. */
+  readonly initialEntryExists: boolean;
+  /** Reopens this surface from the draft another session wrote, after the author chose it. */
+  readonly onAdoptForeign: (surface: DraftSurface) => void;
 }): ReactElement {
   const copy = useStudioCopy();
   // The saved session's published revision is rebuilt from its document: the entry stores the
@@ -707,8 +811,17 @@ function DraftEditor(props: {
   // live. The waiver set belongs to the host's approval record, so this surface states the count
   // and records no approver of its own.
   const [machineRecords, setMachineRecords] = useState<ReadonlyMap<string, MachineTextRecord>>(
-    new Map(),
+    () =>
+      new Map(
+        props.initialMachineRecords.map((record) => [
+          machineTextKey(record.messageKey, record.locale),
+          record,
+        ]),
+      ),
   );
+  // The ledger as a stable list for the snapshot: a new array every render would reset the
+  // autosave debounce on every render instead of on every change.
+  const machineLedger = useMemo(() => [...machineRecords.values()], [machineRecords]);
   const [inspectorNote, setInspectorNote] = useState<string | undefined>(undefined);
   // How many palette title texts belong to a node this host answered instead of dispatching.
   // A palette composition is one synchronous run of commands, so a count is the whole state it
@@ -814,14 +927,26 @@ function DraftEditor(props: {
       state: publishIdentity,
     };
   }, [hostPublished, publishIdentity]);
-  const save = useDraftAutosave({
-    surface: props.surface,
-    document,
-    locale: props.locale,
-    tab,
-    dirty,
-    published: storedPublished,
-  });
+  // The identity the store coordinates on: the document plus the debt the gate reads, and nothing
+  // of this session's own metadata. A second session that kept the document but dropped the rows
+  // is not writing over its own work, so its write is a stated conflict.
+  const snapshotIdentity = useMemo(
+    () => draftIdentity(documentHash, machineLedger),
+    [documentHash, machineLedger],
+  );
+  const save = useDraftAutosave(
+    {
+      surface: props.surface,
+      document,
+      locale: props.locale,
+      tab,
+      dirty,
+      published: storedPublished,
+      machineRecords: machineLedger,
+      draftIdentity: snapshotIdentity,
+    },
+    props.initialEntryExists,
+  );
   // One facts array answers the header check and the checklist rows. A second derivation would
   // let the button say "ready" while a row says "fail", which is the inconsistency this replaces.
   const readinessReport = useMemo(
@@ -1831,7 +1956,20 @@ function DraftEditor(props: {
             <span key={announcement.id}>{announcement.text}</span>
           )}
         </p>
-        {save.failure === undefined ? null : (
+        {save.state.kind === 'conflict' ? (
+          <InlineNote tone="warn" className="studio-banner" title={copy.persistence.conflictTitle}>
+            <span>{copy.persistence.conflictBody}</span>
+            <span className="studio-banner__actions">
+              <Button data-adopt-foreign="" onClick={() => props.onAdoptForeign(props.surface)}>
+                {copy.persistence.conflictLoad}
+              </Button>
+              <Button data-keep-mine="" onClick={save.overwrite}>
+                {copy.persistence.conflictKeep}
+              </Button>
+            </span>
+          </InlineNote>
+        ) : null}
+        {save.state.kind === 'unsaved' ? (
           <InlineNote
             tone="error"
             className="studio-banner"
@@ -1839,7 +1977,7 @@ function DraftEditor(props: {
           >
             {copy.persistence.saveFailed}
           </InlineNote>
-        )}
+        ) : null}
         {leavePrompt ? (
           <InlineNote tone="warn" className="studio-banner" title={copy.persistence.leaveTitle}>
             <span>{copy.persistence.leaveBody}</span>

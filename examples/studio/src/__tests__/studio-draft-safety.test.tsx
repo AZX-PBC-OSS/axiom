@@ -136,5 +136,16 @@ describe('the studio draft store', () => {
     await waitFor(() => {
       expect(sourceText()).toContain('A reviewer note');
     });
+    // Recovery is also the author's choice to continue this draft in the current format. It must
+    // reach the current entry, rather than reopening the same recovery offer on every reload.
+    await waitFor(() => {
+      expect(globalThis.localStorage.getItem(draftKeyFor('time_window_booking'))).toContain(
+        'A reviewer note',
+      );
+    });
+    cleanup();
+    render(<App />);
+    expect(screen.queryByRole('button', { name: 'Start from my saved work' })).toBeNull();
+    expect(sourceText()).toContain('A reviewer note');
   }, 15_000);
 });

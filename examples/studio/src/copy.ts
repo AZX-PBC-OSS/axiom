@@ -111,6 +111,13 @@ export interface StudioCopy {
     forgetRecovery: string;
     saveFailedTitle: string;
     saveFailed: string;
+    /** A refused recovery write; unlike autosave failure, the original bytes remain kept. */
+    recoverySaveFailed: string;
+    /** Another session saved this form while it was open here. */
+    conflictTitle: string;
+    conflictBody: string;
+    conflictLoad: string;
+    conflictKeep: string;
     leaveTitle: string;
     leaveBody: string;
     stay: string;
@@ -808,6 +815,13 @@ const EN: LocaleWords = {
     saveFailedTitle: 'Changes not saved',
     saveFailed:
       'Your browser could not save this draft. You can keep working, but a reload will lose your changes.',
+    recoverySaveFailed:
+      'Your browser could not save the recovered draft. The original is still kept on this device, so you can retry or discard it.',
+    conflictTitle: 'Another tab saved this form',
+    conflictBody:
+      'This form was saved from another tab after you opened it. Your changes are still here, but they are not saved to this browser until you choose.',
+    conflictLoad: 'Load the other draft',
+    conflictKeep: 'Keep my changes',
     leaveTitle: 'Leave for the templates',
     leaveBody:
       'Your unsaved work stays in this browser, and reloading opens this form with those changes.',
@@ -1515,6 +1529,13 @@ const ES: LocaleWords = {
     saveFailedTitle: 'Cambios no guardados',
     saveFailed:
       'Tu navegador no pudo guardar este borrador. Puedes seguir trabajando, pero al recargar perderás los cambios.',
+    recoverySaveFailed:
+      'Tu navegador no pudo guardar el borrador recuperado. El original sigue conservado en este dispositivo, así que puedes reintentarlo o descartarlo.',
+    conflictTitle: 'Otra pestaña ha guardado este formulario',
+    conflictBody:
+      'Este formulario se ha guardado desde otra pestaña después de abrirlo. Tus cambios siguen aquí, pero no se guardan en este navegador hasta que elijas.',
+    conflictLoad: 'Cargar el otro borrador',
+    conflictKeep: 'Mantener mis cambios',
     leaveTitle: '¿Salir de este formulario?',
     leaveBody:
       'Tu trabajo sin guardar se queda en este navegador. Si sales se conserva, pero al recargar se abrirá este formulario otra vez.',
@@ -2219,6 +2240,13 @@ const PT: LocaleWords = {
     saveFailedTitle: 'Alterações não guardadas',
     saveFailed:
       'O teu navegador não conseguiu guardar este rascunho. Podes continuar a trabalhar, mas ao recarregar perdes as alterações.',
+    recoverySaveFailed:
+      'O teu navegador não conseguiu guardar o rascunho recuperado. O original continua guardado neste dispositivo, por isso podes tentar novamente ou descartá-lo.',
+    conflictTitle: 'Outro separador guardou este formulário',
+    conflictBody:
+      'Este formulário foi guardado a partir de outro separador depois de o teres aberto. As tuas alterações continuam aqui, mas não ficam guardadas neste navegador até escolheres.',
+    conflictLoad: 'Carregar o outro rascunho',
+    conflictKeep: 'Manter as minhas alterações',
     leaveTitle: 'Sair deste formulário?',
     leaveBody:
       'O teu trabalho não guardado fica neste navegador. Se saíres, mantém-se, mas ao recarregar este formulário abre outra vez.',
@@ -2923,6 +2951,13 @@ const FR: LocaleWords = {
     saveFailedTitle: 'Modifications non enregistrées',
     saveFailed:
       'Votre navigateur n’a pas pu enregistrer ce brouillon. Vous pouvez continuer à travailler, mais un rechargement perdra vos modifications.',
+    recoverySaveFailed:
+      'Votre navigateur n’a pas pu enregistrer le brouillon récupéré. L’original est toujours conservé sur cet appareil : vous pouvez réessayer ou l’abandonner.',
+    conflictTitle: 'Un autre onglet a enregistré ce formulaire',
+    conflictBody:
+      'Ce formulaire a été enregistré depuis un autre onglet après son ouverture. Vos modifications sont toujours là, mais elles ne seront pas enregistrées dans ce navigateur tant que vous n’aurez pas choisi.',
+    conflictLoad: 'Charger l’autre brouillon',
+    conflictKeep: 'Conserver mes modifications',
     leaveTitle: 'Quitter ce formulaire ?',
     leaveBody:
       'Votre travail non enregistré reste dans ce navigateur. Quitter le conserve, mais un rechargement rouvrira ce formulaire.',
