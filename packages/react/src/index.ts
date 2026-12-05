@@ -64,6 +64,7 @@ export { useMessage, useFormatMessage, useDirection, useLocaleAttributes } from 
 export type { LocaleAttributes } from './useMessage.js';
 export { useForm, useFormHandle } from './useForm.js';
 export { useFormState } from './useFormState.js';
+export { useFormValueDisplay } from './useFormValueDisplay.js';
 export { useWatch } from './useWatch.js';
 export { getInputHints } from './hints.js';
 export { fieldDescriptionId, fieldDomId, fieldErrorId } from './field-props.js';
@@ -127,6 +128,7 @@ export type {
   FormSummary,
   Proposal,
   PublishTrace,
+  SubmitOptions,
   WriteProposal,
 } from './form-store.js';
 // A staged proposal the store refused is a host-visible outcome: a host branches on

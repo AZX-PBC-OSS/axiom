@@ -14,7 +14,7 @@ import type {
 import type { FieldProps } from './field-props.js';
 import type { FieldError } from './field-error.js';
 import type { FormSummary } from './store/form-channel.js';
-import type { FormHandle } from './form-store.js';
+import type { FormHandle, SubmitOptions } from './form-store.js';
 
 /**
  * The React bindings' typed surface, derived from a `defineDocument` definition.
@@ -234,7 +234,10 @@ export interface TypedFormHandle<Shape extends ArtifactShape>
   extends Omit<FormHandle, 'handleSubmit' | 'exportSubmission' | 'getState'> {
   handleSubmit(
     onValid: (values: RecordOf<Shape>) => void | Promise<void>,
-    onInvalid?: (errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void,
+    onInvalid?:
+      | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void)
+      | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
+    options?: SubmitOptions,
   ): Promise<void>;
   exportSubmission(options?: SubmissionProjectionOptions): RecordOf<Shape>;
   getState(): TypedFormSummary<Shape>;

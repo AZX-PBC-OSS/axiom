@@ -161,6 +161,35 @@ export function editedBinding(operations: readonly EngineOperation[]): FieldRef 
 }
 
 /**
+ * Whether one operation is the user moving the record rather than the session being fed.
+ *
+ * A user value write and an array shape change both make a statement about the record stale: the
+ * first moved a value the user is answerable for, the second moved the rows themselves. A
+ * session-input change (`context`, `env`, `access`) leaves the record exactly as it was, and a
+ * system-origin value write is the runtime's own (a computed value, a captured signature), so
+ * neither is the user acting.
+ */
+export function isUserEdit(operation: EngineOperation): boolean {
+  switch (operation.kind) {
+    case 'value':
+    case 'null':
+    case 'remove':
+      return operation.origin === 'user';
+    case 'append':
+    case 'insert':
+    case 'removeRow':
+    case 'move':
+      return true;
+    case 'context':
+    case 'env':
+    case 'access':
+      return false;
+    default:
+      return assertNever(operation);
+  }
+}
+
+/**
  * Whether one operation moves rows or replaces a whole array, so a refusal about a row it
  * touched is stale.
  *

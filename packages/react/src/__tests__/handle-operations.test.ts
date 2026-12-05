@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { AccessOverlay, CompiledRule } from '@azx-pbc/axiom-runtime';
+import type {
+  AccessEntry,
+  AccessOverlay,
+  CompiledRule,
+  CompiledSchema,
+  WireValue,
+} from '@azx-pbc/axiom-runtime';
 import { FormStore } from '../form-store.js';
+import type { FormSummary, PublishTrace } from '../form-store.js';
 import { HOOKS_ACCESS, HOOKS_SCHEMA, HOOKS_VALUES } from './hooks-fixture.js';
 
 function open(): FormStore {
@@ -133,5 +140,350 @@ describe('the handle’s session operations', () => {
     // The missing visible note blocks; the hidden name does not. A later reveal must not show
     // a touch fact for a binding that never stopped this submit.
     expect(store.getFormSummary().touchedFields).toEqual(['f_note']);
+  });
+});
+
+/**
+ * A record whose one failure depends on the host's environment rather than on the record.
+ *
+ * The note is required exactly while the environment states `note_required`, so an `env` update
+ * can repair a refusal without the user editing a binding: the session input a host supplies and
+ * the record the user edits are the two ways a form stops blocking, and only the second is an
+ * edit.
+ */
+const CAPABILITY_SCHEMA: CompiledSchema = {
+  schemaId: 'react_verdict_capability_fixture',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [
+    { fieldId: 'f_note', primitive: 'string', control: 'text' },
+    {
+      fieldId: 'f_tags',
+      primitive: 'array',
+      control: 'multiselect',
+      items: { primitive: 'string' },
+    },
+  ],
+  rules: [
+    {
+      ruleId: 'r_note_required',
+      kind: 'required',
+      scope: 'field',
+      fieldId: 'f_note',
+      evaluateOn: 'client',
+      expr: {
+        kind: 'call',
+        op: 'has_cap',
+        args: [{ kind: 'literal', domain: 'string', value: 'note_required' }],
+      },
+    },
+  ],
+};
+
+const CAPABILITY_ACCESS: readonly AccessEntry[] = [
+  { fieldId: 'f_note', access: 'read_write' },
+  { fieldId: 'f_tags', access: 'read_write' },
+];
+
+function openBlocked(values: Readonly<Record<string, WireValue>> = {}): FormStore {
+  return new FormStore(
+    {
+      compiled: CAPABILITY_SCHEMA,
+      initialValues: values,
+      access: CAPABILITY_ACCESS,
+      env: { capabilities: ['note_required'] },
+    },
+    'test',
+  );
+}
+
+describe('the refused-verdict announcement', () => {
+  it('states nothing until a submit is refused, and states each repeated refusal afresh', async () => {
+    const store = openBlocked();
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: false, verdictSequence: 0 });
+
+    await store.handle().handleSubmit(() => undefined);
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: true, verdictSequence: 1 });
+
+    // Nothing about the record moved, so the second refusal is a new announcement: the sequence
+    // is the fact a live region can key on to say the sentence again.
+    await store.handle().handleSubmit(() => undefined);
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: true, verdictSequence: 2 });
+    expect(store.getFormSummary().isSubmitting).toBe(false);
+  });
+
+  it('states nothing on a submit that passes, and nothing after it', async () => {
+    const store = openBlocked();
+    store.handle().setEnv({ capabilities: [] });
+
+    await store.handle().handleSubmit(() => undefined);
+
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: false, verdictSequence: 0 });
+  });
+
+  it('retires the statement on the next committed write, without moving the sequence', async () => {
+    const store = openBlocked();
+    await store.handle().handleSubmit(() => undefined);
+    expect(store.getFormSummary().verdictStated).toBe(true);
+
+    expect(store.handle().setValue('f_note', 'written').outcome).toBe('committed');
+
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: false, verdictSequence: 1 });
+  });
+
+  it('retires the statement on committed null and removal writes', async () => {
+    const store = openBlocked();
+    for (const write of [
+      () => store.handle().setNull('f_note'),
+      () => store.handle().removeValue('f_note'),
+    ]) {
+      await store.handle().handleSubmit(() => undefined);
+      const sequence = store.getFormSummary().verdictSequence;
+      expect(store.getFormSummary().verdictStated).toBe(true);
+
+      expect(write().outcome).toBe('committed');
+
+      expect(store.getFormSummary()).toMatchObject({
+        verdictStated: false,
+        verdictSequence: sequence,
+      });
+    }
+  });
+
+  it('retires the statement on a control’s array write', async () => {
+    const store = openBlocked();
+    await store.handle().handleSubmit(() => undefined);
+    expect(store.getFormSummary().verdictStated).toBe(true);
+
+    store.arrayControls('f_tags').append('one');
+
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: false, verdictSequence: 1 });
+  });
+
+  it('retires the statement when a control replaces a whole array', async () => {
+    const store = openBlocked({ f_tags: ['before'] });
+    await store.handle().handleSubmit(() => undefined);
+
+    store.arrayControls('f_tags').replace(['after']);
+
+    expect(store.handle().getValues()['f_tags']).toEqual(['after']);
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: false, verdictSequence: 1 });
+  });
+
+  it('retires the statement on a positional move inside a scalar array', async () => {
+    const store = openBlocked({ f_tags: ['a', 'b'] });
+    await store.handle().handleSubmit(() => undefined);
+    expect(store.getFormSummary().verdictStated).toBe(true);
+
+    // A scalar array carries no row identity, so a positional move reaches the engine's own call
+    // rather than an identity-addressed operation. It still changes the record.
+    store.arrayControls('f_tags').move(0, 1);
+
+    expect(store.handle().getValues()['f_tags']).toEqual(['b', 'a']);
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: false, verdictSequence: 1 });
+  });
+
+  it('retires the statement on a structural operation in a batch', async () => {
+    const store = openBlocked();
+    await store.handle().handleSubmit(() => undefined);
+    expect(store.getFormSummary().verdictStated).toBe(true);
+
+    const outcome = store
+      .handle()
+      .batch([{ kind: 'append', fieldId: 'f_tags', value: 'one', origin: 'user' }]);
+
+    expect(outcome.outcome).toBe('committed');
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: false, verdictSequence: 1 });
+  });
+
+  it('leaves the statement standing through a blur and a refused write', async () => {
+    const store = openBlocked();
+    await store.handle().handleSubmit(() => undefined);
+
+    store.blurFor('f_note')();
+    expect(store.getFormSummary().verdictStated).toBe(true);
+
+    // The record never took the value, so the sentence the user was told is still true.
+    expect(store.handle().setValue('f_note', 7 as never).outcome).toBe('refused');
+    expect(store.getFormSummary().verdictStated).toBe(true);
+    expect(store.getFormSummary().verdictSequence).toBe(1);
+  });
+
+  it('leaves the statement standing when a session input changes', async () => {
+    const store = openBlocked();
+    await store.handle().handleSubmit(() => undefined);
+
+    // The capability is why the note is required, so removing it repairs the record without the
+    // user acting. Only a submit answers the refusal the user was told about.
+    expect(store.handle().setEnv({ capabilities: [] }).outcome).toBe('committed');
+    expect(store.getFormSummary().verdictStated).toBe(true);
+  });
+
+  it('leaves the statement standing through a system-origin write', async () => {
+    const store = openBlocked();
+    await store.handle().handleSubmit(() => undefined);
+
+    expect(
+      store
+        .handle()
+        .batch([{ kind: 'value', ref: { fieldId: 'f_note' }, value: 'captured', origin: 'system' }])
+        .outcome,
+    ).toBe('committed');
+
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: true, verdictSequence: 1 });
+  });
+
+  it('retires the statement when a later submit passes, without moving the sequence', async () => {
+    const store = openBlocked();
+    await store.handle().handleSubmit(() => undefined);
+    expect(store.getFormSummary().verdictSequence).toBe(1);
+
+    store.handle().setEnv({ capabilities: [] });
+    const bodies: Readonly<Record<string, unknown>>[] = [];
+    await store.handle().handleSubmit((values) => {
+      bodies.push(values);
+    });
+
+    expect(bodies).toHaveLength(1);
+    // The record passed validation and export, so the refusal it contradicted is retired. The
+    // sequence stays where it was: nothing new is being stated.
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: false, verdictSequence: 1 });
+  });
+
+  it('retires a prior refusal when onValid runs, even when that handler throws', async () => {
+    const store = openBlocked();
+    await store.handle().handleSubmit(() => undefined);
+    store.handle().setEnv({ capabilities: [] });
+    const failure = new Error('the server rejected the valid submission');
+    let statedInHandler: boolean | undefined;
+
+    await expect(
+      store.handle().handleSubmit(() => {
+        statedInHandler = store.handle().getState().verdictStated;
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+
+    // Validation and export have already answered the old refusal. A host handler's failure is
+    // not a record refusal and must not leave that stale sentence announced.
+    expect(statedInHandler).toBe(false);
+    expect(store.getFormSummary()).toMatchObject({
+      isSubmitSuccessful: false,
+      verdictStated: false,
+      verdictSequence: 1,
+    });
+  });
+
+  it('publishes the retired refusal while a valid onValid handler is pending', async () => {
+    const store = openBlocked();
+    await store.handle().handleSubmit(() => undefined);
+    const published: FormSummary[] = [];
+    const unsubscribe = store.subscribeForm(() => {
+      published.push(store.getFormSummary());
+    });
+    store.handle().setEnv({ capabilities: [] });
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const run = store.handle().handleSubmit(async () => {
+      await gate;
+    });
+    try {
+      // Reaching onValid is the transition that retires the refusal. The live region must not
+      // keep its stale sentence for the whole server wait merely because isSubmitting is true.
+      expect(published.at(-1)).toMatchObject({
+        isSubmitting: true,
+        verdictStated: false,
+        verdictSequence: 1,
+      });
+    } finally {
+      release();
+      unsubscribe();
+      await run;
+    }
+  });
+});
+
+describe('the committed report', () => {
+  const REPORT_SCHEMA: CompiledSchema = {
+    schemaId: 'react_report_fixture',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [{ fieldId: 'f_open', primitive: 'string', control: 'text' }],
+    rules: [
+      {
+        ruleId: 'r_record_warn',
+        kind: 'validate',
+        scope: 'record',
+        severity: 'warn',
+        evaluateOn: 'client',
+        messageKey: 'validate.record_warn',
+        expr: {
+          kind: 'compare',
+          op: '==',
+          args: [
+            { kind: 'path', path: 'f_open' },
+            { kind: 'literal', domain: 'string', value: 'closed' },
+          ],
+        },
+      },
+      {
+        ruleId: 'r_server_check',
+        kind: 'validate',
+        scope: 'record',
+        severity: 'block',
+        evaluateOn: 'server',
+        messageKey: 'validate.server_check',
+        expr: { kind: 'literal', domain: 'boolean', value: true },
+      },
+    ],
+  };
+
+  it('states a record-scoped warning and changes nothing', () => {
+    const store = new FormStore(
+      {
+        compiled: REPORT_SCHEMA,
+        initialValues: { f_open: 'open' } satisfies Readonly<Record<string, WireValue>>,
+        access: [{ fieldId: 'f_open', access: 'read_write' }],
+      },
+      'test',
+    );
+    const published: PublishTrace[] = [];
+    store.observePublishes((trace) => published.push(trace));
+    const summary = store.getFormSummary();
+
+    const report = store.handle().getReport();
+
+    // A warning attached to no binding is exactly what a host cannot see in the summary, and it
+    // is the reason this door exists rather than a staged empty change set.
+    expect(report.rules).toContainEqual(
+      expect.objectContaining({
+        ruleId: 'r_record_warn',
+        scope: 'record',
+        severity: 'warn',
+        status: 'FAIL',
+      }),
+    );
+    expect(report.diagnostics).toContainEqual(
+      expect.objectContaining({ code: 'DEFERRED_SERVER_CHECK', ruleId: 'r_server_check' }),
+    );
+    expect(summary.errors).toEqual([]);
+    // Read-only: no publish, no new summary object, no touched mark, no submit counter.
+    expect(published).toEqual([]);
+    expect(store.getFormSummary()).toBe(summary);
+    expect(summary.isSubmitting).toBe(false);
+    expect(summary.submitCount).toBe(0);
+    expect(store.handle().getValues()).toEqual({ f_open: 'open' });
+  });
+
+  it('seals the report of the state a write left behind', () => {
+    const store = open();
+    const before = store.handle().getReport();
+
+    store.handle().setValue('f_amount', '2.5');
+
+    expect(store.handle().getReport().reportHash).not.toBe(before.reportHash);
   });
 });

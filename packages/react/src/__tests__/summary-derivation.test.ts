@@ -102,6 +102,8 @@ function summaryUnder(
     submitCount,
     isSubmitting: false,
     submitSucceeded: false,
+    verdictStated: false,
+    verdictSequence: 0,
     reveal,
     ruleReads: new Map(),
     visibilityOf: () => NO_VISIBILITY,

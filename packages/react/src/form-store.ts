@@ -23,6 +23,7 @@ import type {
   EngineOperation,
   EngineOutcome,
   EvaluationEnv,
+  EvaluationReport,
   FieldRef,
   FormBlocker,
   FormFieldState,
@@ -74,7 +75,12 @@ import { optionPageKey, OptionPages } from './store/option-pages.js';
 import type { OptionBasis, OptionControls, OptionPageState } from './store/option-pages.js';
 import { ArraySubscriptions, FieldSubscriptions } from './store/publish.js';
 import type { PublishTrace } from './store/publish.js';
-import { editedBinding, isStructuralOperation, offersAlternatives } from './store/proposals.js';
+import {
+  editedBinding,
+  isStructuralOperation,
+  isUserEdit,
+  offersAlternatives,
+} from './store/proposals.js';
 import type {
   Proposal,
   ProposalRefusal,
@@ -90,6 +96,7 @@ import {
   writeRefusalError,
 } from './store/writes.js';
 import { openEngine } from './store/configure.js';
+import type { ValueDisplay } from './render/value-text.js';
 
 export type { FieldProps, PublishedFieldProps } from './field-props.js';
 export type { FormSummary } from './store/form-channel.js';
@@ -114,13 +121,30 @@ export interface FormCandidate {
   readonly revision: number;
 }
 
+/** The options one submit call states. */
+export interface SubmitOptions {
+  /**
+   * Receives an export refusal instead of the promise rejecting.
+   *
+   * A valid submit exports the writable projection before it calls `onValid`, and the runtime
+   * may refuse that export: a captured signature must not travel without the value it binds.
+   * Without this option the refusal rejects the returned promise exactly as a throwing handler
+   * does, so a host cannot tell the two apart. Supplying it makes the promise resolve, hands the
+   * `AxiomError` here, and leaves `isSubmitSuccessful` false. Only the export is guarded: a
+   * throw or rejection from `onValid` or `onInvalid` still rejects, and an error thrown here
+   * propagates.
+   */
+  readonly onExportRefused?: (error: AxiomError) => void;
+}
+
 /** The imperative surface a form handle exposes, one stable object per session. */
 export interface FormHandle {
   /**
    * Submits the form: validates committed state and either exports or reports.
    *
    * A call already in flight is returned to the second caller rather than posted twice: two
-   * `handleSubmit` calls before the first settles share one promise and one `onValid` run.
+   * `handleSubmit` calls before the first settles share one promise, one `onValid` run and the
+   * options of the call that started it.
    * A valid submit exports the writable projection (exactly the values the principal may
    * write, which is the body the accept door expects) and hands it to `onValid`; an invalid
    * one touches only the bindings that block, and reports them to `onInvalid`. Either way
@@ -130,10 +154,16 @@ export interface FormHandle {
    * control paints (a rule failure, a missing required value, a cardinality refusal, an
    * invalid option), while `blockers` is the complete readiness answer and the only place a
    * gate item appears. Render `blockers` for completeness and `errors` for binding-linked UI.
+   *
+   * Every attempted submit states its refused verdict in the summary, and a valid one that
+   * reaches `onValid` retires that statement, whichever refusal came before it.
    */
   handleSubmit(
     onValid: (values: Readonly<Record<string, unknown>>) => void | Promise<void>,
-    onInvalid?: (errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void,
+    onInvalid?:
+      | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void)
+      | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
+    options?: SubmitOptions,
   ): Promise<void>;
   /**
    * The submit function as an event handler.
@@ -144,7 +174,10 @@ export interface FormHandle {
    */
   submitHandler(
     onValid: (values: Readonly<Record<string, unknown>>) => void | Promise<void>,
-    onInvalid?: (errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void,
+    onInvalid?:
+      | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void)
+      | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
+    options?: SubmitOptions,
   ): () => Promise<void>;
   /** Re-baselines the session from `values`, or from the record it opened with. */
   reset(values?: Readonly<Record<string, WireValue>>): void;
@@ -176,6 +209,16 @@ export interface FormHandle {
   getField(fieldId: string, rowKey?: string | number): EngineFieldState;
   /** The form-level summary committed state currently states. */
   getState(): FormSummary;
+  /**
+   * The committed engine's sealed report: every rule decision, diagnostic and record-scoped
+   * result of the state the session holds.
+   *
+   * This is the read-only door. It seals the report at most once per committed state and
+   * mutates nothing: no proposal is staged, no publish is made and no counter moves, so a host
+   * inspecting rule details (a `severity: 'warn'` rule attached to no field, a computed value's
+   * diagnostics) asks here rather than staging an empty change set through `propose`.
+   */
+  getReport(): EvaluationReport;
   batch(operations: readonly EngineOperation[]): EngineOutcome;
   /**
    * Derives the state a change set would commit, and what applying it would move, committing
@@ -265,6 +308,9 @@ interface SummaryCache {
   readonly isSubmitting: boolean;
   /** Whether the last settled submission called `onValid` and it returned without throwing. */
   readonly submitSucceeded: boolean;
+  /** Whether the session is announcing a refused submit, and how many it has stated. */
+  readonly verdictStated: boolean;
+  readonly verdictSequence: number;
   readonly epoch: number;
   readonly pendingProposal: WriteProposal | undefined;
   readonly summary: FormSummary;
@@ -353,6 +399,9 @@ export class FormStore {
   private isSubmitting = false;
   /** Whether the last settled submission reached `onValid` and it returned without throwing. */
   private submitSucceeded = false;
+  /** Whether a refused submit is still being announced, and the monotonic count behind it. */
+  private verdictStated = false;
+  private verdictSequence = 0;
   private inFlight: Promise<void> | null = null;
   private mounted = true;
   private published: FormSummary | undefined;
@@ -482,6 +531,16 @@ export class FormStore {
   /** The form-level summary of committed state. */
   getFormSummary(): FormSummary {
     return this.summaryOf(this.session);
+  }
+
+  /**
+   * The host display port the session a render derived was opened with.
+   *
+   * A candidate carries the display its own render stated, so a consumer asking while that
+   * render is on screen reads the live prop rather than the one the last commit adopted.
+   */
+  getCandidateValueDisplay(candidate: FormCandidate): ValueDisplay | undefined {
+    return this.sessionOf(candidate).display.valueDisplay;
   }
 
   /** The form-level summary as one candidate derived it. */
@@ -771,6 +830,9 @@ export class FormStore {
     this.submitCount = 0;
     this.isSubmitting = false;
     this.submitSucceeded = false;
+    // The record a refusal was about is gone, so the announcement is too. The sequence keeps
+    // counting: the next refused submit of the new record must still read as a fresh one.
+    this.verdictStated = false;
     this.retirePending();
     this.previewed = undefined;
     this.snapshotChanged();
@@ -1074,8 +1136,10 @@ export class FormStore {
   }
 
   private structuralApplied(): void {
-    // The rows a refusal was about may have moved or gone, so every refusal is stale now.
+    // The rows a refusal was about may have moved or gone, so every refusal is stale now, and
+    // so is the verdict a refused submit stated: the shape the sentence described has changed.
     this.view.clearRefusals();
+    this.clearStatedVerdict();
     this.snapshotChanged();
   }
 
@@ -1194,13 +1258,15 @@ export class FormStore {
     // Every member is an arrow inside this method, so `this` is already the instance: an alias
     // (`const store = this`) would say the same thing while reading as if scope were lost.
     const handle: FormHandle = {
-      handleSubmit: (onValid, onInvalid) => this.submit(onValid, onInvalid),
-      submitHandler: (onValid, onInvalid) => () => this.submit(onValid, onInvalid),
+      handleSubmit: (onValid, onInvalid, options) => this.submit(onValid, onInvalid, options),
+      submitHandler: (onValid, onInvalid, options) => () =>
+        this.submit(onValid, onInvalid, options),
       reset: (values) => this.reset(values),
       exportSubmission: (options) => this.exportSubmission(options),
       getValues: () => this.session.engine.values(),
       getField: (fieldId, rowKey) => this.session.engine.getField(fieldId, rowKey),
       getState: () => this.getFormSummary(),
+      getReport: () => this.session.engine.report(),
       batch: (operations) => this.apply(operations),
       setValue: (fieldId, value, rowKey) => {
         const ref = bindingRef(fieldId, rowKey);
@@ -1341,6 +1407,7 @@ export class FormStore {
     if (written.staged || written.outcome.outcome === 'refused') return written.outcome;
     this.syncCommittedInputs(operations);
     this.recordUserWrites(userWrote, before);
+    if (operations.some(isUserEdit)) this.clearStatedVerdict();
     this.snapshotChanged();
     return written.outcome;
   }
@@ -1402,6 +1469,7 @@ export class FormStore {
     // step so the next re-open replays the accepted input rather than the one it replaced.
     this.syncCommittedInputs(operations);
     this.recordUserWrites(userWrote, before);
+    if (operations.some(isUserEdit)) this.clearStatedVerdict();
     // A structural operation or whole-array value replace moves the rows a refusal was about.
     // The kind test is total over the operation union, so a new operation kind fails typecheck.
     if (
@@ -1723,10 +1791,13 @@ export class FormStore {
 
   private submit(
     onValid: (values: Readonly<Record<string, unknown>>) => void | Promise<void>,
-    onInvalid?: (errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void,
+    onInvalid?:
+      | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void)
+      | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
+    options?: SubmitOptions,
   ): Promise<void> {
     if (this.inFlight !== null) return this.inFlight;
-    const run = this.runSubmit(onValid, onInvalid);
+    const run = this.runSubmit(onValid, onInvalid, options);
     this.inFlight = run;
     const clear = (): void => {
       if (this.inFlight === run) this.inFlight = null;
@@ -1737,7 +1808,10 @@ export class FormStore {
 
   private async runSubmit(
     onValid: (values: Readonly<Record<string, unknown>>) => void | Promise<void>,
-    onInvalid?: (errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void,
+    onInvalid?:
+      | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => void)
+      | ((errors: readonly FieldError[], blockers: readonly FormBlocker[]) => Promise<void>),
+    options?: SubmitOptions,
   ): Promise<void> {
     this.submitCount += 1;
     this.isSubmitting = true;
@@ -1753,17 +1827,43 @@ export class FormStore {
       // The one verdict, not `ready`: readiness is an input to it, and a gate's own `open`
       // badge is presentation. `SUBMIT` here still only proposes; the server re-derives.
       if (summary.verdict !== 'SUBMIT') {
+        // The attempt is refused, which is what a live region announces. Stating it before the
+        // touched marks keeps them from reading as an edit that retired the announcement.
+        this.stateRefusedVerdict();
         // Only the bindings that actually stop the submission are marked touched: a control
         // the user never visited must not be revealed as failed by someone else's submit.
         this.view.markTouchedAll(this.failingBindings());
         this.snapshotChanged();
-        onInvalid?.(summary.errors, summary.blockers);
+        await onInvalid?.(summary.errors, summary.blockers);
         return;
       }
       this.publish();
       // The body is the principal's answers only: a non-writable binding is the server's record,
       // so the accept door refuses it rather than treating the device's echo as a user write.
-      await onValid(this.exportSubmission({ writableOnly: true }));
+      let values: Readonly<Record<string, unknown>>;
+      try {
+        values = this.exportSubmission({ writableOnly: true });
+      } catch (error) {
+        // Only the export is guarded. A handler's own throw is the handler's, and a non-Axiom
+        // failure here is a bug rather than a refusal the host could answer.
+        if (!(error instanceof AxiomError)) throw error;
+        this.stateRefusedVerdict();
+        if (options?.onExportRefused === undefined) throw error;
+        // The host's handler answers the refusal, and a throw from it is the host's own failure.
+        options.onExportRefused(error);
+        return;
+      }
+      // Validation and export have answered any earlier refusal before host code runs. A
+      // handler's own failure is not a record refusal and must not leave that sentence stated.
+      // The sequence does not move: nothing new is being announced.
+      if (this.verdictStated) {
+        this.clearStatedVerdict();
+        this.snapshotEpoch += 1;
+        // A pending host handler must not hold the old announcement on screen after the record
+        // passed. Only the form fact moved; the submitting publish already settled the fields.
+        this.publishForm();
+      }
+      await onValid(values);
       // Reached only when the projection was exported and the host's handler returned: a
       // signature-covered refusal or a throwing handler is not a success, and the `finally`
       // below still clears `isSubmitting`.
@@ -1775,6 +1875,25 @@ export class FormStore {
       this.snapshotEpoch += 1;
       if (this.mounted) this.publish();
     }
+  }
+
+  /**
+   * States that this attempt was refused, so a live region announces it.
+   *
+   * The sequence is monotonic for the whole session, so a second refused submit of an unchanged
+   * record is still a fresh announcement even though no other summary fact moved.
+   */
+  private stateRefusedVerdict(): void {
+    this.verdictStated = true;
+    this.verdictSequence += 1;
+  }
+
+  /**
+   * Retires the announcement after a user edit or when validation and export reach `onValid`.
+   * The sequence keeps counting for the same reason `reset()` leaves it alone.
+   */
+  private clearStatedVerdict(): void {
+    this.verdictStated = false;
   }
 
   /**
@@ -2174,6 +2293,7 @@ export class FormStore {
     // A staged write is the host's to accept: the record has not taken it, so it is neither a
     // dirty mark nor a visit the user has made.
     if (written.staged) return { outcome, staged: true };
+    this.clearStatedVerdict();
     this.recordUserWrites([ref], [state.value]);
     this.snapshotChanged();
     return { outcome };
@@ -2231,6 +2351,7 @@ export class FormStore {
     }
     if (written.staged) return { outcome: written.outcome, staged: true };
     if (written.outcome.outcome === 'refused') return { outcome: written.outcome };
+    this.clearStatedVerdict();
     this.recordUserWrites([ref], [state.value]);
     this.view.clearRefusals();
     this.snapshotChanged();
@@ -2368,6 +2489,8 @@ export class FormStore {
       cached.submitCount === this.submitCount &&
       cached.isSubmitting === this.isSubmitting &&
       cached.submitSucceeded === this.submitSucceeded &&
+      cached.verdictStated === this.verdictStated &&
+      cached.verdictSequence === this.verdictSequence &&
       cached.epoch === this.snapshotEpoch &&
       cached.pendingProposal === this.pendingProposal
     ) {
@@ -2381,6 +2504,8 @@ export class FormStore {
       submitCount: this.submitCount,
       isSubmitting: this.isSubmitting,
       submitSucceeded: this.submitSucceeded,
+      verdictStated: this.verdictStated,
+      verdictSequence: this.verdictSequence,
       reveal: session.display.reveal,
       ruleReads: this.ruleReads,
       pendingProposal: this.pendingProposal,
@@ -2403,6 +2528,8 @@ export class FormStore {
       submitCount: this.submitCount,
       isSubmitting: this.isSubmitting,
       submitSucceeded: this.submitSucceeded,
+      verdictStated: this.verdictStated,
+      verdictSequence: this.verdictSequence,
       epoch: this.snapshotEpoch,
       pendingProposal: this.pendingProposal,
       summary,

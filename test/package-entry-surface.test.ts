@@ -155,6 +155,7 @@ const REACT_ROOT_EXPORTS = [
   'useForm',
   'useFormHandle',
   'useFormState',
+  'useFormValueDisplay',
   'useFormatMessage',
   'useGate',
   'useHasHostRenderError',
