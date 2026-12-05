@@ -17,7 +17,7 @@ test.describe('the editing history', () => {
     await expect(undo).toBeDisabled();
     await expect(redo).toBeDisabled();
 
-    await addBlock(page, /^Short text/, 'Add short text', { Label: 'Approval note' });
+    await addBlock(page, /^Short text/, { Label: 'Approval note' });
     await inspect(page, 'Approval note');
     const label = page.locator('[data-region="rail"]').getByRole('textbox', { name: /^Question/u });
     await label.fill('Approval reference');

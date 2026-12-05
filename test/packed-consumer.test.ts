@@ -867,6 +867,7 @@ import {
   fieldDeclarationMessageKeys,
   fieldMessageKey,
   gateItemMessageKey,
+  messageCardFieldIds,
   importTranslations,
   documentIndex,
   emitVisual,
@@ -1017,6 +1018,7 @@ export function consume(): readonly string[] {
 
   const context: CardContext = { diagnostics: state.diagnostics };
   const cards: readonly FieldCard[] = fieldCards(state.document, context);
+  const messageOwners: ReadonlyMap<string, string> = messageCardFieldIds(state.document);
   const placed: string | undefined = diagnosticCardField(
     state.document,
     { code: 'SCHEMA_INVALID', path: '$.fields[0]', detail: 'probe' },
@@ -1067,7 +1069,7 @@ export function consume(): readonly string[] {
     option, memberField, member, array, kind, declaredOption, declaredItem, declaredRule, declaredNode,
     catalogue, text, gaps, work, imported, cards, placed, unattached, failure, engine, palette,
     candidate, explanation, published, error, code, clamped, reason, HISTORY_LIMIT,
-    expression, reparsed, impact, keyedRule, gateItem, messageKeys,
+    expression, reparsed, impact, keyedRule, gateItem, messageKeys, messageOwners,
   ];
   return [text];
 }

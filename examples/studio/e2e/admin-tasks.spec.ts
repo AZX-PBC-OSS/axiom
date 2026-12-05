@@ -23,7 +23,7 @@ import {
 test.describe('the admin tasks', () => {
   test('a photo requirement with a minimum of one', async ({ page }) => {
     await openFixture(page, 'Offline assessment');
-    await addBlock(page, /^Photos/, 'Add photos', { Label: 'Site photographs' });
+    await addBlock(page, /^Photos/, { Label: 'Site photographs' });
     await expect(card(page, 'Site photographs')).toBeVisible();
 
     await inspect(page, 'Site photographs');
@@ -39,7 +39,7 @@ test.describe('the admin tasks', () => {
 
   test('a label and its Spanish translation', async ({ page }) => {
     await openFixture(page, 'Regional rate lookup');
-    await addBlock(page, /^Short text/, 'Add short text', { Label: 'Rate note' });
+    await addBlock(page, /^Short text/, { Label: 'Rate note' });
     await expect(page.locator('[data-outstanding]')).toHaveAttribute('data-outstanding-count', '1');
 
     await inspect(page, 'Rate note', 'Translations');
@@ -56,8 +56,8 @@ test.describe('the admin tasks', () => {
 
   test('a reason that appears only when the work is incomplete', async ({ page }) => {
     await openFixture(page, 'Time-window booking');
-    await addBlock(page, /^Long text/, 'Add long text', { Label: 'Incomplete reason' });
-    await addBlock(page, /^Yes \/ No/, 'Add yes / no', { Label: 'Work complete' });
+    await addBlock(page, /^Long text/, { Label: 'Incomplete reason' });
+    await addBlock(page, /^Yes \/ No/, { Label: 'Work complete' });
 
     await addTemplateRule(page, 'show-hide', 'Explain what is incomplete.');
     const builder = ruleBuilder(page);
@@ -130,8 +130,8 @@ test.describe('the admin tasks', () => {
 
   test('a page only a supervisor capability shows', async ({ page }) => {
     await openFixture(page, 'Time-window booking');
-    await addBlock(page, /^Page/, 'Add page', { Title: 'Supervisor review' });
-    await addBlock(page, /^Short text/, 'Add short text', { Label: 'Supervisor comment' });
+    await addBlock(page, /^Page/, { Title: 'Supervisor review' });
+    await addBlock(page, /^Short text/, { Label: 'Supervisor comment' });
 
     // The tray places a new question inside the selected page, so the containment is already
     // expressed by the page the author just named — no source paste is needed.

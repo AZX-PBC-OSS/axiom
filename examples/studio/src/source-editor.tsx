@@ -84,8 +84,8 @@ const PHRASES = new Compartment();
  * `EditorState.phrase` takes the library's own English text as its key and returns the first
  * registered map that carries it, so the left-hand sides are the library's wording at these
  * versions and the right-hand sides are ours. The keys are the phrases the enabled extensions
- * emit — folding's gutter titles, placeholder and range announcement, and the announcement a
- * deleted selection makes — because a guess at an unemitted phrase would be a translation nothing
+ * emit (folding's gutter titles, the placeholder, the range announcement and the announcement a
+ * deleted selection makes), because a guess at an unemitted phrase would be a translation nothing
  * reads.
  */
 function phrasesExtension(chrome: StudioCopy['source']['chrome']): Extension {

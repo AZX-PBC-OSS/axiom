@@ -120,6 +120,17 @@ import type { SizeLimitConfig } from 'size-limit';
  *    plain-string `content` fallback beside it for the browsers that cannot parse alternative
  *    text. Every other door measured inside its 1% band, so its earlier exact seed stands.
  *    Ceilings derive from the new measurements as always.
+ * 22. Assembled Builder & Studio hardening re-seed (2026-12-05): all 26 doors were measured live
+ *    with `pnpm exec size-limit --json` on the assembled tree that carries the author-named rule
+ *    message keys, the YAML draft inspection, the exported label catalogues, the key-or-text
+ *    message slots, and the localized rule surfaces. `builder-root` (329,736 to 330,854 B) and
+ *    `form-builder-root` (93,391 to 93,530 B) grew with those surfaces, `compiler-root` (303,989
+ *    to 304,051 B) and `door-compile` (164,502 to 164,589 B) with the YAML front door and the
+ *    draft-scope walk, and the remaining doors moved by bytes of re-minification. Every
+ *    `measuredBytes` is this pass's exact number for its door.
+ * 23. Copied-text owner indexing: `builder-root` (330,854 to 330,862 B) for the shared
+ *    message-key-to-field-id index used by translation projections. Its ceiling derives from the
+ *    new measurement as always.
  */
 
 /**
@@ -131,9 +142,9 @@ import type { SizeLimitConfig } from 'size-limit';
  * re-measures every door through `pnpm exec size-limit --json` and refuses a seed more than 1% away
  * from it, which no stale commit reference can satisfy.
  */
-export const SIZE_SEED_BASE = '1626d83';
+export const SIZE_SEED_BASE = '2222c63';
 /** The date of the `SIZE_SEED_BASE` measurement. */
-export const SIZE_SEED_DATE = '2026-12-02';
+export const SIZE_SEED_DATE = '2026-12-05';
 
 export interface SizeDoorSeed {
   readonly name: string;
@@ -155,7 +166,7 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'runtime-root',
     path: 'packages/runtime/dist/index.js',
-    measuredBytes: 142_557,
+    measuredBytes: 142_574,
     limitKb: 146.9,
   },
   {
@@ -203,7 +214,7 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'compiler-root',
     path: 'packages/compiler/dist/index.js',
-    measuredBytes: 303_989,
+    measuredBytes: 304_051,
     limitKb: 313.2,
   },
   {
@@ -215,20 +226,20 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'react-root',
     path: 'packages/react/dist/index.js',
-    measuredBytes: 165_888,
+    measuredBytes: 165_887,
     limitKb: 170.9,
   },
   {
     name: 'door-form-provider',
     path: 'packages/react/dist/FormProvider.js',
-    measuredBytes: 156_006,
+    measuredBytes: 156_012,
     limitKb: 160.7,
   },
   {
     name: 'builder-root',
     path: 'packages/builder/dist/index.js',
-    measuredBytes: 329_736,
-    limitKb: 339.7,
+    measuredBytes: 330_862,
+    limitKb: 340.8,
   },
   {
     name: 'door-create-empty',
@@ -239,7 +250,7 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'web-root',
     path: 'packages/web/dist/index.js',
-    measuredBytes: 177_453,
+    measuredBytes: 177_465,
     limitKb: 182.8,
   },
   {
@@ -251,13 +262,13 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'form-builder-root',
     path: 'packages/form-builder/dist/index.js',
-    measuredBytes: 93_391,
-    limitKb: 96.2,
+    measuredBytes: 93_530,
+    limitKb: 96.4,
   },
   {
     name: 'axiom-root',
     path: 'packages/axiom/dist/index.js',
-    measuredBytes: 181_979,
+    measuredBytes: 181_980,
     limitKb: 187.5,
   },
   {
@@ -282,8 +293,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'door-compile',
     path: 'packages/compiler/dist/compile.js',
-    measuredBytes: 164_502,
-    limitKb: 169.5,
+    measuredBytes: 164_589,
+    limitKb: 169.6,
   },
   {
     name: 'door-parse-expr',

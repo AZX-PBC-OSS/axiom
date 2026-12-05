@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEmptySchema } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
@@ -381,6 +382,83 @@ describe('the preview’s authored controls', () => {
       expect(written.get(fieldId), `${item.id} wrote no value`).not.toBeUndefined();
     }
     expect(container.textContent).not.toContain(studioCopy('en').form.writeRefused());
+  });
+
+  it('writes the declared integer codes chosen in a multi-select', async () => {
+    const user = userEvent.setup();
+    const written = new Map<string, WireValue | undefined>();
+    mount(
+      {
+        schemaId: 'preview_numeric_choices',
+        schemaVersion: 1,
+        ...ENGLISH,
+        fields: [
+          {
+            fieldId: 'f_scores',
+            primitive: 'array',
+            items: { primitive: 'integer' },
+            control: 'multiselect',
+            labelKey: 'field.f_scores',
+            options: [
+              { code: 1, labelKey: 'option.one' },
+              { code: 2, labelKey: 'option.two' },
+            ],
+          },
+        ],
+        layout: [{ kind: 'field', fieldId: 'f_scores' }],
+        messages: {
+          'field.f_scores': { en: 'Scores' },
+          'option.one': { en: 'One' },
+          'option.two': { en: 'Two' },
+        },
+      },
+      {},
+      (fieldId, value) => written.set(fieldId, value),
+    );
+
+    await user.selectOptions(screen.getByLabelText('Scores'), '2');
+
+    expect(written.get('f_scores')).toEqual([2]);
+    expect(screen.queryByText(studioCopy('en').form.writeRefused())).toBeNull();
+  });
+
+  it('writes the duration value a selected option code names', async () => {
+    const user = userEvent.setup();
+    const written = new Map<string, WireValue | undefined>();
+    mount(
+      {
+        schemaId: 'preview_duration_choice',
+        schemaVersion: 1,
+        ...ENGLISH,
+        fields: [
+          {
+            fieldId: 'f_wait',
+            primitive: 'duration',
+            control: 'select',
+            unit: 'hours',
+            labelKey: 'field.f_wait',
+            options: [
+              { code: 1, labelKey: 'option.one_hour' },
+              { code: 2, labelKey: 'option.two_hours' },
+            ],
+          },
+        ],
+        layout: [{ kind: 'field', fieldId: 'f_wait' }],
+        messages: {
+          'field.f_wait': { en: 'Wait' },
+          'option.one_hour': { en: 'One hour' },
+          'option.two_hours': { en: 'Two hours' },
+        },
+      },
+      {},
+      (fieldId, value) => written.set(fieldId, value),
+    );
+
+    await user.selectOptions(screen.getByLabelText('Wait'), '2');
+
+    expect(screen.getByLabelText('Wait')).toHaveProperty('value', '2');
+    expect(written.get('f_wait')).toEqual({ amount: 2, unit: 'hours' });
+    expect(screen.queryByText(studioCopy('en').form.writeRefused())).toBeNull();
   });
 
   it('binds a signature to a covered member of a nested record', () => {

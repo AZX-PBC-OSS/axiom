@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { pageTab } from './journeys.js';
+import { openFixture, pageTab, speakLocale } from './journeys.js';
 
 /**
  * What the rendered page has to measure and show, rather than what its stylesheet says.
@@ -203,6 +203,52 @@ test('the shell stacks below 900 without a horizontal scrollbar', async ({ page 
   expect((open.rail?.top ?? 0) >= (open.canvas?.bottom ?? 0) - 1).toBe(true);
   expect(open.scrollWidth).toBeLessThanOrEqual(open.innerWidth + 1);
   expect(open.scrollHeight).toBe(open.clientHeight);
+});
+
+/** The 18 field shapes the tray offers, in the order and words the compact add menu paints. */
+const SPANISH_SHAPES = [
+  'Texto corto',
+  'Texto largo',
+  'Número',
+  'Número entero',
+  'Porcentaje',
+  'Dinero',
+  'Sí / No',
+  'Fecha',
+  'Fecha y hora',
+  'Franja horaria',
+  'Valoración',
+  'Opción única',
+  'Opción múltiple',
+  'Foto',
+  'Fotos',
+  'Código de barras',
+  'Grabación de audio',
+  'Lista de texto',
+] as const;
+
+/**
+ * Every question shape, in the page's language, at the width that has no tray.
+ *
+ * The 200px column is not mounted below 900px, so the canvas's add menu is the only surface that
+ * adds a question there. It reads the tray's own vocabulary, and this case holds it to that whole
+ * list as the Spanish author reads it: a shape the tray offers is offered here, and the words are
+ * the page's rather than the document's.
+ */
+test('the compact shell offers every question shape in the page’s language', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openFixture(page, 'Regional rate lookup');
+  await speakLocale(page, 'es');
+  await pageTab(page, 'Preguntas').click();
+
+  await expect(page.locator('[data-region="tray"]')).toHaveCount(0);
+  await expect(page.locator('[data-compact-structure]')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Añadir pregunta', exact: true }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  const offered = await menu.getByRole('menuitem').allInnerTexts();
+  expect(offered.map((label) => label.trim())).toEqual([...SPANISH_SHAPES]);
 });
 
 /**
@@ -434,12 +480,21 @@ test('a failing checklist row is marked by shape and words, not only by colour',
  *
  * The studio opens on a masthead, a document bar and a seven-tab strip before any content, so
  * the first Tab must reach the way past them. The link is above the viewport until it takes
- * focus, and activating it moves focus to the content region the page has painted.
+ * focus, it states its name in the page's own language, and activating it moves focus to the
+ * content region the page has painted. The phone-width case is the same contract where the chrome
+ * is stacked rather than beside the content.
  */
 for (const mode of [
-  { name: 'the gallery', open: async (page: import('@playwright/test').Page) => page.goto('/') },
+  {
+    name: 'the gallery',
+    label: 'Skip to content',
+    landing: 'main',
+    open: async (page: import('@playwright/test').Page) => page.goto('/'),
+  },
   {
     name: 'the editor',
+    label: 'Skip to content',
+    landing: 'div',
     open: async (page: import('@playwright/test').Page) => {
       await page.goto('/');
       await page.locator('[data-fixture="site_audit"]').click();
@@ -451,6 +506,23 @@ for (const mode of [
       await page.waitForLoadState('networkidle');
     },
   },
+  {
+    name: 'the editor at a phone width in Spanish',
+    label: 'Saltar al contenido',
+    landing: 'div',
+    open: async (page: import('@playwright/test').Page) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto('/');
+      await page.locator('[data-fixture="lookup_rates"]').click();
+      await expect(page.locator('[data-region="canvas"]')).toBeVisible();
+      await speakLocale(page, 'es');
+      // The restored draft names the language it was left in, so this is a real first load of the
+      // Spanish editor.
+      await page.reload();
+      await expect(page.locator('[data-studio-header]')).toBeVisible();
+      await page.waitForLoadState('networkidle');
+    },
+  },
 ] as const) {
   test(`the skip link is hidden until Tab and lands on the content in ${mode.name}`, async ({
     page,
@@ -458,6 +530,7 @@ for (const mode of [
     await mode.open(page);
 
     const link = page.locator('.studio-skip-link');
+    await expect(link).toHaveText(mode.label);
     await expect(link).toBeAttached();
     const resting = await link.evaluate((element) => {
       const rect = element.getBoundingClientRect();
@@ -499,10 +572,7 @@ for (const mode of [
       const active = document.activeElement;
       return active === null ? null : { id: active.id, tag: active.tagName.toLowerCase() };
     });
-    expect(landed).toEqual({
-      id: 'main-content',
-      tag: mode.name === 'the gallery' ? 'main' : 'div',
-    });
+    expect(landed).toEqual({ id: 'main-content', tag: mode.landing });
     // The region is the content, not the chrome the link exists to skip.
     const region = await page.evaluate(() => {
       const element = document.getElementById('main-content');

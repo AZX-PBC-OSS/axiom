@@ -452,6 +452,7 @@ describe('the builder message-key door', () => {
         'fieldDeclarationMessageKeys',
         'fieldMessageKey',
         'gateItemMessageKey',
+        'messageCardFieldIds',
         'optionAvailabilityMessageKey',
         'optionMessageKey',
         'ruleMessageKey',

@@ -27,12 +27,11 @@ import type { MachineTextRecord } from './machine-text.js';
  * translation debt. A reload that dropped the ledger would show that debt as settled, so it is
  * written beside the document and narrowed back the same way.
  *
- * Two sessions on one entry are coordinated by the work each holds — the document together with
- * the copied-text ledger, because both are what the publish gate reads. A write lands while the
- * entry still holds that work, and different work is a conflict the page states, so the author
- * chooses which draft wins instead of one being lost silently. Each session's own metadata (its
- * clock, its open tab, its publish badge) is not part of that identity: two windows saving one
- * draft state different values for those and neither replaced the other's work.
+ * Two sessions on one entry are coordinated by the work each holds: the document, the copied-text
+ * ledger and the publish record. A write lands while the entry still holds that work, and different
+ * work is a conflict the page states, so the author chooses which draft wins instead of one being
+ * lost silently. Each session's own clock and open tab are not part of that identity: two windows
+ * saving one draft state different values for those and neither replaced the other's work.
  *
  * A reload opens a fresh store over the restored document, so the draft survives and the history
  * does not. The builder's `history()` exposes `HistoryStep` (`kind`, `summary`, `actor` and `at`)
@@ -112,7 +111,7 @@ export interface AutosaveSnapshot extends DraftSnapshot {
   /**
    * The identity `draftIdentity` derives; not persisted, because a stored entry rebuilds it.
    *
-   * It covers the document *and* the copied-text ledger: both are inputs the publish gate reads,
+   * It covers the document, the copied-text ledger and the publish record: all are durable work,
    * so a session that wrote one of them over another's is not writing over its own work.
    */
   readonly draftIdentity: string;
@@ -429,13 +428,7 @@ function savedAtOf(text: string): number {
   }
 }
 
-function pointerSurface(storage: Storage): DraftSurface | undefined {
-  let text: string | null;
-  try {
-    text = storage.getItem(LAST_OPENED_KEY);
-  } catch {
-    return undefined;
-  }
+function surfaceOfPayload(text: string | null): DraftSurface | undefined {
   if (text === null) return undefined;
   try {
     const parsed: unknown = JSON.parse(text);
@@ -444,6 +437,16 @@ function pointerSurface(storage: Storage): DraftSurface | undefined {
   } catch {
     return undefined;
   }
+}
+
+function pointerSurface(storage: Storage): DraftSurface | undefined {
+  let text: string | null;
+  try {
+    text = storage.getItem(LAST_OPENED_KEY);
+  } catch {
+    return undefined;
+  }
+  return surfaceOfPayload(text);
 }
 
 /** Remembers the surface a reload should return to. The draft write is the durability. */
@@ -515,31 +518,34 @@ function ledgerDebt(records: readonly MachineTextRecord[]): readonly string[] {
 /**
  * The identity two sessions share when they hold the same work.
  *
- * The document is half of it. The other half is the copied-text ledger, because the ledger is a
- * persisted input the publish gate reads: an entry that keeps the document but drops the rows
- * would reopen a gate nobody proved, so a session that holds no rows must not replace one that
- * does. What the identity deliberately leaves out is each session's own metadata — the clock, the
- * open tab and the publish badge — because two windows saving one draft state different values
- * for those and neither replaced the other's work. A row's own provenance (`recordedBy`,
+ * The document, copied-text ledger and publish record are the durable work. An entry that keeps
+ * the document but drops ledger rows would reopen a gate nobody proved, and one that drops the
+ * publish record would forget a revision another session created. What the identity deliberately
+ * leaves out is each session's clock and open tab, because two windows saving one draft state
+ * different values for those and neither replaced the other's work. A row's provenance (`recordedBy`,
  * `recordedAt`, `source`) is left out for the same reason: two tabs recording one copy state the
  * same debt with two different instants and authors, and one of them writing over the other loses
  * nothing. The row's text *is* in the identity, because a row stating other text is other evidence.
  */
-export function draftIdentity(documentHash: string, records: readonly MachineTextRecord[]): string {
-  return canonicalHash({ documentHash, debt: ledgerDebt(records) });
+export function draftIdentity(
+  documentHash: string,
+  records: readonly MachineTextRecord[],
+  published: StoredPublished | undefined,
+): string {
+  return canonicalHash({ documentHash, debt: ledgerDebt(records), published: published ?? null });
 }
 
 /** The identity of the work one draft states, which is what a write is compared on. */
 function draftWorkIdentity(draft: DraftSnapshot): string {
-  return draftIdentity(canonicalHash(draft.document), draft.machineRecords);
+  return draftIdentity(canonicalHash(draft.document), draft.machineRecords, draft.published);
 }
 
 /**
  * The identity of a stored entry's work, or `undefined` when the entry does not read.
  *
- * Two sessions saving one draft write different bytes: each entry states its own clock, its own
- * open tab and its own publish badge. The document and the copied-text ledger are what they
- * actually share, so those are what decide whether one of them overwrote the other's work.
+ * Two sessions saving one draft write different bytes: each entry states its own clock and open
+ * tab. The document, copied-text ledger and publish record are what they actually share, so those
+ * are what decide whether one of them overwrote the other's work.
  */
 function storedDraftIdentity(text: string | null): string | undefined {
   if (text === null) return undefined;
@@ -773,33 +779,44 @@ export function discardRecovery(
 }
 
 /**
- * Forgets the draft a reload would restore, and every key that could bring it back.
+ * Forgets one session's draft, or the draft a reload would restore when no session is named.
  *
- * Discard is the page's one destructive action, so it removes the entry, the recovery copy of it,
- * the pointer that names it and the legacy single-key entry an older release wrote. Another
- * document's entry is that document's own work and is left alone.
+ * Discard is the page's one destructive action, so it removes the entry, its recovery copy and
+ * the pointer that names it. A legacy single-key entry goes only when it names the same surface:
+ * another document's entry is that document's own work and is left alone.
  */
-export function clearDraft(storage: Storage | undefined = defaultStorage()): void {
+export function clearDraft(
+  surface?: DraftSurface,
+  storage: Storage | undefined = defaultStorage(),
+): void {
   if (storage === undefined) return;
   const pointed = pointerSurface(storage);
   const pointedKey = pointed === undefined ? undefined : draftKeyFor(pointed);
-  // A stale pointer can name an entry another session already removed. In that case the newest
-  // entry is the one `loadDraft` restored, and it is the draft this discard must remove.
+  // A session discards its own surface, not whichever surface another tab opened last. The root
+  // recovery page has no session, so its fallback remains the entry a reload would open.
   const key =
-    pointedKey !== undefined && entryExists(storage, pointedKey)
-      ? pointedKey
-      : newestSurfaceKey(storage);
-  const discarded = key === undefined ? [DRAFT_STORAGE_KEY] : [key, DRAFT_STORAGE_KEY];
+    surface !== undefined
+      ? draftKeyFor(surface)
+      : pointedKey !== undefined && entryExists(storage, pointedKey)
+        ? pointedKey
+        : newestSurfaceKey(storage);
+  const legacySurface = surfaceOfPayload(entryText(storage, DRAFT_STORAGE_KEY));
+  const discardLegacy =
+    key === undefined || (legacySurface !== undefined && draftKeyFor(legacySurface) === key);
+  const discarded = [
+    ...(key === undefined ? [] : [key]),
+    ...(discardLegacy ? [DRAFT_STORAGE_KEY] : []),
+  ];
   for (const sourceKey of discarded) {
     removeKey(storage, sourceKey);
     removeKey(storage, quarantineKeyFor(sourceKey));
   }
   // The fallback discards the entry a reload would open, but a stale pointer can still own a
   // quarantine copy. Remove that copy without removing a pointed entry another tab may recreate.
-  if (pointedKey !== undefined && pointedKey !== key) {
+  if (surface === undefined && pointedKey !== undefined && pointedKey !== key) {
     removeKey(storage, quarantineKeyFor(pointedKey));
   }
-  removeKey(storage, LAST_OPENED_KEY);
+  if (surface === undefined || pointedKey === key) removeKey(storage, LAST_OPENED_KEY);
 }
 
 function removeKey(storage: Storage, key: string): void {
@@ -841,10 +858,10 @@ function writeEntry(draft: DraftSnapshot, storage: Storage): SaveResult {
 /**
  * Writes one draft while the entry still holds the work this session last read or wrote.
  *
- * The work is the document *and* the copied-text ledger, not the entry's bytes: another session
- * saving the same draft states its own clock and its own open tab, and replacing those is not a
- * lost edit. A document or a set of rows this session has never seen is work somebody else did, so
- * the write is refused and the author chooses which draft wins.
+ * The work is the document, copied-text ledger and publish record, not the entry's bytes: another
+ * session saving the same draft states its own clock and open tab, and replacing those is not a
+ * lost edit. Any durable work this session has never seen is somebody else's, so the write is
+ * refused and the author chooses which draft wins.
  */
 export function saveDraft(
   draft: DraftSnapshot,
@@ -899,8 +916,8 @@ function stateOfFailure(reason: SaveFailure): DraftSaveState {
  *
  * A write from another session reaches this one as a `storage` event, and it stops this session
  * writing until the author decides: the entry may hold work this session has never seen. A write
- * that carries the same document and the same copied text is only another window saving the same
- * work, and that identity — not the entry's clock — is what says so.
+ * that carries the same document, copied text and publish record is another window saving the
+ * same work, and that identity (not the entry's clock) is what says so.
  */
 export function useDraftAutosave(snapshot: AutosaveSnapshot, entryExisted: boolean): DraftAutosave {
   const [state, setState] = useState<DraftSaveState>({ kind: 'saved' });

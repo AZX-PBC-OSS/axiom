@@ -322,11 +322,11 @@ export type InsertionPoint =
  * A selected container receives the question inside it. A selected question receives it
  * immediately after that question, in the same container: a form that is a wizard refuses a field
  * at the top level, so "add after the row I am looking at" is the only placement that cannot
- * silently produce an invalid layout. A selected leaf row — a heading, a callout, a divider, an
- * SOP block or a summary card — holds no question either, so it takes the same rule. A selected wizard places
- * nothing itself, so the row lands on its last page: the page an author adds a question to is the
- * one they just added. With nothing selected the row is appended at the top level, which is the
- * one case where the author has stated no target.
+ * silently produce an invalid layout. A selected leaf row (a heading, a callout, a divider, an
+ * SOP block or a summary card) holds no question either, so it takes the same rule. A selected
+ * wizard places nothing itself, so the row lands on its last page: the page an author adds a
+ * question to is the one they just added. With nothing selected the row is appended at the top
+ * level, which is the one case where the author has stated no target.
  */
 export function insertionPoint(
   document: AuthoringDocument,
@@ -350,7 +350,7 @@ export function insertionPoint(
       };
     }
     if (!admitsQuestion(node.kind)) {
-      // A leaf row — a heading, a callout, a divider, an SOP block or a summary card — is
+      // A leaf row (a heading, a callout, a divider, an SOP block or a summary card) is
       // selectable but holds no question, so the row lands after it, as it does after a question.
       return {
         kind: 'row',

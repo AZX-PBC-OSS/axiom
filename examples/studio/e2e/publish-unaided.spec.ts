@@ -116,7 +116,7 @@ test.describe('publishing unaided', () => {
 
     // A page after a question exists: the palette's composition states which command a draft
     // takes, and a wizard that is already there is a step, not a second wizard.
-    await addBlock(page, /^Page/, 'Add page', { Title: 'Supervisor review' });
+    await addBlock(page, /^Page/, { Title: 'Supervisor review' });
     await pageTab(page, 'Source').click();
     const withPage = await sourceText(page);
     expect(withPage).toMatch(/"stepId":\s*"s_page_1"/u);

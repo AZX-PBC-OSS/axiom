@@ -19,8 +19,7 @@ let layoutInstalled = false;
 function installLayout(): void {
   if (layoutInstalled) return;
   layoutInstalled = true;
-  Range.prototype.getClientRects = () =>
-    Object.assign([], { item: (): null => null }) as unknown as DOMRectList;
+  Range.prototype.getClientRects = () => Object.assign([], { item: (): null => null });
   Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
   if (typeof Element.prototype.scrollIntoView !== 'function') {
     Element.prototype.scrollIntoView = () => undefined;

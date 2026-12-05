@@ -23,6 +23,7 @@ import {
   draftIdentity,
   loadDraft,
   loadDraftFor,
+  rememberSurface,
   replaceDraft,
   saveDraft,
   useDraftAutosave,
@@ -36,14 +37,15 @@ import { replaceSourceEditorText, sourceEditorText } from './support/source-edit
  *
  * The Studio has no server, so `localStorage` is the only durability it can offer without asking
  * an author to sign in. These cases mount the real page over the real storage: an edit is written
- * by the debounce, a reload is a fresh mount, and everything the author can see — the document,
- * the copied-text ledger, the open template, the editor tab and the publish badge — must come
+ * by the debounce, a reload is a fresh mount, and everything the author can see (the document,
+ * the copied-text ledger, the open template, the editor tab and the publish badge) must come
  * back exactly. The one failure mode the browser can impose (a full quota) is simulated by
  * refusing the write, because a jsdom storage has no quota to fill.
  */
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -164,6 +166,30 @@ describe('the unsaved draft', () => {
     render(<App />);
     expect(document.querySelector('[data-gallery]')).not.toBeNull();
     expect(document.querySelector('[data-restored-draft]')).toBeNull();
+  });
+
+  it('discards the open surface rather than the one another tab opened last', async () => {
+    const first = render(<App />);
+    openTemplate();
+    await editSourceText('My work');
+    await waitFor(() => {
+      expect(hasDraft()).toBe(true);
+    });
+    first.unmount();
+    cleanup();
+
+    expect(saveDraft(draftWrite('other_tab'), undefined).ok).toBe(true);
+    rememberSurface({ kind: 'template', id: 'time_window_booking' });
+    render(<App />);
+    expect(document.querySelector('[data-restored-draft]')).not.toBeNull();
+
+    // Another tab's open changes only the shared pointer. Discard still belongs to this page's
+    // restored session, not to the draft that happens to have been opened most recently.
+    rememberSurface({ kind: 'blank' });
+    fireEvent.click(screen.getByRole('button', { name: /Discard and start from templates/u }));
+
+    expect(loadDraftFor({ kind: 'template', id: 'time_window_booking' }).kind).toBe('empty');
+    expect(loadedSchemaId(loadDraftFor({ kind: 'blank' }))).toBe('other_tab');
   });
 
   it('asks before leaving a dirty editor, and keeps the draft when the author goes', async () => {
@@ -539,6 +565,28 @@ describe('the legacy draft entry', () => {
     expect(Object.keys(globalThis.localStorage)).toEqual([]);
   });
 
+  it('keeps a legacy draft that belongs to another surface', () => {
+    const legacy = JSON.parse(
+      storedEntry({ schemaId: 'legacy_other', savedAt: '2025-01-01T00:00:00.000Z', version: 1 }),
+    ) as Record<string, unknown>;
+    legacy['surface'] = { kind: 'fixture', id: 'other_fixture' };
+    globalThis.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(legacy));
+    globalThis.localStorage.setItem(
+      blankKey,
+      storedEntry({ schemaId: 'current_work', savedAt: '2025-06-01T00:00:00.000Z', version: 2 }),
+    );
+    globalThis.localStorage.setItem(
+      LAST_OPENED_KEY,
+      JSON.stringify({ surface: { kind: 'blank' } }),
+    );
+
+    clearDraft();
+
+    expect(storedText(blankKey)).toBeNull();
+    expect(storedText(DRAFT_STORAGE_KEY)).not.toBeNull();
+    expect(loadedSchemaId(loadDraft())).toBe('legacy_other');
+  });
+
   it('discards the newest entry when the pointer names a missing surface', () => {
     const missingKey = draftKeyFor({ kind: 'fixture', id: 'removed_fixture' });
     const missingQuarantine = `${DRAFT_QUARANTINE_PREFIX}${missingKey}`;
@@ -709,7 +757,7 @@ const copiedRow: MachineTextRecord = {
 
 /** The identity a session holds after reading one of these writes. */
 function heldWork(draft: DraftSnapshot): string {
-  return draftIdentity(canonicalHash(draft.document), draft.machineRecords);
+  return draftIdentity(canonicalHash(draft.document), draft.machineRecords, draft.published);
 }
 
 describe('two sessions on one surface', () => {
@@ -744,6 +792,32 @@ describe('two sessions on one surface', () => {
     });
     expect(loadedSchemaId(loadDraftFor({ kind: 'blank' }))).toBe('first_session');
     expect(storedText(blankKey)).toContain('first_session');
+  });
+
+  it('refuses a stale session write that would drop another session’s publish record', () => {
+    expect(saveDraft(first, undefined).ok).toBe(true);
+    const published: DraftSnapshot = {
+      ...first,
+      dirty: false,
+      published: {
+        document: first.document,
+        baseline: { schemaVersion: 1, fields: ['f_note'] },
+        state: {
+          draftHash: canonicalHash(first.document),
+          edition: 1,
+          behaviorHash: 'behaviour-proof',
+        },
+      },
+    };
+    expect(saveDraft(published, heldWork(first)).ok).toBe(true);
+
+    // This session opened the same document before the other one published it. Its edit may be
+    // good work, but writing it with no publish record would silently erase the other's.
+    expect(saveDraft(second, heldWork(first))).toEqual({ ok: false, reason: 'conflict' });
+    const loaded = loadDraftFor({ kind: 'blank' });
+    expect(loaded.kind === 'restored' ? loaded.draft.published : undefined).toEqual(
+      published.published,
+    );
   });
 
   it('refuses a write that keeps the document but drops the copied text', () => {

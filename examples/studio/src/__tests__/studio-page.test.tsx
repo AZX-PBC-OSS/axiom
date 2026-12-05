@@ -24,10 +24,10 @@ import { sourceEditorText } from './support/source-editor.js';
  * A page is a wizard step. The layout grammar admits one wizard per document and addresses each
  * step by a `stepId` unique across the whole tree, so "add a page" is a *document* composition:
  * the first page opens the wizard, every later page joins the one already there. The cases assert
- * the facts an author can check — the draft gained the row it asked for, and the whole draft still
- * compiles — through the editor, the store and the draft the source panel shows, not through a
- * mock of any of them. A selected wizard, a selected question and a selected leaf row each state a
- * placement the layout grammar admits, and that is what these cases hold.
+ * the facts an author can check: the draft gained the row it asked for, and the whole draft still
+ * compiles, read through the editor, the store and the draft the source panel shows rather than
+ * through a mock of any of them. A selected wizard, a selected question and a selected leaf row
+ * each state a placement the layout grammar admits, and that is what these cases hold.
  */
 
 afterEach(cleanup);

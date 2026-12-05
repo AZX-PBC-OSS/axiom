@@ -1,5 +1,11 @@
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
-import { exportMissingTranslations, fieldCards, translationGaps } from '@azx-pbc/axiom-builder';
+import {
+  exportMissingTranslations,
+  fieldCards,
+  messageCardFieldIds,
+  translationGaps,
+} from '@azx-pbc/axiom-builder';
+import type { FieldCard } from '@azx-pbc/axiom-builder';
 import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import type { MachineTextEvidence } from './machine-text.js';
 
@@ -76,16 +82,19 @@ function cataloguePath(messageKey: string): string {
  * question — keeps `undefined`, and the panel names the form itself rather than inventing a
  * question.
  */
-function questionNames(document: AuthoringDocument): ReadonlyMap<string, string> {
+function questionNames(
+  document: AuthoringDocument,
+  cards: readonly FieldCard[],
+  owners: ReadonlyMap<string, string>,
+): ReadonlyMap<string, string> {
   const names = new Map<string, string>();
   const defaultLocale = defaultLocaleOf(document);
-  for (const card of fieldCards(document)) {
-    if (card.labelKey === undefined) continue;
+  const byId = new Map(cards.map((card) => [card.fieldId, card]));
+  for (const [messageKey, owner] of owners) {
+    const card = byId.get(owner);
+    if (card?.labelKey === undefined || names.has(messageKey)) continue;
     const question = document.messages[card.labelKey]?.[defaultLocale];
-    if (question === undefined || question === '') continue;
-    for (const gap of card.translationGaps) {
-      if (!names.has(gap.messageKey)) names.set(gap.messageKey, question);
-    }
+    if (question !== undefined && question !== '') names.set(messageKey, question);
   }
   return names;
 }
@@ -102,7 +111,8 @@ export function translationWork(
   document: AuthoringDocument,
   machine: MachineTextEvidence = NO_MACHINE_TEXT,
 ): TranslationWork {
-  const questions = questionNames(document);
+  const cards = fieldCards(document);
+  const questions = questionNames(document, cards, messageCardFieldIds(document));
   const paths = new Map<string, string>();
   for (const gap of translationGaps(document)) {
     paths.set(`${gap.messageKey}\u0000${gap.locale}`, gap.path);

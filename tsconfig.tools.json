@@ -36,6 +36,8 @@
     "examples/web/server.ts",
     "examples/web/playwright.config.ts",
     "examples/web/e2e/**/*.ts",
+    "examples/studio/playwright.config.ts",
+    "examples/studio/e2e/**/*.ts",
     "examples/mobile-rn-expo/vitest.config.mts"
   ],
   // `*.ts` at the root is deliberately broad so a new tool is covered without an edit here, which

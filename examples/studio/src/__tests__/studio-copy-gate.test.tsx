@@ -270,8 +270,8 @@ describe('the studio speaks to an administrator', () => {
  * The store and the compiler state their reasons in English because those sentences travel to
  * logs and issue trackers unchanged. A person reading a Spanish page is owed the action in
  * Spanish, keyed by the closed code the engine states, with the engine's own words kept for the
- * developer who opens Advanced. These cases drive the real refusal the Studio can reach — a
- * language typed as a name — and the compiler's own code behind a publish refusal.
+ * developer who opens Advanced. These cases drive the real refusal the Studio can reach, a
+ * language typed as a name, and the compiler's own code behind a publish refusal.
  */
 describe('the guidance a non-developer surface states', () => {
   it('answers a mistyped language in the page’s language, not the store’s English', () => {

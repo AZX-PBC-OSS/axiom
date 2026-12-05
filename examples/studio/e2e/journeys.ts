@@ -46,13 +46,12 @@ export async function openFixture(page: Page, name: FixtureName): Promise<void> 
  * One block from the tray, added and named in the rail the new row opens.
  *
  * The tray adds a declaration in one click; the author's name for it is the rail's Question row
- * (or a container's Name row). `submit` is the old palette's confirmation label and is kept in
- * the signature so a journey reads as the intent it always stated.
+ * (or a container's Name row). The answers are keyed by the row's label, so a journey states the
+ * name it types rather than the sequence of keystrokes that reaches the field.
  */
 export async function addBlock(
   page: Page,
   block: RegExp,
-  _submit: string,
   answers: Readonly<Record<string, string>> = {},
 ): Promise<void> {
   // The palette lives on the Questions page. A journey may be on Tests or Publish after its
@@ -62,16 +61,24 @@ export async function addBlock(
   const rail = page.locator('[data-region="rail"]');
   const fields = Object.entries(answers);
   for (const [label, value] of fields) {
+    // One of a row's interchangeable names, whichever the rail actually mounts: a question's row
+    // says Question, a container's says Name, and the author's intent is the same either way.
     const alternatives =
       label === 'Label'
         ? [/^Question/u, /^Name$/u]
         : label === 'Title'
           ? [/^Name$/u, /^Title$/u]
           : [new RegExp(label, 'u')];
-    let input = rail.getByRole('textbox', { name: alternatives[0] });
-    for (const alternative of alternatives.slice(1)) {
-      if ((await input.count()) > 0) break;
-      input = rail.getByRole('textbox', { name: alternative });
+    let input: Locator | undefined;
+    for (const alternative of alternatives) {
+      const candidate = rail.getByRole('textbox', { name: alternative });
+      if ((await candidate.count()) > 0) {
+        input = candidate;
+        break;
+      }
+    }
+    if (input === undefined) {
+      throw new Error(`the rail names no ${label} row for ${value}`);
     }
     await input.fill(value);
     await input.press('Enter');
@@ -132,6 +139,21 @@ export function pageTab(page: Page, name: string): Locator {
   return page.locator('.studio-tabs > .ui-tabs-list').getByRole('tab', { name, exact: true });
 }
 
+/**
+ * Switches the page's own language, and the preview with it, to one the draft declares.
+ *
+ * The preview's language bar is the one control the application offers for this, and its name is
+ * written in the page's current language, so the helper is a move made from an English page.
+ */
+export async function speakLocale(page: Page, locale: string): Promise<void> {
+  await pageTab(page, 'Preview').click();
+  await page
+    .getByRole('navigation', { name: 'Language', exact: true })
+    .getByRole('button', { name: locale, exact: true })
+    .click();
+  await expect(page.locator('html')).toHaveAttribute('lang', locale);
+}
+
 /** One history control, by its label. */
 export function historyButton(page: Page, name: 'Undo' | 'Redo'): Locator {
   return page.getByRole('button', { name, exact: true });
@@ -185,13 +207,15 @@ export async function writeSource(page: Page, text: string): Promise<void> {
 }
 
 /**
- * The whole text the source editor holds, read through the file its Download action saves.
+ * The file the source editor's Download action saves: the name the browser suggests and every
+ * byte in it.
  *
  * A code editor renders only the lines on screen, so the browser's DOM is not the document; the
- * download is the author-facing path that hands over every byte, and reading it here also proves
- * that action delivers what is on screen.
+ * download is the author-facing path that hands over every byte.
  */
-export async function sourceText(page: Page): Promise<string> {
+export async function downloadSource(
+  page: Page,
+): Promise<{ readonly fileName: string; readonly text: string }> {
   await pageTab(page, 'Source').click();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -200,5 +224,10 @@ export async function sourceText(page: Page): Promise<string> {
   const stream = await download.createReadStream();
   const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-  return Buffer.concat(chunks).toString('utf8');
+  return { fileName: download.suggestedFilename(), text: Buffer.concat(chunks).toString('utf8') };
+}
+
+/** The whole text the source editor holds, read through the file its Download action saves. */
+export async function sourceText(page: Page): Promise<string> {
+  return (await downloadSource(page)).text;
 }

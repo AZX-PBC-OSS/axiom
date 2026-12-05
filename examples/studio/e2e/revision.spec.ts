@@ -29,7 +29,7 @@ test.describe('the published revision', () => {
     await expect(page.locator('[data-published-edition="1"]')).toBeVisible();
 
     await pageTab(page, 'Questions').click();
-    await addBlock(page, /^Short text/, 'Add short text', { Label: 'Reviewer note' });
+    await addBlock(page, /^Short text/, { Label: 'Reviewer note' });
     // The fixture declares English and Spanish, so the new question needs both before a strict
     // build can compare it with the published revision.
     const rail = page.locator('[data-region="rail"]');

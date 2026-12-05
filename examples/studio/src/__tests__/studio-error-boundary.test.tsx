@@ -18,10 +18,10 @@ import {
  *
  * A React error thrown while rendering unmounts the tree that threw, so a studio with no boundary
  * is a white tab: the saved work is still on the device and nothing on screen says so. These
- * cases throw for real — a component whose render raises — and hold the four facts the recovery
- * page exists for: the failure is contained, the page speaks the language the studio was showing,
- * all three ways out are wired, and the failure itself reaches the console and the clipboard a
- * developer reports with.
+ * cases throw for real, through a component whose render raises, and hold the four facts the
+ * recovery page exists for: the failure is contained, the page speaks the language the studio was
+ * showing, all three ways out are wired, and the failure itself reaches the console and the
+ * clipboard a developer reports with.
  */
 
 /** A component that fails the way a stale artifact or an unexpected document shape does. */

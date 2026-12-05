@@ -243,7 +243,12 @@ export type {
   PreviewReportFacts,
   PreviewSuccess,
 } from './preview/handle.js';
-export { diagnosticCardField, fieldCards, unattachedDiagnostics } from './cards/selectors.js';
+export {
+  diagnosticCardField,
+  fieldCards,
+  messageCardFieldIds,
+  unattachedDiagnostics,
+} from './cards/selectors.js';
 export type { CardContext, FieldCard } from './cards/selectors.js';
 export { projectRule, toVisual } from './visual/project.js';
 export { emitVisual, visualSource } from './visual/emit.js';

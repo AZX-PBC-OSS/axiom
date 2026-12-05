@@ -6,6 +6,7 @@ import type { StudioCopy } from './copy.js';
 import { studioCopy } from './copy.js';
 import { copyText } from './studio/clipboard.js';
 import { clearDraft } from './studio/draft-storage.js';
+import type { DraftSurface } from './studio/draft-storage.js';
 import { localeAttributesOf } from './studio/locale-attributes.js';
 import { MAIN_CONTENT_ID } from './studio/skip-link.js';
 import { Button } from './ui/Button.js';
@@ -15,8 +16,8 @@ import { Icon } from './ui/Icon.js';
  * The boundary that keeps a failed render inside a recovery page.
  *
  * A React error thrown while rendering unmounts the whole tree, so without a boundary an ordinary
- * programmer error — a stale artifact a binding refuses, a document shape the renderer did not
- * expect — leaves a white page with no reload, no way to keep or drop the saved work, and nothing
+ * programmer error (a stale artifact a binding refuses, a document shape the renderer did not
+ * expect) leaves a white page with no reload, no way to keep or drop the saved work, and nothing
  * to report. This boundary is the containment: the page around it is replaced by one localized
  * recovery page, and the console still receives the failure and the component stack a developer
  * needs.
@@ -35,6 +36,8 @@ export interface StudioErrorBoundaryProps {
    * worked in where it wraps the application itself.
    */
   readonly locale: string;
+  /** The session whose saved work Reset forgets; the root boundary leaves it to the boot fallback. */
+  readonly surface?: DraftSurface | undefined;
   readonly children: ReactNode;
 }
 
@@ -66,7 +69,9 @@ export class StudioErrorBoundary extends Component<
   override render(): ReactNode {
     const failure = this.state.failure;
     if (failure === undefined) return this.props.children;
-    return <StudioRecovery locale={this.props.locale} failure={failure} />;
+    return (
+      <StudioRecovery locale={this.props.locale} failure={failure} surface={this.props.surface} />
+    );
   }
 }
 
@@ -98,6 +103,7 @@ function failureText(failure: Failure): string {
 function StudioRecovery(props: {
   readonly locale: string;
   readonly failure: Failure;
+  readonly surface?: DraftSurface | undefined;
 }): ReactElement {
   // Read from the catalogue rather than the context: the provider that supplied it is part of the
   // tree that just failed, and this page renders above it.
@@ -135,7 +141,7 @@ function StudioRecovery(props: {
           variant="danger"
           data-recovery-reset=""
           aria-describedby="studio-recovery-reset-hint"
-          onClick={() => resetSavedWork()}
+          onClick={() => resetSavedWork(props.surface)}
         >
           {copy.errorBoundary.reset}
         </Button>
@@ -183,7 +189,7 @@ function reloadPage(): void {
  * Forgets the saved work and reloads, so the page opens on the gallery rather than on the document
  * that failed: the discard path is the one the page's own discard control uses.
  */
-function resetSavedWork(): void {
-  clearDraft();
+function resetSavedWork(surface?: DraftSurface): void {
+  clearDraft(surface);
   reloadPage();
 }

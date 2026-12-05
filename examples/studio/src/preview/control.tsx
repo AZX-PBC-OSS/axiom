@@ -14,7 +14,12 @@ import type {
   MessageFormatter,
 } from '@azx-pbc/axiom-react';
 import type { CompiledField, WireValue } from '@azx-pbc/axiom-runtime';
-import { WriteRefusedError, isRecord } from '@azx-pbc/axiom-runtime';
+import {
+  WriteRefusedError,
+  isRecord,
+  optionCodeValue,
+  sameWireValue,
+} from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
 import { useEffect, useState } from 'react';
 import { useStudioCopy } from '../copy.js';
@@ -117,7 +122,7 @@ export function HostControlPlaceholder(props: {
   return (
     <div data-preview-host-control={field.fieldId} id={field.a11y.controlId} tabIndex={-1}>
       <p>
-        <span>{label}</span> — <code>{field.descriptor.control ?? field.descriptor.primitive}</code>
+        <span>{label}</span>: <code>{field.descriptor.control ?? field.descriptor.primitive}</code>
       </p>
       {failureListOf(failures, label, format, copy)}
     </div>
@@ -519,6 +524,15 @@ function signatureOf(
   };
 }
 
+/** The DOM code for one recorded value, matched through the runtime's option mapping. */
+function selectedCode(field: FieldProps, value: WireValue | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const selected = (field.descriptor.options ?? []).find((option) =>
+    sameWireValue(optionCodeValue(field.descriptor, option.code), value),
+  );
+  return selected === undefined ? undefined : String(selected.code);
+}
+
 /** One field of the strict preview: its label, its control and the failures it shows. */
 export function PreviewField(props: {
   readonly fieldId: string;
@@ -575,11 +589,7 @@ export function PreviewField(props: {
     onBlur: field.onBlur,
     'aria-describedby': describedBy,
   };
-  const selectable =
-    typeof field.value === 'string' ||
-    typeof field.value === 'number' ||
-    typeof field.value === 'boolean';
-  const selectValue = selectable ? String(field.value) : '';
+  const selectValue = selectedCode(field, field.value) ?? '';
   const optionSelect =
     control === 'select' || control === 'radio' || control === 'rating' || control === 'likert';
   const listSelect = control === 'multiselect' || control === 'rank';
@@ -623,10 +633,8 @@ export function PreviewField(props: {
             );
             if (selected === undefined) {
               write(event.currentTarget.value === '' ? undefined : event.currentTarget.value);
-            } else if (field.descriptor.primitive === 'boolean') {
-              write(selected.code === 'true');
             } else {
-              write(selected.code);
+              write(optionCodeValue(field.descriptor, selected.code));
             }
           }}
         >
@@ -641,9 +649,23 @@ export function PreviewField(props: {
         <select
           {...element}
           multiple
-          value={Array.isArray(field.value) ? field.value.map((entry) => String(entry)) : []}
+          value={
+            Array.isArray(field.value)
+              ? field.value.flatMap((entry) => {
+                  const code = selectedCode(field, entry);
+                  return code === undefined ? [] : [code];
+                })
+              : []
+          }
           onChange={(event) => {
-            const chosen = [...event.currentTarget.selectedOptions].map((option) => option.value);
+            const options = field.descriptor.options ?? [];
+            const chosen = [...event.currentTarget.selectedOptions].map((option) => {
+              // DOM option values are text; the runtime maps the code to the declared wire value.
+              const declared = options.find((candidate) => String(candidate.code) === option.value);
+              return declared === undefined
+                ? option.value
+                : optionCodeValue(field.descriptor, declared.code);
+            });
             write(chosen);
           }}
         >

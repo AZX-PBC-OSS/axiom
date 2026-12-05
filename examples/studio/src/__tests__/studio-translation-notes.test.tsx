@@ -154,6 +154,11 @@ describe('a second language on a template', () => {
     expect(document.querySelector('[data-copied-outstanding]')?.textContent ?? '').toContain(
       '28 copied rows still block',
     );
+    const copied = document.querySelector(
+      '[data-translation-row][data-translation-state="copied"][data-message-key="validate.requester_name_required"]',
+    );
+    expect(copied?.textContent).toContain('Your name');
+    expect(copied?.textContent).not.toContain('The form itself');
     expectNoCompleteClaim('Translations');
 
     // The two panels agree: the publish checklist says the text is present but copied, and the

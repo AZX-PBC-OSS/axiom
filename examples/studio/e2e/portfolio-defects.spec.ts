@@ -109,7 +109,7 @@ test.describe('the portfolio defects', () => {
     expect(copy?.required).toBe(true);
     expect(copy?.minLength).toBe(2);
     expect(copy?.descriptionKey).toBe(`${copyId}.description`);
-    expect(saved.messages[`${copyId}.description`]?.en).toBe('Your legal name.');
+    expect(saved.messages[`${copyId}.description`]?.['en']).toBe('Your legal name.');
   });
 
   test('adding a question with a question selected inserts after it, inside the same page', async ({
@@ -161,7 +161,7 @@ test.describe('the portfolio defects', () => {
       fields: { fieldId: string; options?: { code: string }[] }[];
       messages: Record<string, Record<string, string>>;
     };
-    expect(first.messages['option.request_kind.repair']?.en).toBe('Fix');
+    expect(first.messages['option.request_kind.repair']?.['en']).toBe('Fix');
     expect(
       first.fields
         .find((field) => field.fieldId === 'f_request_kind')

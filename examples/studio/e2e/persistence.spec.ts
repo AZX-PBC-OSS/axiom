@@ -1,19 +1,16 @@
 import { expect, test } from '@playwright/test';
-import { sourceText, writeSource } from './journeys.js';
+import { addBlock, pageTab, sourceText, writeSource } from './journeys.js';
 
 /**
- * **The working draft survives a reload** — the one durability the Studio can offer.
+ * **What the Studio keeps on this device**: the one durability it can offer.
  *
- * The edit is one whole document written through the source door, and the reload follows the
- * committed edit immediately: the 400 ms debounce cannot have settled, so this exercises the
- * `pagehide` flush rather than the ordinary timer. The question must still be in the editor and
- * the session must say it was restored.
- *
- * The edit is the source editor rather than the palette because the shell is being reskinned in a
- * parallel lane; the editor and its apply action are the session's own door and the paper trail
- * this proof needs. The open and the assertions use only the studio's durable attributes.
+ * The draft and the ledger of copied machine text are one saved record, so a reload restores both:
+ * the edit the author had not applied, the copied text that still stops the publish gate, and the
+ * conflict a second tab states rather than resolving for the author. The first case makes its edit
+ * and reloads inside the 400 ms debounce, so it exercises the `pagehide` flush rather than the
+ * ordinary timer. Every assertion reads a durable attribute the page paints.
  */
-test.describe('the unsaved draft', () => {
+test.describe('the saved draft', () => {
   test('keeps a question through a reload in the middle of an edit', async ({ page }) => {
     await page.goto('/');
     await page.locator('[data-fixture="time_window_booking"]').click();
@@ -61,6 +58,47 @@ test.describe('the unsaved draft', () => {
       page.getByRole('button', { name: 'Reviewer note', exact: true }).first(),
     ).toBeVisible();
     await expect(page.getByText(/could not save this draft/u)).toHaveCount(0);
+  });
+
+  test('keeps copied text a publish decision through a reload', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('[data-fixture="lookup_rates"]').click();
+    await expect(page.locator('[data-document]')).toBeVisible();
+
+    // A question whose Spanish text nobody has written yet, then the host's own convenience: the
+    // default language's text under the missing tag, which is copied text and not a translation.
+    await addBlock(page, /^Short text/, { Label: 'Rate note' });
+    await pageTab(page, 'Translations').click();
+    const work = page.locator('[data-missing-translations]');
+    await expect(work).toHaveAttribute('data-missing-count', '1');
+    await page.locator('[data-copy-english]').click();
+    await expect(work).toHaveAttribute('data-copied-count', '1');
+    await expect(page.locator('[data-copied-outstanding]')).toBeVisible();
+
+    await pageTab(page, 'Publish').click();
+    const evidence = page.locator('[data-machine-evidence]');
+    await expect(evidence).toHaveAttribute('data-machine-unwaived', '1');
+    await expect(page.locator('[data-check="machine"]')).toHaveAttribute('data-state', 'fail');
+    await expect(page.locator('[data-publish]')).toHaveAttribute('data-publish', 'not-ready');
+    await expect(page.locator('[data-publish-action]')).toBeDisabled();
+
+    // Reloading restores the debt with the draft, so the gate cannot read as green for text the
+    // author never translated.
+    await page.reload();
+    await expect(page.getByText(/Restored your unsaved work from \d{2}:\d{2}/u)).toBeVisible();
+    await expect(page.locator('[data-machine-evidence]')).toHaveAttribute(
+      'data-machine-unwaived',
+      '1',
+    );
+    await expect(page.locator('[data-publish]')).toHaveAttribute('data-publish', 'not-ready');
+    await expect(page.locator('[data-publish-action]')).toBeDisabled();
+
+    await pageTab(page, 'Translations').click();
+    await expect(page.locator('[data-missing-translations]')).toHaveAttribute(
+      'data-copied-count',
+      '1',
+    );
+    await expect(page.locator('[data-copied-outstanding]')).toBeVisible();
   });
 
   test('says so when the browser refuses the write, instead of dropping the draft', async ({

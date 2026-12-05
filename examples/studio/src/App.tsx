@@ -421,7 +421,7 @@ export function App(): ReactElement {
   /** Drops the persisted draft and returns to the gallery: the one destructive "start over". */
   const discardRestored = (): void => {
     if (recovery !== undefined) discardRecovery(recovery);
-    else clearDraft();
+    else clearDraft(open);
     setOpen(undefined);
     setOpened(undefined);
     setRecovery(undefined);
@@ -560,6 +560,7 @@ export function App(): ReactElement {
           <StudioErrorBoundary
             key={`${open.kind}:${openedDocument.schemaId}:${String(sessionGeneration)}`}
             locale={locale}
+            surface={open}
           >
             <DraftEditor
               surface={open}
@@ -935,7 +936,7 @@ function DraftEditor(props: {
   })();
   const strictSchema = review.build.ok ? review.build.schema : undefined;
   // What the preview falls back to when the draft no longer builds: the last artifact that did.
-  // The opening baseline is not that answer — an author who adds a question while the draft builds
+  // The opening baseline is not that answer: an author who adds a question while the draft builds
   // and then adds a language must still see the question in the stale form, not the fixture they
   // opened. The published revision is the last resort, for a session whose own draft never built.
   const previewFallback = lastBuiltSchema(session, strictSchema) ?? publishedSchema;
@@ -962,12 +963,12 @@ function DraftEditor(props: {
       state: publishIdentity,
     };
   }, [hostPublished, publishIdentity]);
-  // The identity the store coordinates on: the document plus the debt the gate reads, and nothing
-  // of this session's own metadata. A second session that kept the document but dropped the rows
-  // is not writing over its own work, so its write is a stated conflict.
+  // The identity the store coordinates on: the document, the debt the gate reads and the publish
+  // record, not this session's clock or open tab. A second session that kept the document but
+  // dropped either durable record is not writing over its own work, so its write is a conflict.
   const snapshotIdentity = useMemo(
-    () => draftIdentity(documentHash, machineLedger),
-    [documentHash, machineLedger],
+    () => draftIdentity(documentHash, machineLedger, storedPublished),
+    [documentHash, machineLedger, storedPublished],
   );
   const save = useDraftAutosave(
     {
@@ -1475,10 +1476,10 @@ function DraftEditor(props: {
    * added: the store's `setLocales` writes the declaration without inventing a text, and every
    * message the new language has no text for becomes a row in the same panel.
    *
-   * A form with no question cannot hold a declaration at all — the shape every document must have
-   * asks for at least one — so the prerequisite is answered here, in the words of the panel that
-   * asked for the language, instead of letting the store refuse the whole change with a structural
-   * reason an author cannot act on.
+   * A form with no question cannot hold a declaration at all, because the shape every document
+   * must have asks for at least one; so the prerequisite is answered here, in the words of the
+   * panel that asked for the language, instead of letting the store refuse the whole change with
+   * a structural reason an author cannot act on.
    */
   const addLocale = (locale: string): LocaleAddition => {
     const tag = locale.trim();

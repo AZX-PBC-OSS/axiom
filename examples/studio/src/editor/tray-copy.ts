@@ -36,7 +36,7 @@ const EN: TrayWords = {
   items: {
     short_text: {
       label: 'Short text',
-      description: 'One line — a name, a reference, a postcode.',
+      description: 'One line: a name, a reference, a postcode.',
     },
     long_text: {
       label: 'Long text',
@@ -45,7 +45,7 @@ const EN: TrayWords = {
     number: { label: 'Number', description: 'Can carry decimals, like 12.5.' },
     whole_number: {
       label: 'Whole number',
-      description: 'Whole things only — 3, never 3.5.',
+      description: 'Whole things only: 3, never 3.5.',
     },
     percentage: {
       label: 'Percentage',

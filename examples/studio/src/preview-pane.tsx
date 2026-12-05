@@ -172,7 +172,7 @@ export function StudioPreview(props: {
   const state = handle.ok ? handle.state : undefined;
   const translation = translationWork(props.document);
   const split = classifyBuildDiagnostics(props.document, artifact.diagnostics);
-  // There is no artifact to resolve the language against — that is why this branch exists — so
+  // There is no artifact to resolve the language against, which is why this branch exists, so
   // the subtree states the language the draft resolved and takes its direction from the runtime's
   // own map.
   const attributes = localeAttributesOf(props.locale);

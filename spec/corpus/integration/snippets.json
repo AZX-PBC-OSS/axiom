@@ -43,37 +43,37 @@
     },
     {
       "file": "docs/integration/admin-studio.md",
-      "line": 260,
+      "line": 266,
       "source": "import { documentIndex, projectRule } from '@azx-pbc/axiom-builder';\nimport type { AuthoringDocument, AuthoringStore } from '@azx-pbc/axiom-builder';\n\nexport function showRule(document: AuthoringDocument, ruleId: string) {\n  const rule = (document.rules ?? []).find((declared) => declared.ruleId === ruleId);\n  return rule === undefined ? undefined : projectRule(rule, documentIndex(document));\n}\n\nexport function rewriteRule(store: AuthoringStore, ruleId: string): void {\n  store.dispatch({\n    kind: 'setRuleExpr',\n    ruleId,\n    expression: {\n      mode: 'visual',\n      visual: {\n        kind: 'comparison',\n        op: '>=',\n        left: { kind: 'path', path: 'f_quantity' },\n        right: { kind: 'literal', domain: 'integer', value: 1 },\n      },\n    },\n  });\n  // The advanced arm is the source itself, for a rule the vocabulary cannot show.\n  store.dispatch({\n    kind: 'setRuleExpr',\n    ruleId,\n    expression: { mode: 'advanced', source: 'len(f_note) >= 1' },\n  });\n}"
     },
     {
       "file": "docs/integration/admin-studio.md",
-      "line": 296,
+      "line": 302,
       "source": "import { exportMissingTranslations, importTranslations } from '@azx-pbc/axiom-builder';\nimport type { AuthoringDocument, MissingTranslation } from '@azx-pbc/axiom-builder';\n\nexport function translate(\n  document: AuthoringDocument,\n  translate: (work: MissingTranslation) => string,\n) {\n  const work = exportMissingTranslations(document);\n  return importTranslations(\n    document,\n    work.map((missing) => ({\n      messageKey: missing.messageKey,\n      locale: missing.locale,\n      text: translate(missing),\n    })),\n  );\n}"
     },
     {
       "file": "docs/integration/admin-studio.md",
-      "line": 322,
+      "line": 328,
       "source": "import {\n  captureScenario,\n  exportScenarioCsv,\n  parseScenarioCsv,\n  parseScenarioSuite,\n  runScenarioSuite,\n  verifyPublishReadiness,\n} from '@azx-pbc/axiom-compiler';\nimport type { CompiledSchema } from '@azx-pbc/axiom-runtime';\n\nexport function prove(compiled: CompiledSchema, matrix: string) {\n  const capture = captureScenario(\n    compiled,\n    { values: {} },\n    { tier: 'server' },\n    {\n      scenarioId: 's_empty',\n      targets: (compiled.rules ?? []).map((rule) => ({\n        kind: 'rule' as const,\n        ruleId: rule.ruleId,\n      })),\n    },\n  );\n  if (!capture.ok) return capture.diagnostics;\n\n  const json = parseScenarioSuite(capture.text);\n  const csv = parseScenarioCsv(matrix, compiled);\n  const suites = [json, csv].flatMap((parsed) => (parsed.ok ? [parsed.suite] : []));\n  for (const suite of suites) runScenarioSuite(compiled, suite);\n\n  // A spreadsheet an author keeps: the same suite as deterministic RFC 4180 text.\n  exportScenarioCsv(capture.suite, compiled);\n  return verifyPublishReadiness(compiled, { suites });\n}"
     },
     {
       "file": "docs/integration/admin-studio.md",
-      "line": 376,
+      "line": 382,
       "source": "import { compile, verifyPublishReadiness } from '@azx-pbc/axiom-compiler';\nimport type { ScenarioSuiteDocument } from '@azx-pbc/axiom-compiler';\nimport {\n  declaredEvidenceRepairs,\n  notCausalRepairs,\n  serializeDocument,\n} from '@azx-pbc/axiom-builder';\nimport type { AuthoringDocument } from '@azx-pbc/axiom-builder';\n\nexport function evidenceTodo(\n  document: AuthoringDocument,\n  suites: readonly ScenarioSuiteDocument[],\n) {\n  const built = compile(serializeDocument(document));\n  if (!built.ok) return built.diagnostics;\n  const verification = verifyPublishReadiness(built.schema, { suites });\n  return {\n    // \"add `r_positive_firing` with expected `FAIL`\", \"rewrite this vector's `expected`\", …\n    declared: declaredEvidenceRepairs(built.declaredEvidence, built.schema),\n    // \"assert `expect.rules` for `r_gate` with FAIL and PASS\"; an `expect.gates` pass earns nothing.\n    notCausal: notCausalRepairs(verification, built.schema),\n    ready: verification.ready,\n  };\n}"
     },
     {
       "file": "docs/integration/admin-studio.md",
-      "line": 405,
+      "line": 411,
       "source": "import { diffAgainstPublished } from '@azx-pbc/axiom-builder';\nimport type { AuthoringDocument } from '@azx-pbc/axiom-builder';\nimport type { CompiledSchema } from '@azx-pbc/axiom-runtime';\n\nexport function reviewRevision(published: CompiledSchema, draft: AuthoringDocument) {\n  const revision = diffAgainstPublished(published, draft);\n  if (revision.kind === 'refused') return revision.refusal;\n  return revision.diff.verdict;\n}"
     },
     {
       "file": "docs/integration/admin-studio.md",
-      "line": 419,
+      "line": 425,
       "source": "import type { AuthoringStore } from '@azx-pbc/axiom-builder';\n\nexport function publishTheChange(store: AuthoringStore): void {\n  // ... the rule edit that moved behaviour ...\n  // `diffAgainstPublished` now answers `version_not_advanced`; the repair is the edition:\n  store.dispatch({ kind: 'setSchemaVersion', schemaVersion: 2 });\n}"
     },
     {
       "file": "docs/integration/admin-studio.md",
-      "line": 433,
+      "line": 439,
       "source": "import type { AuthoringStore } from '@azx-pbc/axiom-builder';\n\nexport function record(store: AuthoringStore): void {\n  const outcome = store.dispatch(\n    { kind: 'setDocumentTitle', text: 'Intake 2026' },\n    { actor: 'ana@example', at: '2026-01-02T03:04:05Z' },\n  );\n  if (outcome.ok) {\n    for (const step of store.history()) {\n      console.log(step.at, step.actor, step.summary);\n    }\n  }\n}"
     },
     {

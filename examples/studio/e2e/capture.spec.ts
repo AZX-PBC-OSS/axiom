@@ -15,8 +15,8 @@ test('a barcode can be scanned, and an audio recording captured, in the preview'
   page,
 }) => {
   await openFixture(page, 'Offline assessment');
-  await addBlock(page, /^Barcode/u, 'Add barcode', { Label: 'Asset barcode' });
-  await addBlock(page, /^Audio recording/u, 'Add audio recording', { Label: 'Site recording' });
+  await addBlock(page, /^Barcode/u, { Label: 'Asset barcode' });
+  await addBlock(page, /^Audio recording/u, { Label: 'Site recording' });
 
   await pageTab(page, 'Preview').click();
 

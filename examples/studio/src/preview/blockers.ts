@@ -14,8 +14,8 @@ import type { StudioCopy } from '../copy.js';
  * and the element ids, so the alert and the painted form cannot disagree about which control a
  * reason is about.
  *
- * The sentences that name a field themselves — a requirement, a count, a media bound, a stale
- * option — are the reference renderer's catalogue, so the preview and the published form say the
+ * The sentences that name a field themselves (a requirement, a count, a media bound, a stale
+ * option) are the reference renderer's catalogue, so the preview and the published form say the
  * same thing in the same language. A reason the artifact states a message for uses the artifact's
  * words, and names the field separately for the announcement to link.
  */
