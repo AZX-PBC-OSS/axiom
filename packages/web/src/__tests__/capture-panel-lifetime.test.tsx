@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MediaCapture } from '@azx-pbc/axiom-web';
 import type { CapturePlatform, CaptureRecorder, CapturedMedia } from '@azx-pbc/axiom-web';
@@ -35,7 +35,7 @@ const originalPlay = HTMLMediaElement.prototype.play;
 function installStubs(options: {
   readonly play: () => Promise<void>;
   readonly toBlob?: (callback: BlobCallback) => void;
-  readonly revoke?: (url: string) => void;
+  readonly create?: (blob: Blob) => string;
 }): void {
   const context = {
     drawImage: vi.fn(),
@@ -60,11 +60,11 @@ function installStubs(options: {
   });
   Object.defineProperty(URL, 'createObjectURL', {
     configurable: true,
-    value: () => 'blob:capture',
+    value: options.create ?? (() => 'blob:capture'),
   });
   Object.defineProperty(URL, 'revokeObjectURL', {
     configurable: true,
-    value: options.revoke ?? (() => undefined),
+    value: () => undefined,
   });
   Object.defineProperty(HTMLMediaElement.prototype, 'play', {
     configurable: true,
@@ -108,7 +108,7 @@ function fakeStream(): FakeStream {
 }
 
 function platformWith(options: {
-  readonly getUserMedia: () => Promise<MediaStream>;
+  readonly getUserMedia?: () => Promise<MediaStream>;
   readonly videoInputs?: number;
   readonly recorderMime?: (
     kind: 'audio' | 'video',
@@ -119,7 +119,8 @@ function platformWith(options: {
   const videoInputs = options.videoInputs ?? 0;
   return {
     devices: true,
-    getUserMedia: options.getUserMedia,
+    getUserMedia:
+      options.getUserMedia ?? (() => Promise.reject(new Error('unexpected device request'))),
     enumerateDevices: () =>
       Promise.resolve(
         Array.from({ length: videoInputs }, (_unused, index) => ({
@@ -204,16 +205,209 @@ describe('a permission answer that arrives after the panel is gone', () => {
   });
 });
 
+describe('an attempt the reader abandoned', () => {
+  it('releases a camera switch grant that arrives after the camera was stopped', async () => {
+    installStubs({ play: () => Promise.resolve() });
+    const first = fakeStream();
+    const switched = fakeStream();
+    const grant = Promise.withResolvers<MediaStream>();
+    let requests = 0;
+    const platform = platformWith({
+      getUserMedia: () => {
+        requests += 1;
+        return requests === 1 ? Promise.resolve(first.stream) : grant.promise;
+      },
+      videoInputs: 2,
+    });
+    render(
+      <MediaCapture
+        name="Cover photo"
+        accept={['image/*']}
+        platform={platform}
+        store={() => Promise.resolve(MEDIA)}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use camera' }));
+    await screen.findByLabelText('Live camera view');
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch camera' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop camera' }));
+    await act(async () => {
+      grant.resolve(switched.stream);
+      await grant.promise;
+    });
+    // The panel is back to offering the device, and nothing from the abandoned grant is on screen.
+    expect(screen.getByRole('button', { name: 'Use camera' })).not.toBeNull();
+    expect(screen.queryByLabelText('Live camera view')).toBeNull();
+    for (const stop of switched.stops) expect(stop).toHaveBeenCalled();
+  });
+
+  it('does not restore a preview released while the device count was pending', async () => {
+    installStubs({ play: () => Promise.resolve() });
+    const fake = fakeStream();
+    const counted = Promise.withResolvers<readonly MediaDeviceInfo[]>();
+    const platform: CapturePlatform = {
+      devices: true,
+      getUserMedia: () => Promise.resolve(fake.stream),
+      enumerateDevices: () => counted.promise,
+      recorderMime: () => undefined,
+      createRecorder: () => {
+        throw new Error('no recorder');
+      },
+    };
+    const onCancel = vi.fn();
+    render(
+      <MediaCapture
+        name="Cover photo"
+        accept={['image/*']}
+        platform={platform}
+        store={() => Promise.resolve(MEDIA)}
+        onCancel={onCancel}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use camera' }));
+    // The camera is open, but the panel is still requesting until the device count answers.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      counted.resolve([]);
+      await counted.promise;
+    });
+    expect(screen.getByRole('button', { name: 'Use camera' })).not.toBeNull();
+    expect(screen.queryByLabelText('Live camera view')).toBeNull();
+    for (const stop of fake.stops) expect(stop).toHaveBeenCalled();
+  });
+
+  it('does not commit a capture cancelled while the host was storing it', async () => {
+    installStubs({ play: () => Promise.resolve() });
+    const stored = Promise.withResolvers<WireRecord | undefined>();
+    const signals: AbortSignal[] = [];
+    const store = vi.fn((_media: CapturedMedia, signal: AbortSignal) => {
+      signals.push(signal);
+      return stored.promise;
+    });
+    const onCaptured = vi.fn();
+    render(
+      <MediaCapture
+        name="Cover photo"
+        accept={['image/*']}
+        platform={platformWith({})}
+        store={store}
+        onCaptured={onCaptured}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Choose a photo you already have'), {
+      target: {
+        files: [new File([new ArrayBuffer(8)], 'evidence.png', { type: 'image/png' })],
+      },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Use this photo' }));
+    await waitFor(() => expect(store).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => {
+      stored.resolve(MEDIA);
+      await Promise.resolve();
+    });
+    expect(onCaptured).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Use camera' })).not.toBeNull();
+    expect(screen.queryByText('Saved.')).toBeNull();
+    // The upload belongs to a capture nobody will adopt, so the panel stops waiting on it.
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('stops the live camera when a chosen file replaces its preview', async () => {
+    installStubs({ play: () => Promise.resolve() });
+    const fake = fakeStream();
+    render(
+      <MediaCapture
+        name="Cover photo"
+        accept={['image/*']}
+        platform={platformWith({ getUserMedia: () => Promise.resolve(fake.stream) })}
+        store={() => Promise.resolve(MEDIA)}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use camera' }));
+    await screen.findByLabelText('Live camera view');
+
+    fireEvent.change(screen.getByLabelText('Choose a photo you already have'), {
+      target: {
+        files: [new File([new ArrayBuffer(8)], 'evidence.png', { type: 'image/png' })],
+      },
+    });
+
+    expect(await screen.findByRole('button', { name: 'Use this photo' })).not.toBeNull();
+    expect(screen.queryByLabelText('Live camera view')).toBeNull();
+    for (const stop of fake.stops) expect(stop).toHaveBeenCalled();
+  });
+
+  it('stops a permission grant that arrives after a chosen file replaced the request', async () => {
+    installStubs({ play: () => Promise.resolve() });
+    const fake = fakeStream();
+    const grant = Promise.withResolvers<MediaStream>();
+    render(
+      <MediaCapture
+        name="Cover photo"
+        accept={['image/*']}
+        platform={platformWith({ getUserMedia: () => grant.promise })}
+        store={() => Promise.resolve(MEDIA)}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use camera' }));
+    fireEvent.change(screen.getByLabelText('Choose a photo you already have'), {
+      target: {
+        files: [new File([new ArrayBuffer(8)], 'evidence.png', { type: 'image/png' })],
+      },
+    });
+    expect(await screen.findByRole('button', { name: 'Use this photo' })).not.toBeNull();
+
+    await act(async () => {
+      grant.resolve(fake.stream);
+      await grant.promise;
+    });
+
+    expect(screen.getByRole('button', { name: 'Use this photo' })).not.toBeNull();
+    expect(screen.queryByLabelText('Live camera view')).toBeNull();
+    for (const stop of fake.stops) expect(stop).toHaveBeenCalled();
+  });
+
+  it('stops a store request when the panel is left', async () => {
+    installStubs({ play: () => Promise.resolve() });
+    const signals: AbortSignal[] = [];
+    const store = vi.fn(
+      (_media: CapturedMedia, signal: AbortSignal): Promise<WireRecord | undefined> => {
+        signals.push(signal);
+        return new Promise<WireRecord | undefined>(() => undefined);
+      },
+    );
+    const { unmount } = render(
+      <MediaCapture
+        name="Cover photo"
+        accept={['image/*']}
+        platform={platformWith({})}
+        store={store}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Choose a photo you already have'), {
+      target: {
+        files: [new File([new ArrayBuffer(8)], 'evidence.png', { type: 'image/png' })],
+      },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Use this photo' }));
+    await waitFor(() => expect(store).toHaveBeenCalledTimes(1));
+    unmount();
+    expect(signals[0]?.aborted).toBe(true);
+  });
+});
+
 describe('a photo encoder that answers after the panel is gone', () => {
-  it('revokes the object URL the encoder created', async () => {
+  it('keeps neither the stream nor an object URL for the encoder’s bytes', async () => {
     let answerEncode: BlobCallback | undefined;
-    const revoke = vi.fn();
+    const create = vi.fn(() => 'blob:capture');
     installStubs({
       play: () => Promise.resolve(),
       toBlob: (callback: BlobCallback) => {
         answerEncode = callback;
       },
-      revoke,
+      create,
     });
     const fake = fakeStream();
     const { unmount } = render(
@@ -233,7 +427,9 @@ describe('a photo encoder that answers after the panel is gone', () => {
       answerEncode?.(new Blob(['photo'], { type: 'image/jpeg' }));
       await Promise.resolve();
     });
-    expect(revoke).toHaveBeenCalledWith('blob:capture');
+    // An abandoned encoder never becomes a preview, so no object URL is created for it at all.
+    expect(create).not.toHaveBeenCalled();
+    for (const stop of fake.stops) expect(stop).toHaveBeenCalled();
   });
 });
 

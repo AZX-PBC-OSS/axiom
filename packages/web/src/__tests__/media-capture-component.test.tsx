@@ -164,6 +164,7 @@ afterEach(() => {
   cleanup();
   restorePlatformStubs();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('no device is opened on mount', () => {
@@ -258,6 +259,63 @@ describe('a denied camera', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain(sentence);
     expect(screen.getByLabelText('Choose a photo you already have')).not.toBeNull();
+  });
+});
+
+describe('a combined camera and microphone request that failed', () => {
+  async function failCombined(): Promise<void> {
+    const refused = platformWith({
+      getUserMedia: async () => {
+        throw new DOMException('missing', 'NotFoundError');
+      },
+      recorderMime: () => 'video/webm',
+    });
+    const { unmount } = render(
+      <MediaCapture
+        name="Site video"
+        accept={['video/*']}
+        platform={refused}
+        store={async () => MEDIA}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use camera and microphone' }));
+    const alert = await screen.findByRole('alert');
+    // The sentence names the pair: the browser answered for "camera and microphone", not for
+    // either device alone.
+    expect(alert.textContent).toContain('No camera or microphone was found on this device');
+    unmount();
+  }
+
+  it('does not record the failure against the camera', async () => {
+    await failCombined();
+    const getUserMedia = vi.fn(async () => fakeStream().stream);
+    render(
+      <MediaCapture
+        name="Cover photo"
+        accept={['image/*']}
+        platform={platformWith({ getUserMedia })}
+        store={async () => MEDIA}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use camera' }));
+    expect(await screen.findByLabelText('Live camera view')).not.toBeNull();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not record the failure against the microphone', async () => {
+    await failCombined();
+    const getUserMedia = vi.fn(async () => fakeStream().stream);
+    render(
+      <MediaCapture
+        name="Voice note"
+        accept={['audio/*']}
+        platform={platformWith({ getUserMedia, recorderMime: () => 'audio/webm' })}
+        store={async () => MEDIA}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use microphone' }));
+    expect(await screen.findByRole('button', { name: 'Start recording' })).not.toBeNull();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -414,6 +472,111 @@ describe('a recorder', () => {
       mime: 'audio/webm',
       source: 'recorder',
     });
+  });
+
+  it('persists the measured recording time rather than a count of timer ticks', async () => {
+    const fake = fakeStream();
+    const recorder = fakeRecorder('audio/webm');
+    const store = vi.fn(async (_media: CapturedMedia) => MEDIA);
+    const platform = platformWith({
+      getUserMedia: async () => fake.stream,
+      recorderMime: () => 'audio/webm',
+      createRecorder: () => recorder.recorder,
+    });
+    render(
+      <MediaCapture name="Voice note" accept={['audio/*']} platform={platform} store={store} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use microphone' }));
+    const start = await screen.findByRole('button', { name: 'Start recording' });
+    vi.useFakeTimers();
+    const clock = vi.spyOn(performance, 'now');
+    clock.mockReturnValue(1_000);
+    fireEvent.click(start);
+    // A hidden tab can drop every tick it is throttled through; the elapsed clock still ran.
+    clock.mockReturnValue(13_000);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(screen.getByText('Recording · 0:12')).not.toBeNull();
+    recorder.emit(new Blob(['audio'], { type: 'audio/webm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    // The recorder's `stop` event lands in a later task, still under the same clock.
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    vi.useRealTimers();
+    fireEvent.click(await screen.findByRole('button', { name: 'Use this recording' }));
+    await waitFor(() => expect(store).toHaveBeenCalledTimes(1));
+    expect(store.mock.calls[0]?.[0]).toMatchObject({ source: 'recorder', durationMs: 12_000 });
+    expect(screen.getByText('Recorded · 0:12')).not.toBeNull();
+  });
+
+  it('keeps a recorder failure when its final data and stop events arrive', async () => {
+    const fake = fakeStream();
+    const recorder = fakeRecorder('audio/webm');
+    const platform = platformWith({
+      getUserMedia: async () => fake.stream,
+      recorderMime: () => 'audio/webm',
+      createRecorder: () => recorder.recorder,
+    });
+    render(
+      <MediaCapture
+        name="Voice note"
+        accept={['audio/*']}
+        platform={platform}
+        store={async () => MEDIA}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use microphone' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start recording' }));
+
+    act(() => {
+      recorder.recorder.onerror?.(new ErrorEvent('error'));
+    });
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Recording stopped unexpectedly',
+    );
+    // MediaRecorder reports an error, then flushes its final data and stop events. Neither later
+    // event may turn the failed recording into a capture the reader can store.
+    act(() => {
+      recorder.emit(new Blob(['audio'], { type: 'audio/webm' }));
+      recorder.recorder.onstop?.(new Event('stop'));
+    });
+
+    expect(screen.getByRole('alert').textContent).toContain('Recording stopped unexpectedly');
+    expect(screen.queryByRole('button', { name: 'Use this recording' })).toBeNull();
+  });
+
+  it('does not restore a recording cancelled while its stop event was pending', async () => {
+    const fake = fakeStream();
+    const recorder = fakeRecorder('audio/webm');
+    const platform = platformWith({
+      getUserMedia: async () => fake.stream,
+      recorderMime: () => 'audio/webm',
+      createRecorder: () => recorder.recorder,
+    });
+    render(
+      <MediaCapture
+        name="Voice note"
+        accept={['audio/*']}
+        platform={platform}
+        store={async () => MEDIA}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use microphone' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start recording' }));
+    recorder.emit(new Blob(['audio'], { type: 'audio/webm' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('button', { name: 'Use microphone' })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use this recording' })).toBeNull();
   });
 
   it('says the browser cannot record, and keeps the file path', () => {

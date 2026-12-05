@@ -346,6 +346,61 @@ describe('a coordinate editor', () => {
     expect(screen.getByText('01/09/2026 09:00 UTC')).toBeDefined();
   });
 
+  it('discards a position fix that settles after the reader typed the point', async () => {
+    const pending = Promise.withResolvers<HostPositionResult>();
+    const container = mount({
+      field: COORDINATE,
+      actions: { capturePosition: () => pending.promise },
+    });
+    const button = screen.getByRole('button', { name: /Use my location/ });
+    fireEvent.click(button);
+    expect(button).toHaveProperty('disabled', true);
+
+    change(labelled(/Latitude.*Location/), '10');
+    change(labelled(/Longitude.*Location/), '20');
+    expect(stored(container)).toEqual({ latitude: '10', longitude: '20' });
+    // The request is still outstanding, so the control keeps saying so and offers no second one.
+    expect(button).toHaveProperty('disabled', true);
+    expect(screen.getByText('Requesting your location…')).toBeDefined();
+
+    pending.resolve({
+      outcome: 'granted',
+      latitude: -33.8688,
+      longitude: 151.2093,
+      accuracy: 12,
+      capturedAt: '2026-09-01T09:00:00.000Z',
+    });
+    await waitFor(() => expect(button).toHaveProperty('disabled', false));
+    // The typed point is the answer now: the fix that arrived late may not replace it, and the
+    // control announces no capture over it.
+    expect(stored(container)).toEqual({ latitude: '10', longitude: '20' });
+    expect(labelled(/Latitude.*Location/)).toHaveProperty('value', '10');
+    expect(labelled(/Longitude.*Location/)).toHaveProperty('value', '20');
+    expect(screen.queryByText('Requesting your location…')).toBeNull();
+    expect(screen.queryByText('12 m')).toBeNull();
+  });
+
+  it('discards a failed request that settles after the reader typed the point', async () => {
+    const pending = Promise.withResolvers<HostPositionResult>();
+    const container = mount({
+      field: COORDINATE,
+      actions: { capturePosition: () => pending.promise },
+    });
+    const button = screen.getByRole('button', { name: /Use my location/ });
+    fireEvent.click(button);
+    change(labelled(/Latitude.*Location/), '10');
+    change(labelled(/Longitude.*Location/), '20');
+
+    pending.reject(new Error('a stale location failure'));
+    await waitFor(() => expect(button).toHaveProperty('disabled', false));
+
+    expect(stored(container)).toEqual({ latitude: '10', longitude: '20' });
+    expect(labelled(/Latitude.*Location/)).toHaveProperty('value', '10');
+    expect(labelled(/Longitude.*Location/)).toHaveProperty('value', '20');
+    expect(screen.queryByText('a stale location failure')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('drops a captured accuracy when the point is edited by hand', async () => {
     const container = mount({
       field: COORDINATE,

@@ -813,9 +813,17 @@ export function agentFieldsOf(fields: readonly FormFieldState[]): readonly Agent
   }));
 }
 
-/** One running server: the port it listens on, and how to stop it. */
+/** One running server: the port it listens on, what it holds, and how to stop it. */
 export interface RunningServer {
   readonly url: string;
+  /**
+   * The media ids this process still stores.
+   *
+   * A cancelled upload never learns the id its bytes would have been given, so a caller outside
+   * the process has no route to ask about it. The handle reports what the store retains, which is
+   * how the demo proves an abandoned upload left nothing behind.
+   */
+  readonly retainedMediaIds: () => readonly string[];
   readonly close: () => Promise<void>;
 }
 
@@ -1581,7 +1589,15 @@ export async function createServedServer(options: {
         return;
       }
       const chunks: Buffer[] = [];
-      for await (const chunk of request) chunks.push(chunk as Buffer);
+      try {
+        for await (const chunk of request) chunks.push(chunk as Buffer);
+      } catch {
+        // The caller closed the connection before its body arrived. Nothing has been stored and
+        // there is no one left to answer, so the request ends here rather than as a half-read
+        // object.
+        response.destroy();
+        return;
+      }
       const bytes = Buffer.concat(chunks);
       if (bytes.length === 0) {
         json(response, 400, { error: 'the media request carries no bytes' });
@@ -1598,10 +1614,17 @@ export async function createServedServer(options: {
         json(response, 415, { refused: { reason: 'unsupported_media_type', by: 'server' } });
         return;
       }
+      if (response.destroyed) return;
       // A wire identifier is lower-case (`[a-z][a-z0-9_]{0,63}`), so base64url is not a valid
       // spelling: 24 random bytes as hex keep the unguessable 192-bit id inside the contract.
       const id = `media_${randomBytes(24).toString('hex')}`;
       media.set(id, { bytes, mime, owner: session.principal.name });
+      // An upload is kept only while its confirmation can reach the caller. A reader who cancelled
+      // the capture, or whose upload deadline passed, has already closed the connection, so the
+      // bytes are withdrawn rather than left as an object no record will ever reference.
+      response.once('close', () => {
+        if (!response.writableFinished) media.delete(id);
+      });
       json(response, 200, {
         media: {
           id,
@@ -2069,6 +2092,7 @@ export async function createServedServer(options: {
   const bound = typeof address === 'object' && address !== null ? address.port : port;
   return {
     url: `http://127.0.0.1:${String(bound)}`,
+    retainedMediaIds: () => [...media.keys()],
     close: () =>
       new Promise<void>((resolve, reject) =>
         server.close((error) => (error === undefined ? resolve() : reject(error))),

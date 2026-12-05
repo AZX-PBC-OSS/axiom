@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ChangeEvent, ReactElement, ReactNode } from 'react';
 import {
   AxiomDecimal,
@@ -214,6 +214,15 @@ export function CoordinateEditor({
   const published = draftOf(value);
   const [draft, setDraft] = useState<CoordinateDraft | undefined>(undefined);
   const [state, setState] = useState<CaptureState>(IDLE);
+  /**
+   * The point the reader has typed, advanced by every manual edit.
+   *
+   * A position fix is the longest wait this control makes of a reader, so typing while it is
+   * pending is ordinary. The request that was in flight when the edit happened describes a point
+   * the reader has already replaced, and its answer may neither write that point back nor
+   * announce a capture over it.
+   */
+  const manualEditVersion = useRef(0);
   const shown = draft ?? published;
   const latitudeParse = parseCoordinateMember(shown.latitude, LATITUDE_LOW, LATITUDE_HIGH);
   const longitudeParse = parseCoordinateMember(shown.longitude, LONGITUDE_LOW, LONGITUDE_HIGH);
@@ -230,10 +239,13 @@ export function CoordinateEditor({
         ? copy.coordinateNotDecimal(copy.coordinateLongitude())
         : undefined;
   const change = (member: 'latitude' | 'longitude', text: string): void => {
+    manualEditVersion.current += 1;
     const next = { ...shown, [member]: text };
     setDraft(next);
     // A manual edit is a new point; a captured radius describes the old one and cannot travel.
-    setState(IDLE);
+    // A request that is still outstanding stays outstanding: its button must not look ready for
+    // a second request while the first is unanswered, even though its answer is now stale.
+    setState((current) => (current.kind === 'requesting' ? current : IDLE));
     const latitude = parseCoordinateMember(next.latitude, LATITUDE_LOW, LATITUDE_HIGH);
     const longitude = parseCoordinateMember(next.longitude, LONGITUDE_LOW, LONGITUDE_HIGH);
     if (latitude.kind === 'value' && longitude.kind === 'value') {
@@ -264,7 +276,13 @@ export function CoordinateEditor({
     if (complete !== undefined && sameWireValue(complete, value)) setDraft(undefined);
     onBlur();
   };
-  const settle = (result: HostPositionResult): void => {
+  const settle = (result: HostPositionResult, editVersion: number): void => {
+    if (editVersion !== manualEditVersion.current) {
+      // The reader typed the point while this request was pending. The request is over, so the
+      // control stops claiming to wait, and its fix cannot replace the typed answer.
+      setState(IDLE);
+      return;
+    }
     switch (result.outcome) {
       case 'granted': {
         const latitude = canonicalCoordinateText(result.latitude);
@@ -315,7 +333,11 @@ export function CoordinateEditor({
         return;
     }
   };
-  const failure = (error: unknown): void => {
+  const failure = (error: unknown, editVersion: number): void => {
+    if (editVersion !== manualEditVersion.current) {
+      setState(IDLE);
+      return;
+    }
     setState({
       kind: 'failed',
       sentence: copy.positionFailed(),
@@ -324,13 +346,17 @@ export function CoordinateEditor({
   };
   const capture = (): void => {
     if (capturePosition === undefined) return;
+    const editVersion = manualEditVersion.current;
     setState({ kind: 'requesting' });
     // The action is host code on the other side of a boundary: a synchronous throw and a
     // rejected promise are the same failure, and neither may escape an event handler unhandled.
     try {
-      void capturePosition(fieldId).then(settle, failure);
+      void capturePosition(fieldId).then(
+        (result) => settle(result, editVersion),
+        (error: unknown) => failure(error, editVersion),
+      );
     } catch (error) {
-      failure(error);
+      failure(error, editVersion);
     }
   };
   const status = ((): ReactNode => {

@@ -34,6 +34,9 @@
     "packages/*/src/__tests__/**/*.ts",
     "packages/*/src/__tests__/**/*.tsx",
     "examples/web/server.ts",
+    // The demo store's suite drives the Node server it uploads to, so it needs the Node types this
+    // project carries and the browser application project deliberately does not.
+    "examples/web/src/__tests__/media-store.test.ts",
     // The service clock the demo's server and its client share: the server states availability in
     // service time, and the client labels the instants it receives with the same offset.
     "examples/web/src/service-zone.ts",
