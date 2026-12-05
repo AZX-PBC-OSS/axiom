@@ -687,6 +687,72 @@ function assertNeverPlan(value: never): never {
   throw new Error(`unreachable control plan: ${JSON.stringify(value)}`);
 }
 
+/** The two option roles: a single choice, and a member of a selection. */
+type OptionRole = 'radio' | 'checkbox';
+
+/**
+ * One focusable option in a choice, list or rank domain.
+ *
+ * React Native has no group relation a plain `View` can use to name the controls it encloses: a
+ * view that is not itself an accessibility element is never announced with its children. The
+ * field's projected label therefore leads every option's accessible name, so a reader who lands
+ * on an option hears the question it answers. The field's active error travels with the same
+ * projection, as the platform hint and as the Web-mapped description relation, so the reason the
+ * field is invalid is reachable from the option rather than only from a sibling sentence.
+ *
+ * One component paints every option chip, which is what keeps the option domains that paint a
+ * radio or a checkbox from stating their accessibility differently. An unavailable option stays
+ * pressable: the press reaches the session's own policy, which stages the write for confirmation,
+ * so the answer is the hint that says why it is unavailable rather than disabled state.
+ */
+function OptionChip({
+  role,
+  selected,
+  enabled,
+  label,
+  answer,
+  a11y,
+  onPress,
+  styles,
+}: {
+  readonly role: OptionRole;
+  readonly selected: boolean;
+  readonly enabled: boolean;
+  readonly label: string;
+  readonly answer?: string;
+  readonly a11y: EntryA11y;
+  readonly onPress: () => void;
+  readonly styles: FieldStyles;
+}): ReactElement {
+  const named = controlA11yProps(
+    {
+      ...a11y.props,
+      accessibilityLabel: `${a11y.props.accessibilityLabel}: ${label}`,
+      ...(answer === undefined ? {} : { accessibilityHint: answer }),
+    },
+    {
+      ...(a11y.errorHint === undefined ? {} : { errorHint: a11y.errorHint }),
+      ...(a11y.describedBy === undefined ? {} : { describedBy: a11y.describedBy }),
+      ...(a11y.invalid === true ? { invalid: true } : {}),
+    },
+  );
+  return (
+    <Pressable
+      {...named}
+      accessibilityRole={role}
+      accessibilityState={{ checked: selected, disabled: !enabled }}
+      aria-checked={selected}
+      aria-disabled={!enabled}
+      disabled={!enabled}
+      onPress={onPress}
+      style={selected ? styles.selected : styles.option}
+    >
+      <Text style={styles.body}>{label}</Text>
+      {answer === undefined ? null : <Text style={styles.description}>{answer}</Text>}
+    </Pressable>
+  );
+}
+
 /**
  * A declared option domain: one pressable per option.
  *
@@ -738,32 +804,28 @@ function ChoiceEntry({
       {options.map((option) => {
         const value = optionCodeValue(node.declaration, option.code);
         const selected = sameWireValue(field.value, value);
+        const label = translate(option.labelKey);
         const answer = availabilityOf(
           field,
           value,
           node.label,
-          translate(option.labelKey),
+          label,
           translate,
           copy,
           node.declaration,
         );
         return (
-          <Pressable
+          <OptionChip
             key={String(option.code)}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: selected, disabled: !field.enabled }}
-            aria-checked={selected}
-            aria-disabled={!field.enabled}
-            // An unavailable option stays pressable: the press reaches the session's own policy,
-            // which stages the write for confirmation. The hint is how a screen reader hears why.
-            {...(answer === undefined ? {} : { accessibilityHint: answer })}
-            disabled={!field.enabled}
+            role="radio"
+            selected={selected}
+            enabled={field.enabled}
+            label={label}
+            {...(answer === undefined ? {} : { answer })}
+            a11y={a11y}
             onPress={() => write(value)}
-            style={selected ? styles.selected : styles.option}
-          >
-            <Text style={styles.body}>{translate(option.labelKey)}</Text>
-            {answer === undefined ? null : <Text style={styles.description}>{answer}</Text>}
-          </Pressable>
+            styles={styles}
+          />
         );
       })}
     </View>
@@ -852,20 +914,17 @@ function BooleanChoiceEntry({
           node.declaration,
         );
         return (
-          <Pressable
+          <OptionChip
             key={String(option.code)}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: selected, disabled: !field.enabled }}
-            aria-checked={selected}
-            aria-disabled={!field.enabled}
-            {...(answer === undefined ? {} : { accessibilityHint: answer })}
-            disabled={!field.enabled}
+            role="radio"
+            selected={selected}
+            enabled={field.enabled}
+            label={label}
+            {...(answer === undefined ? {} : { answer })}
+            a11y={a11y}
             onPress={() => write(value)}
-            style={selected ? styles.selected : styles.option}
-          >
-            <Text style={styles.body}>{label}</Text>
-            {answer === undefined ? null : <Text style={styles.description}>{answer}</Text>}
-          </Pressable>
+            styles={styles}
+          />
         );
       })}
     </View>
@@ -924,20 +983,17 @@ function AsyncChoice({
           node.declaration,
         );
         return (
-          <Pressable
+          <OptionChip
             key={canonicalizeRestricted(item.value)}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: chosen, disabled: !field.enabled }}
-            aria-checked={chosen}
-            aria-disabled={!field.enabled}
-            {...(answer === undefined ? {} : { accessibilityHint: answer })}
-            disabled={!field.enabled}
+            role="radio"
+            selected={chosen}
+            enabled={field.enabled}
+            label={label}
+            {...(answer === undefined ? {} : { answer })}
+            a11y={a11y}
             onPress={() => write(item.value)}
-            style={chosen ? styles.selected : styles.option}
-          >
-            <Text style={styles.body}>{label}</Text>
-            {answer === undefined ? null : <Text style={styles.description}>{answer}</Text>}
-          </Pressable>
+            styles={styles}
+          />
         );
       })}
       <OptionPagesStatus node={node} pages={pages} styles={styles} translate={translate} />
@@ -2067,14 +2123,14 @@ function ListEntry({
           node.declaration,
         );
         return (
-          <Pressable
+          <OptionChip
             key={String(option.code)}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: selected, disabled: !field.enabled }}
-            aria-checked={selected}
-            aria-disabled={!field.enabled}
-            {...(answer === undefined ? {} : { accessibilityHint: answer })}
-            disabled={!field.enabled}
+            role="checkbox"
+            selected={selected}
+            enabled={field.enabled}
+            label={label}
+            {...(answer === undefined ? {} : { answer })}
+            a11y={a11y}
             onPress={() => {
               const next = [
                 ...held.filter((entry) => !declaredKeys.has(canonicalizeRestricted(entry))),
@@ -2086,11 +2142,8 @@ function ListEntry({
               ];
               write(next);
             }}
-            style={selected ? styles.selected : styles.option}
-          >
-            <Text style={styles.body}>{label}</Text>
-            {answer === undefined ? null : <Text style={styles.description}>{answer}</Text>}
-          </Pressable>
+            styles={styles}
+          />
         );
       })}
     </View>
@@ -2325,22 +2378,17 @@ function RankEditor({
         {domain.map((item) => {
           const selected = isChosen(item.value);
           return (
-            <Pressable
+            <OptionChip
               key={item.key}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: selected, disabled: !field.enabled }}
-              aria-checked={selected}
-              aria-disabled={!field.enabled}
-              {...(item.availability === undefined ? {} : { accessibilityHint: item.availability })}
-              disabled={!field.enabled}
+              role="checkbox"
+              selected={selected}
+              enabled={field.enabled}
+              label={item.label}
+              {...(item.availability === undefined ? {} : { answer: item.availability })}
+              a11y={a11y}
               onPress={() => toggle(item.value)}
-              style={selected ? styles.selected : styles.option}
-            >
-              <Text style={styles.body}>{item.label}</Text>
-              {item.availability === undefined ? null : (
-                <Text style={styles.description}>{item.availability}</Text>
-              )}
-            </Pressable>
+              styles={styles}
+            />
           );
         })}
       </View>
@@ -2451,20 +2499,17 @@ function AsyncListEntry({
           node.declaration,
         );
         return (
-          <Pressable
+          <OptionChip
             key={canonicalizeRestricted(item.value)}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: selected, disabled: !field.enabled }}
-            aria-checked={selected}
-            aria-disabled={!field.enabled}
-            {...(answer === undefined ? {} : { accessibilityHint: answer })}
-            disabled={!field.enabled}
+            role="checkbox"
+            selected={selected}
+            enabled={field.enabled}
+            label={label}
+            {...(answer === undefined ? {} : { answer })}
+            a11y={a11y}
             onPress={() => toggle(item.value)}
-            style={selected ? styles.selected : styles.option}
-          >
-            <Text style={styles.body}>{label}</Text>
-            {answer === undefined ? null : <Text style={styles.description}>{answer}</Text>}
-          </Pressable>
+            styles={styles}
+          />
         );
       })}
       <OptionPagesStatus node={node} pages={pages} styles={styles} translate={translate} />
@@ -2511,20 +2556,16 @@ function SourceListEntry({
       {items.map((value, index) => {
         const selected = isChosen(value);
         return (
-          <Pressable
+          <OptionChip
             key={`${String(index)}:${canonicalizeRestricted(value)}`}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: selected, disabled: !field.enabled }}
-            aria-checked={selected}
-            aria-disabled={!field.enabled}
-            disabled={!field.enabled}
+            role="checkbox"
+            selected={selected}
+            enabled={field.enabled}
+            label={renderValueText(value, copy.display, node.declaration.items?.primitive)}
+            a11y={a11y}
             onPress={() => toggle(value)}
-            style={selected ? styles.selected : styles.option}
-          >
-            <Text style={styles.body}>
-              {renderValueText(value, copy.display, node.declaration.items?.primitive)}
-            </Text>
-          </Pressable>
+            styles={styles}
+          />
         );
       })}
     </View>
@@ -2543,6 +2584,7 @@ function quantityOf(
 
 /** The numeric entry a quantity buffer holds: a value, a prefix of one, or why it is neither. */
 type QuantityDraft =
+  | { readonly kind: 'empty' }
   | { readonly kind: 'value'; readonly text: string }
   | { readonly kind: 'partial' }
   | {
@@ -2550,6 +2592,14 @@ type QuantityDraft =
       readonly reason: BufferRefusalReason;
       readonly params?: Readonly<Record<string, string | number>>;
     };
+
+/** Local edits retired when their binding resets or is replaced. */
+interface QuantityEntryDraft {
+  readonly key: string;
+  readonly sessionWriter: FieldProps['setValue'];
+  readonly text: string | undefined;
+  readonly unit: string | undefined;
+}
 
 /**
  * A quantity's numeric entry, parsed and canonicalised before it reaches the session.
@@ -2561,11 +2611,10 @@ type QuantityDraft =
  */
 function parseQuantityDraft(text: string, scale: number): QuantityDraft {
   const trimmed = text.trim();
-  // A sign, a point or nothing is the prefix of a number, not a refusal: a buffer that
-  // announced an error for the first keystroke of `-12` would be hostile.
-  if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
-    return { kind: 'partial' };
-  }
+  if (trimmed === '') return { kind: 'empty' };
+  // A sign or a point is the prefix of a number, not a refusal: a buffer that announced an error
+  // for the first keystroke of `-12` would be hostile.
+  if (trimmed === '-' || trimmed === '.' || trimmed === '-.') return { kind: 'partial' };
   if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
     return { kind: 'invalid', reason: 'buffer.decimal.digits' };
   }
@@ -2613,46 +2662,48 @@ function QuantityEntry({
   const scale = node.declaration.scale ?? 0;
   const units = node.declaration.units ?? [];
   const committed = quantityOf(field.value);
-  const [entry, setEntry] = useState<string | undefined>(undefined);
-  const [chosenUnit, setChosenUnit] = useState<string | undefined>(undefined);
-  const [failure, setFailure] = useState<Extract<QuantityDraft, { kind: 'invalid' }> | undefined>(
-    undefined,
-  );
+  const [draft, setDraft] = useState<QuantityEntryDraft | undefined>(undefined);
+  const scoped =
+    draft?.key === field.bindingKey && draft.sessionWriter === field.setValue ? draft : undefined;
+  const entry = scoped?.text;
+  const parsed = entry === undefined ? undefined : parseQuantityDraft(entry, scale);
+  const failure = parsed?.kind === 'invalid' ? parsed : undefined;
   const text = entry ?? committed?.value ?? '';
-  const unit = chosenUnit ?? committed?.unit ?? units[0] ?? '';
+  const unit = scoped?.unit ?? committed?.unit ?? units[0] ?? '';
   const failureText =
     failure === undefined ? undefined : copy.buffer(failure.reason, failure.params);
   const failureId = failure === undefined ? undefined : `${field.a11y.errorId}-quantity`;
   const mergedHint = joinTokens(a11y.errorHint, failureText);
   const mergedDescribedBy = joinTokens(a11y.describedBy, failureId);
-  const inputA11y = controlA11yProps(a11y.props, {
+  const quantityA11y: EntryA11y = {
+    props: a11y.props,
     ...(mergedHint === undefined ? {} : { errorHint: mergedHint }),
     ...(mergedDescribedBy === undefined ? {} : { describedBy: mergedDescribedBy }),
     ...(a11y.invalid === true || failure !== undefined ? { invalid: true } : {}),
-  });
+  };
+  const inputA11y = controlA11yProps(a11y.props, quantityA11y);
   const apply = (nextText: string, nextUnit: string): void => {
-    const parsed = parseQuantityDraft(nextText, scale);
-    if (parsed.kind === 'partial') {
-      setFailure(undefined);
+    const next = parseQuantityDraft(nextText, scale);
+    if (next.kind === 'partial' || next.kind === 'invalid') return;
+    if (next.kind === 'empty') {
+      write(null);
       return;
     }
-    if (parsed.kind === 'invalid') {
-      setFailure(parsed);
-      return;
-    }
-    setFailure(undefined);
-    const value: Record<string, WireValue> = { value: parsed.text, unit: nextUnit };
+    const value: Record<string, WireValue> = { value: next.text, unit: nextUnit };
     write(value);
   };
   const commitDraft = (): void => {
-    if (entry === undefined) return;
-    const parsed = parseQuantityDraft(entry, scale);
-    if (parsed.kind === 'invalid') {
-      setFailure(parsed);
-      return;
-    }
-    setEntry(undefined);
-    setFailure(undefined);
+    if (scoped === undefined || entry === undefined || parsed?.kind === 'invalid') return;
+    setDraft(
+      scoped.unit === undefined
+        ? undefined
+        : {
+            key: field.bindingKey,
+            sessionWriter: field.setValue,
+            text: undefined,
+            unit: scoped.unit,
+          },
+    );
   };
   return (
     <>
@@ -2666,7 +2717,12 @@ function QuantityEntry({
           {...(node.placeholder === undefined ? {} : { placeholder: node.placeholder })}
           value={text}
           onChangeText={(next) => {
-            setEntry(next);
+            setDraft({
+              key: field.bindingKey,
+              sessionWriter: field.setValue,
+              text: next,
+              unit: scoped?.unit,
+            });
             apply(next, unit);
           }}
           onBlur={() => {
@@ -2691,26 +2747,33 @@ function QuantityEntry({
           {units.map((candidate) => {
             const selected = candidate === unit;
             return (
-              <Pressable
+              <OptionChip
                 key={candidate}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selected, disabled: !field.enabled }}
-                aria-checked={selected}
-                aria-disabled={!field.enabled}
-                disabled={!field.enabled}
+                role="radio"
+                selected={selected}
+                enabled={field.enabled}
+                label={candidate}
+                a11y={quantityA11y}
                 onPress={() => {
-                  const parsed = entry === undefined ? undefined : parseQuantityDraft(entry, scale);
-                  const amount = parsed?.kind === 'value' ? parsed.text : committed?.value;
-                  setChosenUnit(candidate);
+                  const amount =
+                    parsed?.kind === 'value'
+                      ? parsed.text
+                      : parsed?.kind === 'empty'
+                        ? undefined
+                        : committed?.value;
+                  setDraft({
+                    key: field.bindingKey,
+                    sessionWriter: field.setValue,
+                    text: entry,
+                    unit: candidate,
+                  });
                   if (amount !== undefined) {
                     const value: Record<string, WireValue> = { value: amount, unit: candidate };
                     write(value);
                   }
                 }}
-                style={selected ? styles.selected : styles.option}
-              >
-                <Text style={styles.body}>{candidate}</Text>
-              </Pressable>
+                styles={styles}
+              />
             );
           })}
         </View>

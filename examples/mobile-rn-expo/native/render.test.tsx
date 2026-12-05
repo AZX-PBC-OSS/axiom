@@ -1267,7 +1267,7 @@ describe('the summary of a refused submit', () => {
         idFactory={seededIdFactory('single-address')}
       >
         <FormFocusProvider>
-          <SingleRequirementForm doc={compiled} />
+          <SingleRequirementForm doc={compiled} translate={(key) => key} />
         </FormFocusProvider>
       </FormProvider>,
     );
@@ -1320,7 +1320,7 @@ describe('the summary of a refused submit', () => {
         idPrefix="single-requirement"
         idFactory={seededIdFactory('single-requirement')}
       >
-        <SingleRequirementForm doc={compiled} />
+        <SingleRequirementForm doc={compiled} translate={(key) => key} />
       </FormProvider>,
     );
 
@@ -1355,7 +1355,7 @@ describe('the summary of a refused submit', () => {
         idPrefix="single-requirement-success"
         idFactory={seededIdFactory('single-requirement-success')}
       >
-        <SingleRequirementForm doc={compiled} />
+        <SingleRequirementForm doc={compiled} translate={(key) => key} />
       </FormProvider>,
     );
     const input = document.querySelector('[data-testid="control:f_only:"] input');
@@ -1382,7 +1382,7 @@ describe('the summary of a refused submit', () => {
         idPrefix="single-requirement-reset"
         idFactory={seededIdFactory('single-requirement-reset')}
       >
-        <SingleRequirementForm doc={compiled} />
+        <SingleRequirementForm doc={compiled} translate={(key) => key} />
       </FormProvider>,
     );
     const input = document.querySelector('[data-testid="control:f_only:"] input');
@@ -1403,11 +1403,359 @@ describe('the summary of a refused submit', () => {
   });
 });
 
-/** A one-requirement host: the summary, the form, and the submit control the reader presses. */
-function SingleRequirementForm({ doc }: { readonly doc: CompiledSchema }): ReactElement {
+/**
+ * A compiled document built from a declaration, failing loudly with the compiler's own diagnostics.
+ *
+ * The cases below hand the runtime the shapes its readiness derivation turns into blocker prose, so
+ * the sentences are read from a real form session rather than from a projection exercised in
+ * isolation.
+ */
+function compiledDocument(document: Readonly<Record<string, unknown>>): CompiledSchema {
+  const result = compile(JSON.stringify(document));
+  if (!result.ok) {
+    throw new Error(
+      result.diagnostics.map((entry) => `${entry.path}: ${entry.code} ${entry.detail}`).join('\n'),
+    );
+  }
+  return result.schema;
+}
+
+/** One blocker's document, its own translator, its starting record, and its sentences. */
+interface BlockerCase {
+  readonly blocker: string;
+  readonly document: CompiledSchema;
+  readonly translate: (key: string) => string;
+  readonly values: Readonly<Record<string, WireValue>>;
+  readonly sentences: readonly string[];
+}
+
+/**
+ * One blocker case: the declaration, the artifact's English messages, and the starting record.
+ *
+ * The messages a declaration names are compiled into the artifact and also become the case's
+ * translator, so a label a sentence interpolates and the sentence itself are the document's own
+ * words rather than a phrase retyped beside it.
+ */
+function blockerCase(
+  blocker: string,
+  declaration: Readonly<Record<string, unknown>>,
+  messages: Readonly<Record<string, string>>,
+  values: Readonly<Record<string, WireValue>>,
+  sentences: readonly string[],
+): BlockerCase {
+  const document = compiledDocument({
+    schemaId: `s_blocker_${blocker.toLowerCase().replaceAll('-', '_')}`,
+    schemaVersion: 1,
+    exprVersion: 1,
+    locales: ['en'],
+    defaultLocale: 'en',
+    ...declaration,
+    messages: Object.fromEntries(
+      Object.entries(messages).map(([key, text]) => [key, { en: text }]),
+    ),
+  });
+  return { blocker, document, translate: (key) => messages[key] ?? key, values, sentences };
+}
+
+/** One captured `media_ref` the wire admits, with the members its declaration constrains. */
+function capturedFile(mime: string, byteSize: number): WireValue {
+  return { id: 'm_1', sha256: '1'.repeat(64), mime, byteSize, tags: [], status: 'CAPTURED' };
+}
+
+/**
+ * Every blocker arm the device writes its own sentence for.
+ *
+ * `blockingOf` reads the host's words for six decided facts the artifact states no message for, and
+ * every one of those sentences takes three to six positional facts. One table states them all, so
+ * an argument taken in the wrong order fails here rather than reaching a reader as a record's count
+ * stated as its limit. Each `sentences` list is the summary's own order, and the interpolation
+ * values are deliberately distinct (a required 2 against a held 1, an offending 6 MB against a
+ * 5 MB ceiling, an expected 2 against an actual 3) so a swap cannot pass.
+ */
+const BLOCKER_CASES: readonly BlockerCase[] = [
+  blockerCase(
+    'cardinality',
+    {
+      fields: [
+        {
+          fieldId: 'f_crew',
+          primitive: 'array',
+          control: 'tags',
+          items: { primitive: 'string' },
+          rowKey: { mode: 'assigned' },
+          minItems: 2,
+          labelKey: 'l.crew',
+        },
+      ],
+      rules: [],
+    },
+    { 'l.crew': 'Crew' },
+    { f_crew: ['Ada'] },
+    // `limit` before `count`: the entry the declaration needs, then the entry the record holds.
+    ['Crew: Crew needs at least 2 entries. It has 1 entry.'],
+  ),
+  blockerCase(
+    'media',
+    {
+      fields: [
+        {
+          fieldId: 'f_photo',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          accept: ['image/jpeg', 'image/png'],
+          maxBytes: 5_000_000,
+          labelKey: 'l.photo',
+        },
+      ],
+      rules: [],
+    },
+    { 'l.photo': 'Site photo' },
+    { f_photo: capturedFile('application/zip', 6_000_000) },
+    // The admitted types, then the offending type; then the offending size, then the ceiling.
+    [
+      'Site photo: Site photo takes JPEG images or PNG images. The file is a ZIP file.',
+      'Site photo: Site photo is 6 MB; the limit is 5 MB.',
+    ],
+  ),
+  blockerCase(
+    'media-minimum',
+    {
+      fields: [
+        {
+          fieldId: 'f_photo',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          accept: ['image/jpeg'],
+          minBytes: 500,
+          labelKey: 'l.photo',
+        },
+      ],
+      rules: [],
+    },
+    { 'l.photo': 'Site photo' },
+    { f_photo: capturedFile('image/jpeg', 100) },
+    ['Site photo: Site photo is 100 B; the minimum is 500 B.'],
+  ),
+  blockerCase(
+    'rowCount',
+    {
+      fields: [
+        {
+          fieldId: 'f_count',
+          primitive: 'integer',
+          control: 'integer',
+          minimum: 0,
+          maximum: 20,
+          minimumMessageKey: 'l.min',
+          maximumMessageKey: 'l.max',
+          labelKey: 'l.count',
+        },
+        {
+          fieldId: 'f_pets',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          rowsFrom: 'f_count',
+          fields: [{ fieldId: 'f_pet_name', primitive: 'string', control: 'text' }],
+          labelKey: 'l.pets',
+        },
+      ],
+      rules: [],
+    },
+    {
+      'l.count': 'Pets expected',
+      'l.min': 'At least none',
+      'l.max': 'At most twenty',
+      'l.pets': 'Pets',
+    },
+    {
+      f_count: 2,
+      f_pets: [{ f_pet_name: 'Ada' }, { f_pet_name: 'Bo' }, { f_pet_name: 'Cy' }],
+    },
+    // The expected count, then the actual, then the authored source it is compared with.
+    ['Pets: Pets: expected 2 rows from f_count; the record has 3 rows.'],
+  ),
+  blockerCase(
+    'rowCount-negative',
+    {
+      fields: [
+        {
+          fieldId: 'f_count',
+          primitive: 'integer',
+          control: 'integer',
+          minimum: 0,
+          maximum: 20,
+          minimumMessageKey: 'l.min',
+          maximumMessageKey: 'l.max',
+          labelKey: 'l.count',
+        },
+        {
+          fieldId: 'f_pets',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          rowsFrom: 'f_count - 5',
+          fields: [{ fieldId: 'f_pet_name', primitive: 'string', control: 'text' }],
+          labelKey: 'l.pets',
+        },
+      ],
+      rules: [],
+    },
+    {
+      'l.count': 'Pets expected',
+      'l.min': 'At least none',
+      'l.max': 'At most twenty',
+      'l.pets': 'Pets',
+    },
+    { f_count: 0, f_pets: [] },
+    ['Pets: Pets: the row count f_count - 5 is not a valid whole number.'],
+  ),
+  blockerCase(
+    'rowCount-ceiling',
+    {
+      fields: [
+        {
+          fieldId: 'f_count',
+          primitive: 'integer',
+          control: 'integer',
+          minimum: 0,
+          maximum: 20,
+          minimumMessageKey: 'l.min',
+          maximumMessageKey: 'l.max',
+          labelKey: 'l.count',
+        },
+        {
+          fieldId: 'f_pets',
+          primitive: 'array',
+          rowKey: { mode: 'assigned' },
+          rowsFrom: 'f_count * 1000',
+          fields: [{ fieldId: 'f_pet_name', primitive: 'string', control: 'text' }],
+          labelKey: 'l.pets',
+        },
+      ],
+      rules: [],
+    },
+    {
+      'l.count': 'Pets expected',
+      'l.min': 'At least none',
+      'l.max': 'At most twenty',
+      'l.pets': 'Pets',
+    },
+    { f_count: 2, f_pets: [] },
+    ['Pets: Pets: the row count f_count * 1000 exceeds the limit of 1000.'],
+  ),
+  blockerCase(
+    'invalidOption',
+    {
+      fields: [
+        {
+          fieldId: 'f_route',
+          primitive: 'string',
+          control: 'select',
+          labelKey: 'l.route',
+          options: [
+            { code: 'road', labelKey: 'l.road' },
+            { code: 'rail', labelKey: 'l.rail' },
+          ],
+        },
+      ],
+      rules: [],
+    },
+    { 'l.route': 'Route', 'l.road': 'By road', 'l.rail': 'By rail' },
+    { f_route: 'sea' },
+    ['Route: Route no longer has that choice. Pick another one.'],
+  ),
+  blockerCase(
+    'scale',
+    {
+      fields: [
+        {
+          fieldId: 'f_amount',
+          primitive: 'decimal',
+          control: 'decimal',
+          maxScale: 2,
+          maxScaleMessageKey: 'l.scale',
+          labelKey: 'l.amount',
+        },
+      ],
+      rules: [],
+    },
+    { 'l.amount': 'Amount', 'l.scale': 'Use at most two decimal places.' },
+    { f_amount: '1.234' },
+    // A scale blocker states the sentence the declaration carries, not one the host invents.
+    ['Amount: Use at most two decimal places.'],
+  ),
+  blockerCase(
+    'screen',
+    {
+      fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' }],
+      rules: [
+        {
+          ruleId: 'r_claim_screen',
+          kind: 'screen',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'l.screen.refers',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+          referWhen: { kind: 'literal', domain: 'boolean', value: true },
+          reasons: [
+            {
+              code: 'PROOF_MISSING',
+              messageKey: 'l.screen.proof.missing',
+              when: { kind: 'literal', domain: 'boolean', value: true },
+            },
+          ],
+        },
+      ],
+      primaryScreenId: 'r_claim_screen',
+    },
+    {
+      'l.note': 'Note',
+      'l.screen.refers': 'A person must review this claim.',
+      'l.screen.proof.missing': 'The proof of purchase is missing.',
+    },
+    {},
+    // The screen's own sentence, then each declared reason in declaration order.
+    ['A person must review this claim.', 'The proof of purchase is missing.'],
+  ),
+];
+
+describe('the sentences a blocker states', () => {
+  it.each(BLOCKER_CASES)(
+    '$blocker states its own facts in order',
+    ({ document, translate, values, sentences }) => {
+      render(
+        <FormProvider
+          compiled={document}
+          initialValues={values}
+          access={document.fields.map((field) => ({
+            fieldId: field.fieldId,
+            access: 'read_write' as const,
+          }))}
+          idPrefix="blocker-sentences"
+          idFactory={seededIdFactory('blocker-sentences')}
+        >
+          <SingleRequirementForm doc={document} translate={translate} />
+        </FormProvider>,
+      );
+
+      const summary = screen.getByRole('alert');
+      expect([...summary.children].map((item) => item.textContent)).toEqual(sentences);
+      // The live region announces the same sentences a reader can see.
+      expect(summary.getAttribute('aria-live')).toBe('assertive');
+    },
+  );
+});
+
+/** The device host for one compiled document: the announced summary, the form, and its controls. */
+function SingleRequirementForm({
+  doc,
+  translate,
+}: {
+  readonly doc: CompiledSchema;
+  readonly translate: (key: string) => string;
+}): ReactElement {
   const form = useForm();
   const summary = useFormState();
-  const translate = (key: string): string => key;
   return (
     <>
       <Text testID="submit-count">{summary.submitCount}</Text>

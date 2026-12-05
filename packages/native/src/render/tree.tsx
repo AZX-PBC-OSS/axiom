@@ -1419,10 +1419,7 @@ function blockingOf(
       const named = mediaLabel(label, blocker);
       items.push({
         fieldId: blocker.fieldId,
-        message:
-          blocker.member === 'accept'
-            ? copy.mediaConstraint(named, 'accept', blocker.limit, blocker.value)
-            : copy.mediaConstraint(named, blocker.member, blocker.limit, blocker.value),
+        message: copy.mediaConstraint(named, blocker.member, blocker.limit, blocker.value),
       });
       continue;
     }

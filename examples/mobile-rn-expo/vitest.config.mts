@@ -85,13 +85,13 @@ export default defineConfig({
       include: [
         '**/packages/native/dist/{configurator,controls,fields,host,input-chain,theme,render/layout,render/tree,render/viewport}.js',
       ],
-      // Floors sit 1.5 points under the live measured baseline on commit c4fcd2c (2026-11-27):
-      // 80.02 lines / 89.20 functions / 67.65 branches / 79.33 statements.
+      // Floors sit 1.5 points under the live measured baseline on this tree (built from 21e28b4,
+      // measured 2026-12-04): 92.06 lines / 95.10 functions / 82.10 branches / 90.60 statements.
       thresholds: {
-        lines: 78.5,
-        functions: 87.7,
-        branches: 66.1,
-        statements: 77.8,
+        lines: 90.5,
+        functions: 93.6,
+        branches: 80.6,
+        statements: 89.1,
       },
     },
   },

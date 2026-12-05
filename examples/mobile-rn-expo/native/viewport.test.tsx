@@ -486,7 +486,7 @@ describe('the touch-target floor', () => {
   ])('gives every Pressable, TextInput, and Switch at least $name', ({ target, floor }) => {
     renderForm(target === undefined ? {} : { target });
     expect(floor).toBeGreaterThanOrEqual(44);
-    fireEvent.click(screen.getByRole('radio', { name: 'Ex' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Pick one: Ex' }));
     const painted = [
       owned('f_flag', '[role="switch"]'),
       owned('f_note', 'textarea'),

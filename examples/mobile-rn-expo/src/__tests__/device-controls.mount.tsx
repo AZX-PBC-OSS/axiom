@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps, ReactElement } from 'react';
 import { FormProvider, seededIdFactory, useField, useForm } from '@azx-pbc/axiom-react';
-import type { OptionLoader, RenderTranslate } from '@azx-pbc/axiom-react';
+import type { OptionLoader, RenderTranslate, ShowErrorsPolicy } from '@azx-pbc/axiom-react';
 import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
@@ -31,6 +31,9 @@ afterEach(() => {
   cleanup();
 });
 
+/** The one failure the option-group cases make visible, in the words their translator states. */
+const CHECK_FAILURE = 'This answer needs attention.';
+
 const LABELS: Readonly<Record<string, string>> = {
   'l.pick': 'Pick one',
   'l.on': 'On',
@@ -54,6 +57,7 @@ const LABELS: Readonly<Record<string, string>> = {
   'l.slot': 'Visit window',
   'l.start': 'Earliest date',
   'l.end': 'Latest date',
+  'l.check': CHECK_FAILURE,
 };
 
 const translate: RenderTranslate = (key) => LABELS[key] ?? key;
@@ -79,6 +83,27 @@ function schemaOf(fields: readonly CompiledField[]): CompiledSchema {
   };
 }
 
+/**
+ * The compiled document plus one block-severity check that fails, so the control has an active
+ * error beside it. A `validate` rule speaks for a scalar field and for a whole array alike, which
+ * a requirement does not: an array's presence is reported by the summary rather than under the
+ * control.
+ */
+function failingDocument(fields: readonly CompiledField[], fieldId: string): CompiledSchema {
+  const schema = schemaOf(fields);
+  const rule: CompiledRule = {
+    ruleId: `r_${fieldId}_check`,
+    kind: 'validate',
+    scope: 'field',
+    fieldId,
+    severity: 'block',
+    evaluateOn: 'client',
+    messageKey: 'l.check',
+    expr: { kind: 'literal', domain: 'boolean', value: false },
+  };
+  return { ...schema, rules: [rule] };
+}
+
 /** One binding's committed value as canonical text, so a write can be asserted. */
 function Probe({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
@@ -92,8 +117,45 @@ function mount(
   optionSources?: Readonly<Record<string, OptionLoader>>,
   actions: HostActions = {},
 ): void {
-  const compiled = schemaOf(fields);
-  const access: AccessEntry[] = fields.map((field) => ({
+  mountCompiled({
+    compiled: schemaOf(fields),
+    initialValues,
+    probeFieldId,
+    actions,
+    ...(optionSources === undefined ? {} : { optionSources }),
+  });
+}
+
+/** One session to mount: the document, the record it opens with, and the host's ports. */
+interface SessionToMount {
+  readonly compiled: CompiledSchema;
+  readonly initialValues: Readonly<Record<string, WireValue>>;
+  readonly probeFieldId: string;
+  readonly optionSources?: Readonly<Record<string, OptionLoader>>;
+  readonly actions?: HostActions;
+  /** The session's reveal policy; `'touched'` is the provider's own default. */
+  readonly showErrors?: ShowErrorsPolicy;
+  /** A host control beside the form, for driving a real session operation. */
+  readonly accessory?: ReactElement;
+}
+
+/**
+ * Mounts one already-compiled document, which is what a case needs when it states rules, messages
+ * or identities a field list alone cannot carry.
+ *
+ * `showErrors: 'always'` paints every decided failure at once, which is how a case shows the error
+ * beside a control without a submit whose only job is to reveal it.
+ */
+function mountCompiled({
+  compiled,
+  initialValues,
+  probeFieldId,
+  optionSources,
+  actions = {},
+  showErrors = 'touched',
+  accessory,
+}: SessionToMount): void {
+  const access: AccessEntry[] = compiled.fields.map((field) => ({
     fieldId: field.fieldId,
     access: 'read_write',
   }));
@@ -104,11 +166,12 @@ function mount(
         initialValues={initialValues}
         access={access}
         idFactory={seededIdFactory(compiled.schemaId)}
-        showErrors="touched"
+        showErrors={showErrors}
         {...(optionSources === undefined ? {} : { optionSources })}
       >
         <RenderedForm fields={compiled.fields} translate={translate} />
         <Probe fieldId={probeFieldId} />
+        {accessory}
       </FormProvider>
     </HostActionsContext.Provider>,
   );
@@ -503,6 +566,41 @@ describe('a list whose domain is another field', () => {
     fireEvent.click(screen.getByLabelText('Remove Beta'));
     expect(valueOf('f_rank')).toBe('["Alpha"]');
   });
+
+  it('offers the source values as a selection and writes them in the field’s own order', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_source',
+          primitive: 'array',
+          control: 'tags',
+          items: { primitive: 'string' },
+          labelKey: 'l.source',
+        },
+        {
+          fieldId: 'f_pick',
+          primitive: 'array',
+          control: 'multiselect',
+          items: { primitive: 'string' },
+          optionSource: { kind: 'field', fieldId: 'f_source' },
+          labelKey: 'l.pick',
+        },
+      ],
+      { f_source: ['Alpha', 'Beta', 'Gamma'], f_pick: [] },
+      'f_pick',
+    );
+
+    const options = [...controlOf('f_pick').querySelectorAll('[role="checkbox"]')];
+    expect(options.map((option) => option.textContent)).toEqual(['Alpha', 'Beta', 'Gamma']);
+
+    // The source's order is the order the answer reads in, whatever order the reader pressed.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Pick one: Gamma' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Pick one: Alpha' }));
+    expect(valueOf('f_pick')).toBe('["Alpha","Gamma"]');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Pick one: Gamma' }));
+    expect(valueOf('f_pick')).toBe('["Alpha"]');
+  });
 });
 
 describe('a declared multiple selection', () => {
@@ -532,6 +630,257 @@ describe('a declared multiple selection', () => {
     expect(screen.getByText('First').parentElement?.textContent).toContain(
       'Not available with this record',
     );
+  });
+});
+
+/**
+ * One option group, with the option words and the question a reader should hear on each option.
+ *
+ * Every family is listed, so a chip that stops naming its question or stops carrying the field's
+ * error fails on the family it regressed rather than only on the first one painted.
+ */
+interface OptionGroupCase {
+  readonly group: string;
+  readonly fields: readonly CompiledField[];
+  readonly initialValues: Readonly<Record<string, WireValue>>;
+  readonly fieldId: string;
+  readonly question: string;
+  readonly role: 'radio' | 'checkbox';
+  readonly options: readonly string[];
+}
+
+/** A host page of two options, spelled with the keys the cases translate. */
+const optionPage: OptionLoader = async () => ({
+  items: [
+    { value: 'a', labelKey: 'l.first' },
+    { value: 'b', labelKey: 'l.second' },
+  ] satisfies readonly OptionItem[],
+  nextCursor: null,
+});
+
+const OPTION_GROUPS: readonly OptionGroupCase[] = [
+  {
+    group: 'a declared single choice',
+    fields: [
+      {
+        fieldId: 'f_declared',
+        primitive: 'string',
+        control: 'radio',
+        labelKey: 'l.pick',
+        options: [
+          { code: 'a', labelKey: 'l.first' },
+          { code: 'b', labelKey: 'l.second' },
+        ],
+      },
+    ],
+    initialValues: {},
+    fieldId: 'f_declared',
+    question: 'Pick one',
+    role: 'radio',
+    options: ['First', 'Second'],
+  },
+  {
+    group: 'a boolean painted as its codes',
+    fields: [
+      {
+        fieldId: 'f_boolean',
+        primitive: 'boolean',
+        control: 'select',
+        labelKey: 'l.pick',
+        options: [
+          { code: 'true', labelKey: 'l.on' },
+          { code: 'false', labelKey: 'l.off' },
+        ],
+      },
+    ],
+    initialValues: {},
+    fieldId: 'f_boolean',
+    question: 'Pick one',
+    role: 'radio',
+    options: ['On', 'Off'],
+  },
+  {
+    group: 'a host-offered single choice',
+    fields: [
+      {
+        fieldId: 'f_host_choice',
+        primitive: 'string',
+        control: 'select',
+        labelKey: 'l.pick',
+        optionSource: { kind: 'host', sourceId: 's_choices' },
+      },
+    ],
+    initialValues: {},
+    fieldId: 'f_host_choice',
+    question: 'Pick one',
+    role: 'radio',
+    options: ['First', 'Second'],
+  },
+  {
+    group: 'a declared multiple selection',
+    fields: [
+      {
+        fieldId: 'f_multi',
+        primitive: 'array',
+        control: 'multiselect',
+        items: { primitive: 'string' },
+        labelKey: 'l.pick',
+        options: [
+          { code: 'a', labelKey: 'l.first' },
+          { code: 'b', labelKey: 'l.second' },
+        ],
+      },
+    ],
+    initialValues: { f_multi: [] },
+    fieldId: 'f_multi',
+    question: 'Pick one',
+    role: 'checkbox',
+    options: ['First', 'Second'],
+  },
+  {
+    group: 'a host-offered multiple selection',
+    fields: [
+      {
+        fieldId: 'f_host_multi',
+        primitive: 'array',
+        control: 'multiselect',
+        items: { primitive: 'string' },
+        labelKey: 'l.pick',
+        optionSource: { kind: 'host', sourceId: 's_choices' },
+      },
+    ],
+    initialValues: { f_host_multi: [] },
+    fieldId: 'f_host_multi',
+    question: 'Pick one',
+    role: 'checkbox',
+    options: ['First', 'Second'],
+  },
+  {
+    group: 'a selection whose domain is another field',
+    fields: [
+      {
+        fieldId: 'f_source_values',
+        primitive: 'array',
+        control: 'tags',
+        items: { primitive: 'string' },
+        labelKey: 'l.source',
+      },
+      {
+        fieldId: 'f_from_field',
+        primitive: 'array',
+        control: 'multiselect',
+        items: { primitive: 'string' },
+        labelKey: 'l.pick',
+        optionSource: { kind: 'field', fieldId: 'f_source_values' },
+      },
+    ],
+    initialValues: { f_source_values: ['Alpha', 'Beta'], f_from_field: [] },
+    fieldId: 'f_from_field',
+    question: 'Pick one',
+    role: 'checkbox',
+    options: ['Alpha', 'Beta'],
+  },
+  {
+    group: 'a declared ranking',
+    fields: [
+      {
+        fieldId: 'f_ranked',
+        primitive: 'array',
+        control: 'rank',
+        items: { primitive: 'string' },
+        labelKey: 'l.pick',
+        options: [
+          { code: 'a', labelKey: 'l.first' },
+          { code: 'b', labelKey: 'l.second' },
+        ],
+      },
+    ],
+    initialValues: { f_ranked: [] },
+    fieldId: 'f_ranked',
+    question: 'Pick one',
+    role: 'checkbox',
+    options: ['First', 'Second'],
+  },
+];
+
+/**
+ * The question and the error, stated at the option boundary.
+ *
+ * React Native gives a plain `View` no group relation it could use to name its children, so an
+ * option that announces only its own words leaves a reader without the question it answers or the
+ * reason it is invalid. Each case carries a decided failure, so every option has to carry both.
+ */
+describe('an option group names its question and its error', () => {
+  it.each(OPTION_GROUPS)(
+    '$group states the question and the active error on every option',
+    async ({ fields, initialValues, fieldId, question, role, options }) => {
+      // Only the cases whose declaration asks a host for its domain mount that port.
+      const asksHost = fields.some((field) => field.optionSource?.kind === 'host');
+      mountCompiled({
+        compiled: failingDocument(fields, fieldId),
+        initialValues,
+        probeFieldId: fieldId,
+        ...(asksHost ? { optionSources: { s_choices: optionPage } } : {}),
+        showErrors: 'always',
+      });
+
+      const painted = await waitFor(() => {
+        const found = [...controlOf(fieldId).querySelectorAll(`[role="${role}"]`)];
+        expect(found).toHaveLength(options.length);
+        return found;
+      });
+
+      expect(painted.map((option) => option.getAttribute('aria-label'))).toEqual(
+        options.map((option) => `${question}: ${option}`),
+      );
+      for (const option of painted) {
+        const label = option.getAttribute('aria-label') ?? fieldId;
+        expect(option.getAttribute('aria-invalid'), label).toBe('true');
+        const described = option.getAttribute('aria-describedby');
+        expect(described, label).not.toBeNull();
+        // The relation has to reach the painted sentence, not merely carry an id.
+        expect(document.getElementById(described ?? '')?.textContent, label).toBe(CHECK_FAILURE);
+      }
+    },
+  );
+});
+
+describe('a required option group', () => {
+  it('states the requirement in every option’s own accessible name', () => {
+    const field: CompiledField = {
+      fieldId: 'f_required_choice',
+      primitive: 'string',
+      control: 'radio',
+      labelKey: 'l.pick',
+      options: [
+        { code: 'a', labelKey: 'l.first' },
+        { code: 'b', labelKey: 'l.second' },
+      ],
+    };
+    const compiled: CompiledSchema = {
+      ...schemaOf([field]),
+      rules: [
+        {
+          ruleId: 'r_required_choice',
+          kind: 'required',
+          scope: 'field',
+          fieldId: field.fieldId,
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+        },
+      ],
+    };
+    mountCompiled({
+      compiled,
+      initialValues: { f_required_choice: 'a' },
+      probeFieldId: field.fieldId,
+    });
+
+    const options = screen.getAllByRole('radio');
+    expect(options.map((option) => option.getAttribute('aria-label'))).toEqual([
+      'Pick one (required): First',
+      'Pick one (required): Second',
+    ]);
   });
 });
 
@@ -589,6 +938,66 @@ describe('a list whose domain a host pages', () => {
 
     expect(valueOf('f_pick')).toBe('["Held elsewhere","Beta"]');
     expect(controlOf('f_pick').querySelector('input, textarea')).toBeNull();
+  });
+});
+
+/**
+ * A ranking whose domain a host pages.
+ *
+ * The domain arrives through the same paged option machine the host lists use, and the ranked
+ * sequence is the order the reader pressed (rather than declaration or page order), which is what
+ * the move controls then edit.
+ */
+describe('a ranking whose domain a host pages', () => {
+  const loader: OptionLoader = async () => ({
+    items: [
+      { value: 'Alpha', labelKey: 'Alpha' },
+      { value: 'Beta', labelKey: 'Beta' },
+    ],
+    nextCursor: null,
+  });
+
+  function mountRank(source: OptionLoader): void {
+    mount(
+      [
+        {
+          fieldId: 'f_host_rank',
+          primitive: 'array',
+          control: 'rank',
+          items: { primitive: 'string' },
+          labelKey: 'l.rank',
+          optionSource: { kind: 'host', sourceId: 's_rank' },
+        },
+      ],
+      { f_host_rank: [] },
+      'f_host_rank',
+      { s_rank: source },
+    );
+  }
+
+  it('appends presses in the reader’s order and reorders through the row controls', async () => {
+    mountRank(loader);
+    expect(await screen.findByText('Beta')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Priority order: Beta' }));
+    expect(valueOf('f_host_rank')).toBe('["Beta"]');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Priority order: Alpha' }));
+    expect(valueOf('f_host_rank')).toBe('["Beta","Alpha"]');
+
+    fireEvent.click(screen.getByLabelText('Move Alpha up'));
+    expect(valueOf('f_host_rank')).toBe('["Alpha","Beta"]');
+    fireEvent.click(screen.getByLabelText('Remove Beta'));
+    expect(valueOf('f_host_rank')).toBe('["Alpha"]');
+  });
+
+  it('states the failed page in the host words rather than painting an empty domain', async () => {
+    mountRank(async () => {
+      throw new Error('SQLITE_BUSY: database is locked');
+    });
+
+    expect(await screen.findByText('The options did not load.')).toBeDefined();
+    expect(controlOf('f_host_rank').querySelectorAll('[role="checkbox"]')).toHaveLength(0);
+    expect(controlOf('f_host_rank').textContent).not.toContain('SQLITE_BUSY');
   });
 });
 
@@ -780,7 +1189,7 @@ describe('a host-offered slot', () => {
     );
 
     const offered = await screen.findByRole('radio', {
-      name: 'Morning callout, 09:00 to 11:00 UTC',
+      name: 'Visit window: Morning callout, 09:00 to 11:00 UTC',
     });
     expect(offered.getAttribute('aria-checked')).toBe('true');
   });
@@ -974,6 +1383,149 @@ describe('a money entry', () => {
       scale: 2,
     });
     expect(document.activeElement).toBe(inputOf('f_note'));
+  });
+});
+
+/**
+ * A quantity is one value with two members, so the entry owns the number and the field the unit.
+ *
+ * The buffer keeps text the wire cannot hold yet and states why, so a refused amount never reaches
+ * the session and never vanishes under the cursor.
+ */
+describe('a quantity entry', () => {
+  function ResetQuantity(): ReactElement {
+    const form = useForm();
+    return (
+      <button type="button" onClick={() => form.reset({})}>
+        Reset quantity
+      </button>
+    );
+  }
+
+  function mountQuantity(
+    initialValues: Readonly<Record<string, WireValue>> = {},
+    accessory?: ReactElement,
+  ): void {
+    const compiled = schemaOf([
+      {
+        fieldId: 'f_qty',
+        primitive: 'quantity',
+        control: 'quantity',
+        units: ['kg', 'g'],
+        scale: 2,
+        labelKey: 'l.qty',
+      },
+    ]);
+    mountCompiled({
+      compiled,
+      initialValues,
+      probeFieldId: 'f_qty',
+      ...(accessory === undefined ? {} : { accessory }),
+    });
+  }
+
+  it('writes the canonical amount under the declared unit', () => {
+    mountQuantity();
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '01.50' } });
+    // One stored value, not two spellings of one amount.
+    expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"kg"}');
+    fireEvent.blur(input);
+    expect(input.value).toBe('1.5');
+  });
+
+  it('clears a committed amount when the reader empties the entry', () => {
+    mountQuantity({ f_qty: { value: '1.5', unit: 'kg' } });
+    const input = inputOf('f_qty');
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input.value).toBe('');
+    fireEvent.blur(input);
+
+    expect(valueOf('f_qty')).toBe('null');
+    expect(input.value).toBe('');
+  });
+
+  it('discards a refused draft and unit choice when the form resets', () => {
+    mountQuantity({ f_qty: { value: '1.5', unit: 'kg' } }, <ResetQuantity />);
+    const input = inputOf('f_qty');
+    fireEvent.click(screen.getByRole('radio', { name: 'Quantity: g' }));
+    fireEvent.change(input, { target: { value: '9.999' } });
+    expect(screen.getByText('Use at most 2 decimal places.')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset quantity' }));
+
+    expect(valueOf('f_qty')).toBe('null');
+    expect(input.value).toBe('');
+    expect(screen.queryByText('Use at most 2 decimal places.')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Quantity: kg' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+  });
+
+  it('refuses more decimal places than the declaration admits, then accepts a shorter one', () => {
+    mountQuantity();
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '1.005' } });
+    expect(screen.getByText('Use at most 2 decimal places.')).toBeDefined();
+    expect(valueOf('f_qty')).toBe('null');
+
+    fireEvent.change(input, { target: { value: '1.05' } });
+    expect(screen.queryByText('Use at most 2 decimal places.')).toBeNull();
+    expect(valueOf('f_qty')).toBe('{"value":"1.05","unit":"kg"}');
+  });
+
+  it('refuses an entry that is not a number and keeps what was typed', () => {
+    mountQuantity();
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '1e3' } });
+    expect(input.value).toBe('1e3');
+    expect(screen.getByText('Use digits only, with an optional leading minus.')).toBeDefined();
+    expect(valueOf('f_qty')).toBe('null');
+  });
+
+  it('holds the prefixes of a number without accusing the reader', () => {
+    mountQuantity();
+    const input = inputOf('f_qty');
+    for (const prefix of ['-', '.', '-.']) {
+      fireEvent.change(input, { target: { value: prefix } });
+      expect(input.value).toBe(prefix);
+      expect(controlOf('f_qty').querySelector('[role="alert"]')).toBeNull();
+    }
+    fireEvent.change(input, { target: { value: '-12.5' } });
+    expect(valueOf('f_qty')).toBe('{"value":"-12.5","unit":"kg"}');
+  });
+
+  it('links a refused amount to the unit options as well as the amount input', () => {
+    mountQuantity();
+    fireEvent.change(inputOf('f_qty'), { target: { value: '9.999' } });
+
+    for (const unit of screen.getAllByRole('radio')) {
+      expect(unit.getAttribute('aria-invalid')).toBe('true');
+      const describedBy = unit.getAttribute('aria-describedby') ?? '';
+      const descriptions = describedBy
+        .split(/\s+/u)
+        .filter((id) => id !== '')
+        .map((id) => document.getElementById(id)?.textContent);
+      expect(descriptions).toContain('Use at most 2 decimal places.');
+    }
+  });
+
+  it('rewrites the committed amount in the unit the reader chooses', () => {
+    mountQuantity();
+    fireEvent.change(inputOf('f_qty'), { target: { value: '1.5' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Quantity: g' }));
+    expect(valueOf('f_qty')).toBe('{"value":"1.5","unit":"g"}');
+  });
+
+  it('keeps a refused amount and its reason when the reader leaves the field', () => {
+    mountQuantity();
+    const input = inputOf('f_qty');
+    fireEvent.change(input, { target: { value: '9.999' } });
+    fireEvent.blur(input);
+    expect(input.value).toBe('9.999');
+    expect(screen.getByText('Use at most 2 decimal places.')).toBeDefined();
+    expect(valueOf('f_qty')).toBe('null');
   });
 });
 
