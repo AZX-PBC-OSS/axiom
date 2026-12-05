@@ -114,6 +114,7 @@ export {
   rowKeyToken,
   rowKeyValue,
   toAccessEntry,
+  toCoordinateValue,
   toEvaluationContext,
   toEvaluationEnv,
   toEvaluationInput,

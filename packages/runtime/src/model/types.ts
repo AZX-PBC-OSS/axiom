@@ -73,15 +73,17 @@ export interface DurationValue {
 /**
  * A postal address, `spec/semantics/model-v1.md` `MODEL-2.1.25`.
  *
- * Structural only: the required members are non-empty, `country` is an upper-case ISO alpha-2
- * code, and no other member is admitted. Axiom validates no world postal format.
+ * Structural only: the required members are non-empty, an optional `postalCode` is non-empty when
+ * present, `country` is an upper-case ISO alpha-2 code, and no other member is admitted. Axiom
+ * validates no world postal format, so a country that issues no postal code states an address
+ * without one.
  */
 export interface AddressValue {
   readonly line1: string;
   readonly line2?: string;
   readonly city: string;
   readonly region?: string;
-  readonly postalCode: string;
+  readonly postalCode?: string;
   readonly country: string;
 }
 
@@ -130,8 +132,8 @@ declare const decimalStringBrand: unique symbol;
 /**
  * Canonical decimal text, as `spec/semantics/expr-v1.md` defines it:
  * no exponent, no leading zeros, no trailing fractional zeros and never `-0`.
- * Branding keeps a plain string from being passed where a normalised decimal is
- * required; `asDecimalString` is the only constructor.
+ * Branding keeps a plain string from being passed where a normalised decimal is required;
+ * construction goes through the runtime's decimal readers.
  */
 export type DecimalString = string & { readonly [decimalStringBrand]: 'DecimalString' };
 

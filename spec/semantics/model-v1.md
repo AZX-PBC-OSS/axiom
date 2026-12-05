@@ -376,13 +376,15 @@ control accepts any amount, and `radio`/`select` present the declared options. A
 `array` whose `items.primitive` is `duration` declares the item's `unit` and may declare `options`;
 `multiselect` is its list control.
 
-[MODEL-2.1.25] `address` is `{ line1, line2?, city, region?, postalCode, country }`. `line1`,
-`city`, `postalCode` and `country` are required; every present member is non-empty text, `country`
-is an upper-case ISO 3166-1 alpha-2 code, and no other member is admitted. Axiom checks the
-structure only: it validates no world postal format, no subdivision vocabulary and no address
-against a geocoder; a host that needs those resolves them and states the address it accepted. The
-intrinsic members are the six names above, each a `string`; a read of an absent optional member is
-the empty value the member path already defines. The `address` control is the only hint it admits.
+[MODEL-2.1.25] `address` is `{ line1, line2?, city, region?, postalCode?, country }`. `line1`,
+`city` and `country` are required, and `postalCode` is optional because some countries issue no
+postal code and a partial geocoder reply may not carry one; every present member is
+non-empty text, `country` is an upper-case ISO 3166-1 alpha-2 code, and no other member is
+admitted. Axiom checks the structure only: it validates no world postal format, no subdivision
+vocabulary and no address against a geocoder; a host that needs those resolves them and states the
+address it accepted. The intrinsic members are the six names above, each a `string`; a read of an
+absent optional member is the empty value the member path already defines. The `address` control is
+the only hint it admits.
 
 [MODEL-2.1.26] `coordinate` is `{ latitude, longitude, accuracy? }`: `latitude` and `longitude` are
 canonical decimal text in `-90..90` and `-180..180`, and `accuracy` is an optional canonical decimal

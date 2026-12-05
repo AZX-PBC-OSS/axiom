@@ -5,7 +5,12 @@ import {
   prototypeOf,
   setOwn,
 } from '../canonical/restricted.js';
-import { asDecimalString, asWireDecimalString, compareDecimalTexts } from '../expr/decimal.js';
+import {
+  asDecimalString,
+  asWireDecimalString,
+  canonicalizeDecimalText,
+  compareDecimalTexts,
+} from '../expr/decimal.js';
 import { parseInstant } from '../expr/instant.js';
 import { toMoneyValue } from '../expr/money.js';
 import { toWireQuantityValue } from '../expr/quantity.js';
@@ -29,6 +34,7 @@ import { evaluationInputOf, parsedAccessOf } from './input.js';
 import type { CompiledSchema } from './schema.js';
 import type {
   CompiledField,
+  CoordinateValue,
   DatasetColumn,
   DiagnosticCode,
   FieldRef,
@@ -400,13 +406,15 @@ function addressMember(address: Record<string, unknown>, path: string, member: s
 /**
  * The closed `address` shape, `MODEL-2.1.25`.
  *
- * Structural only: two required lines and two optional ones, a non-empty city and postal code,
- * and an upper-case ISO alpha-2 country. Axiom validates no world postal format and no
- * subdivision vocabulary; the host does.
+ * Structural only: `line1`, `city` and `country` are required and `line2`, `region` and
+ * `postalCode` are optional, and `country` is an upper-case ISO alpha-2 code. A stated postal code
+ * must be non-empty because an empty string is a value the host did not supply; a country that
+ * issues none omits the member. Axiom validates no world postal format and no subdivision
+ * vocabulary; the host does.
  */
 function checkAddress(value: unknown, path: string): WireValue {
   const address = expectRecord(value, path, 'address');
-  checkMembers(address, path, ['line1', 'city', 'postalCode', 'country'], ['line2', 'region']);
+  checkMembers(address, path, ['line1', 'city', 'country'], ['line2', 'region', 'postalCode']);
   for (const member of ['line1', 'line2', 'city', 'region', 'postalCode'] as const) {
     if (address[member] === undefined) continue;
     addressMember(address, path, member);
@@ -983,6 +991,35 @@ function readWireValue(
 
 export function toWireValue(raw: unknown, path: string, declaration: WireDeclaration): WireValue {
   return readWireValue(raw, path, declaration, 'check');
+}
+
+/**
+ * Canonicalises decimal text a host holds into a `CoordinateValue`, `MODEL-2.1.26`.
+ *
+ * A device API or a geocoder states a fixed-precision reading such as `"51.454500000"`, which is
+ * the same number as `"51.4545"` but not the spelling the wire admits. This is the one conversion
+ * a host needs and the one place it is written: each member is canonicalised through
+ * `canonicalizeDecimalText`, then the result is read by `toWireValue` as a coordinate, so the
+ * closed shape, the geographic ranges and the non-negative accuracy are the wire reader's own and
+ * a returned value is a value the boundary accepts. A member outside those rules throws
+ * `AxiomError` rather than being clamped.
+ */
+export function toCoordinateValue(
+  input: { readonly latitude: string; readonly longitude: string; readonly accuracy?: string },
+  path = '',
+): CoordinateValue {
+  const source = expectRecord(input, path, 'coordinate');
+  checkMembers(source, path, ['latitude', 'longitude'], ['accuracy']);
+  const accuracy = input.accuracy;
+  const coordinate: CoordinateValue = {
+    latitude: canonicalizeDecimalText(input.latitude, `${path}.latitude`),
+    longitude: canonicalizeDecimalText(input.longitude, `${path}.longitude`),
+    ...(accuracy === undefined
+      ? {}
+      : { accuracy: canonicalizeDecimalText(accuracy, `${path}.accuracy`) }),
+  };
+  toWireValue(coordinate, path, { primitive: 'coordinate' });
+  return coordinate;
 }
 
 /**
