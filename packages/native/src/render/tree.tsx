@@ -40,6 +40,7 @@ import { useHostCopy } from '../copy.js';
 import type { HostCopy } from '../copy.js';
 import { ControlComponentsContext, useControlComponents } from '../controls.js';
 import type { ControlComponents } from '../controls.js';
+import { labelKeysOf } from '../field-labels.js';
 import { Control } from '../fields.js';
 import {
   InputChainContext,
@@ -392,6 +393,7 @@ function defaultNodeView(
           translate={translate}
           enclosingLevel={enclosingLevel}
           orderPath={orderPath}
+          rowName={undefined}
         />
       );
     case 'records':
@@ -833,12 +835,14 @@ function RecordView({
   enclosingLevel,
   orderPath,
   rowKey,
+  rowName,
 }: {
   readonly node: RenderRecordNode;
   readonly translate: RenderTranslate;
   readonly enclosingLevel: RenderHeadingLevel;
   readonly orderPath: string;
   readonly rowKey?: string | number;
+  readonly rowName: string | undefined;
 }): ReactElement {
   const activeTheme = useNativeTheme();
   const styles = treeStylesFor(activeTheme);
@@ -854,6 +858,7 @@ function RecordView({
           enclosingLevel={enclosingLevel}
           orderPath={`${orderPath}.${String(index)}`}
           {...(rowKey === undefined ? {} : { rowKey })}
+          rowName={rowName}
         />
       ))}
     </View>
@@ -867,12 +872,14 @@ function MemberView({
   enclosingLevel,
   orderPath,
   rowKey,
+  rowName,
 }: {
   readonly member: RenderRecordNode['members'][number];
   readonly translate: RenderTranslate;
   readonly enclosingLevel: RenderHeadingLevel;
   readonly orderPath: string;
   readonly rowKey?: string | number;
+  readonly rowName: string | undefined;
 }): ReactElement {
   if (member.kind === 'field') {
     return (
@@ -881,6 +888,7 @@ function MemberView({
           node={member}
           translate={translate}
           {...(rowKey === undefined ? {} : { rowKey })}
+          rowName={rowName}
         />
       </InputOrderContext.Provider>
     );
@@ -892,6 +900,7 @@ function MemberView({
       enclosingLevel={enclosingLevel}
       orderPath={orderPath}
       {...(rowKey === undefined ? {} : { rowKey })}
+      rowName={rowName}
     />
   );
 }
@@ -902,12 +911,14 @@ function ContainerMemberView({
   enclosingLevel,
   orderPath,
   rowKey,
+  rowName,
 }: {
   readonly member: Exclude<RenderRecordNode['members'][number], { readonly kind: 'field' }>;
   readonly translate: RenderTranslate;
   readonly enclosingLevel: RenderHeadingLevel;
   readonly orderPath: string;
   readonly rowKey?: string | number;
+  readonly rowName: string | undefined;
 }): ReactElement {
   const copy = useHostCopy();
   const layoutComponents = useLayoutComponents();
@@ -921,6 +932,7 @@ function ContainerMemberView({
           enclosingLevel={enclosingLevel}
           orderPath={orderPath}
           {...(rowKey === undefined ? {} : { rowKey })}
+          rowName={rowName}
         />
       );
       const CustomRecord = layoutComponents?.record;
@@ -1077,6 +1089,7 @@ function RecordsView({
                 key={member.nodeId}
                 member={member}
                 rowKey={row.rowKey}
+                rowName={row.rowName}
                 enclosingLevel={enclosingLevel}
                 orderPath={`${orderPath}.${String(index)}.${String(memberIndex)}`}
                 translate={translate}
@@ -1384,9 +1397,8 @@ function NativeFormError({ error }: { readonly error: unknown }): ReactElement {
  *
  * A rule or gate blocker carries a message key and no field name, so the tree is told which field
  * it belongs to and prepends that field's label. A missing required value is a `required` blocker
- * whose binding is named; the host writes the whole sentence in the selected locale, and naming
- * the field again in the tree would announce "Full name: Full name is required", so it is
- * announced from `missingRequiredFields` instead.
+ * whose binding is named; the host writes the whole sentence in the selected locale when the
+ * artifact declared no message of its own, and the artifact's sentence wins when it did.
  */
 function blockingOf(
   blockers: readonly FormBlocker[],
@@ -1394,27 +1406,34 @@ function blockingOf(
   translate: RenderTranslate,
   copy: HostCopy,
 ): readonly { fieldId?: string; message: string }[] {
-  const labels = new Map(fields.map((field) => [field.fieldId, field.labelKey]));
+  const labels = labelKeysOf(fields);
+  const labelOf = (fieldId: string): string => {
+    const labelKey = labels.get(fieldId);
+    return labelKey === undefined ? fieldId : translate(labelKey);
+  };
   const items: { fieldId?: string; message: string }[] = [];
   const required: { fieldId?: string; message: string }[] = [];
   for (const blocker of blockers) {
-    // A required blocker states the host's own sentence, with the row name the runtime resolved.
+    // A required blocker states the artifact's own sentence when it declared one, and the host's
+    // generic sentence with the row name the runtime resolved otherwise.
     if (blocker.kind === 'required') {
-      const labelKey = labels.get(blocker.fieldId);
       required.push({
         fieldId: blocker.fieldId,
-        message: copy.required(
-          labelKey === undefined ? blocker.fieldId : translate(labelKey),
-          blocker.rowName,
-        ),
+        message:
+          blocker.messageKey === undefined
+            ? copy.required(labelOf(blocker.fieldId), blocker.rowName)
+            : translate(blocker.messageKey, blocker.params),
       });
       continue;
     }
     const fieldId = 'fieldId' in blocker ? blocker.fieldId : undefined;
     if (blocker.kind === 'cardinality') {
-      const labelKey = labels.get(blocker.fieldId);
-      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
-      const message = copy.cardinality(label, blocker.bound, blocker.count, blocker.limit);
+      const message = copy.cardinality(
+        labelOf(blocker.fieldId),
+        blocker.bound,
+        blocker.count,
+        blocker.limit,
+      );
       if (message === undefined) continue;
       items.push({ fieldId: blocker.fieldId, message });
       continue;
@@ -1422,9 +1441,7 @@ function blockingOf(
     if (blocker.kind === 'media') {
       // The artifact states no message for a capture constraint, so the host writes the sentence
       // and names the field, the limit and the offending value (`MODEL-2.1.20`).
-      const labelKey = labels.get(blocker.fieldId);
-      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
-      const named = mediaLabel(label, blocker);
+      const named = mediaLabel(labelOf(blocker.fieldId), blocker);
       items.push({
         fieldId: blocker.fieldId,
         message: copy.mediaConstraint(named, blocker.member, blocker.limit, blocker.value),
@@ -1434,12 +1451,10 @@ function blockingOf(
     if (blocker.kind === 'rowCount') {
       // A `rowsFrom` count is host copy for the same reason: the declaration states an
       // expectation, not a message (`MODEL-2.1.22`).
-      const labelKey = labels.get(blocker.fieldId);
-      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
       items.push({
         fieldId: blocker.fieldId,
         message: copy.rowCount(
-          label,
+          labelOf(blocker.fieldId),
           blocker.expected,
           blocker.actual,
           blocker.source,
@@ -1452,22 +1467,21 @@ function blockingOf(
     if (blocker.kind === 'invalidOption') {
       // A held value the offered domain no longer lists carries no artifact message, so the
       // host writes the sentence and names the control (`[DATA-5.1.3]`).
-      const labelKey = labels.get(blocker.fieldId);
-      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
-      items.push({ fieldId: blocker.fieldId, message: copy.invalidValue(label) });
+      items.push({
+        fieldId: blocker.fieldId,
+        message: copy.invalidValue(labelOf(blocker.fieldId)),
+      });
       continue;
     }
     if (blocker.kind === 'unavailableOption') {
       // The domain offers the held code and this record may not choose it, which is a different
       // cause from an unoffered value (`RULES-7.1.6`). A declaration or page that states its
       // reason speaks it; otherwise the host writes the sentence.
-      const labelKey = labels.get(blocker.fieldId);
-      const label = labelKey === undefined ? blocker.fieldId : translate(labelKey);
       items.push({
         fieldId: blocker.fieldId,
         message:
           blocker.messageKey === undefined
-            ? copy.unavailableOption(label)
+            ? copy.unavailableOption(labelOf(blocker.fieldId))
             : translate(blocker.messageKey, blocker.params),
       });
       continue;
@@ -1477,7 +1491,10 @@ function blockingOf(
       // hand-built artifact that omitted it names the field rather than inventing host copy.
       items.push({
         fieldId: blocker.fieldId,
-        message: blocker.messageKey === undefined ? blocker.fieldId : translate(blocker.messageKey),
+        message:
+          blocker.messageKey === undefined
+            ? labelOf(blocker.fieldId)
+            : translate(blocker.messageKey),
       });
       continue;
     }

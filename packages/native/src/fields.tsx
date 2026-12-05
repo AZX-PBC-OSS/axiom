@@ -223,10 +223,13 @@ interface ResolvedErrorItem {
 export function Control({
   node,
   rowKey,
+  rowName,
   translate,
 }: {
   readonly node: RenderControlNode;
   readonly rowKey?: string | number;
+  /** The enclosing row's reader-authored name; assigned row keys stay internal. */
+  readonly rowName?: string | undefined;
   readonly translate: RenderTranslate;
 }): ReactElement {
   const field = useField(node.fieldId, rowKey);
@@ -238,7 +241,7 @@ export function Control({
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const visibleErrors = visibleErrorsOf(field);
   const errorItems: readonly ResolvedErrorItem[] = visibleErrors.flatMap((error) => {
-    const text = errorTextOf(error, label, translate, copy);
+    const text = errorTextOf(error, label, translate, copy, rowName);
     return text === undefined ? [] : [{ key: errorKeyOf(error), text }];
   });
   const errorHint =
@@ -3469,12 +3472,17 @@ function errorKeyOf(error: FieldProps['errors'][number]): string {
   }
 }
 
-/** The artifact states a message key for a rule or gate and none for the other four kinds. */
+/**
+ * One failure's sentence: a rule, a deferred check, a gate and a `required` declaration speak the
+ * artifact's own message key, and the remaining kinds paint the host's copy in the selected
+ * locale.
+ */
 function errorTextOf(
   error: FieldProps['errors'][number],
   label: string,
   translate: RenderTranslate,
   copy: HostCopy,
+  rowName: string | undefined,
 ): string | undefined {
   switch (error.kind) {
     case 'validate':
@@ -3482,7 +3490,11 @@ function errorTextOf(
     case 'gate':
       return translate(error.messageKey, error.params);
     case 'required':
-      return copy.required(label, error.rowName);
+      // The artifact's own sentence wins when the requirement declared one; the host's generic
+      // sentence exists for a requirement the artifact states no message for.
+      return error.messageKey === undefined
+        ? copy.required(label, error.rowName ?? rowName)
+        : translate(error.messageKey, error.params);
     case 'cardinality':
       return copy.cardinality(label, error.bound, error.count, error.limit);
     case 'invalid-value':

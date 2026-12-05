@@ -14,6 +14,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { configuratorCopy } from './configurator-copy.js';
 import type { NativeConfiguratorCopy } from './configurator-copy.js';
+import { labelKeysOf } from './field-labels.js';
 import { useNativeTheme } from './theme.js';
 import type { NativeTheme } from './theme.js';
 
@@ -125,19 +126,6 @@ function operationTarget(operation: EngineOperation): string {
   }
 }
 
-/** The label key of every declared field that states one, a record's members included. */
-function labelsOf(fields: readonly CompiledField[]): ReadonlyMap<string, string> {
-  const labels = new Map<string, string>();
-  const visit = (entries: readonly CompiledField[]): void => {
-    for (const field of entries) {
-      if (field.labelKey !== undefined) labels.set(field.fieldId, field.labelKey);
-      if (field.fields !== undefined) visit(field.fields);
-    }
-  };
-  visit(fields);
-  return labels;
-}
-
 /**
  * The readiness summary and the change set waiting for an answer.
  *
@@ -161,7 +149,7 @@ export function NativeConfigurator({
   const activeTheme = useNativeTheme();
   const styles = configuratorStylesFor(activeTheme);
   const copy = configuratorCopy(locale);
-  const labels = useMemo(() => labelsOf(fields), [fields]);
+  const labels = useMemo(() => labelKeysOf(fields), [fields]);
   const label = useCallback(
     (fieldId: string) => {
       const key = labels.get(fieldId);

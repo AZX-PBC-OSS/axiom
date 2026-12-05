@@ -9,11 +9,17 @@ import {
   useForm,
   useFormState,
 } from '@azx-pbc/axiom-react';
-import type { OptionLoader, OptionRequest, RenderNode } from '@azx-pbc/axiom-react';
+import type {
+  OptionLoader,
+  OptionRequest,
+  RenderNode,
+  RenderTranslate,
+} from '@azx-pbc/axiom-react';
 import { compile } from '@azx-pbc/axiom-compiler';
 import { evaluatePresentation } from '@azx-pbc/axiom-runtime';
 import type {
   AccessOverlay,
+  CompiledField,
   CompiledSchema,
   FieldAccess,
   FieldRef,
@@ -27,6 +33,7 @@ import {
   HostActionsContext,
   NATIVE_BREAKPOINTS,
   NativeConfigurator,
+  NativeThemeProvider,
   NativeViewportProvider,
   RenderedForm,
   hostCopy,
@@ -1223,6 +1230,34 @@ describe('the summary of a refused submit', () => {
     await waitFor(() => expect(document.activeElement).toBe(summary));
   });
 
+  it('paints the summary in the theme danger colour rather than the neutral callout', () => {
+    const compiled = singleRequirementDocument();
+    render(
+      <NativeThemeProvider theme={{ color: { danger: 'rgb(1, 2, 3)', border: 'rgb(7, 8, 9)' } }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_only', access: 'read_write' }]}
+          idPrefix="single-requirement-theme"
+          idFactory={seededIdFactory('single-requirement-theme')}
+        >
+          <SummaryAndForm doc={compiled} translate={(key) => key} />
+        </FormProvider>
+      </NativeThemeProvider>,
+    );
+    const input = document.querySelector('[data-testid="control:f_only:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no only-field input');
+    // Answering and clearing decides the requirement, so the summary paints without a submit.
+    fireEvent.change(input, { target: { value: 'typed' } });
+    fireEvent.change(input, { target: { value: '' } });
+
+    const summary = screen.getByRole('alert');
+    expect(getComputedStyle(summary).borderTopColor).toBe('rgb(1, 2, 3)');
+    expect(getComputedStyle(within(summary).getByText('l.only: l.only is required')).color).toBe(
+      'rgb(1, 2, 3)',
+    );
+  });
+
   it('does not replay a refused submit when the summary moves into the dock', async () => {
     const view = render(
       <NativeViewportProvider width={NATIVE_BREAKPOINTS.medium}>
@@ -1297,7 +1332,7 @@ describe('the summary of a refused submit', () => {
         idFactory={seededIdFactory('single-address')}
       >
         <FormFocusProvider>
-          <SingleRequirementForm doc={compiled} translate={(key) => key} />
+          <SummaryAndForm doc={compiled} translate={(key) => key} />
         </FormFocusProvider>
       </FormProvider>,
     );
@@ -1350,7 +1385,7 @@ describe('the summary of a refused submit', () => {
         idPrefix="single-requirement"
         idFactory={seededIdFactory('single-requirement')}
       >
-        <SingleRequirementForm doc={compiled} translate={(key) => key} />
+        <SummaryAndForm doc={compiled} translate={(key) => key} />
       </FormProvider>,
     );
 
@@ -1385,7 +1420,7 @@ describe('the summary of a refused submit', () => {
         idPrefix="single-requirement-success"
         idFactory={seededIdFactory('single-requirement-success')}
       >
-        <SingleRequirementForm doc={compiled} translate={(key) => key} />
+        <SummaryAndForm doc={compiled} translate={(key) => key} />
       </FormProvider>,
     );
     const input = document.querySelector('[data-testid="control:f_only:"] input');
@@ -1412,7 +1447,7 @@ describe('the summary of a refused submit', () => {
         idPrefix="single-requirement-reset"
         idFactory={seededIdFactory('single-requirement-reset')}
       >
-        <SingleRequirementForm doc={compiled} translate={(key) => key} />
+        <SummaryAndForm doc={compiled} translate={(key) => key} />
       </FormProvider>,
     );
     const input = document.querySelector('[data-testid="control:f_only:"] input');
@@ -1764,7 +1799,7 @@ describe('the sentences a blocker states', () => {
           idPrefix="blocker-sentences"
           idFactory={seededIdFactory('blocker-sentences')}
         >
-          <SingleRequirementForm doc={document} translate={translate} />
+          <SummaryAndForm doc={document} translate={translate} />
         </FormProvider>,
       );
 
@@ -1777,7 +1812,7 @@ describe('the sentences a blocker states', () => {
 });
 
 /** The device host for one compiled document: the announced summary, the form, and its controls. */
-function SingleRequirementForm({
+function SummaryAndForm({
   doc,
   translate,
 }: {
@@ -1812,6 +1847,384 @@ function SingleRequirementForm({
     </>
   );
 }
+
+/**
+ * The host's own words for the validation journeys below.
+ *
+ * A sentence a case asserts is either the message the document declares or the host's copy for a
+ * fact the document states no message for, so a case never retypes a phrase beside the artifact.
+ */
+const JOURNEY_MESSAGES: Readonly<Record<string, string>> = {
+  'l.section': 'Details',
+  'l.code': 'Asset code',
+  'l.code.short': 'Use at least three characters.',
+  'l.lines': 'Inspection lines',
+  'l.line.ref': 'Line reference',
+  'l.line.qty': 'Line quantity',
+  'l.line.qty.short': 'Count at least ten of everything.',
+  'l.owner': 'Report owner',
+  'l.owner.due': 'Name the person who signs this report off.',
+  'l.owner.short': 'Use at least three characters for the owner.',
+  'l.report': 'Report details',
+  'l.budget': 'Requested budget',
+  'l.budget.gate': 'A budget of 1000 or less is needed to submit.',
+};
+
+const journeyTranslate: RenderTranslate = (key) => JOURNEY_MESSAGES[key] ?? key;
+
+/** One compiled English document whose catalogue is the journey copy a case asserts. */
+function journeyDocument(declaration: Readonly<Record<string, unknown>>): CompiledSchema {
+  return compiledDocument({
+    schemaVersion: 1,
+    exprVersion: 1,
+    locales: ['en'],
+    defaultLocale: 'en',
+    ...declaration,
+    messages: Object.fromEntries(
+      Object.entries(JOURNEY_MESSAGES).map(([key, text]) => [key, { en: text }]),
+    ),
+  });
+}
+
+/** One entry per declared binding, containers' members included: a session that may write all. */
+function writableAccess(
+  fields: readonly CompiledField[],
+): readonly { readonly fieldId: string; readonly access: 'read_write' }[] {
+  return fields.flatMap((field) => [
+    { fieldId: field.fieldId, access: 'read_write' as const },
+    ...writableAccess(field.fields ?? []),
+  ]);
+}
+
+/** One document in a real session: the announced summary, the form, and its submit control. */
+function mountJourney(
+  document: CompiledSchema,
+  values: Readonly<Record<string, WireValue>> = {},
+  translate: RenderTranslate = journeyTranslate,
+): void {
+  render(
+    <FormProvider
+      compiled={document}
+      initialValues={values}
+      access={writableAccess(document.fields)}
+      idPrefix={document.schemaId}
+      idFactory={seededIdFactory(document.schemaId)}
+    >
+      <SummaryAndForm doc={document} translate={translate} />
+    </FormProvider>,
+  );
+}
+
+/** One control's painted region, by the binding and row the tree addresses it with. */
+function paintedControl(fieldId: string, rowKey?: string | number): HTMLElement {
+  const control = document.querySelector(
+    `[data-testid="control:${fieldId}:${rowKey === undefined ? '' : String(rowKey)}"]`,
+  );
+  if (!(control instanceof HTMLElement)) throw new Error(`no control painted for ${fieldId}`);
+  return control;
+}
+
+/** The text entry inside one control's painted region. */
+function entryOf(fieldId: string, rowKey?: string | number): HTMLInputElement {
+  const entry = paintedControl(fieldId, rowKey).querySelector('input');
+  if (!(entry instanceof HTMLInputElement)) throw new Error(`no text entry painted for ${fieldId}`);
+  return entry;
+}
+
+/** The sentences the announced summary states, one per reason. */
+function summarySentences(): readonly (string | null)[] {
+  return [...screen.getByRole('alert').children].map((reason) => reason.textContent);
+}
+
+/** One section holding the field nodes a case names, so the document paints them in that order. */
+function sectionOf(fieldIds: readonly string[]): readonly Record<string, unknown>[] {
+  return [
+    {
+      kind: 'section',
+      titleKey: 'l.section',
+      columns: 1,
+      children: fieldIds.map((fieldId) => ({ kind: 'field', fieldId, colSpan: 1 })),
+    },
+  ];
+}
+
+/** An inspection line list whose members carry a requirement and a count check. */
+function lineListDocument(): CompiledSchema {
+  return journeyDocument({
+    schemaId: 's_line_list',
+    fields: [
+      {
+        fieldId: 'f_lines',
+        primitive: 'array',
+        rowKey: { mode: 'natural', fieldId: 'f_line_ref' },
+        labelKey: 'l.lines',
+        fields: [
+          { fieldId: 'f_line_ref', primitive: 'string', control: 'text', labelKey: 'l.line.ref' },
+          {
+            fieldId: 'f_line_qty',
+            primitive: 'integer',
+            control: 'integer',
+            required: true,
+            labelKey: 'l.line.qty',
+          },
+        ],
+      },
+    ],
+    rules: [
+      {
+        ruleId: 'r_line_qty_check',
+        kind: 'validate',
+        scope: 'item',
+        fieldId: 'f_lines',
+        targetFieldId: 'f_line_qty',
+        severity: 'block',
+        evaluateOn: 'client',
+        messageKey: 'l.line.qty.short',
+        expr: '$it.f_line_qty >= 10',
+      },
+    ],
+    layout: sectionOf(['f_lines']),
+  });
+}
+
+/**
+ * The failing-check journeys a reader walks on a device: field and container checks, repeating
+ * rows, authored requirement sentences, and a submission gate.
+ *
+ * Each one enters a failing value, reads the failure from the announced summary and from the
+ * control it belongs to, corrects it, and reads both clean again. The summary's sentences are
+ * the document's own labels and messages, which is what makes a raw `fieldId` in a sentence a
+ * failure here rather than a wording preference.
+ */
+describe('a failing check on the device', () => {
+  it('states a failing field check in the summary and beside the control, then clears both', () => {
+    const document = journeyDocument({
+      schemaId: 's_code_check',
+      fields: [
+        {
+          fieldId: 'f_code',
+          primitive: 'string',
+          control: 'text',
+          minLength: 3,
+          minLengthMessageKey: 'l.code.short',
+          labelKey: 'l.code',
+        },
+      ],
+      layout: sectionOf(['f_code']),
+    });
+    mountJourney(document);
+
+    const entry = entryOf('f_code');
+    fireEvent.change(entry, { target: { value: 'ab' } });
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    expect(summarySentences()).toEqual(['Asset code: Use at least three characters.']);
+    expect(paintedControl('f_code').textContent).toContain('Use at least three characters.');
+
+    fireEvent.change(entry, { target: { value: 'abc' } });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(paintedControl('f_code').textContent).not.toContain('Use at least three characters.');
+  });
+
+  it('names a repeating-row failure by its column label and row rather than its fieldId', () => {
+    mountJourney(lineListDocument(), {
+      f_lines: [{ f_line_ref: 'Roof' }, { f_line_ref: 'Cellar', f_line_qty: 5 }],
+    });
+
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    expect(summarySentences()).toEqual([
+      'Line quantity: Count at least ten of everything.',
+      'Line quantity: Line quantity in Roof is required',
+    ]);
+    // The binding identifiers are the runtime's own vocabulary, never a reader's.
+    expect(screen.getByRole('alert').textContent).not.toMatch(/f_line/u);
+    expect(paintedControl('f_line_qty', 'Cellar').textContent).toContain(
+      'Count at least ten of everything.',
+    );
+    expect(paintedControl('f_line_qty', 'Roof').textContent).toContain(
+      'Line quantity in Roof is required',
+    );
+
+    fireEvent.change(entryOf('f_line_qty', 'Cellar'), { target: { value: '10' } });
+    fireEvent.change(entryOf('f_line_qty', 'Roof'), { target: { value: '10' } });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(paintedControl('f_line_qty', 'Cellar').textContent).not.toContain(
+      'Count at least ten of everything.',
+    );
+    expect(paintedControl('f_line_qty', 'Roof').textContent).not.toContain('is required');
+  });
+
+  it('states the sentence a required declaration authored instead of the generic one', () => {
+    const document = journeyDocument({
+      schemaId: 's_owner_required',
+      fields: [
+        {
+          fieldId: 'f_owner',
+          primitive: 'string',
+          control: 'text',
+          required: true,
+          requiredMessageKey: 'l.owner.due',
+          labelKey: 'l.owner',
+        },
+      ],
+      layout: sectionOf(['f_owner']),
+    });
+    mountJourney(document);
+
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    expect(summarySentences()).toEqual([
+      'Report owner: Name the person who signs this report off.',
+    ]);
+    expect(paintedControl('f_owner').textContent).toContain(
+      'Name the person who signs this report off.',
+    );
+    expect(paintedControl('f_owner').textContent).not.toContain('is required');
+
+    fireEvent.change(entryOf('f_owner'), { target: { value: 'Dana' } });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(paintedControl('f_owner').textContent).not.toContain('Name the person');
+    expect(paintedControl('f_owner').textContent).not.toContain('is required');
+  });
+
+  it('names a nested record member in its summary and inline failures, then clears both', () => {
+    const document = journeyDocument({
+      schemaId: 's_record_owner',
+      fields: [
+        {
+          fieldId: 'f_report',
+          primitive: 'record',
+          labelKey: 'l.report',
+          fields: [
+            {
+              fieldId: 'f_owner',
+              primitive: 'string',
+              control: 'text',
+              required: true,
+              minLength: 3,
+              minLengthMessageKey: 'l.owner.short',
+              labelKey: 'l.owner',
+            },
+          ],
+        },
+      ],
+      layout: sectionOf(['f_report']),
+    });
+    mountJourney(document);
+
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    expect(summarySentences()).toEqual(['Report owner: Report owner is required']);
+    expect(paintedControl('f_owner').textContent).toContain('Report owner is required');
+    expect(screen.getByRole('alert').textContent).not.toContain('f_owner');
+
+    fireEvent.change(entryOf('f_owner'), { target: { value: 'ab' } });
+
+    expect(summarySentences()).toEqual([
+      'Report owner: Use at least three characters for the owner.',
+    ]);
+    expect(paintedControl('f_owner').textContent).toContain(
+      'Use at least three characters for the owner.',
+    );
+
+    fireEvent.change(entryOf('f_owner'), { target: { value: 'Dana' } });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(paintedControl('f_owner').textContent).not.toContain('Use at least three characters');
+    expect(paintedControl('f_owner').textContent).not.toContain('Report owner is required');
+  });
+
+  it('passes a hand-built required declaration’s params to the summary and inline sentence', () => {
+    const document: CompiledSchema = {
+      schemaId: 's_owner_required_params',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_owner', primitive: 'string', control: 'text', labelKey: 'l.owner' }],
+      rules: [
+        {
+          ruleId: 'r_owner_required',
+          kind: 'required',
+          scope: 'field',
+          fieldId: 'f_owner',
+          evaluateOn: 'client',
+          messageKey: 'l.owner.due',
+          params: { role: { kind: 'literal', domain: 'string', value: 'manager' } },
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_owner', colSpan: 1 }],
+        },
+      ],
+    };
+    const translate: RenderTranslate = (key, params) => {
+      if (key !== 'l.owner.due') return journeyTranslate(key);
+      const role = params?.['role'];
+      return `Name the ${typeof role === 'string' ? role : 'missing role'} who signs this report off.`;
+    };
+    mountJourney(document, {}, translate);
+
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    expect(summarySentences()).toEqual([
+      'Report owner: Name the manager who signs this report off.',
+    ]);
+    expect(paintedControl('f_owner').textContent).toContain(
+      'Name the manager who signs this report off.',
+    );
+
+    fireEvent.change(entryOf('f_owner'), { target: { value: 'Dana' } });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(paintedControl('f_owner').textContent).not.toContain('Name the manager');
+    expect(paintedControl('f_owner').textContent).not.toContain('is required');
+  });
+
+  it('states a submission gate’s sentence and clears it once the gate passes', () => {
+    const document = journeyDocument({
+      schemaId: 's_budget_gate',
+      fields: [
+        { fieldId: 'f_budget', primitive: 'integer', control: 'integer', labelKey: 'l.budget' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_budget_gate',
+          kind: 'gate',
+          scope: 'record',
+          severity: 'block',
+          evaluateOn: 'client',
+          messageKey: 'l.budget.gate',
+          expr: 'f_budget <= 1000',
+          gate: {
+            hard: true,
+            items: [{ itemId: 'i_budget', expr: 'f_budget <= 1000', messageKey: 'l.budget.gate' }],
+          },
+        },
+      ],
+      primaryGateId: 'r_budget_gate',
+      layout: sectionOf(['f_budget']),
+    });
+    mountJourney(document);
+
+    const entry = entryOf('f_budget');
+    fireEvent.change(entry, { target: { value: '2000' } });
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    expect(summarySentences()).toEqual(['A budget of 1000 or less is needed to submit.']);
+
+    fireEvent.change(entry, { target: { value: '500' } });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
 
 describe('the visual heading hierarchy', () => {
   it('paints a nested heading smaller than the section that holds it', () => {
