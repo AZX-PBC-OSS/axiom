@@ -495,7 +495,11 @@ function effectiveDraft(
   requirement: RuleMessageRequirement,
 ): RuleTemplateDraft {
   if (props.onMessageChange === undefined) {
-    if (props.messageKey !== undefined) return withMessageKey(props.value, props.messageKey);
+    if (props.messageKey !== undefined) {
+      // The legacy fixed prop follows the same visibility rule as a key typed into the standalone
+      // editor: an optional-message template has no key field, so it emits no invisible slot.
+      return withMessageKey(props.value, requirement === 'required' ? props.messageKey : undefined);
+    }
     if (requirement === 'required' && props.value.messageKey?.trim() === '') {
       // The standalone field treats whitespace as no key, so readiness must reach the same
       // missing-key problem its blur verdict reports. The legacy prop above stays unchanged.

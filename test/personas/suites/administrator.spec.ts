@@ -37,6 +37,7 @@ import {
   ruleCommit,
   selectField,
   settleOn,
+  sourceDocument,
   translationRow,
 } from '../support/studio.js';
 
@@ -395,9 +396,11 @@ test.describe('the Admin Studio', () => {
     );
     // A sentence with a translator's text stops being outstanding work …
     await expect(row).toHaveCount(0);
-    // … and the catalogue holds it: the Source page shows the bytes the compiler reads.
+    // … and the catalogue holds it: the Source page shows the bytes the compiler reads, read
+    // through the file its Download action hands over because the editor paints only the lines
+    // on screen.
     await openSection(page, 'Source');
-    await expect(page.locator('#source-text')).toHaveValue(/Cada código debe aparecer una vez\./);
+    expect(await sourceDocument(page)).toContain('Cada código debe aparecer una vez.');
   });
 
   test('adds a supervisor-only page', async ({ page }) => {

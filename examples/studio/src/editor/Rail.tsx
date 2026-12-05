@@ -22,6 +22,7 @@ import {
 import type { OptionAvailabilityDraft } from '../studio/inspector-commands.js';
 import type { CommandHandler } from '../studio/authoring.js';
 import { authoredMessageOf, suggestionSpecsOf } from '../studio/rule-context.js';
+import { documentLocales } from '../studio/translations.js';
 import { Button } from '../ui/Button.js';
 import { Dialog } from '../ui/Dialog.js';
 import { Field } from '../ui/Field.js';
@@ -326,7 +327,7 @@ function OptionAvailabilityPanel(props: {
 }): ReactElement | null {
   const copy = useStudioCopy();
   const options = props.field.options ?? [];
-  const locale = props.document.defaultLocale ?? 'en';
+  const locale = props.document.defaultLocale ?? documentLocales(props.document)[0] ?? 'en';
   // A host-loaded domain answers its own availability: there is no declaration to edit, and the
   // compiler refuses a condition on a field whose codes arrive at run time. A declaration that
   // sits inside another table's row is refused for a different reason and offers none here either.
@@ -636,7 +637,7 @@ function FieldPane(props: {
 }): ReactElement {
   const copy = useStudioCopy();
   const { document, field } = props;
-  const defaultLocale = document.defaultLocale ?? 'en';
+  const defaultLocale = document.defaultLocale ?? documentLocales(document)[0] ?? 'en';
   const labelKey = field.labelKey;
   return (
     <div className="studio-rail__pane">
@@ -770,7 +771,7 @@ function TranslationsPane(props: {
 }): ReactElement {
   const copy = useStudioCopy();
   const { document, field } = props;
-  const locales = document.locales ?? [document.defaultLocale ?? 'en'];
+  const locales = documentLocales(document);
   const labelKey = field.labelKey;
   const missing = locales.filter(
     (locale) => labelKey !== undefined && exactText(document, labelKey, locale) === '',
@@ -822,7 +823,7 @@ function ChecksPane(props: {
       (rule.fieldIds ?? []).includes(props.field.fieldId) ||
       (rule.kind === 'validate' && rule.scope === 'record' && rule.fieldId === undefined),
   );
-  const defaultLocale = props.document.defaultLocale ?? 'en';
+  const defaultLocale = props.document.defaultLocale ?? documentLocales(props.document)[0] ?? 'en';
   return (
     <div className="studio-rail__pane">
       {rules.length === 0 ? (

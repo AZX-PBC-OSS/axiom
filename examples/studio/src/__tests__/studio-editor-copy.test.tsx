@@ -9,7 +9,7 @@ import { Canvas } from '../editor/Canvas.js';
 import { Tray } from '../editor/Tray.js';
 import { TRAY_ITEMS } from '../editor/tray-items.js';
 import { multiLocaleFeedback } from '../fixtures/multi-locale-feedback.js';
-import { sourceEditorText } from './support/source-editor.js';
+import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 
 /**
  * The canvas, the tray and the compact add menu, in the host that mounts them.
@@ -238,6 +238,44 @@ describe('the real page in Spanish', () => {
         en: documentNames(withChoice).option(index + 1),
       });
     }
+  });
+});
+
+describe('a document whose catalogue carries one locale', () => {
+  it('uses that locale for preview and question edits when locale members are omitted', async () => {
+    openIn('es');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: studioCopy('es').section.source }), {
+      button: 0,
+    });
+    const parsed = JSON.parse(sourceEditorText()) as {
+      defaultLocale?: string;
+      locales?: string[];
+      messages: Record<string, Record<string, string>>;
+    };
+    delete parsed.defaultLocale;
+    delete parsed.locales;
+    for (const entry of Object.values(parsed.messages)) {
+      for (const locale of Object.keys(entry)) {
+        if (locale !== 'es') delete entry[locale];
+      }
+    }
+    await replaceSourceEditorText(JSON.stringify(parsed));
+    fireEvent.click(screen.getByRole('button', { name: studioCopy('es').source.apply }));
+    expect(document.querySelector('[data-source-status="applied"]')).not.toBeNull();
+    expect(document.querySelector('[data-studio-preview]')?.getAttribute('lang')).toBe('es');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preguntas' }), { button: 0 });
+    fireEvent.click(
+      document.querySelector('[data-question-row="f_recommend"] .studio-row__label') as Element,
+    );
+
+    const rail = document.querySelector('[data-region="rail"]');
+    if (rail === null) throw new Error('the selected question has no rail');
+    const question = within(rail as HTMLElement).getByLabelText(studioCopy('es').rail.question);
+    expect(question).toHaveProperty('value', '¿Qué probabilidad hay de que nos recomiende?');
+    fireEvent.change(question, { target: { value: 'Una pregunta nueva' } });
+    fireEvent.blur(question);
+
+    expect(draft().messages['field.f_recommend']).toEqual({ es: 'Una pregunta nueva' });
   });
 });
 

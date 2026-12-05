@@ -1,6 +1,7 @@
 import type { AuthoringDocument, LayoutPath } from '@azx-pbc/axiom-builder';
 import { layoutIndex } from '@azx-pbc/axiom-builder';
 import { documentNames, useStudioCopy } from '../copy.js';
+import { documentLocales } from '../studio/translations.js';
 import { sectionAnchorId } from '../studio/navigation.js';
 import { useCompactShell } from '../studio/viewport.js';
 import type { CommandHandler } from '../studio/authoring.js';
@@ -57,7 +58,7 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
   const generated = documentNames(props.document);
   // A table sheet holds its initial draft in this language. Re-key its desktop and compact mounts
   // when source changes the language so a closed sheet cannot keep the previous defaults.
-  const documentLocale = props.document.defaultLocale ?? 'en';
+  const documentLocale = props.document.defaultLocale ?? documentLocales(props.document)[0] ?? 'en';
   const compact = useCompactShell();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (key: string): void => {

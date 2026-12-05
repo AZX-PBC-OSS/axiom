@@ -18,7 +18,7 @@ import type { SourceProblem } from './studio/source.js';
  * issued the command owns the notice so the message cannot be attributed to another control.
  *
  * The sentence an author reads is this host's, keyed by the closed code the engine states and
- * rendered in the page's own language; the code, the path, the engine's cause and its repair sit
+ * rendered in the page's own language; the store refusal's own code, path, cause and repair sit
  * in the Advanced disclosure beside it. That split is the point of the surface: an administrator
  * gets an action, a developer gets the exact node, and no reader gets an English engine sentence
  * filed under a Spanish label.

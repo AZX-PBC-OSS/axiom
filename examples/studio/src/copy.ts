@@ -16,6 +16,8 @@ import type { TrayItemId } from './editor/tray-items.js';
 import { STUDIO_CHROME_LOCALES } from './studio/chrome-locales.js';
 import type { StudioChromeLocale } from './studio/chrome-locales.js';
 import { counted } from './studio/count.js';
+import { documentLocales } from './studio/translations.js';
+import type { DocumentLocaleShape } from './studio/translations.js';
 import { RULE_COPY } from './studio/rule-copy.js';
 import type { RuleSurfaceWords } from './studio/rule-copy.js';
 import { validationProblemSentence } from './studio/validation-problems.js';
@@ -3776,16 +3778,14 @@ const GENERATED: Readonly<Record<StudioChromeLocale, GeneratedNames>> = {
 /**
  * The words this host writes into a document, in the language that document is written in.
  *
- * A minted label has no locale parameter, and the store files it under the document's default
- * language, so this is the one place that decides which language generated content speaks. It is
+ * A minted label has no locale parameter, so this host chooses the document's default language,
+ * or the sole language its catalogue carries when no default is declared. It is
  * deliberately not the page's copy: Spanish chrome over an English document writes English names,
  * because an English catalogue is where the store puts them. A document whose language this host
  * does not carry falls back to English, the same boundary `studioCopy` states for chrome.
  */
-export function documentNames(document: {
-  readonly defaultLocale?: string | undefined;
-}): GeneratedNames {
-  return GENERATED[carried(document.defaultLocale)];
+export function documentNames(document: DocumentLocaleShape): GeneratedNames {
+  return GENERATED[carried(document.defaultLocale ?? documentLocales(document)[0])];
 }
 
 /** The copy for one locale, falling back to English for a locale this host does not carry. */

@@ -135,6 +135,8 @@ export interface DraftRecovery {
   readonly sourceKey: string;
   /** Where the bytes were copied. Also kept until the author decides. */
   readonly quarantineKey: string;
+  /** The refused bytes' identity, so a later write under the source key is not discarded with them. */
+  readonly sourceHash?: string | undefined;
   readonly surface: DraftSurface | undefined;
   readonly savedAt: string | undefined;
 }
@@ -595,6 +597,7 @@ function quarantine(
     reason,
     sourceKey,
     quarantineKey: stored ? quarantineKey : sourceKey,
+    sourceHash: canonicalHash(text),
     surface,
     savedAt,
   };
@@ -762,14 +765,22 @@ export function discardRecovery(
   storage: Storage | undefined = defaultStorage(),
 ): void {
   if (storage === undefined) return;
+  const source = entryText(storage, recovery.sourceKey);
+  // The offer belongs to the refused bytes, not to whatever another tab later wrote under their
+  // key. If that payload moved on, discard only the quarantine copy and leave the new work and its
+  // pointer alone. Without a hash (a read that itself was refused), preserving is the safe answer.
+  const preserveSource =
+    source !== null &&
+    (recovery.sourceHash === undefined || canonicalHash(source) !== recovery.sourceHash);
   const keys = new Set([
-    recovery.sourceKey,
-    recovery.quarantineKey,
+    ...(preserveSource ? [] : [recovery.sourceKey]),
+    ...(recovery.quarantineKey === recovery.sourceKey ? [] : [recovery.quarantineKey]),
     quarantineKeyFor(recovery.sourceKey),
   ]);
   for (const key of keys) removeKey(storage, key);
   const pointed = pointerSurface(storage);
   if (
+    !preserveSource &&
     recovery.surface !== undefined &&
     pointed !== undefined &&
     draftKeyFor(pointed) === recovery.sourceKey

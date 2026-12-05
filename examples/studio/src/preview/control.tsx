@@ -120,11 +120,16 @@ export function HostControlPlaceholder(props: {
     field.descriptor.labelKey === undefined ? field.fieldId : format(field.descriptor.labelKey, {});
   const failures = field.announce ?? [];
   return (
-    <div data-preview-host-control={field.fieldId} id={field.a11y.controlId} tabIndex={-1}>
+    <div
+      data-preview-host-control={field.fieldId}
+      id={field.a11y.controlId}
+      tabIndex={-1}
+      aria-describedby={failures.length === 0 ? undefined : field.a11y.errorId}
+    >
       <p>
         <span>{label}</span>: <code>{field.descriptor.control ?? field.descriptor.primitive}</code>
       </p>
-      {failureListOf(failures, label, format, copy)}
+      {failureListOf(failures, label, format, copy, field.a11y.errorId)}
     </div>
   );
 }

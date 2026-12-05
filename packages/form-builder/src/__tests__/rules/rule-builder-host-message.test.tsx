@@ -68,6 +68,32 @@ function HostMessageHarness(props: {
 }
 
 describe('a host-supplied message key', () => {
+  it('does not reapply a legacy fixed key after switching to an optional message', () => {
+    const emitted: EmittedRule[] = [];
+    function LegacyKeyHarness(): ReactElement {
+      const [draft, setDraft] = useState<RuleTemplateDraft>(() => ({
+        ...defaultRuleTemplateDraft('check', CONTEXT),
+        messageKey: 'rule.custom',
+      }));
+      return (
+        <RuleBuilder
+          value={draft}
+          context={CONTEXT}
+          messageKey="rule.custom"
+          onChange={setDraft}
+          onCommit={(rule) => emitted.push(rule)}
+        />
+      );
+    }
+    render(<LegacyKeyHarness />);
+
+    fireEvent.change(screen.getByLabelText('What it does'), { target: { value: 'require' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add check' }));
+
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).not.toHaveProperty('messageKey');
+  });
+
   it('hides the builder key field and gates the commit on the host message', () => {
     const emitted: EmittedRule[] = [];
     // A duplicate check needs a table with columns; the fixture's first array is a tag list.

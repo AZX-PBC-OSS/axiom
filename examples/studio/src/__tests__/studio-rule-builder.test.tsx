@@ -6,7 +6,7 @@ import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
 import { DEFAULT_RULE_BUILDER_LABELS, RULE_TEMPLATES } from '@azx-pbc/axiom-form-builder';
 import { App } from '../App.js';
 import { studioCopy } from '../copy.js';
-import { sourceEditorText } from './support/source-editor.js';
+import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 
 /**
  * The Studio's rule builder, in the host that actually mounts it.
@@ -46,6 +46,39 @@ function builder(): HTMLElement {
   const element = document.querySelector('[data-rule-builder]');
   if (element === null) throw new Error('the rule builder is not mounted');
   return element as HTMLElement;
+}
+
+/** A rule as the source door holds it, in the one shape the gate cases rewrite. */
+interface SourceRule {
+  ruleId: string;
+  expr: string;
+  gate?: { items: Record<string, unknown>[] };
+}
+
+/** A rule that states a gate, so its items and their sentences can be corrected in place. */
+type SourceGate = SourceRule & {
+  gate: {
+    items: Record<string, unknown>[];
+    hard?: boolean;
+    activeWhen?: string;
+    onReadOnlyError?: string;
+  };
+};
+
+interface SourceDocument {
+  rules: SourceRule[];
+  messages: Record<string, Record<string, string>>;
+}
+
+function isRequestGate(rule: SourceRule): rule is SourceGate {
+  return rule.ruleId === 'r_approval' && rule.gate !== undefined;
+}
+
+/** The request fixture's gate, which every gate case rewrites. */
+function gateOf(authored: SourceDocument): SourceGate {
+  const gate = authored.rules.find(isRequestGate);
+  if (gate === undefined) throw new Error('the fixture gate is not readable');
+  return gate;
 }
 
 function chooseTemplate(template: string): void {
@@ -370,6 +403,21 @@ describe('editing a declared check', () => {
     return within(item as HTMLElement).getByRole('button', { name: /^Edit / });
   }
 
+  /**
+   * Opens the request fixture with a document the case states, written through the source door.
+   *
+   * The shipped fixture has one gate, so a second item or a gate condition the row hides can only
+   * arrive the way an imported document brings one: as source the host applies.
+   */
+  async function openRequestWithSource(change: (text: string) => string): Promise<void> {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Multi-column request' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /^(Source|Code)$/u }));
+    await replaceSourceEditorText(change(sourceEditorText()));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Checks' }));
+  }
+
   it('writes a corrected message and the preview announces it', () => {
     openRequest();
     fireEvent.click(editButton('r_quantity_positive'));
@@ -405,6 +453,193 @@ describe('editing a declared check', () => {
     expect(draft().rules?.find((rule) => rule.ruleId === 'r_quantity_positive')?.expr).toBe(
       'f_quantity >= 5',
     );
+  });
+
+  it('writes the condition a gate row displays, not only its wrapper expression', () => {
+    openRequest();
+    const row = document.querySelector('[data-rule="r_approval"]');
+    expect(row?.textContent).toContain('f_budget <= 1000');
+    fireEvent.click(editButton('r_approval'));
+    fireEvent.change(document.querySelector('#edit-rule-condition') as Element, {
+      target: { value: 'f_budget <= 2000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const gate = draft().rules?.find((rule) => rule.ruleId === 'r_approval');
+    expect(gate?.gate?.items[0]?.expr).toBe('f_budget <= 2000');
+    // The rule's own condition decides the gate as well, so a correction that moved the item and
+    // left the wrapper at the old threshold would change the row and nothing else.
+    expect(gate?.expr).toContain('f_budget <= 2000');
+    expect(row?.textContent).toContain('f_budget <= 2000');
+  });
+
+  it('evaluates a corrected gate condition, not only the one the row repeated', () => {
+    openRequest();
+    fireEvent.click(editButton('r_approval'));
+    fireEvent.change(document.querySelector('#edit-rule-condition') as Element, {
+      target: { value: 'f_budget <= 2000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }));
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText('Requested budget'), { target: { value: '1500' } });
+
+    // A budget the corrected condition allows: the gate has to agree with the row it just painted.
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('edits each condition a two-item gate states, with the sentence that condition raises', async () => {
+    // A second item, written the way an imported document states one: the gate's own condition is
+    // the conjunction of its items, so both are the gate's conditions and neither is plumbing.
+    await openRequestWithSource((text) => {
+      const authored = JSON.parse(text) as SourceDocument;
+      const gate = gateOf(authored);
+      gate.expr = 'f_budget <= 1000 and len(f_approval_note) > 0';
+      gate.gate.items.push({
+        itemId: 'i_note',
+        expr: 'len(f_approval_note) > 0',
+        messageKey: 'gate.i_note',
+      });
+      authored.messages['gate.i_note'] = { en: 'An approval note is required.' };
+      return JSON.stringify(authored);
+    });
+
+    fireEvent.click(editButton('r_approval'));
+    expect(document.querySelectorAll('[data-edit-item]')).toHaveLength(2);
+    const noteMessage = document.querySelector<HTMLInputElement>('#edit-rule-item-message-i_note');
+    if (noteMessage === null) throw new Error('the second item has no message field');
+    expect(noteMessage.value).toBe('An approval note is required.');
+    fireEvent.change(noteMessage, { target: { value: 'Give the approver a note.' } });
+    fireEvent.change(document.querySelector('#edit-rule-condition-i_note') as Element, {
+      target: { value: 'len(f_approval_note) > 5' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const stored = draft().rules?.find((rule) => rule.ruleId === 'r_approval');
+    expect(stored?.gate?.items.map((item) => item.expr)).toEqual([
+      'f_budget <= 1000',
+      'len(f_approval_note) > 5',
+    ]);
+    // The unmoved item and the rule's own condition stay as they were, statement for statement.
+    expect(stored?.gate?.items[0]?.messageKey).toBe('gate.i_budget');
+    expect(stored?.expr).toContain('f_budget <= 1000');
+    expect(stored?.expr).toContain('len(f_approval_note) > 5');
+    expect(draft().messages['gate.i_note']?.['en']).toBe('Give the approver a note.');
+    expect(draft().messages['gate.i_budget']?.['en']).toBe(
+      'The requested budget is above the approval threshold.',
+    );
+
+    // Reopening the panel shows the gate it now stores: its own condition is still the items'
+    // conjunction, so the author is not given a second place to state the same two conditions.
+    fireEvent.click(editButton('r_approval'));
+    expect(document.querySelectorAll('[data-edit-item]')).toHaveLength(2);
+    expect(document.querySelector('#edit-rule-condition')).toBeNull();
+  });
+
+  it('preserves gate policies and message arguments when an item condition moves', async () => {
+    await openRequestWithSource((text) => {
+      const authored = JSON.parse(text) as SourceDocument;
+      const gate = gateOf(authored);
+      gate.gate.hard = false;
+      gate.gate.activeWhen = 'f_quantity > 0';
+      gate.gate.onReadOnlyError = 'warn';
+      const item = gate.gate.items[0];
+      if (item === undefined) throw new Error('the fixture gate has no item');
+      item['params'] = { budget: 'f_budget' };
+      authored.messages['gate.i_budget'] = {
+        en: 'The requested budget {budget} needs approval.',
+        es: 'El presupuesto {budget} necesita aprobación.',
+      };
+      return JSON.stringify(authored);
+    });
+
+    fireEvent.click(editButton('r_approval'));
+    fireEvent.change(document.querySelector('#edit-rule-condition') as Element, {
+      target: { value: 'f_budget <= 2000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const stored = draft().rules?.find((rule) => rule.ruleId === 'r_approval');
+    expect(stored?.gate).toEqual({
+      hard: false,
+      activeWhen: 'f_quantity > 0',
+      onReadOnlyError: 'warn',
+      items: [
+        {
+          itemId: 'i_budget',
+          expr: 'f_budget <= 2000',
+          messageKey: 'gate.i_budget',
+          params: { budget: 'f_budget' },
+        },
+      ],
+    });
+  });
+
+  it('does not confuse whitespace inside a gate string literal with formatting', async () => {
+    await openRequestWithSource((text) => {
+      const authored = JSON.parse(text) as SourceDocument;
+      const gate = gateOf(authored);
+      const item = gate.gate.items[0];
+      if (item === undefined) throw new Error('the fixture gate has no item');
+      gate.expr = 'f_request_title == "urgentrequest"';
+      item['expr'] = 'f_request_title == "urgent request"';
+      return JSON.stringify(authored);
+    });
+
+    fireEvent.click(editButton('r_approval'));
+    const own = document.querySelector<HTMLTextAreaElement>('#edit-rule-condition');
+    // These expressions differ in the value they compare, not merely in their formatting.
+    expect(own?.value).toBe('f_request_title == "urgentrequest"');
+    fireEvent.change(document.querySelector('#edit-rule-condition-i_budget') as Element, {
+      target: { value: 'f_request_title == "other request"' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const stored = draft().rules?.find((rule) => rule.ruleId === 'r_approval');
+    expect(stored?.expr).toBe('f_request_title == "urgentrequest"');
+    expect(stored?.gate?.items[0]?.expr).toBe('f_request_title == "other request"');
+  });
+
+  it('keeps a gate condition the row does not display when an item is corrected', async () => {
+    // A gate whose own expression states something its item does not: the row's sentence names the
+    // budget, and a correction of that item must not drop the note requirement with it.
+    await openRequestWithSource((text) => {
+      const authored = JSON.parse(text) as SourceDocument;
+      gateOf(authored).expr = 'len(f_approval_note) > 0 and f_budget <= 1000';
+      return JSON.stringify(authored);
+    });
+
+    fireEvent.click(editButton('r_approval'));
+    const own = document.querySelector<HTMLTextAreaElement>('#edit-rule-condition');
+    if (own === null) throw new Error('the gate condition the row hides has no field');
+    expect(own.value).toBe('len(f_approval_note) > 0 and f_budget <= 1000');
+    fireEvent.change(document.querySelector('#edit-rule-condition-i_budget') as Element, {
+      target: { value: 'f_budget <= 2000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const stored = draft().rules?.find((rule) => rule.ruleId === 'r_approval');
+    expect(stored?.gate?.items[0]?.expr).toBe('f_budget <= 2000');
+    expect(stored?.expr).toContain('len(f_approval_note) > 0');
+  });
+
+  it('writes a corrected gate item message and the preview announces it', () => {
+    openRequest();
+    fireEvent.click(editButton('r_approval'));
+    const message = document.querySelector<HTMLInputElement>('#edit-rule-item-message-i_budget');
+    if (message === null) throw new Error('the gate item message is not mounted');
+    expect(message.value).toBe('The requested budget is above the approval threshold.');
+    fireEvent.change(message, { target: { value: 'Spend no more than 2000 without approval.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(draft().messages['gate.i_budget']?.['en']).toBe(
+      'Spend no more than 2000 without approval.',
+    );
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }));
+    fireEvent.change(screen.getByLabelText('Requested budget'), { target: { value: '2500' } });
+    expect(
+      within(screen.getByRole('alert')).getByText('Spend no more than 2000 without approval.'),
+    ).toBeDefined();
   });
 
   it('keeps the panel open with a repair when the condition does not parse', () => {

@@ -83,6 +83,33 @@ const ARABIC_GAP: AuthoringDocument = {
   messages: { 'field.name': { en: 'Name' }, 'layout.name': { en: 'Section' } },
 } satisfies AuthoringDocument;
 
+/** An English artifact with a host-supplied requirement, and the draft that adds Spanish. */
+const ENGLISH_REQUIRED: AuthoringDocument = {
+  schemaId: 'studio_stale_locale',
+  schemaVersion: 1,
+  exprVersion: 1,
+  locales: ['en'],
+  defaultLocale: 'en',
+  fields: [{ fieldId: 'f_name', primitive: 'string', control: 'text', labelKey: 'field.name' }],
+  rules: [
+    {
+      ruleId: 'r_name_required',
+      kind: 'required',
+      scope: 'field',
+      fieldId: 'f_name',
+      evaluateOn: 'client',
+      expr: 'true',
+    },
+  ],
+  layout: [{ kind: 'field', fieldId: 'f_name' }],
+  messages: { 'field.name': { en: 'Name' } },
+};
+
+const SPANISH_GAP: AuthoringDocument = {
+  ...ENGLISH_REQUIRED,
+  locales: ['en', 'es'],
+};
+
 function mount(
   initialValues: Readonly<Record<string, WireValue>>,
   onValueChange: (fieldId: string, value: WireValue | undefined) => void = () => undefined,
@@ -200,5 +227,28 @@ describe('the language of the preview subtrees', () => {
     expect(preview).not.toBeNull();
     expect(preview?.getAttribute('lang')).toBe('ar');
     expect(preview?.getAttribute('dir')).toBe('rtl');
+  });
+
+  it('uses the stale artifact’s locale for its host copy as well as its language', () => {
+    const built = previewDraft(ENGLISH_REQUIRED, { locale: 'en' });
+    if (!built.artifact.ok) throw new Error('the English fixture did not build');
+    const draft = previewDraft(SPANISH_GAP, { locale: 'es' });
+    expect(draft.artifact.ok).toBe(false);
+
+    const container = render(
+      <StudioPreview
+        draft={draft}
+        document={SPANISH_GAP}
+        fallback={built.artifact.schema}
+        initialValues={{}}
+        locale="es"
+        onValueChange={() => undefined}
+      />,
+    ).container;
+
+    const preview = container.querySelector('[data-studio-preview="stale"]');
+    expect(preview?.getAttribute('lang')).toBe('en');
+    expect(preview?.textContent).toContain('Name is required');
+    expect(preview?.textContent).not.toContain('es obligatorio');
   });
 });

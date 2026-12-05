@@ -8,6 +8,7 @@ import {
 import type { FieldCard } from '@azx-pbc/axiom-builder';
 import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import type { MachineTextEvidence } from './machine-text.js';
+import { documentLocales } from './translations.js';
 
 /**
  * The translation work one draft states, and the build findings that are that work.
@@ -66,7 +67,7 @@ const NO_MACHINE_TEXT: MachineTextEvidence = { rows: [], unwaived: [], waived: [
 
 /** The default language the work list quotes. */
 function defaultLocaleOf(document: AuthoringDocument): string {
-  return document.defaultLocale ?? document.locales?.[0] ?? 'en';
+  return document.defaultLocale ?? documentLocales(document)[0] ?? 'en';
 }
 
 /** The catalogue location of one entry, as the compiler spells the same member. */
@@ -144,7 +145,7 @@ export function translationWork(
   // Completeness is measured over the same catalogue and the same declared set the gaps walk
   // reads, so "translated" cannot disagree with the rows below it. Copied text is present text;
   // the ledger states separately that a person still has to replace it.
-  const locales = document.locales ?? [defaultLocaleOf(document)];
+  const locales = documentLocales(document);
   const totalCount = Object.keys(document.messages).length * locales.length;
   return {
     rows,

@@ -234,6 +234,17 @@ describe('the preview’s announced blockers', () => {
             f_attachment: {
               id: 'm_1',
               sha256: '1'.repeat(64),
+              mime: 'image/png',
+              byteSize: 100,
+              tags: [],
+              status: 'CAPTURED',
+            },
+          },
+          {
+            f_key: 'job-2',
+            f_attachment: {
+              id: 'm_2',
+              sha256: '2'.repeat(64),
               mime: 'image/jpeg',
               byteSize: 100,
               tags: [],
@@ -246,17 +257,71 @@ describe('the preview’s announced blockers', () => {
 
     const alert = alertBox();
     expect(alert.textContent).toContain('Attachment');
+    const captures = screen.getAllByLabelText('Attachment');
+    expect(captures).toHaveLength(2);
     fireEvent.click(within(alert).getByRole('button'));
-    expect(document.activeElement).toBe(screen.getByLabelText('Attachment'));
+    expect(document.activeElement).toBe(captures[1]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Test submit' }));
-    expect(document.activeElement).toBe(screen.getByLabelText('Attachment'));
+    expect(document.activeElement).toBe(captures[1]);
   });
 
   it('states a submission gate’s own message in the same alert', () => {
     mount(gateFixture(), { f_budget: 2000 });
     // The gate item names no binding, so its sentence is painted as text rather than as a link.
     expect(within(alertBox()).getByText('Approval is needed above the limit.')).toBeDefined();
+  });
+
+  it('states a screen and its authored reasons in the same alert', () => {
+    mount(
+      {
+        schemaId: 'preview_screen',
+        schemaVersion: 1,
+        ...ENGLISH,
+        fields: [
+          {
+            fieldId: 'f_count',
+            primitive: 'integer',
+            control: 'integer',
+            labelKey: 'field.f_count',
+          },
+        ],
+        layout: [{ kind: 'field', fieldId: 'f_count' }],
+        primaryScreenId: 'r_review',
+        rules: [
+          {
+            ruleId: 'r_review',
+            kind: 'screen',
+            scope: 'record',
+            evaluateOn: 'client',
+            severity: 'block',
+            messageKey: 'screen.review',
+            expr: 'false',
+            referWhen: 'false',
+            reasons: [
+              {
+                code: 'REVIEW_COUNT',
+                when: 'true',
+                messageKey: 'screen.review.count',
+                params: { count: 'f_count' },
+              },
+            ],
+          },
+        ],
+        messages: {
+          'field.f_count': { en: 'Count' },
+          'screen.review': { en: 'This record needs review.' },
+          'screen.review.count': { en: 'Count {count} needs a second look.' },
+        },
+      },
+      { f_count: 2 },
+    );
+
+    const alert = alertBox();
+    expect(within(alert).getByText('This record needs review.')).toBeDefined();
+    expect(within(alert).getByText('Count 2 needs a second look.')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Test submit' }));
+    expect(document.activeElement).toBe(alert);
   });
 
   it('paints a field failure inline with aria-invalid and a blocking severity', () => {
@@ -283,6 +348,9 @@ describe('the preview’s announced blockers', () => {
     expect(host).not.toBeNull();
     expect(host?.textContent).toContain('Give the flag a value.');
     expect(host?.querySelector('[data-severity="block"]')).not.toBeNull();
+    const errorId = `${host?.id ?? ''}@error`;
+    expect(document.getElementById(errorId)?.textContent).toContain('Give the flag a value.');
+    expect(host?.getAttribute('aria-describedby')?.split(' ')).toContain(errorId);
   });
 });
 

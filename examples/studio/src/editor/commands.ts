@@ -11,6 +11,7 @@ import { layoutIndex, suggestFieldId } from '@azx-pbc/axiom-builder';
 import type { IndexedLayoutNode, LayoutKind } from '@azx-pbc/axiom-builder';
 import { MEDIA_EXTENSION_TYPES, canonicalMediaAcceptEntry } from '@azx-pbc/axiom-runtime';
 import { documentNames } from '../copy.js';
+import { documentLocales } from '../studio/translations.js';
 import type { CanvasWords, FieldTypeWords } from './editor-copy.js';
 import type { EditorSelection } from './selection.js';
 import type { TrayContainerItem, TrayFieldItem } from './tray-items.js';
@@ -34,7 +35,11 @@ export function messageText(
 ): string {
   if (key === undefined) return '';
   const entry = document.messages[key];
-  return entry?.[locale] ?? entry?.[document.defaultLocale ?? 'en'] ?? key;
+  return (
+    entry?.[locale] ??
+    entry?.[document.defaultLocale ?? documentLocales(document)[0] ?? 'en'] ??
+    key
+  );
 }
 
 /** Every declared field, at any depth. */
@@ -565,7 +570,7 @@ export function addContainer(
   item: TrayContainerItem,
   parent: LayoutPath | undefined,
 ): AddedContainer {
-  const locale = document.defaultLocale ?? 'en';
+  const locale = document.defaultLocale ?? documentLocales(document)[0] ?? 'en';
   const words = documentNames(document);
   const index = layoutIndex(document);
   if (item.container === 'group') {

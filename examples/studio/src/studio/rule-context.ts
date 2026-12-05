@@ -8,6 +8,7 @@ import type {
 } from '@azx-pbc/axiom-builder';
 import { commandsForRule } from '@azx-pbc/axiom-form-builder';
 import type { EmittedRule } from '@azx-pbc/axiom-form-builder';
+import { documentLocales } from './translations.js';
 
 /**
  * The Studio's view of a document, as the package's expression editors and Studio's own
@@ -36,7 +37,11 @@ export function commandForEmittedRule(rule: EmittedRule, message: string): Autho
 function textOf(document: AuthoringDocument, key: string | undefined, locale: string): string {
   if (key === undefined) return '';
   const entry = document.messages[key];
-  return entry?.[locale] ?? entry?.[document.defaultLocale ?? 'en'] ?? key;
+  return (
+    entry?.[locale] ??
+    entry?.[document.defaultLocale ?? documentLocales(document)[0] ?? 'en'] ??
+    key
+  );
 }
 
 /**

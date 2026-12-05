@@ -10,6 +10,7 @@ import type { ReactElement } from 'react';
 import { useEffect, useRef } from 'react';
 import { assertNever } from '@azx-pbc/axiom-runtime';
 import { documentNames, useStudioCopy } from '../copy.js';
+import { documentLocales } from '../studio/translations.js';
 import type { StudioCopy } from '../copy.js';
 import { fieldById, fieldLabel, messageText } from './commands.js';
 import { TextRow } from './rows.js';
@@ -586,7 +587,8 @@ export function SuggestionEditor(props: SuggestionEditorProps): ReactElement {
     const index = props.suggestions.length;
     // The author sees one language while the store files the new name under the document's
     // default. Check both so a translation cannot hide a collision with the name being written.
-    const documentLocale = props.document.defaultLocale ?? 'en';
+    const documentLocale =
+      props.document.defaultLocale ?? documentLocales(props.document)[0] ?? 'en';
     const labelLocales = new Set([props.locale, documentLocale]);
     const labels = new Set(
       props.suggestions.flatMap((suggestion) =>

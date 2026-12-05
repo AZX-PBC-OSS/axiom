@@ -37,6 +37,7 @@
     "../../examples/studio/src/studio/chrome-locales.ts",
     "../../examples/studio/src/studio/count.ts",
     "../../examples/studio/src/studio/rule-copy.ts",
+    "../../examples/studio/src/studio/translations.ts",
     "../../examples/studio/src/studio/validation-problems.ts"
   ]
 }

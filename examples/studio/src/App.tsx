@@ -15,7 +15,7 @@ import type { EvidenceSummary, SuggestedCase } from '@azx-pbc/axiom-builder';
 import type { DocumentReview, PublishedDiffResult } from '@azx-pbc/axiom-builder';
 import type { ScenarioSuiteDocument } from '@azx-pbc/axiom-compiler';
 import { verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
-import { assertNever, canonicalHash, evaluate } from '@azx-pbc/axiom-runtime';
+import { assertNever, canonicalHash, evaluate, resolveSchemaLocale } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import { applyTheme } from '@azx-pbc/axiom-web';
 import type { ThemeDensity, ThemeScheme } from '@azx-pbc/axiom-web';
@@ -28,6 +28,7 @@ import { MAIN_CONTENT_ID, SkipLink } from './studio/skip-link.js';
 import { fieldById, fieldLabel } from './editor/commands.js';
 import { PageFrame } from './editor/PageFrame.js';
 import { CheckEditor } from './editor/CheckEditor.js';
+import type { CheckEditorEdit } from './editor/CheckEditor.js';
 import { QuestionsPage } from './editor/QuestionsPage.js';
 import type { EditorSelection } from './editor/selection.js';
 import { Button } from './ui/Button.js';
@@ -124,7 +125,7 @@ import { readinessFacts } from './studio/readiness.js';
 import { capture, importCsvSuite, importJsonSuite, replay } from './studio/scenarios.js';
 import { translationWork } from './studio/translation-work.js';
 import type { TranslationRow, TranslationWork } from './studio/translation-work.js';
-import { missingReport } from './studio/translations.js';
+import { documentLocales, missingReport } from './studio/translations.js';
 
 /**
  * The reference Admin Studio: author a document, preview it, translate it, prove it and publish.
@@ -402,12 +403,17 @@ export function App(): ReactElement {
     }
   };
   const openFixture = (entry: StudioFixture): void => {
-    openSurface({ kind: 'fixture', id: entry.id }, entry.document.defaultLocale ?? 'en');
+    const resolved = resolveSchemaLocale(entry.document);
+    openSurface(
+      { kind: 'fixture', id: entry.id },
+      resolved.ok ? resolved.locale : (entry.document.defaultLocale ?? 'en'),
+    );
   };
   const openTemplate = (templateEntry: StudioTemplate): void => {
+    const resolved = resolveSchemaLocale(templateEntry.document);
     openSurface(
       { kind: 'template', id: templateEntry.id },
-      templateEntry.document.defaultLocale ?? 'en',
+      resolved.ok ? resolved.locale : (templateEntry.document.defaultLocale ?? 'en'),
     );
   };
   const openBlank = (): void => {
@@ -778,11 +784,12 @@ function DraftEditor(props: {
   const state = useDraft(session);
   const history = useHistory(session);
   const document = state.document;
-  const declared = document.locales ?? [document.defaultLocale ?? 'en'];
-  // The page may be in a locale this draft does not declare; the preview falls back to the
-  // document's own default rather than asking a catalogue for a language it has no text in.
-  const locale = declared.includes(props.locale)
-    ? props.locale
+  const declared = documentLocales(document);
+  // The runtime's resolver also covers the legal single-locale spelling that declares neither
+  // `locales` nor `defaultLocale`: the catalogue's one language answers instead of an invented en.
+  const resolvedLocale = resolveSchemaLocale(document, props.locale);
+  const locale = resolvedLocale.ok
+    ? resolvedLocale.locale
     : (document.defaultLocale ?? declared[0] ?? 'en');
   const refusal = useSessionRefusal(session);
   const [suiteText, setSuiteText] = useState('');
@@ -1205,7 +1212,9 @@ function DraftEditor(props: {
       Object.fromEntries(
         Object.entries(document.messages).map(([key, entry]) => [
           key,
-          entry[locale] ?? entry[document.defaultLocale ?? 'en'] ?? '',
+          entry[locale] ??
+            entry[document.defaultLocale ?? documentLocales(document)[0] ?? 'en'] ??
+            '',
         ]),
       ),
     [document, locale],
@@ -1395,24 +1404,79 @@ function DraftEditor(props: {
   };
 
   /**
-   * Writes the edited check's expression and message.
+   * Writes the edited check: its condition, its message, and a gate's items.
    *
-   * The panel has already validated the expression against the compiler's parser, so this only
+   * The panel has already validated every expression against the compiler's parser, so this only
    * dispatches what moved. A refusal leaves the panel open so the author can repair it without
    * retyping.
+   *
+   * A gate is restated as a whole whenever one of its item conditions moves, because the store
+   * replaces every member an edit states and keeps the rest as they were: the command states the
+   * items with their keys and message arguments, the read-only policy, and the condition that
+   * takes the gate out of force, so a correction of a condition cannot quietly erase the plumbing
+   * around it. Each item's sentence is then filed in the page's language, exactly as the check's
+   * own is, and only after the item that names that slot exists.
    */
-  const saveRuleEdit = (
-    rule: AuthoringRule,
-    edit: { readonly source: string; readonly message: string },
-  ): void => {
+  const saveRuleEdit = (rule: AuthoringRule, edit: CheckEditorEdit): void => {
     let changed = false;
-    if (edit.source !== rule.expr) {
+    const declaredItems = rule.gate?.items ?? [];
+    const declaredById = new Map(declaredItems.map((item) => [item.itemId, item]));
+    const editedItems = edit.items;
+    if (editedItems !== undefined && rule.gate !== undefined) {
+      const gate = rule.gate;
+      const conditionsMoved = editedItems.some(
+        (item) => item.source !== (declaredById.get(item.itemId)?.expr ?? ''),
+      );
+      if (conditionsMoved || edit.source !== rule.expr) {
+        const stated = editedItems.map((item) => {
+          const declared = declaredById.get(item.itemId);
+          return {
+            itemId: item.itemId,
+            expression: { mode: 'advanced' as const, source: item.source },
+            ...(declared === undefined ? {} : { messageKey: declared.messageKey }),
+            ...(declared?.params === undefined ? {} : { params: declared.params }),
+          };
+        });
+        const [firstItem, ...restItems] = stated;
+        if (firstItem === undefined) return;
+        const outcome = apply(
+          session.dispatch({
+            kind: 'editRule',
+            ruleId: rule.ruleId,
+            rule: {
+              expression: { mode: 'advanced', source: edit.source },
+              gate: {
+                items: [firstItem, ...restItems],
+                hard: gate.hard,
+                ...(gate.activeWhen === undefined
+                  ? {}
+                  : { activeWhen: { mode: 'advanced', source: gate.activeWhen } }),
+                ...(gate.onReadOnlyError === undefined
+                  ? {}
+                  : { onReadOnlyError: gate.onReadOnlyError }),
+              },
+            },
+          }),
+        );
+        if (!outcome.accepted) return;
+        changed = true;
+      }
+    } else if (edit.source !== rule.expr) {
       const outcome = apply(
         session.dispatch({
           kind: 'editRule',
           ruleId: rule.ruleId,
           rule: { expression: { mode: 'advanced', source: edit.source } },
         }),
+      );
+      if (!outcome.accepted) return;
+      changed = true;
+    }
+    for (const item of editedItems ?? []) {
+      const messageKey = declaredById.get(item.itemId)?.messageKey;
+      if (messageKey === undefined || item.message === (ruleCopy[messageKey] ?? '')) continue;
+      const outcome = apply(
+        session.dispatch({ kind: 'setMessageText', messageKey, locale, text: item.message }),
       );
       if (!outcome.accepted) return;
       changed = true;
@@ -1753,6 +1817,14 @@ function DraftEditor(props: {
               rule={editedRule}
               message={
                 editedRule.messageKey === undefined ? '' : (ruleCopy[editedRule.messageKey] ?? '')
+              }
+              itemMessages={
+                new Map(
+                  (editedRule.gate?.items ?? []).map((item) => [
+                    item.itemId,
+                    ruleCopy[item.messageKey] ?? '',
+                  ]),
+                )
               }
               onSave={(edit) => saveRuleEdit(editedRule, edit)}
               onCancel={endRuleEdit}

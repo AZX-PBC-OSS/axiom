@@ -10,6 +10,7 @@ import {
   useSchema,
 } from '@azx-pbc/axiom-react';
 import type { RenderErrorSummaryNode, RenderTranslate } from '@azx-pbc/axiom-react';
+import { resolveSchemaLocale } from '@azx-pbc/axiom-runtime';
 import type {
   AccessOverlay,
   CompiledField,
@@ -209,9 +210,12 @@ function StrictPreview(props: {
 }): ReactElement {
   // The strict surface is the rendered document, not the surrounding editor chrome. Its host
   // catalogue follows the same resolved locale as the artifact's labels and messages, including
-  // when Spanish chrome is previewing an English-only document.
+  // when Spanish chrome is previewing an English-only document or a stale artifact predates the
+  // requested language.
   const chrome = useStudioCopy();
-  const copy = useMemo(() => studioCopy(props.locale), [props.locale]);
+  const resolution = resolveSchemaLocale(props.schema, props.locale);
+  const locale = resolution.ok ? resolution.locale : props.locale;
+  const copy = useMemo(() => studioCopy(locale), [locale]);
   const access = previewAccess(props.schema, props.principal);
   return (
     <StudioCopyContext.Provider value={copy}>
@@ -226,7 +230,7 @@ function StrictPreview(props: {
         valueDisplay={copy.form.display}
       >
         <StrictSurface
-          locale={props.locale}
+          locale={locale}
           stale={props.stale}
           fields={props.schema.fields}
           onValueChange={props.onValueChange}

@@ -187,6 +187,14 @@ describe('the studio copy', () => {
     expect(documentNames({}).question('money')).toBe('Money');
   });
 
+  it('uses the sole catalogue locale for generated names when no default is declared', () => {
+    // MODEL-1.1.6 permits a single-locale catalogue with neither locales nor defaultLocale.
+    const spanish = { messages: { 'field.name': { es: 'Nombre' } } } as const;
+    expect(documentNames(spanish).question('short_text')).toBe('Texto corto');
+    expect(documentNames(spanish).option(1)).toBe('Opción 1');
+    expect(documentNames(spanish).column(1)).toBe('Columna 1');
+  });
+
   it('carries a chrome language for every language a committed fixture declares', () => {
     const declared = new Set<string>();
     for (const fixture of ALL_STUDIO_FIXTURES) {

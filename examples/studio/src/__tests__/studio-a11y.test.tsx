@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { act } from 'react';
 import { App } from '../App.js';
 import { studioCopy } from '../copy.js';
 
@@ -105,8 +104,8 @@ describe('the builder as software', () => {
   it('moves focus to the page heading, not an unnamed region', async () => {
     openShell();
     fireEvent.click(screen.getByRole('button', { name: 'Check before publishing' }));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+    await waitFor(() => {
+      expect(document.activeElement?.tagName).toBe('H2');
     });
     const active = document.activeElement;
     expect(active?.tagName).toBe('H2');

@@ -19,6 +19,7 @@ import {
   DRAFT_STORAGE_PREFIX,
   LAST_OPENED_KEY,
   clearDraft,
+  discardRecovery,
   draftKeyFor,
   draftIdentity,
   loadDraft,
@@ -693,6 +694,20 @@ describe('a refused entry', () => {
     expect(document.querySelector('[data-draft-recovery]')).toBeNull();
   });
 
+  it('does not delete a newer current entry when a stale recovery is discarded', () => {
+    const key = draftKeyFor({ kind: 'blank' });
+    globalThis.localStorage.setItem(key, '{not json');
+    const loaded = loadDraftFor({ kind: 'blank' });
+    if (loaded.kind !== 'unreadable') throw new Error('the corrupt entry was not offered');
+
+    // Another tab replaces the refused bytes with valid work before this tab answers the offer.
+    expect(replaceDraft(draftWrite('newer_work')).ok).toBe(true);
+    discardRecovery(loaded.recovery);
+
+    expect(loadedSchemaId(loadDraftFor({ kind: 'blank' }))).toBe('newer_work');
+    expect(quarantineKeys()).toEqual([]);
+  });
+
   it('does not overwrite a newer current entry from a stale legacy recovery', async () => {
     globalThis.localStorage.setItem(
       DRAFT_STORAGE_KEY,
@@ -919,8 +934,8 @@ describe('a draft another session wrote', () => {
 
     // An edit now schedules this session's write. It must not land on the other session's work.
     await editSourceText('My version, again');
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, DRAFT_AUTOSAVE_DELAY_MS + 200));
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
     });
     expect(storedText(draftKeys()[0] ?? '')).toBe(foreign);
     expect(document.querySelector('[data-adopt-foreign]')).not.toBeNull();
@@ -1016,8 +1031,8 @@ describe('a draft another session wrote', () => {
     // An edit schedules this session's write. It must not replace the other tab's rows with the
     // empty ledger this session opened with.
     await editSourceText('My version');
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, DRAFT_AUTOSAVE_DELAY_MS + 200));
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
     });
     expect(storedText(draftKeyFor({ kind: 'blank' }))).toBe(withDebt);
 
