@@ -3,7 +3,12 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps, ReactElement } from 'react';
 import { FormProvider, seededIdFactory, useField, useForm } from '@azx-pbc/axiom-react';
-import type { OptionLoader, RenderTranslate, ShowErrorsPolicy } from '@azx-pbc/axiom-react';
+import type {
+  OptionLoader,
+  RenderTranslate,
+  ShowErrorsPolicy,
+  ValueDisplay,
+} from '@azx-pbc/axiom-react';
 import { MEDIA_EXTENSION_TYPES, isRecord } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
@@ -1069,7 +1074,11 @@ describe('a host-offered slot', () => {
     end: '2026-09-09T11:00:00.000Z',
   } as const;
 
-  function mountSlots(copy: HostCopy, items: readonly OptionItem[]): void {
+  function mountSlots(
+    copy: HostCopy,
+    items: readonly OptionItem[],
+    valueDisplay?: ValueDisplay,
+  ): void {
     const compiled = schemaOf([
       {
         fieldId: 'f_slot',
@@ -1087,6 +1096,7 @@ describe('a host-offered slot', () => {
           access={[{ fieldId: 'f_slot', access: 'read_write' }]}
           idFactory={seededIdFactory('slots')}
           optionSources={{ s_slots: async () => ({ items, nextCursor: null }) }}
+          {...(valueDisplay === undefined ? {} : { valueDisplay })}
         >
           <RenderedForm fields={compiled.fields} translate={translate} />
           <Probe fieldId="f_slot" />
@@ -1114,6 +1124,19 @@ describe('a host-offered slot', () => {
     mountSlots(hostCopy('en'), [{ value: SLOT, labelKey: 'Morning callout' }]);
 
     expect(await screen.findByText('Morning callout')).toBeDefined();
+    expect(screen.queryByText('9 September 2026, 09:00–11:00 UTC')).toBeNull();
+  });
+
+  it('paints the port the form provider was given instead of the catalogue prose', async () => {
+    mountSlots(hostCopy('en'), [{ value: SLOT, labelKey: '' }], (value, primitive) =>
+      primitive === 'timeslot' && isRecord(value) && value['slotId'] === SLOT.slotId
+        ? 'Morning, 07:00 AEST'
+        : undefined,
+    );
+
+    // A host that states its service zone on the provider needs no cloned copy context: the
+    // catalogue's UTC prose answers only for a window the port does not format.
+    expect(await screen.findByText('Morning, 07:00 AEST')).toBeDefined();
     expect(screen.queryByText('9 September 2026, 09:00–11:00 UTC')).toBeNull();
   });
 

@@ -16,6 +16,7 @@ import type { PluralCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
 import { hostCopyLocale } from './locale.js';
 import type { HostCopyLocale } from './locale.js';
+import { isTimeslotRecord, isValidTimeslotRecord } from './timeslot.js';
 
 /**
  * The host's copy for the failures an artifact states no message key for.
@@ -1177,28 +1178,6 @@ function isMediaRefRecord(value: Readonly<Record<string, unknown>>): boolean {
 }
 
 /**
- * The four text members a `timeslot` value states, once its shape is checked.
- *
- * `localDate` is the civil day in the service's own calendar and `start` and `end` are UTC
- * instants, `[MODEL-2.1.13]`, so the two are not the same date whenever the service's zone is
- * not UTC.
- */
-type TimeslotRecord = Readonly<{ slotId: string; localDate: string; start: string; end: string }>;
-
-/** Whether a record matches the wire shape of a `timeslot` value (`{ slotId, localDate, start, end }`). */
-function isTimeslotRecord(
-  value: Readonly<Record<string, unknown>>,
-): value is Readonly<TimeslotRecord> {
-  return (
-    typeof value['slotId'] === 'string' &&
-    value['slotId'] !== '' &&
-    typeof value['localDate'] === 'string' &&
-    typeof value['start'] === 'string' &&
-    typeof value['end'] === 'string'
-  );
-}
-
-/**
  * A timeslot as the service's day plus the UTC window it covers.
  *
  * The device holds both facts and neither a zone database nor `Intl` to turn one into the other,
@@ -1211,12 +1190,8 @@ function timeslotTextFor(
   value: Readonly<Record<string, unknown>>,
   locale: HostCopyLocale,
 ): string | undefined {
-  if (!isTimeslotRecord(value)) return undefined;
+  if (!isValidTimeslotRecord(value)) return undefined;
   const { localDate, start, end } = value;
-  if (!isCivilDateText(localDate) || !isInstantText(start) || !isInstantText(end)) return undefined;
-  // Canonical UTC instants sort chronologically as text. A backwards or empty window is not a
-  // timeslot the wire admits, so leave it to the renderer's fallback rather than polishing it.
-  if (start >= end) return undefined;
   return `${formatCivilDate(localDate, locale)}${INSTANT_DATE_TIME_GLUE[locale]}${instantClock(start)}–${instantClock(end)} UTC`;
 }
 

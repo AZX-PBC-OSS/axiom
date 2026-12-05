@@ -90,7 +90,7 @@ export { useMessage, useFormatMessage, useDirection, useLocaleAttributes } from 
 export type { LocaleAttributes } from './useMessage.js';
 export { useForm, useFormHandle } from './useForm.js';
 export { useFormState } from './useFormState.js';
-export { useFormValueDisplay } from './useFormValueDisplay.js';
+export { useFormValueDisplay, useOptionalFormValueDisplay } from './useFormValueDisplay.js';
 export { useWatch } from './useWatch.js';
 export { getInputHints } from './hints.js';
 export { fieldDescriptionId, fieldDomId, fieldErrorId } from './field-props.js';

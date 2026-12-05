@@ -720,10 +720,11 @@ function FreeformListEntry({
   readonly shared: SharedProps;
 }): ReactElement {
   const copy = useHostCopy();
+  const display = useValueDisplay();
   const write = useFieldWrite(field);
   const committed = Array.isArray(field.value)
     ? field.value
-        .map((entry) => renderValueText(entry, copy.display, field.descriptor.items?.primitive))
+        .map((entry) => renderValueText(entry, display, field.descriptor.items?.primitive))
         .join(', ')
     : '';
   const [draft, setDraft] = useState<string | undefined>(undefined);
@@ -882,6 +883,7 @@ function Entry({
   readonly translate: RenderTranslate;
 }): ReactElement {
   const copy = useHostCopy();
+  const display = useValueDisplay();
   const locale = useLocale();
   const { nativeTimeslot } = useHostActions();
   const write = useFieldWrite(field);
@@ -1074,7 +1076,12 @@ function Entry({
             <option value="">{copy.selectPlaceholder()}</option>
             {heldCode === undefined ? null : (
               <option value={heldCode} disabled>
-                {renderValueText(field.value, copy.display)}
+                {renderValueText(
+                  field.value,
+                  display,
+                  field.descriptor.primitive,
+                  field.descriptor.items?.primitive,
+                )}
               </option>
             )}
             {options.map((option) => (
@@ -1432,6 +1439,7 @@ function BooleanChoice({
   readonly translate: RenderTranslate;
 }): ReactElement {
   const copy = useHostCopy();
+  const display = useValueDisplay();
   const write = useFieldWrite(field);
   const declared = node.declaration.options;
   const options: readonly FieldOption[] =
@@ -1474,7 +1482,7 @@ function BooleanChoice({
               />
               <span>
                 {option.labelKey === ''
-                  ? (copy.display(code === 'true') ?? code)
+                  ? (display(code === 'true', node.declaration.primitive) ?? code)
                   : translate(option.labelKey)}
                 {option.deprecated === true ? copy.deprecatedSuffix() : null}
               </span>
@@ -1503,7 +1511,7 @@ function BooleanChoice({
         return (
           <option key={code} value={code}>
             {option.labelKey === ''
-              ? (copy.display(code === 'true') ?? code)
+              ? (display(code === 'true', node.declaration.primitive) ?? code)
               : translate(option.labelKey)}
             {option.deprecated === true ? copy.deprecatedSuffix() : null}
           </option>
@@ -1704,10 +1712,15 @@ function hostChoiceEntries(
   translate: RenderTranslate,
   copy: HostCopy,
   display: ValueDisplay,
+  declaration: RenderControlNode['declaration'],
 ): readonly ChoiceEntry[] {
+  const primitive =
+    declaration.primitive === 'array' ? declaration.items?.primitive : declaration.primitive;
   return items.map((item, index) => {
     const label =
-      item.labelKey === '' ? renderValueText(item.value, display) : translate(item.labelKey);
+      item.labelKey === ''
+        ? renderValueText(item.value, display, primitive)
+        : translate(item.labelKey);
     const answer = answers.find((entry) => sameWireValue(entry.code, item.value));
     return {
       value: item.value,
@@ -2998,6 +3011,7 @@ function AsyncChoice({
             translate,
             copy,
             display,
+            node.declaration,
           )}
           multiple={false}
           allowClear={node.control !== 'radio'}
@@ -3063,7 +3077,9 @@ function AsyncChoice({
         <option value="">{copy.selectPlaceholder()}</option>
         {pages.items.map((item, index) => {
           const label =
-            item.labelKey === '' ? renderValueText(item.value, display) : translate(item.labelKey);
+            item.labelKey === ''
+              ? renderValueText(item.value, display, node.declaration.primitive)
+              : translate(item.labelKey);
           const reason = unavailableOptionReason(item, label, translate, copy);
           return (
             <option
@@ -3132,7 +3148,15 @@ function SearchableChoice({
   const list = useRef<HTMLUListElement | null>(null);
   // A page that marks a code unavailable paints the choice list instead of this search (see
   // `choiceListSource`), so this list states no availability answer and no entry is refused.
-  const entries = hostChoiceEntries(pages.items, [], node.label, translate, copy, display);
+  const entries = hostChoiceEntries(
+    pages.items,
+    [],
+    node.label,
+    translate,
+    copy,
+    display,
+    node.declaration,
+  );
   const held = field.value === undefined || field.value === null ? undefined : field.value;
   const committedItem =
     held === undefined ? undefined : pages.offered.find((item) => sameWireValue(item.value, held));
@@ -3140,7 +3164,7 @@ function SearchableChoice({
     held === undefined
       ? ''
       : committedItem === undefined || committedItem.labelKey === ''
-        ? renderValueText(held, display)
+        ? renderValueText(held, display, node.declaration.primitive)
         : translate(committedItem.labelKey);
   const text = query ?? committed;
   const busy = pages.readable && pages.loading;
@@ -3839,6 +3863,7 @@ function HostListEntry({
             translate,
             copy,
             display,
+            node.declaration,
           )}
           multiple
           allowClear={false}
@@ -3870,7 +3895,7 @@ function HostListEntry({
             value: item.value,
             label:
               item.labelKey === ''
-                ? renderValueText(item.value, copy.display)
+                ? renderValueText(item.value, display, node.declaration.items?.primitive)
                 : translate(item.labelKey),
             deprecated: item.deprecated === true,
           }))}
@@ -3909,7 +3934,7 @@ function HostListEntry({
             value={String(index)}
           >
             {item.labelKey === ''
-              ? renderValueText(item.value, copy.display)
+              ? renderValueText(item.value, display, node.declaration.items?.primitive)
               : translate(item.labelKey)}
             {item.deprecated === true ? copy.deprecatedSuffix() : null}
           </option>
@@ -4010,6 +4035,7 @@ function FieldListEntry({
 }): ReactElement {
   const source = useField(sourceFieldId);
   const copy = useHostCopy();
+  const display = useValueDisplay();
   const { nativeMultiSelect } = useHostActions();
   const write = useFieldWrite(field);
   const items: readonly WireValue[] = Array.isArray(source.value) ? source.value : [];
@@ -4026,7 +4052,7 @@ function FieldListEntry({
         choices={items.map((value, index) => ({
           key: `${String(index)}:${canonicalizeRestricted(value)}`,
           value,
-          label: renderValueText(value, copy.display),
+          label: renderValueText(value, display, node.declaration.items?.primitive),
         }))}
       />
     );
@@ -4063,7 +4089,7 @@ function FieldListEntry({
       >
         {items.map((value, index) => (
           <option key={`${String(index)}:${canonicalizeRestricted(value)}`} value={String(index)}>
-            {renderValueText(value, copy.display)}
+            {renderValueText(value, display, node.declaration.items?.primitive)}
           </option>
         ))}
       </select>
@@ -4124,11 +4150,14 @@ function HostRankEntry({
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
+  const display = useValueDisplay();
   const domain: readonly RankItem[] = pages.items.map((item) => ({
     key: canonicalizeRestricted(item.value),
     value: item.value,
     label:
-      item.labelKey === '' ? renderValueText(item.value, copy.display) : translate(item.labelKey),
+      item.labelKey === ''
+        ? renderValueText(item.value, display, node.declaration.items?.primitive)
+        : translate(item.labelKey),
   }));
   return (
     <RankEditor
@@ -4157,12 +4186,12 @@ function FieldRankEntry({
   readonly label: string;
 }): ReactElement {
   const source = useField(sourceFieldId);
-  const copy = useHostCopy();
+  const display = useValueDisplay();
   const items: readonly WireValue[] = Array.isArray(source.value) ? source.value : [];
   const domain: readonly RankItem[] = items.map((value, index) => ({
     key: `${String(index)}:${canonicalizeRestricted(value)}`,
     value,
-    label: renderValueText(value, copy.display),
+    label: renderValueText(value, display, field.descriptor.items?.primitive),
   }));
   return (
     <RankEditor
@@ -4205,6 +4234,7 @@ function RankEditor({
   readonly failureDetail?: string | undefined;
 }): ReactElement {
   const copy = useHostCopy();
+  const display = useValueDisplay();
   const write = useFieldWrite(field);
   const values: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   const entries: readonly RankItem[] = values.map((value) => {
@@ -4214,7 +4244,7 @@ function RankEditor({
       // position but not the row, and a key carrying the index would remount it (and lose focus).
       key: canonicalizeRestricted(value),
       value,
-      label: match?.label ?? renderValueText(value, copy.display),
+      label: match?.label ?? renderValueText(value, display, field.descriptor.items?.primitive),
     };
   });
   const addable = domain.filter(
@@ -5030,6 +5060,7 @@ function BufferedEntry({
     locale === undefined ? undefined : { locale },
   );
   const copy = useHostCopy();
+  const display = useValueDisplay();
   const report = useWriteReporter();
   const currency = format.kind === 'money' ? node.declaration.currency : undefined;
   // The value and the sign are the host's copy. The marker and its side come from the same copy
@@ -5056,12 +5087,12 @@ function BufferedEntry({
     committedText === undefined ? undefined : localeNumberText(committedText, language);
   // The domain a bare number does not state: the currency for money, the sign for a percentage.
   // The entry keeps the canonical text; these are the visible and announced words beside it.
-  const display = buffer.dirty
+  const displayText = buffer.dirty
     ? undefined
     : format.kind === 'money'
       ? field.value === undefined || field.value === null
         ? undefined
-        : copy.display(field.value)
+        : display(field.value, node.declaration.primitive)
       : percentage
         ? `${amountText ?? committedText}${copy.percentageSign()}`
         : undefined;
@@ -5109,7 +5140,7 @@ function BufferedEntry({
     boundsText === undefined ? undefined : boundsId,
     stepSentence === undefined ? undefined : stepId,
     domainId,
-    display === undefined ? undefined : displayId,
+    displayText === undefined ? undefined : displayId,
   ]
     .filter((entry) => entry !== undefined)
     .join(' ');
@@ -5234,9 +5265,9 @@ function BufferedEntry({
           ) : null}
         </span>
       )}
-      {display === undefined ? null : (
+      {displayText === undefined ? null : (
         <p className="ax-hint" id={displayId} data-value-display="">
-          {display}
+          {displayText}
         </p>
       )}
       {boundsText === undefined ? null : (

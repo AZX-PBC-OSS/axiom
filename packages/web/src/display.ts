@@ -1,5 +1,6 @@
 import { useContext } from 'react';
 import type { OptionItem } from '@azx-pbc/axiom-runtime';
+import { useFormValueDisplay } from '@azx-pbc/axiom-react';
 import type { RenderTranslate, ValueDisplay } from '@azx-pbc/axiom-react';
 import { FormCopyContext } from './copy.js';
 import type { FormCopy } from './copy.js';
@@ -23,26 +24,33 @@ export function unavailableOptionReason(
 /**
  * The display port the reference renderer paints a value with.
  *
+ * The provider's `valueDisplay` is the host's own formatter, so it answers first: a host that
+ * states a zone-aware service label there must not also have to clone `FormCopyContext` to have
+ * it honoured. `FormCopy.display` is the same host's shipped catalogue and answers next.
+ *
  * `FormCopy.display` deliberately answers nothing for a timeslot: the model states that the
  * service-local window is a host commitment, the copy-parity gate holds web and native to the same
  * sentences, and a host overlay is expected to supply its own service label. A timeslot that no
  * host labelled still has to read as a time rather than as the wire's two ISO instants, so this
- * port layers one answer beneath the host's: the localized UTC window, clearly marked `UTC`.
+ * port layers one answer beneath the catalogue's: the localized UTC window, clearly marked `UTC`.
  *
- * The layering is the settled label order in one place. The host's own answer wins whenever it
- * gives one; otherwise a `timeslot` value, and only a `timeslot` value, is named by its instants.
+ * The layering is the settled label order in one place. Each host answer wins wherever one
+ * exists; otherwise a `timeslot` value, and only a `timeslot` value, is named by its instants.
  * A declared record whose members happen to spell a slot is not a timeslot and is left alone.
  */
 export function useValueDisplay(): ValueDisplay {
+  const formDisplay = useFormValueDisplay();
   const copy = useContext(FormCopyContext);
   const locale = useLocale();
   return (value, primitive, itemPrimitive) => {
-    // Native options and computed readouts do not carry a declaration into this port. A valid
-    // slot supplies the primitive their host formatter needs, rather than silently skipping a
+    // An untyped summary readout carries no declaration into this port. A valid slot supplies
+    // the primitive its host formatter needs, rather than silently skipping a
     // `display(value, 'timeslot')` answer and falling through to the UTC label.
     const slot = primitive === undefined || primitive === 'timeslot' ? slotOf(value) : undefined;
     const displayPrimitive = primitive ?? (slot === undefined ? undefined : 'timeslot');
-    const answer = copy.display(value, displayPrimitive, itemPrimitive);
+    const answer =
+      formDisplay?.(value, displayPrimitive, itemPrimitive) ??
+      copy.display(value, displayPrimitive, itemPrimitive);
     if (answer !== undefined) return answer;
     return slot === undefined ? undefined : utcWindowLabel(slot, locale);
   };

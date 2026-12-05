@@ -14,8 +14,15 @@ import type {
   TimeslotValue,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { FormProvider, seededIdFactory, useField, useFormHandle } from '@azx-pbc/axiom-react';
-import type { OptionLoader, RenderTranslate } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  PreviewFormProvider,
+  seededIdFactory,
+  useField,
+  useFormHandle,
+} from '@azx-pbc/axiom-react';
+import type { OptionLoader, RenderTranslate, ValueDisplay } from '@azx-pbc/axiom-react';
+import { previewSource } from '../../../../test/support/preview-source.js';
 import { FormCopyContext, formCopy } from '../copy.js';
 import type { FormCopy } from '../copy.js';
 import { HostActionsContext, LocaleContext } from '../host.js';
@@ -152,6 +159,7 @@ interface MountOptions {
   readonly actions?: { readonly nativeTimeslot?: boolean };
   readonly loader?: OptionLoader;
   readonly translate?: RenderTranslate;
+  readonly valueDisplay?: ValueDisplay;
   readonly handle?: { current: ReturnType<typeof useFormHandle> | undefined };
 }
 
@@ -182,6 +190,7 @@ function mountSchedule(options: MountOptions = {}): HTMLElement {
       showErrors="always"
       idPrefix="sched"
       idFactory={seededIdFactory('sched')}
+      {...(options.valueDisplay === undefined ? {} : { valueDisplay: options.valueDisplay })}
     >
       <RenderedForm
         fields={schema.fields}
@@ -340,6 +349,119 @@ describe('what a window is called', () => {
     await listbox(container);
 
     expect(labelsOf(container)).toEqual(['Morning visit', 'Service window', '1:00 PM–2:00 PM UTC']);
+  });
+
+  it('prefers a label key, then the provider port, then the catalogue, then the UTC window', async () => {
+    const items: OptionItem[] = [
+      {
+        labelKey: 'l.morning',
+        value: slot('keyed', '2026-09-02', '2026-09-02T09:00:00.000Z', '2026-09-02T10:00:00.000Z'),
+      },
+      {
+        labelKey: '',
+        value: slot('port', '2026-09-02', '2026-09-02T11:00:00.000Z', '2026-09-02T12:00:00.000Z'),
+      },
+      {
+        labelKey: '',
+        value: slot(
+          'catalogue',
+          '2026-09-02',
+          '2026-09-02T13:00:00.000Z',
+          '2026-09-02T14:00:00.000Z',
+        ),
+      },
+      {
+        labelKey: '',
+        value: slot('bare', '2026-09-02', '2026-09-02T15:00:00.000Z', '2026-09-02T16:00:00.000Z'),
+      },
+    ];
+    const copy = formCopy('en');
+    const hostCopy: FormCopy = {
+      ...copy,
+      display: (value, primitive, itemPrimitive) =>
+        isTimeslotValue(value) && value.slotId === 'catalogue'
+          ? 'Catalogue window'
+          : copy.display(value, primitive, itemPrimitive),
+    };
+    const container = mountSchedule({
+      page: { items, nextCursor: null },
+      copy: hostCopy,
+      valueDisplay: (value) =>
+        isTimeslotValue(value) && value.slotId === 'port'
+          ? 'Morning callout, 07:00 to 09:00 AEST'
+          : undefined,
+    });
+    await listbox(container);
+
+    expect(labelsOf(container)).toEqual([
+      'Morning visit',
+      'Morning callout, 07:00 to 09:00 AEST',
+      'Catalogue window',
+      '3:00 PM–4:00 PM UTC',
+    ]);
+  });
+
+  it('words a committed window the page has not reached through the provider port', async () => {
+    const held = slot('held', '2026-09-02', '2026-09-02T15:00:00.000Z', '2026-09-02T16:00:00.000Z');
+    const loader: OptionLoader = async () => ({
+      items: [
+        {
+          labelKey: '',
+          value: slot(
+            'first',
+            '2026-09-02',
+            '2026-09-02T09:00:00.000Z',
+            '2026-09-02T10:00:00.000Z',
+          ),
+        },
+      ],
+      nextCursor: 'page-2',
+    });
+    const container = mountSchedule({
+      loader,
+      initial: held,
+      valueDisplay: (value) =>
+        isTimeslotValue(value) && value.slotId === 'held'
+          ? 'Afternoon callout, 01:00 to 02:00 AEST'
+          : undefined,
+    });
+    await listbox(container);
+
+    // The domain has not answered whole, so the booking stays on offer under the host's words
+    // rather than reverting to the UTC window the instants spell.
+    expect(labelsOf(container)).toEqual([
+      '9:00 AM–10:00 AM UTC',
+      'Afternoon callout, 01:00 to 02:00 AEST',
+    ]);
+  });
+
+  it('honours the port a preview provider was given without a cloned copy context', async () => {
+    const schema = timeslotSchema();
+    const { container } = render(
+      <PreviewFormProvider
+        preview={previewSource(schema)}
+        initialValues={{ f_slot: null }}
+        access={[{ fieldId: 'f_slot', access: 'read_write' }]}
+        optionSources={{
+          s_slot: async () =>
+            pageOf(
+              slot('port', '2026-09-02', '2026-09-02T09:00:00.000Z', '2026-09-02T10:00:00.000Z'),
+            ),
+        }}
+        valueDisplay={(value) =>
+          isTimeslotValue(value) && value.slotId === 'port'
+            ? 'Morning callout, 09:00 to 11:00 AEST'
+            : undefined
+        }
+        idPrefix="preview"
+        idFactory={seededIdFactory('preview')}
+      >
+        <RenderedForm fields={schema.fields} translate={translate} locale="en" />
+      </PreviewFormProvider>,
+    );
+    await listbox(container);
+
+    expect(labelsOf(container)).toEqual(['Morning callout, 09:00 to 11:00 AEST']);
   });
 
   it('falls back past a label key rather than painting it when a direct host states no translator', async () => {
@@ -1029,6 +1151,70 @@ describe('a window read outside the picker', () => {
       (cell) => cell.textContent,
     );
     expect(cells).toEqual(['Service-local window', '3 September 2026, 9:00 AM–10:00 AM UTC']);
+  });
+
+  it('reads summary readouts through the port the provider was given', () => {
+    const other = slot(
+      'other',
+      '2026-09-03',
+      '2026-09-03T09:00:00.000Z',
+      '2026-09-03T10:00:00.000Z',
+    );
+    const schema: CompiledSchema = {
+      ...timeslotSchema(),
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.slot',
+          columns: 1,
+          children: [
+            {
+              kind: 'summary_card',
+              titleKey: 'l.slot',
+              readouts: [
+                {
+                  labelKey: 'l.slot',
+                  value: { kind: 'literal', domain: 'timeslot', value: held },
+                },
+                {
+                  labelKey: 'l.slot',
+                  value: { kind: 'literal', domain: 'timeslot', value: other },
+                },
+              ],
+              fields: [],
+            },
+          ],
+        },
+      ],
+    };
+    const { container } = render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_slot: null }}
+        access={[{ fieldId: 'f_slot', access: 'read_only' }]}
+        valueDisplay={(value, primitive) =>
+          primitive === 'timeslot' && isTimeslotValue(value) && value.slotId === 'held'
+            ? 'Zone-aware window, 09:00 to 11:00 AEST'
+            : undefined
+        }
+        idPrefix="sched"
+        idFactory={seededIdFactory('sched')}
+      >
+        <FormCopyContext.Provider value={formCopy('en')}>
+          <RenderedForm fields={schema.fields} translate={translate} locale="en" />
+        </FormCopyContext.Provider>
+      </FormProvider>,
+    );
+
+    const cells = [...container.querySelectorAll('[data-summary] dd')].map(
+      (cell) => cell.textContent,
+    );
+    // A host that states a zone-aware port needs no cloned copy context; a window it does not
+    // word keeps the UTC fallback the instants spell.
+    expect(cells).toEqual([
+      'Zone-aware window, 09:00 to 11:00 AEST',
+      '3 September 2026, 9:00 AM–10:00 AM UTC',
+    ]);
   });
 });
 

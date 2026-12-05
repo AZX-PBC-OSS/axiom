@@ -105,15 +105,15 @@ export default defineConfig({
       reporter: ['text-summary'],
       reportsDirectory: '../../coverage-native',
       allowExternal: true,
-      // Measures the nine React Native UI modules of `@azx-pbc/axiom-native` that import
+      // Measures the ten React Native UI modules of `@azx-pbc/axiom-native` that import
       // `react-native` or mount inside `LayoutTree` and therefore require this lane's
-      // `react-native-web` alias. Pure modules (`copy.ts`, `render/native.ts`) stay measured in
-      // the root `vitest.config.ts` lane. This list must equal the root lane's exclusion list
+      // `react-native-web` alias. Pure modules (`copy.ts`, `timeslot.ts`, `render/native.ts`)
+      // stay measured in the root `vitest.config.ts` lane. This list must equal the root lane's exclusion list
       // module for module (`test/packaging/coverage-lanes.test.ts`), so a pure helper reached
       // only from these modules needs both configurations edited together before it can be
       // measured here.
       include: [
-        '**/packages/native/dist/{configurator,controls,fields,host,input-chain,theme,render/layout,render/tree,render/viewport}.js',
+        '**/packages/native/dist/{configurator,controls,display,fields,host,input-chain,theme,render/layout,render/tree,render/viewport}.js',
       ],
       // Floors sit 1.5 points under the live measured baseline on this tree (built from 9ef2ed7,
       // measured 2026-12-05): 92.05 lines / 95.09 functions / 82.50 branches / 90.58 statements.

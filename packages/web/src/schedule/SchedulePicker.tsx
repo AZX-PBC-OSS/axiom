@@ -5,8 +5,8 @@ import { DayPicker } from 'react-day-picker';
 import type { DayPickerLocale } from 'react-day-picker/locale';
 import { canonicalizeRestricted, compareCodePoints, sameWireValue } from '@azx-pbc/axiom-runtime';
 import type { OptionItem, WireValue } from '@azx-pbc/axiom-runtime';
-import { useAsyncOptions } from '@azx-pbc/axiom-react';
-import type { AsyncOptionList, RenderTranslate } from '@azx-pbc/axiom-react';
+import { useAsyncOptions, useFormValueDisplay } from '@azx-pbc/axiom-react';
+import type { AsyncOptionList, RenderTranslate, ValueDisplay } from '@azx-pbc/axiom-react';
 import { useFormCopy } from '../copy.js';
 import type { FormCopy } from '../copy.js';
 import { unavailableOptionReason } from '../display.js';
@@ -68,28 +68,42 @@ interface SlotChoice {
   readonly reason?: string;
 }
 
-/** The host's own label for a window, or the shipped UTC window when the host supplies none. */
-function fallbackLabel(slot: TimeslotSlot, copy: FormCopy, locale: string | undefined): string {
-  return copy.display(slot.value, 'timeslot') ?? utcRangeLabel(slot, locale);
+/** The label sources a window's words are drawn from; `locale` words the UTC fallback. */
+interface SlotLabels {
+  readonly translate: RenderTranslate | undefined;
+  readonly formDisplay: ValueDisplay | undefined;
+  readonly copy: FormCopy;
+  readonly locale: string | undefined;
 }
 
 /**
- * A window's words, in the settled three-level order.
+ * The host's own label for a window, or the shipped UTC window when the host supplies none.
  *
- * The artifact's translated `labelKey` wins when the source states one; otherwise the host's own
- * `FormCopy.display` answer for the record; otherwise the UTC window the instants decide, marked
- * `UTC` rather than presented as service time. A record the host neither keyed nor formatted is
- * never painted as its two wire instants.
+ * The provider's `valueDisplay` is the host's formatter and wins; `FormCopy.display` is the same
+ * host's catalogue and answers next, then the UTC window the instants decide. A committed window
+ * the page no longer offers is worded here too, so a host formatter cannot stop applying to the
+ * booking the record still holds.
  */
-function slotLabel(
-  item: OptionItem,
-  slot: TimeslotSlot,
-  translate: RenderTranslate | undefined,
-  copy: FormCopy,
-  locale: string | undefined,
-): string {
+function fallbackLabel(slot: TimeslotSlot, labels: SlotLabels): string {
+  return (
+    labels.formDisplay?.(slot.value, 'timeslot') ??
+    labels.copy.display(slot.value, 'timeslot') ??
+    utcRangeLabel(slot, labels.locale)
+  );
+}
+
+/**
+ * A window's words, in the settled four-level order.
+ *
+ * The artifact's translated `labelKey` wins when the source states one; otherwise the provider's
+ * `valueDisplay`; otherwise the host's own catalogue answer for the record; otherwise the UTC
+ * window the instants decide, marked `UTC` rather than presented as service time. A record the
+ * host neither keyed nor formatted is never painted as its two wire instants.
+ */
+function slotLabel(item: OptionItem, slot: TimeslotSlot, labels: SlotLabels): string {
+  const { translate } = labels;
   if (item.labelKey !== '' && translate !== undefined) return translate(item.labelKey);
-  return fallbackLabel(slot, copy, locale);
+  return fallbackLabel(slot, labels);
 }
 
 /** The domain's offered items and, when it may still hold it, the committed window. */
@@ -97,15 +111,13 @@ function choicesOf(
   items: readonly OptionItem[],
   held: TimeslotSlot | undefined,
   keepHeld: boolean,
-  translate: RenderTranslate | undefined,
-  copy: FormCopy,
-  locale: string | undefined,
+  labels: SlotLabels,
 ): readonly SlotChoice[] {
   const painted = items.flatMap((item): readonly SlotChoice[] => {
     const slot = slotOf(item.value);
     if (slot === undefined) return [];
-    const label = slotLabel(item, slot, translate, copy, locale);
-    const reason = unavailableOptionReason(item, label, translate, copy);
+    const label = slotLabel(item, slot, labels);
+    const reason = unavailableOptionReason(item, label, labels.translate, labels.copy);
     return [{ slot, label, ...(reason === undefined ? {} : { reason }) }];
   });
   // A page is a window on the host's domain, not the whole of it. The committed window stays on
@@ -119,7 +131,7 @@ function choicesOf(
   const choices =
     held === undefined || heldIsPainted || !keepHeldWindow
       ? painted
-      : [...painted, { slot: held, label: fallbackLabel(held, copy, locale) }];
+      : [...painted, { slot: held, label: fallbackLabel(held, labels) }];
   return [...choices].sort(
     (left, right) =>
       left.slot.startEpochMs - right.slot.startEpochMs ||
@@ -191,6 +203,8 @@ function ScheduleView({
   const locale = useLocale();
   const language = resolveLocale(locale).language;
   const copy = useFormCopy();
+  const formDisplay = useFormValueDisplay();
+  const labels: SlotLabels = { translate, formDisplay, copy, locale };
   const text = scheduleText(locale);
   const selected = slotOf(value ?? null);
   // The committed window is on offer while the domain may still hold it: an unanswered or failed
@@ -205,7 +219,7 @@ function ScheduleView({
   // The page machine keeps one answer per value, with a repeated value's newest page winning.
   // Painting the concatenated pages instead could leave an older available card selectable next
   // to the card that now refuses the same booking.
-  const choices = choicesOf(pages.offered, selected, keepHeld, translate, copy, locale);
+  const choices = choicesOf(pages.offered, selected, keepHeld, labels);
   const offeredDates = new Set(choices.map((choice) => choice.slot.localDate));
   const firstDate = choices[0]?.slot.localDate;
   const chosenIsOffered = chosenDate !== undefined && offeredDates.has(chosenDate);

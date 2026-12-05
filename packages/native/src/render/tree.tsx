@@ -40,6 +40,7 @@ import { useHostCopy } from '../copy.js';
 import type { HostCopy } from '../copy.js';
 import { ControlComponentsContext, useControlComponents } from '../controls.js';
 import type { ControlComponents } from '../controls.js';
+import { useHostValueDisplay } from '../display.js';
 import { labelKeysOf } from '../field-labels.js';
 import { Control } from '../fields.js';
 import {
@@ -760,7 +761,7 @@ function SummaryView({
 }): ReactElement {
   const activeTheme = useNativeTheme();
   const styles = treeStylesFor(activeTheme);
-  const copy = useHostCopy();
+  const display = useHostValueDisplay();
   const props = toNativeProps(node);
   return (
     <View
@@ -774,9 +775,7 @@ function SummaryView({
         <Text
           key={`${String(index)}:${readout.label}`}
           style={styles.body}
-        >{`${readout.label}: ${renderDisplayText(
-          renderValueText(readout.value, copy.display),
-        )}`}</Text>
+        >{`${readout.label}: ${renderDisplayText(renderValueText(readout.value, display))}`}</Text>
       ))}
       {node.fields.map((field) => (
         <SummaryField

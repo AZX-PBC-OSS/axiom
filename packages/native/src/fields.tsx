@@ -45,6 +45,7 @@ import { useNativeTheme } from './theme.js';
 import type { NativeTheme } from './theme.js';
 import { useHostCopy } from './copy.js';
 import type { BufferParams, ExtraBufferReason, HostCopy } from './copy.js';
+import { useHostValueDisplay } from './display.js';
 import { useHostActions } from './host.js';
 import type {
   BarcodeScanRequest,
@@ -969,6 +970,7 @@ function AsyncChoice({
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
+  const display = useHostValueDisplay();
   const selected = pages.items.findIndex((item) => sameWireValue(item.value, field.value));
   return (
     <View
@@ -982,7 +984,7 @@ function AsyncChoice({
         const chosen = index === selected;
         const label =
           item.labelKey === ''
-            ? renderValueText(item.value, copy.display, node.declaration.primitive)
+            ? renderValueText(item.value, display, node.declaration.primitive)
             : translate(item.labelKey);
         const answer = availabilityOf(
           field,
@@ -2093,6 +2095,7 @@ function ListEntry({
   readonly translate: RenderTranslate;
 }): ReactElement {
   const copy = useHostCopy();
+  const display = useHostValueDisplay();
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
   // The freeform entry is a draft until it is committed: a controlled value derived from the
   // record erases the separator on the keystroke that types it, so a second entry could never
@@ -2130,7 +2133,7 @@ function ListEntry({
       return <ReadOnlyValue field={field} styles={styles} />;
     const committed = Array.isArray(field.value)
       ? field.value
-          .map((entry) => renderValueText(entry, copy.display, node.declaration.items?.primitive))
+          .map((entry) => renderValueText(entry, display, node.declaration.items?.primitive))
           .join(', ')
       : '';
     const text = draft ?? committed;
@@ -2322,12 +2325,12 @@ function SourceRankEntry({
   readonly sourceFieldId: string;
 }): ReactElement {
   const source = useField(sourceFieldId);
-  const copy = useHostCopy();
+  const display = useHostValueDisplay();
   const items: readonly WireValue[] = Array.isArray(source.value) ? source.value : [];
   const domain: readonly RankOption[] = items.map((value, index) => ({
     key: `${String(index)}:${canonicalizeRestricted(value)}`,
     value,
-    label: renderValueText(value, copy.display, node.declaration.items?.primitive),
+    label: renderValueText(value, display, node.declaration.items?.primitive),
   }));
   return (
     <RankEditor
@@ -2360,10 +2363,11 @@ function AsyncRankEntry({
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
+  const display = useHostValueDisplay();
   const domain: readonly RankOption[] = pages.items.map((item) => {
     const label =
       item.labelKey === ''
-        ? renderValueText(item.value, copy.display, node.declaration.items?.primitive)
+        ? renderValueText(item.value, display, node.declaration.items?.primitive)
         : translate(item.labelKey);
     const availability = availabilityOf(
       field,
@@ -2413,6 +2417,7 @@ function RankEditor({
   readonly styles: FieldStyles;
 }): ReactElement {
   const copy = useHostCopy();
+  const display = useHostValueDisplay();
   const chosen: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   const isChosen = (value: WireValue): boolean =>
     chosen.some((entry) => sameWireValue(entry, value));
@@ -2435,7 +2440,7 @@ function RankEditor({
   };
   const labelFor = (value: WireValue): string =>
     domain.find((item) => sameWireValue(item.value, value))?.label ??
-    renderValueText(value, copy.display, node.declaration.items?.primitive);
+    renderValueText(value, display, node.declaration.items?.primitive);
   return (
     <View style={styles.stack} accessibilityRole="group" {...controlA11yProps(a11y.props, a11y)}>
       <View style={styles.row}>
@@ -2527,6 +2532,7 @@ function AsyncListEntry({
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
+  const display = useHostValueDisplay();
   const held: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   const toggle = (value: WireValue): void => {
     const selected = held.some((entry) => sameWireValue(entry, value));
@@ -2551,7 +2557,7 @@ function AsyncListEntry({
         const selected = held.some((entry) => sameWireValue(entry, item.value));
         const label =
           item.labelKey === ''
-            ? renderValueText(item.value, copy.display, node.declaration.items?.primitive)
+            ? renderValueText(item.value, display, node.declaration.items?.primitive)
             : translate(item.labelKey);
         const answer = availabilityOf(
           field,
@@ -2605,7 +2611,7 @@ function SourceListEntry({
   readonly sourceFieldId: string;
 }): ReactElement {
   const source = useField(sourceFieldId);
-  const copy = useHostCopy();
+  const display = useHostValueDisplay();
   const items: readonly WireValue[] = Array.isArray(source.value) ? source.value : [];
   const chosen: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   const isChosen = (value: WireValue): boolean =>
@@ -2625,7 +2631,7 @@ function SourceListEntry({
             role="checkbox"
             selected={selected}
             enabled={field.enabled}
-            label={renderValueText(value, copy.display, node.declaration.items?.primitive)}
+            label={renderValueText(value, display, node.declaration.items?.primitive)}
             a11y={a11y}
             onPress={() => toggle(value)}
             styles={styles}

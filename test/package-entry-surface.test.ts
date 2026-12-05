@@ -173,6 +173,7 @@ const REACT_ROOT_EXPORTS = [
   'useLayoutNode',
   'useLocaleAttributes',
   'useMessage',
+  'useOptionalFormValueDisplay',
   'useSchema',
   'useSection',
   'useStep',

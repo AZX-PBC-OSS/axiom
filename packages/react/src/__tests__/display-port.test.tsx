@@ -10,6 +10,7 @@ import {
   useFormValueDisplay,
   useFormatMessage,
   useMessage,
+  useOptionalFormValueDisplay,
 } from '@azx-pbc/axiom-react';
 import type { FieldProps, FieldValue, ValueDisplay } from '@azx-pbc/axiom-react';
 
@@ -179,6 +180,35 @@ describe('the display port a renderer reads', () => {
       return <span />;
     }
     expect(() => render(<Stray />)).toThrow(/must be called inside a FormProvider/);
+  });
+
+  it('follows a provider port and answers none outside a provider for a host-built tree', () => {
+    const seen: (ValueDisplay | undefined)[] = [];
+    function AdapterProbe(): ReactElement {
+      seen.push(useOptionalFormValueDisplay());
+      return <span />;
+    }
+    const first: ValueDisplay = (value) => (typeof value === 'boolean' ? 'Yes' : undefined);
+    const second: ValueDisplay = () => 'second';
+
+    // A host-built readout painted through a public tree entry has no session above it, and that
+    // absence is an answer the adapter falls back from, not a wiring mistake to throw on.
+    const view = render(<AdapterProbe />);
+    expect(seen).toEqual([undefined]);
+
+    // The adapter's optional reader follows the same live prop as the required reader.
+    view.rerender(
+      <FormProvider compiled={SCHEMA} initialValues={VALUES} access={ACCESS} valueDisplay={first}>
+        <AdapterProbe />
+      </FormProvider>,
+    );
+    expect(seen.at(-1)).toBe(first);
+    view.rerender(
+      <FormProvider compiled={SCHEMA} initialValues={VALUES} access={ACCESS} valueDisplay={second}>
+        <AdapterProbe />
+      </FormProvider>,
+    );
+    expect(seen.at(-1)).toBe(second);
   });
 });
 

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
+import type { ValueDisplay } from '@azx-pbc/axiom-react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
@@ -62,6 +63,7 @@ interface MountOptions {
   readonly labels?: Readonly<Record<string, string>>;
   readonly locale?: string;
   readonly copy?: FormCopy;
+  readonly valueDisplay?: ValueDisplay;
 }
 
 /** The stored value, so a test reads the record rather than the markup that agrees with it. */
@@ -83,6 +85,7 @@ function mount(options: MountOptions): HTMLElement {
     labels = {},
     locale,
     copy,
+    valueDisplay,
   } = options;
   const compiled = schemaOf(field, labels, rules);
   const { container } = render(
@@ -98,6 +101,7 @@ function mount(options: MountOptions): HTMLElement {
           {...(redacted === undefined
             ? {}
             : { redacted: redacted.map((fieldId) => ({ fieldId })) })}
+          {...(valueDisplay === undefined ? {} : { valueDisplay })}
         >
           <RenderedForm
             fields={compiled.fields}
@@ -455,6 +459,34 @@ describe('a number states its domain', () => {
     // The copy layer's own output: `$` before the amount with no gap, exactly as `formCopy`
     // renders the same wire value.
     expect(formatted).toBe('$1,200.00');
+  });
+
+  it('describes the committed amount with the port the provider was given', () => {
+    const container = mount({
+      field: {
+        fieldId: 'f_price',
+        primitive: 'money',
+        control: 'money',
+        labelKey: 'l.price',
+        currency: 'AUD',
+        scale: 2,
+      },
+      initial: { minor: '120000', currency: 'AUD', scale: 2 },
+      labels: { 'l.price': 'Price' },
+      valueDisplay: (value) =>
+        typeof value === 'object' && value !== null && !Array.isArray(value)
+          ? 'A$1,200.00'
+          : undefined,
+    });
+
+    expect(
+      element<HTMLElement>(container, '[data-binding="f_price"] [data-value-display]').textContent,
+    ).toBe('A$1,200.00');
+    // The mark beside the entry still comes from the copy layer's table: the port words the
+    // amount, it does not restate the currency placement.
+    expect(
+      element<HTMLElement>(container, '[data-binding="f_price"] .ax-money-prefix').textContent,
+    ).toBe('$');
   });
 
   it('places and groups a money amount exactly as the copy layer does', () => {

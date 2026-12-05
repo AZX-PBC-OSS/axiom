@@ -2,8 +2,10 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
 import { FormProvider, seededIdFactory } from '@azx-pbc/axiom-react';
+import type { RenderNode } from '@azx-pbc/axiom-react';
+import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, FieldAccess, WireValue } from '@azx-pbc/axiom-runtime';
-import { HostCopyContext, RenderedForm, hostCopy } from '@azx-pbc/axiom-native';
+import { HostCopyContext, LayoutTree, RenderedForm, hostCopy } from '@azx-pbc/axiom-native';
 
 /**
  * Cross-adapter render-contract seam proofs on the mounted React Native tree.
@@ -348,6 +350,53 @@ describe('F4: undecided values paint the shared dash on native just like web', (
     },
   });
 
+  const timeslotReadoutDoc = compileOrThrow({
+    schemaId: 's_native_timeslot_readout',
+    schemaVersion: 1,
+    exprVersion: 1,
+    locales: ['en'],
+    defaultLocale: 'en',
+    fields: [{ fieldId: 'f_slot', primitive: 'timeslot', control: 'timeslot', labelKey: 'l.slot' }],
+    rules: [],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.section',
+        columns: 1,
+        children: [
+          {
+            kind: 'summary_card',
+            titleKey: 'l.summary',
+            readouts: [
+              { labelKey: 'l.readout_slot', value: 'f_slot' },
+              {
+                labelKey: 'l.readout_other',
+                value: {
+                  kind: 'literal',
+                  domain: 'timeslot',
+                  value: {
+                    slotId: 'other',
+                    localDate: '2026-09-09',
+                    start: '2026-09-09T13:00:00.000Z',
+                    end: '2026-09-09T14:00:00.000Z',
+                  },
+                },
+              },
+            ],
+            fields: [],
+          },
+        ],
+      },
+    ],
+    messages: {
+      'l.section': { en: 'Booking' },
+      'l.slot': { en: 'Slot' },
+      'l.summary': { en: 'Summary' },
+      'l.readout_slot': { en: 'Morning readout' },
+      'l.readout_other': { en: 'Afternoon readout' },
+    },
+  });
+
   const translate = translateFrom({
     'l.section': 'Amounts',
     'l.qty': 'Quantity',
@@ -391,6 +440,91 @@ describe('F4: undecided values paint the shared dash on native just like web', (
 
     const secretControl = screen.getByTestId('control:f_secret:');
     expect(secretControl.textContent).not.toContain('—');
+  });
+
+  it('words a decided readout through the port the form provider was given', () => {
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={summaryAndComputedDoc}
+          initialValues={{ f_qty: '2' }}
+          access={[
+            { fieldId: 'f_qty', access: 'read_write' },
+            { fieldId: 'f_total', access: 'read_only' },
+            { fieldId: 'f_secret', access: 'write_only' },
+          ]}
+          idPrefix="port"
+          idFactory={seededIdFactory('port')}
+          valueDisplay={() => 'Host total'}
+        >
+          <RenderedForm fields={summaryAndComputedDoc.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    // The catalogue format belongs to the copy context; a host that states its own port on the
+    // provider has it honoured without cloning that context.
+    expect(screen.getByText('Computed readout: Host total')).toBeTruthy();
+  });
+
+  it('keeps a host-built readout on the public LayoutTree renderable without a session', () => {
+    const node = {
+      kind: 'summary_card',
+      nodeId: 'host-readout',
+      level: 2,
+      title: 'Summary',
+      readouts: [{ label: 'Confirmed', value: true }],
+      fields: [],
+    } satisfies RenderNode;
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <LayoutTree nodes={[node]} translate={translate} />
+      </HostCopyContext.Provider>,
+    );
+
+    // A boolean has no canonical display word: this proves the catalogue still answers, not just
+    // that a provider-less tree avoids the required-session hook's throw.
+    expect(screen.getByText('Confirmed: Yes')).toBeTruthy();
+  });
+
+  it('gives a summary timeslot its domain before falling back to the catalogue', () => {
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={timeslotReadoutDoc}
+          initialValues={{
+            f_slot: {
+              slotId: 'morning',
+              localDate: '2026-09-09',
+              start: '2026-09-09T09:00:00.000Z',
+              end: '2026-09-09T11:00:00.000Z',
+            },
+          }}
+          access={[{ fieldId: 'f_slot', access: 'read_only' }]}
+          idPrefix="timeslot-readout"
+          idFactory={seededIdFactory('timeslot-readout')}
+          valueDisplay={(value, primitive) =>
+            primitive === 'timeslot' && isRecord(value) && value['slotId'] === 'morning'
+              ? 'Morning, 07:00 AEST'
+              : undefined
+          }
+        >
+          <RenderedForm
+            fields={timeslotReadoutDoc.fields}
+            translate={translateFrom({
+              'l.section': 'Booking',
+              'l.slot': 'Slot',
+              'l.summary': 'Summary',
+              'l.readout_slot': 'Morning readout',
+              'l.readout_other': 'Afternoon readout',
+            })}
+          />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    expect(screen.getByText('Morning readout: Morning, 07:00 AEST')).toBeTruthy();
+    expect(screen.getByText('Afternoon readout: 9 September 2026, 13:00–14:00 UTC')).toBeTruthy();
   });
 });
 
