@@ -35,14 +35,28 @@ import type {
  *
  * The schema and the two transactions are the ones `docs/integration/offline-sql.md` states, so
  * a row a Node service wrote is a row this device reads and the reverse. The file is the
- * device's own: it survives a process exit, and nothing here fetches, reads a clock or decides
- * a retry policy.
+ * device's own: it survives a process exit, and nothing here fetches, reads a clock or chooses a
+ * sync policy. The one thing it does decide is how its transactions meet another writer: the
+ * write lock is taken before the first read, so contention waits up to the configured busy timeout
+ * instead of failing immediately.
  *
  * `withExclusiveTransactionAsync` is the publish boundary because it is the one Expo transaction
  * whose queries cannot interleave with another async writer. `claimNext` is a single conditional
  * `UPDATE ... RETURNING`, so a second process (a share extension or a background task) sees the
  * row already claimed rather than claiming it again.
  */
+
+/** How long a connection waits for another writer's lock before SQLite reports the database busy. */
+const BUSY_TIMEOUT_MS = 5000;
+
+/**
+ * The connection settings the exclusive transaction needs on its own connection.
+ *
+ * Expo runs `withExclusiveTransactionAsync` on a fresh native connection, so nothing applied to
+ * the store's connection reaches it; the same durability and lock-wait settings are stated again
+ * where the transaction's work actually runs.
+ */
+const TRANSACTION_PRAGMAS = `PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)}; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;`;
 
 export type DeviceSqliteBindValue = string | number | null;
 export type DeviceSqliteColumnValue = string | number | bigint | Uint8Array | null;
@@ -68,6 +82,14 @@ export interface DeviceSqliteHandle {
 
 /** Connection surface with exclusive transactions and close, satisfied by `SQLiteDatabase`. */
 export interface DeviceSqliteDatabase extends DeviceSqliteHandle {
+  /**
+   * Runs `task` in a transaction on a connection of its own, committing when it returns and
+   * rolling back when it throws, with a deferred `BEGIN` already open, as `expo-sqlite` does.
+   *
+   * `SqliteDeviceStore` closes that `BEGIN` and reopens the transaction as `BEGIN IMMEDIATE`, so
+   * an implementation that does not start a transaction makes the store's first statement fail
+   * rather than run unprotected.
+   */
   withExclusiveTransactionAsync(task: (txn: DeviceSqliteHandle) => Promise<void>): Promise<void>;
   closeAsync(): Promise<void>;
 }
@@ -252,11 +274,11 @@ export class SqliteDeviceStore implements OfflineStore {
 
   /** Applies every pending migration. Idempotent, so a reopen is the normal path. */
   async migrate(): Promise<void> {
-    await this.db.execAsync('PRAGMA busy_timeout = 5000;');
+    await this.db.execAsync(`PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)};`);
     await this.db.execAsync('PRAGMA journal_mode = WAL;');
     await this.db.execAsync('PRAGMA synchronous = FULL;');
     await this.db.execAsync('PRAGMA foreign_keys = ON;');
-    await this.db.withExclusiveTransactionAsync(async (txn) => {
+    await this.inWriteTransaction(async (txn) => {
       const row = await txn.getFirstAsync('PRAGMA user_version');
       const version = row === null ? 0 : integerColumn(row, 'user_version');
       if (version > SCHEMA_VERSION) {
@@ -275,6 +297,29 @@ export class SqliteDeviceStore implements OfflineStore {
 
   async close(): Promise<void> {
     await this.db.closeAsync();
+  }
+
+  /**
+   * Runs one exclusive transaction that takes the write lock before it reads.
+   *
+   * Expo opens `withExclusiveTransactionAsync` with a deferred `BEGIN` on a connection of its
+   * own, so a transaction that reads and then writes is an upgrade: a commit from another
+   * process in between supersedes the read snapshot, and SQLite answers `SQLITE_BUSY_SNAPSHOT`
+   * without consulting the busy handler, so waiting cannot rescue it. Closing the empty
+   * transaction and reopening it as `BEGIN IMMEDIATE` makes the lock acquisition the first thing
+   * that happens, where contention is what the busy timeout waits out. Expo still commits or
+   * rolls back this transaction when the task returns, so a publication or a migration remains
+   * one transaction.
+   */
+  private async inWriteTransaction(
+    task: (txn: DeviceSqliteHandle) => Promise<void>,
+  ): Promise<void> {
+    await this.db.withExclusiveTransactionAsync(async (txn) => {
+      await txn.execAsync('COMMIT;');
+      await txn.execAsync(TRANSACTION_PRAGMAS);
+      await txn.execAsync('BEGIN IMMEDIATE;');
+      await task(txn);
+    });
   }
 
   async readArtifact(pin: ArtifactPin): Promise<StoredArtifact | undefined> {
@@ -333,7 +378,7 @@ export class SqliteDeviceStore implements OfflineStore {
       };
     }
     let outcome: PublishResult | undefined;
-    await this.db.withExclusiveTransactionAsync(async (txn) => {
+    await this.inWriteTransaction(async (txn) => {
       outcome = await this.publishIn(txn, request, actual);
     });
     if (outcome === undefined) throw new Error('the publication produced no outcome');
@@ -713,11 +758,33 @@ export class SqliteDeviceStore implements OfflineStore {
   }
 }
 
+/**
+ * Opens a database, applies its migrations, and hands back the store.
+ *
+ * A migration failure closes the handle this call opened before the error propagates: the caller
+ * never receives the store, so nothing else can release it, and a persistent schema refusal would
+ * otherwise leak one native connection per retry. A failure while closing is swallowed, because
+ * the migration error is the one that explains why the cache did not open.
+ */
+export async function openMigratedStore(
+  open: () => Promise<DeviceSqliteDatabase>,
+): Promise<SqliteDeviceStore> {
+  const store = new SqliteDeviceStore(await open());
+  try {
+    await store.migrate();
+  } catch (error) {
+    try {
+      await store.close();
+    } catch {
+      // The migration failure is the cause to report; a failed close must not replace it.
+    }
+    throw error;
+  }
+  return store;
+}
+
 /** Opens the device database and applies its migrations. */
 export async function openDeviceStore(fileName = 'axiom-offline.db'): Promise<SqliteDeviceStore> {
   const { openDatabaseAsync } = await import('expo-sqlite');
-  const db = await openDatabaseAsync(fileName);
-  const store = new SqliteDeviceStore(db);
-  await store.migrate();
-  return store;
+  return openMigratedStore(() => openDatabaseAsync(fileName));
 }

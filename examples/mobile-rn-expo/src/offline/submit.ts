@@ -7,18 +7,17 @@ import type {
 } from '@azx-pbc/axiom-runtime/cache';
 
 /**
- * The three writes one submit makes, queued before anything is sealed.
+ * The three writes one submit makes, ordered so every interruption is recoverable.
  *
- * The queue entry is written first and the report last. A failure therefore leaves either
- * nothing at all or a draft the person can return to; it never leaves a sealed report whose
- * submission was lost, which is what lets the next submit mint a fresh id over work the device
- * already decided. If a later write fails, the queue entry this call inserted is removed again so
- * a submission that cannot be completed does not sit in the queue for a worker to claim.
+ * The draft is written first, then the sealed report, then the queue entry. A draft on its own is
+ * the person's answers, a draft and a report with no queue entry are sealed evidence no worker
+ * will ever claim, and only the last write makes a submission visible to a sender. Because the
+ * queue is last, no interruption, whether a thrown error or the process dying between two writes,
+ * can leave a queued row naming a report that was never written. Nothing needs compensating: a
+ * draft is what the person resumes, and a sealed report no queue row names is a durable record
+ * without a sender, which the host may retire whenever it likes.
  */
-export type SubmissionStore = Pick<
-  OfflineStore,
-  'enqueue' | 'saveDraft' | 'saveReport' | 'deleteSubmission'
->;
+export type SubmissionStore = Pick<OfflineStore, 'enqueue' | 'saveDraft' | 'saveReport'>;
 
 /** The records one submit writes: its queue entry, its draft and its sealed report. */
 export interface SubmissionWrite {
@@ -27,24 +26,14 @@ export interface SubmissionWrite {
   readonly submission: SubmissionEnvelope;
 }
 
-/** Queues, drafts and seals one submission, compensating the queue entry on a later failure. */
+/** Drafts, seals and then queues one submission, so its queue entry always names a durable report. */
 export async function commitSubmission(
   store: SubmissionStore,
   write: SubmissionWrite,
 ): Promise<EnqueueOutcome> {
-  const queued = await store.enqueue(write.submission);
-  try {
-    await store.saveDraft(write.draft);
-    if (!(await store.saveReport(write.report))) {
-      throw new Error('the report was not accepted by the cache');
-    }
-  } catch (error) {
-    // An `existing` entry was already queued before this call, so removing it would discard a
-    // submission this submit did not add. Only the entry this call inserted is compensated.
-    if (queued === 'queued') {
-      await store.deleteSubmission(write.submission.submissionId).catch(() => false);
-    }
-    throw error;
+  await store.saveDraft(write.draft);
+  if (!(await store.saveReport(write.report))) {
+    throw new Error('the report was not accepted by the cache');
   }
-  return queued;
+  return store.enqueue(write.submission);
 }

@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { evaluate } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
+import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
 import { commitSubmission } from '../offline/submit';
 import type { SubmissionStore, SubmissionWrite } from '../offline/submit';
 
 /**
- * The submit path's three writes, ordered so a failure cannot strand a sealed report.
+ * The submit path's three writes, ordered so neither a failure nor a process death can leave a
+ * queued submission whose sealed report was never written.
  *
  * The store here is the `OfflineStore` surface the path uses, not a SQLite connection: the defect
- * is about the order and the compensation, which is the same fact whichever medium the host
- * implements.
+ * is about the order and what each interruption leaves behind, which is the same fact whichever
+ * medium the host implements.
  */
 
 const ARTIFACT: CompiledSchema = {
@@ -51,111 +53,107 @@ const WRITE: SubmissionWrite = {
   },
 };
 
+/** A store that records the writes it reaches, so the order is observable. */
+function recordingStore(
+  steps: {
+    readonly saveDraft: () => Promise<void>;
+    readonly saveReport: () => Promise<boolean>;
+    readonly enqueue: () => Promise<'queued' | 'existing'>;
+  },
+  calls: string[],
+): SubmissionStore {
+  return {
+    saveDraft: async () => {
+      calls.push('saveDraft');
+      await steps.saveDraft();
+    },
+    saveReport: async () => {
+      calls.push('saveReport');
+      return steps.saveReport();
+    },
+    enqueue: async () => {
+      calls.push('enqueue');
+      return steps.enqueue();
+    },
+  };
+}
+
 describe('the offline submit path', () => {
-  it('writes the queue entry, the draft and the report in that order on success', async () => {
+  it('writes the draft, the sealed report and then the queue entry on success', async () => {
     const calls: string[] = [];
-    const store: SubmissionStore = {
-      enqueue: async () => {
-        calls.push('enqueue');
-        return 'queued';
+    const store = recordingStore(
+      {
+        saveDraft: async () => undefined,
+        saveReport: async () => true,
+        enqueue: async () => 'queued',
       },
-      saveDraft: async () => {
-        calls.push('saveDraft');
-      },
-      saveReport: async () => {
-        calls.push('saveReport');
-        return true;
-      },
-      deleteSubmission: async () => {
-        calls.push('deleteSubmission');
-        return true;
-      },
-    };
+      calls,
+    );
 
     await expect(commitSubmission(store, WRITE)).resolves.toBe('queued');
-    expect(calls).toEqual(['enqueue', 'saveDraft', 'saveReport']);
+    expect(calls).toEqual(['saveDraft', 'saveReport', 'enqueue']);
   });
 
-  it('leaves no report and no draft when the queue rejects', async () => {
-    const calls: string[] = [];
+  it('never queues a submission whose sealed report was refused', async () => {
+    const memory = new MemoryOfflineStore();
     const store: SubmissionStore = {
+      saveDraft: (draft) => memory.saveDraft(draft),
+      saveReport: async () => false,
+      enqueue: (submission) => memory.enqueue(submission),
+    };
+
+    await expect(commitSubmission(store, WRITE)).rejects.toThrow(
+      'the report was not accepted by the cache',
+    );
+    await expect(memory.readSubmissions()).resolves.toEqual([]);
+    // The answers survive the refused submit, so the person can fix the record and send it again.
+    await expect(memory.readDraft(WRITE.draft.draftId)).resolves.toEqual(WRITE.draft);
+  });
+
+  it('stops before sealing a report when the draft cannot be written', async () => {
+    const calls: string[] = [];
+    const store = recordingStore(
+      {
+        saveDraft: async () => {
+          throw new Error('the disk is full');
+        },
+        saveReport: async () => true,
+        enqueue: async () => 'queued',
+      },
+      calls,
+    );
+
+    await expect(commitSubmission(store, WRITE)).rejects.toThrow('the disk is full');
+    expect(calls).toEqual(['saveDraft']);
+  });
+
+  it('leaves the sealed report durable when the queue write fails', async () => {
+    const memory = new MemoryOfflineStore();
+    const store: SubmissionStore = {
+      saveDraft: (draft) => memory.saveDraft(draft),
+      saveReport: (report) => memory.saveReport(report),
       enqueue: async () => {
-        calls.push('enqueue');
         throw new Error('the queue is unavailable');
-      },
-      saveDraft: async () => {
-        calls.push('saveDraft');
-      },
-      saveReport: async () => {
-        calls.push('saveReport');
-        return true;
-      },
-      deleteSubmission: async () => {
-        calls.push('deleteSubmission');
-        return true;
       },
     };
 
     await expect(commitSubmission(store, WRITE)).rejects.toThrow('the queue is unavailable');
-    // The report is sealed last, so a queue failure cannot leave one behind, and no draft was
-    // written either: the whole submit is still ahead of the person to retry.
-    expect(calls).toEqual(['enqueue']);
+    await expect(memory.readSubmissions()).resolves.toEqual([]);
+    await expect(memory.readReport(WRITE.report.reportId)).resolves.toEqual(WRITE.report);
   });
 
-  it('removes the entry it queued when the report is not accepted', async () => {
+  it('reports an existing queue entry without writing the submission twice', async () => {
     const calls: string[] = [];
-    const store: SubmissionStore = {
-      enqueue: async () => {
-        calls.push('enqueue');
-        return 'queued';
+    const store = recordingStore(
+      {
+        saveDraft: async () => undefined,
+        saveReport: async () => true,
+        enqueue: async () => 'existing',
       },
-      saveDraft: async () => {
-        calls.push('saveDraft');
-      },
-      saveReport: async () => {
-        calls.push('saveReport');
-        return false;
-      },
-      deleteSubmission: async (submissionId) => {
-        calls.push(`deleteSubmission:${submissionId}`);
-        return true;
-      },
-    };
-
-    await expect(commitSubmission(store, WRITE)).rejects.toThrow(
-      'the report was not accepted by the cache',
+      calls,
     );
-    expect(calls).toEqual([
-      'enqueue',
-      'saveDraft',
-      'saveReport',
-      'deleteSubmission:submission_report_1',
-    ]);
-  });
 
-  it('keeps a queue entry it did not insert', async () => {
-    const calls: string[] = [];
-    const store: SubmissionStore = {
-      enqueue: async () => {
-        calls.push('enqueue');
-        return 'existing';
-      },
-      saveDraft: async () => {
-        calls.push('saveDraft');
-      },
-      saveReport: async () => {
-        calls.push('saveReport');
-        return false;
-      },
-      deleteSubmission: async () => {
-        calls.push('deleteSubmission');
-        return true;
-      },
-    };
-
-    await expect(commitSubmission(store, WRITE)).rejects.toThrow(
-      'the report was not accepted by the cache',
-    );
-    expect(calls).toEqual(['enqueue', 'saveDraft', 'saveReport']);
+    await expect(commitSubmission(store, WRITE)).resolves.toBe('existing');
+    expect(calls).toEqual(['saveDraft', 'saveReport', 'enqueue']);
   });
 });
