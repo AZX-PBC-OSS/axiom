@@ -9,14 +9,10 @@ import { ProblemList } from './refusal-view.js';
 import { SourceEditor } from './source-editor.js';
 import type { SourceEditorHandle } from './source-editor.js';
 import type { DraftSession } from './studio/session.js';
+import { copyText } from './studio/clipboard.js';
 import { applySource, readSource, sourceText } from './studio/source.js';
 import type { SourceFormat, SourceProblem } from './studio/source.js';
-import {
-  copySourceText,
-  saveSourceFile,
-  sourceDataHref,
-  sourceFileName,
-} from './studio/source-transfer.js';
+import { saveSourceFile, sourceDataHref, sourceFileName } from './studio/source-transfer.js';
 import { classifyBuildDiagnostics } from './studio/translation-work.js';
 import { Button } from './ui/Button.js';
 import { Field } from './ui/Field.js';
@@ -213,7 +209,7 @@ export function SourcePanel(props: {
         <Button
           onClick={() => {
             const revision = beginAction();
-            void copySourceText(currentText()).then((copied) => {
+            void copyText(currentText()).then((copied) => {
               if (actionRevision.current === revision) {
                 setAction({ kind: copied ? 'copied' : 'copyRefused' });
               }

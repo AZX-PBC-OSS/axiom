@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act } from 'react';
 import { App } from '../App.js';
@@ -8,10 +8,9 @@ import { App } from '../App.js';
  * The builder as software a keyboard and a screen reader can use.
  *
  * Every tile the palette offers and every row control the canvas offers is a real `<button>`
- * with an accessible name; the focused control has a visible ring (pinned by the CSS scan, which
- * reads the same sheet the browser does); and selecting a row announces it through the live
- * region and moves focus to the rail heading, so a keyboard author lands on the details the row
- * opened. Closing the rail returns focus to the row that opened it.
+ * with an accessible name. Selecting a row announces it through the live region and moves focus
+ * to the rail heading, so a keyboard author lands on the details the row opened. Closing the rail
+ * returns focus to the row that opened it.
  */
 
 afterEach(cleanup);
@@ -34,6 +33,17 @@ function accessibleName(element: Element): string {
     element.textContent ??
     ''
   ).trim();
+}
+
+/** Opens one fixture card by the words its button carries. */
+function openFixture(name: string): void {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name }));
+}
+
+/** Activates one page tab by its visible label. Radix listens for the press, not the click. */
+function openTab(name: string): void {
+  fireEvent.mouseDown(screen.getByRole('tab', { name }));
 }
 
 describe('the builder as software', () => {
@@ -112,5 +122,81 @@ describe('the builder as software', () => {
     const list = container.querySelector<HTMLElement>('.studio-tabs [role="tablist"]');
     expect(list).not.toBeNull();
     expect(list?.tabIndex).toBe(0);
+  });
+});
+
+/**
+ * The language and direction a screen reader voices.
+ *
+ * The page around the form and the form itself are two facts: the chrome speaks the language the
+ * administrator chose, and each preview states the language its own artifact resolved. Without
+ * both, a Spanish or Arabic form is pronounced as English and laid out left to right, which is the
+ * language-of-page and language-of-parts failure this host exists to avoid.
+ */
+describe('the language of the page and of the preview', () => {
+  it('restores the host page language and direction when Studio unmounts', () => {
+    const root = document.documentElement;
+    const previousLang = root.getAttribute('lang');
+    const previousDir = root.getAttribute('dir');
+    root.setAttribute('lang', 'en-GB');
+    root.setAttribute('dir', 'rtl');
+    let view: ReturnType<typeof render> | undefined;
+    try {
+      view = render(<App />);
+      expect(root.getAttribute('lang')).toBe('en');
+      expect(root.getAttribute('dir')).toBe('ltr');
+
+      view.unmount();
+      expect(root.getAttribute('lang')).toBe('en-GB');
+      expect(root.getAttribute('dir')).toBe('rtl');
+    } finally {
+      view?.unmount();
+      if (previousLang === null) root.removeAttribute('lang');
+      else root.setAttribute('lang', previousLang);
+      if (previousDir === null) root.removeAttribute('dir');
+      else root.setAttribute('dir', previousDir);
+    }
+  });
+
+  it.each([
+    ['es', 'Preguntas'],
+    ['pt', 'Perguntas'],
+    ['fr', 'Questions'],
+  ] as const)('states the %s chrome on the page and on the strict preview', (locale, tab) => {
+    // The one fixture that declares every chrome language, so each choice is one the form holds.
+    openFixture('Feedback survey (4 languages)');
+    expect(document.documentElement.getAttribute('lang')).toBe('en');
+
+    openTab('Preview');
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText(locale));
+
+    // The chrome switched language, so the page says so rather than claiming English.
+    expect(document.documentElement.getAttribute('lang')).toBe(locale);
+    expect(document.documentElement.getAttribute('dir')).toBe('ltr');
+    expect(screen.getByRole('tab', { name: tab })).not.toBeNull();
+
+    const preview = document.querySelector('[data-studio-preview="strict"]');
+    expect(preview?.getAttribute('lang')).toBe(locale);
+    expect(preview?.getAttribute('dir')).toBe('ltr');
+  });
+
+  it('mirrors an Arabic preview that the artifact really carries', () => {
+    openFixture('Feedback survey (4 languages)');
+    openTab('Translations');
+    fireEvent.change(screen.getByLabelText('Add a language'), { target: { value: 'ar' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    // The fixture is complete in its own four languages, so filling the new one is what turns the
+    // pane back into the strict form: the assertion below is about a form that really is Arabic.
+    fireEvent.click(document.querySelector('[data-copy-english]') as Element);
+
+    openTab('Preview');
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText('ar'));
+
+    const preview = document.querySelector('[data-studio-preview="strict"]');
+    expect(preview).not.toBeNull();
+    expect(preview?.getAttribute('lang')).toBe('ar');
+    expect(preview?.getAttribute('dir')).toBe('rtl');
+    expect(document.documentElement.getAttribute('lang')).toBe('ar');
+    expect(document.documentElement.getAttribute('dir')).toBe('rtl');
   });
 });

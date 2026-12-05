@@ -22,6 +22,7 @@ import { ClipboardCheck, Redo2, Settings, Undo2 } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { StudioCopyContext, studioCopy, useStudioCopy } from './copy.js';
+import { StudioErrorBoundary } from './error-boundary.js';
 import { fieldById, fieldLabel } from './editor/commands.js';
 import { PageFrame } from './editor/PageFrame.js';
 import { QuestionsPage } from './editor/QuestionsPage.js';
@@ -101,6 +102,7 @@ import {
   resolvePathTarget,
 } from './studio/navigation.js';
 import type { StudioTarget } from './studio/navigation.js';
+import { localeAttributesOf } from './studio/locale-attributes.js';
 import {
   copiedRecords,
   inspectorCopiedRecords,
@@ -116,7 +118,7 @@ import {
   reviewedDocument,
 } from './studio/publish.js';
 import type { PublishAttempt } from './studio/publish.js';
-import { previewDraft } from './studio/preview.js';
+import { lastBuiltSchema, previewDraft } from './studio/preview.js';
 import { readinessFacts } from './studio/readiness.js';
 import { capture, importCsvSuite, importJsonSuite, replay } from './studio/scenarios.js';
 import { translationWork } from './studio/translation-work.js';
@@ -336,6 +338,26 @@ export function App(): ReactElement {
   useEffect(() => {
     applyTheme(globalThis.document.documentElement, { scheme, density });
   }, [scheme, density]);
+  // The page's language and direction follow the chrome catalogue, not the form: a Spanish
+  // administrator is voiced as Spanish in the tabs, the panels and the recovery page, and a
+  // right-to-left language mirrors the chrome around the form it is showing. The provider states
+  // the same two facts for each preview subtree, where the artifact's catalogue decides them; this
+  // is the same answer for the page that holds it, and it is restored on unmount so the studio
+  // stays a guest on the document root.
+  const pageLocale = localeAttributesOf(locale);
+  useEffect(() => {
+    const root = globalThis.document.documentElement;
+    const previousLang = root.getAttribute('lang');
+    const previousDir = root.getAttribute('dir');
+    root.setAttribute('lang', pageLocale.lang);
+    root.setAttribute('dir', pageLocale.dir);
+    return () => {
+      if (previousLang === null) root.removeAttribute('lang');
+      else root.setAttribute('lang', previousLang);
+      if (previousDir === null) root.removeAttribute('dir');
+      else root.setAttribute('dir', previousDir);
+    };
+  }, [pageLocale.lang, pageLocale.dir]);
   const applyScheme = (next: ThemeScheme): void => {
     setScheme(next);
   };
@@ -531,27 +553,33 @@ export function App(): ReactElement {
           </div>
         ) : null}
         {editing ? (
-          <DraftEditor
+          // Keyed with the session, so opening another document also clears a failure this
+          // boundary caught over the previous one.
+          <StudioErrorBoundary
             key={`${open.kind}:${openedDocument.schemaId}:${String(sessionGeneration)}`}
-            surface={open}
-            document={openedDocument}
-            title={openedTitle}
             locale={locale}
-            onLocale={setLocale}
-            publishedMode={publishedMode}
-            onPublishedMode={setPublishedMode}
-            scheme={scheme}
-            onScheme={applyScheme}
-            density={density}
-            onDensity={applyDensity}
-            onTemplates={() => setOpen(undefined)}
-            initialMode={restored?.tab ?? 'fields'}
-            initialDirty={restored?.dirty ?? false}
-            restoredPublished={restored?.published}
-            initialMachineRecords={restored?.machineRecords ?? []}
-            initialEntryExists={opened?.kind === 'restored' ? opened.entryExisted : false}
-            onAdoptForeign={adoptStoredDraft}
-          />
+          >
+            <DraftEditor
+              surface={open}
+              document={openedDocument}
+              title={openedTitle}
+              locale={locale}
+              onLocale={setLocale}
+              publishedMode={publishedMode}
+              onPublishedMode={setPublishedMode}
+              scheme={scheme}
+              onScheme={applyScheme}
+              density={density}
+              onDensity={applyDensity}
+              onTemplates={() => setOpen(undefined)}
+              initialMode={restored?.tab ?? 'fields'}
+              initialDirty={restored?.dirty ?? false}
+              restoredPublished={restored?.published}
+              initialMachineRecords={restored?.machineRecords ?? []}
+              initialEntryExists={opened?.kind === 'restored' ? opened.entryExisted : false}
+              onAdoptForeign={adoptStoredDraft}
+            />
+          </StudioErrorBoundary>
         ) : (
           <>
             <header className="ax-masthead">
@@ -904,6 +932,11 @@ function DraftEditor(props: {
     };
   })();
   const strictSchema = review.build.ok ? review.build.schema : undefined;
+  // What the preview falls back to when the draft no longer builds: the last artifact that did.
+  // The opening baseline is not that answer — an author who adds a question while the draft builds
+  // and then adds a language must still see the question in the stale form, not the fixture they
+  // opened. The published revision is the last resort, for a session whose own draft never built.
+  const previewFallback = lastBuiltSchema(session, strictSchema) ?? publishedSchema;
   const draft = useMemo(
     () => previewDraft(document, { locale, tables: STUDIO_TABLES }, review.build),
     [document, locale, review.build],
@@ -1371,18 +1404,28 @@ function DraftEditor(props: {
    * The Languages panel is where translation work is listed, so it is also where a language is
    * added: the store's `setLocales` writes the declaration without inventing a text, and every
    * message the new language has no text for becomes a row in the same panel.
+   *
+   * A form with no question cannot hold a declaration at all — the shape every document must have
+   * asks for at least one — so the prerequisite is answered here, in the words of the panel that
+   * asked for the language, instead of letting the store refuse the whole change with a structural
+   * reason an author cannot act on.
    */
-  const addLocale = (locale: string): void => {
+  const addLocale = (locale: string): LocaleAddition => {
     const tag = locale.trim();
-    if (tag === '' || declared.includes(tag)) return;
+    // The panel submits no empty or already-declared tag, so a value that reaches here is a
+    // declaration nothing was added for. It is answered as one that did not land rather than as a
+    // success the page would then have to contradict.
+    if (tag === '' || declared.includes(tag)) return 'refused';
+    if (document.fields.length === 0) return 'needs-question';
     const defaultLocale = document.defaultLocale ?? declared[0] ?? 'en';
-    apply(
+    const outcome = apply(
       session.dispatch({
         kind: 'setLocales',
         locales: [...declared, tag],
         defaultLocale,
       }),
     );
+    return outcome.accepted ? 'added' : 'refused';
   };
 
   /**
@@ -1804,7 +1847,7 @@ function DraftEditor(props: {
             key={`${draft.draftHash}:${locale}:${String(publishedRevision)}`}
             draft={draft}
             document={document}
-            fallback={publishedSchema}
+            fallback={previewFallback}
             initialValues={previewValues}
             locale={locale}
             onValueChange={recordPreviewValue}
@@ -2088,12 +2131,20 @@ function TranslationEntry(props: {
   );
 }
 
+/**
+ * What became of one add-language request.
+ *
+ * The panel states the answer where the language was typed, so a declaration that did not land
+ * never looks like one that did, and the tag the author entered stays put for the second attempt.
+ */
+type LocaleAddition = 'added' | 'needs-question' | 'refused';
+
 function TranslationWorkPanel(props: {
   readonly work: TranslationWork;
   /** Every language the draft declares, in declaration order. */
   readonly locales: readonly string[];
   /** Declares one more language; its missing texts become rows here. */
-  readonly onAddLocale: (locale: string) => void;
+  readonly onAddLocale: (locale: string) => LocaleAddition;
   readonly onCopyFromEnglish: () => void;
   /** Writes one translator's sentence under one declared language. */
   readonly onTranslate: (messageKey: string, locale: string, text: string) => void;
@@ -2101,8 +2152,15 @@ function TranslationWorkPanel(props: {
   const copy = useStudioCopy();
   const { work } = props;
   const [newLocale, setNewLocale] = useState('');
+  const [addition, setAddition] = useState<LocaleAddition | undefined>(undefined);
   const tag = newLocale.trim();
   const canAdd = tag !== '' && !props.locales.includes(tag);
+  const additionProblem =
+    addition === 'needs-question'
+      ? copy.translations.needsQuestion
+      : addition === 'refused'
+        ? copy.translations.notAdded
+        : undefined;
   return (
     <div
       className="ax-inline-panel"
@@ -2135,16 +2193,26 @@ function TranslationWorkPanel(props: {
           onSubmit={(event) => {
             event.preventDefault();
             if (!canAdd) return;
-            props.onAddLocale(tag);
-            setNewLocale('');
+            const outcome = props.onAddLocale(tag);
+            setAddition(outcome === 'added' ? undefined : outcome);
+            // A tag that was not accepted stays in the field: the author's next attempt is one
+            // question away, not a retype.
+            if (outcome === 'added') setNewLocale('');
           }}
         >
-          <Field id="studio-add-language" label={copy.translations.addLanguage}>
+          <Field
+            id="studio-add-language"
+            label={copy.translations.addLanguage}
+            error={additionProblem}
+          >
             {(control) => (
               <Input
                 {...control}
                 value={newLocale}
-                onChange={(event) => setNewLocale(event.currentTarget.value)}
+                onChange={(event) => {
+                  setNewLocale(event.currentTarget.value);
+                  setAddition(undefined);
+                }}
                 placeholder="es"
                 autoComplete="off"
               />

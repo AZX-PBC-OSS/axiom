@@ -55,6 +55,34 @@ const DOCUMENT = {
   },
 } satisfies AuthoringDocument;
 
+/** A document the artifact really carries in Arabic, so the strict form is the one asserted. */
+const ARABIC: AuthoringDocument = {
+  schemaId: 'studio_arabic_record',
+  schemaVersion: 1,
+  exprVersion: 1,
+  locales: ['ar'],
+  defaultLocale: 'ar',
+  fields: [{ fieldId: 'f_name', primitive: 'string', control: 'text', labelKey: 'field.name' }],
+  rules: [],
+  layout: [
+    {
+      kind: 'section',
+      titleKey: 'layout.name',
+      children: [{ kind: 'field', fieldId: 'f_name' }],
+    },
+  ],
+  messages: { 'field.name': { ar: 'الاسم' }, 'layout.name': { ar: 'القسم' } },
+} satisfies AuthoringDocument;
+
+/** The same single question with Arabic declared and untranslated, so no strict build exists. */
+const ARABIC_GAP: AuthoringDocument = {
+  ...ARABIC,
+  schemaId: 'studio_arabic_gap',
+  locales: ['en', 'ar'],
+  defaultLocale: 'en',
+  messages: { 'field.name': { en: 'Name' }, 'layout.name': { en: 'Section' } },
+} satisfies AuthoringDocument;
+
 function mount(initialValues: Readonly<Record<string, WireValue>>): Element {
   const draft = previewDraft(DOCUMENT, { locale: 'en' });
   if (!draft.artifact.ok) throw new Error('the single-record fixture did not build');
@@ -89,5 +117,52 @@ describe('the studio preview of a single record', () => {
     expect(container.querySelector('[data-record="f_vehicle"]')).toBeNull();
     expect(container.querySelector('[data-preview-binding="f_vin"]')).toBeNull();
     expect(container.querySelector('[data-preview-binding="f_plate"]')).toBeNull();
+  });
+});
+
+/**
+ * The language and direction each preview subtree states.
+ *
+ * A screen reader voices a subtree in the language it declares and a right-to-left form is laid
+ * out mirrored, so both branches of the pane have to state them, and they resolve the request
+ * differently: the strict form asks its own artifact, while the opaque pane has none to ask and
+ * states the language it was handed.
+ */
+describe('the language of the preview subtrees', () => {
+  it('states the language and direction the strict artifact resolved', () => {
+    const draft = previewDraft(ARABIC, { locale: 'ar' });
+    if (!draft.artifact.ok) throw new Error('the Arabic fixture did not build');
+    const container = render(
+      <StudioPreview
+        draft={draft}
+        document={ARABIC}
+        initialValues={{}}
+        locale="ar"
+        onValueChange={() => undefined}
+      />,
+    ).container;
+
+    const preview = container.querySelector('[data-studio-preview="strict"]');
+    expect(preview?.getAttribute('lang')).toBe('ar');
+    expect(preview?.getAttribute('dir')).toBe('rtl');
+  });
+
+  it('states the selected language on the opaque pane, which has no artifact to ask', () => {
+    const draft = previewDraft(ARABIC_GAP, { locale: 'ar' });
+    expect(draft.artifact.ok).toBe(false);
+    const container = render(
+      <StudioPreview
+        draft={draft}
+        document={ARABIC_GAP}
+        initialValues={{}}
+        locale="ar"
+        onValueChange={() => undefined}
+      />,
+    ).container;
+
+    const preview = container.querySelector('[data-studio-preview="opaque"]');
+    expect(preview).not.toBeNull();
+    expect(preview?.getAttribute('lang')).toBe('ar');
+    expect(preview?.getAttribute('dir')).toBe('rtl');
   });
 });

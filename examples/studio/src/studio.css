@@ -1671,6 +1671,53 @@ body {
   margin: 0;
 }
 
+/* ---------------------------------------------------------------- recovery */
+
+/*
+ * The page a failed render leaves behind. It replaces the whole application, so it is the only
+ * thing on screen: nothing from the broken tree survives around it, and the three ways out are
+ * the first thing in reading order.
+ */
+.studio-recovery {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 64px 24px;
+  display: grid;
+  gap: var(--ui-space-3);
+  justify-items: start;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+.studio-recovery p {
+  margin: 0;
+}
+
+.studio-recovery__icon {
+  width: 32px;
+  height: 32px;
+  color: var(--ui-danger);
+}
+
+.studio-recovery__title {
+  margin: 0;
+  font-size: var(--ui-text-xl);
+}
+
+.studio-recovery__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+
+.studio-recovery pre {
+  max-height: 24rem;
+  overflow: auto;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .studio-document {
   flex: 1 1 auto;
   min-height: 0;

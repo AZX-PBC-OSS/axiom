@@ -17,6 +17,12 @@ import type { SourceProblem } from './studio/source.js';
  * and the repair the store states are the three facts an author acts on, and the panel that
  * issued the command owns the notice so the message cannot be attributed to another control.
  *
+ * The sentence an author reads is this host's, keyed by the closed code the engine states and
+ * rendered in the page's own language; the code, the path, the engine's cause and its repair sit
+ * in the Advanced disclosure beside it. That split is the point of the surface: an administrator
+ * gets an action, a developer gets the exact node, and no reader gets an English engine sentence
+ * filed under a Spanish label.
+ *
  * A refusal is also a place, not only a sentence. It takes focus when it appears — an author who
  * presses "Add field" with an empty label is looking at that form, and a notice 300 pixels away is
  * not an answer — and every path it names offers a jump to the field, rule or section that owns
@@ -46,15 +52,12 @@ export function RefusalNotice(props: {
       data-refusal-code={props.refusal.code}
       data-refusal-path={props.refusal.path}
     >
-      {/* The repair leads: an author standing at a control needs the next action, not the store's
-          name for what went wrong. The code and the document path are the developer's material,
-          so they sit in the disclosure the plain-language gate skips. */}
-      <p>
-        {copy.refusal.repair}: {props.refusal.repair}
-      </p>
-      <p>
-        {copy.refusal.detail}: {props.refusal.detail}
-      </p>
+      {/* The action leads, in the author's own language. The store's own sentence names the cause,
+          the path and the repair in English for the developers who read its logs; that material
+          sits inside the disclosure the plain-language gate skips, so an administrator reads a
+          next step and a developer still finds the exact node. */}
+      <p>{copy.refusal.guidance[props.refusal.code]}</p>
+      <StudioJumpButton path={props.refusal.path} name={copy.workspace.jumpToRepair} />
       <details className="ax-advanced" data-developer-surface="">
         <summary>{copy.refusal.technical}</summary>
         <p className="ax-refusal__head">
@@ -63,8 +66,13 @@ export function RefusalNotice(props: {
             {copy.refusal.path} <code>{props.refusal.path}</code>
           </span>
         </p>
+        <p>
+          {copy.refusal.detail}: {props.refusal.detail}
+        </p>
+        <p>
+          {copy.refusal.repair}: {props.refusal.repair}
+        </p>
       </details>
-      <StudioJumpButton path={props.refusal.path} name={copy.workspace.jumpToRepair} />
     </div>
   );
 }
@@ -149,11 +157,11 @@ export function ProblemList(props: {
  * The compiler's own diagnostics for a draft that does not build.
  *
  * The build and the publish gate both answer with `SchemaDiagnostic`s; rendering their count and
- * nothing else leaves the one question an author asks ("which field?") unanswered. Each row states
- * the code, the document path, the compiler's sentence and the repair its code implies, and the
- * path is a jump control whenever this draft holds the node it names. The region takes focus when
- * a new set of diagnostics arrives, the same signature-focus the source problem list uses, so an
- * author who builds or publishes hears that the gate answered.
+ * nothing else leaves the one question an author asks ("which field?") unanswered. Each row
+ * states the action its code implies, in the page's language, and the path is a jump control
+ * whenever this draft holds the node it names. The region takes focus when a new set of diagnostics
+ * arrives, the same signature-focus the source problem list uses, so an author who builds or
+ * publishes hears that the gate answered.
  */
 export function DiagnosticList(props: {
   readonly diagnostics: readonly SchemaDiagnostic[];
@@ -186,12 +194,11 @@ export function DiagnosticList(props: {
             className="ax-diagnostic"
             data-diagnostic={diagnostic.code}
           >
-            <p>
-              {copy.source.problemDetail}: {diagnostic.detail}
-            </p>
-            <p>
-              {copy.source.problemRepair}: {schemaDiagnosticRepair(diagnostic.code).repair}
-            </p>
+            {/* The action, in the author's own language and keyed by the compiler's own code. The
+                details and the spellings it suggests are the engine's material: a field id or a
+                type name is not a sentence an administrator can act on, so both sit behind the
+                disclosure a developer opens. */}
+            <p>{copy.diagnostics.guidance[diagnostic.code]}</p>
             <details className="ax-advanced" data-developer-surface="">
               <summary>{copy.refusal.technical}</summary>
               <p className="ax-diagnostic__head">
@@ -200,13 +207,20 @@ export function DiagnosticList(props: {
                   {copy.source.problemPath} <code>{diagnostic.path}</code>
                 </span>
               </p>
+              <p>
+                {copy.source.problemDetail}: {diagnostic.detail}
+              </p>
+              <p>
+                {copy.source.problemRepair}: {schemaDiagnosticRepair(diagnostic.code).repair}
+              </p>
+              {diagnostic.expected === undefined ? null : (
+                <p>{copy.source.expected(diagnostic.expected)}</p>
+              )}
+              {diagnostic.suggestions === undefined ||
+              diagnostic.suggestions.length === 0 ? null : (
+                <p>{copy.source.suggestions(diagnostic.suggestions.join(', '))}</p>
+              )}
             </details>
-            {diagnostic.expected === undefined ? null : (
-              <p>{copy.source.expected(diagnostic.expected)}</p>
-            )}
-            {diagnostic.suggestions === undefined || diagnostic.suggestions.length === 0 ? null : (
-              <p>{copy.source.suggestions(diagnostic.suggestions.join(', '))}</p>
-            )}
             <span className="ax-diagnostic__actions">
               <StudioJumpButton path={diagnostic.path} name={copy.workspace.jumpToRepair} />
             </span>

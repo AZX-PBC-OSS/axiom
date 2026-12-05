@@ -7,7 +7,8 @@ import type {
 } from '@azx-pbc/axiom-builder';
 import type { CompileResult } from '@azx-pbc/axiom-compiler';
 import { canonicalHash } from '@azx-pbc/axiom-runtime';
-import type { FormFieldState } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema, FormFieldState } from '@azx-pbc/axiom-runtime';
+import type { DraftSession } from './session.js';
 import { buildDraft } from './publish.js';
 
 /**
@@ -59,4 +60,35 @@ export function previewDraft(
 /** Every field a preview shows, in declaration order. */
 export function visibleFields(state: PreviewFormState): readonly FormFieldState[] {
   return state.fields.filter((field) => field.visible);
+}
+
+/**
+ * The last strict artifact each live session built.
+ *
+ * Keyed weakly by the session on purpose. A session is created once per mount and dies with the
+ * editor, so the map holds at most the one artifact of each live session and nothing outlives the
+ * work it describes. Keying by document would instead retain one artifact for every undo snapshot
+ * the authoring store holds.
+ */
+const heldBuilds = new WeakMap<DraftSession, CompiledSchema>();
+
+/**
+ * The artifact the preview keeps showing when the draft stops building.
+ *
+ * The pane promises the last version that built, and the version the session opened is not that
+ * one: an author who adds a question while the draft compiles and then adds a language must still
+ * see the question. The artifact is a pure function of a document, and a document is an immutable
+ * snapshot, so the answer is held beside the render rather than in component state: state would
+ * have to be written from an effect, which schedules a second render of every edit the draft does
+ * build. Keying by the session is what keeps one session's form from answering for another's.
+ */
+export function lastBuiltSchema(
+  session: DraftSession,
+  schema: CompiledSchema | undefined,
+): CompiledSchema | undefined {
+  if (schema !== undefined) {
+    heldBuilds.set(session, schema);
+    return schema;
+  }
+  return heldBuilds.get(session);
 }

@@ -679,6 +679,18 @@ export function loadDraft(storage: Storage | undefined = defaultStorage()): Draf
   return readLegacy(storage);
 }
 
+/**
+ * The language this device last ran the page in, for a boundary that mounts above the page state.
+ *
+ * The root boundary wraps the application, so the application cannot answer this: it reads the
+ * language the saved work records, which is the one the author was working in. A device with
+ * nothing saved has not chosen a language, so the page's own default is the honest answer.
+ */
+export function storedLocale(storage: Storage | undefined = defaultStorage()): string {
+  const loaded = loadDraft(storage);
+  return loaded.kind === 'restored' ? loaded.draft.locale : 'en';
+}
+
 /** Reads the draft stored for one surface, so opening it again restores that document's work. */
 export function loadDraftFor(
   surface: DraftSurface,

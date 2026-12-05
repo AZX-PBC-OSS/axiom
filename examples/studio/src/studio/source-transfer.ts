@@ -39,19 +39,3 @@ export function saveSourceFile(fileName: string, href: string): void {
   link.href = href;
   link.click();
 }
-
-/** Whether the browser let the text reach the clipboard. */
-export async function copySourceText(text: string): Promise<boolean> {
-  // `lib.dom` types this as always present; a non-secure context has no clipboard at all, which is
-  // exactly the case the refusal sentence is for.
-  const clipboard: Clipboard | undefined = navigator.clipboard;
-  if (clipboard === undefined) return false;
-  try {
-    await clipboard.writeText(text);
-    return true;
-  } catch {
-    // A refused clipboard is a permission the author can still work around by selecting the text;
-    // the panel states that rather than leaving the copy action looking successful.
-    return false;
-  }
-}

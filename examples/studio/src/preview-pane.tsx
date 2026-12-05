@@ -1,4 +1,9 @@
-import { FormProvider, seededIdFactory, useFormState } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  seededIdFactory,
+  useFormState,
+  useLocaleAttributes,
+} from '@azx-pbc/axiom-react';
 import type {
   AccessOverlay,
   CompiledField,
@@ -14,6 +19,7 @@ import { DiagnosticList } from './refusal-view.js';
 import { LayoutTree } from './preview/layout-tree.js';
 import type { DraftPreview } from './studio/preview.js';
 import { visibleFields } from './studio/preview.js';
+import { localeAttributesOf } from './studio/locale-attributes.js';
 import { authoredText } from './studio/translations.js';
 import { classifyBuildDiagnostics, translationWork } from './studio/translation-work.js';
 
@@ -158,8 +164,12 @@ export function StudioPreview(props: {
   const state = handle.ok ? handle.state : undefined;
   const translation = translationWork(props.document);
   const split = classifyBuildDiagnostics(props.document, artifact.diagnostics);
+  // There is no artifact to resolve the language against — that is why this branch exists — so
+  // the subtree states the language the draft resolved and takes its direction from the runtime's
+  // own map.
+  const attributes = localeAttributesOf(props.locale);
   return (
-    <div data-studio-preview="opaque">
+    <div data-studio-preview="opaque" lang={attributes.lang} dir={attributes.dir}>
       <p>{copy.preview.draftIncomplete(translation.missingCount, split.errors.length)}</p>
       <p>{copy.preview.opaqueIntro}</p>
       <DiagnosticList diagnostics={split.errors} label={copy.readiness.diagnostics} />
@@ -202,20 +212,47 @@ function StrictPreview(props: {
       showErrors="touched"
       valueDisplay={copy.form.display}
     >
-      <div
-        data-studio-preview={props.stale ? 'stale' : 'strict'}
-        data-preview-stale={props.stale ? 'true' : undefined}
+      <StrictSurface
+        locale={props.locale}
+        stale={props.stale}
+        fields={props.schema.fields}
+        onValueChange={props.onValueChange}
       >
-        {props.stale ? <p className="ax-preview-stale-note">{copy.preview.staleNotice}</p> : null}
-        <PreviewSummary />
-        <LayoutTree
-          fields={props.schema.fields}
-          locale={props.locale}
-          onValueChange={props.onValueChange}
-        />
         {props.children}
-      </div>
+      </StrictSurface>
     </FormProvider>
+  );
+}
+
+/**
+ * The strict form's own element: the layout, and the language and direction it is in.
+ *
+ * It sits under the provider because `useLocaleAttributes` resolves the request through the
+ * artifact's own catalogue, the same resolution its messages take: a preview asked for `fr-CA`
+ * against an `en` and `fr` form voices `fr`, and an `ar` request runs right to left, exactly as the
+ * published renderer states the form it paints.
+ */
+function StrictSurface(props: {
+  readonly locale: string;
+  readonly stale: boolean;
+  readonly fields: readonly CompiledField[];
+  readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
+  readonly children?: ReactNode;
+}): ReactElement {
+  const copy = useStudioCopy();
+  const attributes = useLocaleAttributes(props.locale);
+  return (
+    <div
+      data-studio-preview={props.stale ? 'stale' : 'strict'}
+      data-preview-stale={props.stale ? 'true' : undefined}
+      lang={attributes.lang}
+      dir={attributes.dir}
+    >
+      {props.stale ? <p className="ax-preview-stale-note">{copy.preview.staleNotice}</p> : null}
+      <PreviewSummary />
+      <LayoutTree fields={props.fields} locale={props.locale} onValueChange={props.onValueChange} />
+      {props.children}
+    </div>
   );
 }
 

@@ -1,9 +1,31 @@
 import { createContext, useContext } from 'react';
+import type { AuthoringRefusalCode } from '@azx-pbc/axiom-builder';
+import type { SchemaDiagnosticCode } from '@azx-pbc/axiom-compiler';
 import { formCopy } from '@azx-pbc/axiom-web';
 import type { FormCopy } from '@azx-pbc/axiom-web';
 import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { RuleTemplateId } from '@azx-pbc/axiom-form-builder';
 import type { TemplateId } from './template-id.js';
+
+/**
+ * What an author does about each reason the store refuses a change, keyed by the closed code set.
+ *
+ * The store states its reason, its detail and its repair in English, because those travel to logs,
+ * issue trackers and a host's own reporting unchanged. An administrator reading a Spanish page is
+ * owed the action in their own language instead, so this host owns one sentence per code. The
+ * record is total over `AuthoringRefusalCode`, so a reason added to the store fails typecheck here
+ * rather than reaching a reader as an untranslated blank.
+ */
+export type RefusalGuidance = Readonly<Record<AuthoringRefusalCode, string>>;
+
+/**
+ * What an author does about each problem a build or a publish attempt reports.
+ *
+ * The same contract as `RefusalGuidance`, over the compiler's own closed code set: the sentence an
+ * administrator reads is this host's, and the compiler's code, path and detail stay behind the
+ * disclosure a developer opens.
+ */
+export type DiagnosticGuidance = Readonly<Record<SchemaDiagnosticCode, string>>;
 /**
  * The declaration editor's vocabulary.
  *
@@ -347,6 +369,31 @@ export interface StudioCopy {
     repair: string;
     /** The disclosure that holds the engine's own code and document path. */
     technical: string;
+    /** The action that removes each refusal, in this locale, keyed by the store's own code. */
+    guidance: RefusalGuidance;
+  }>;
+  /** The words around the problems a build or a publish attempt reports. */
+  readonly diagnostics: Readonly<{
+    /** The action that removes each problem, in this locale, keyed by the compiler's own code. */
+    guidance: DiagnosticGuidance;
+  }>;
+  /**
+   * The recovery page a failed render shows: what happened, and the three ways out.
+   *
+   * It is worded for the person using the studio rather than for the developer reading the
+   * console: the failure itself is an English engine message, and it sits behind the disclosure
+   * this catalogue marks out of the plain-language gate.
+   */
+  readonly errorBoundary: Readonly<{
+    title: string;
+    body: string;
+    reload: string;
+    reset: string;
+    resetHint: string;
+    copy: string;
+    copied: string;
+    copyRefused: string;
+    details: string;
   }>;
   readonly preview: Readonly<{
     ready: string;
@@ -393,6 +440,16 @@ export interface StudioCopy {
     /** The control that declares one more language for the draft. */
     addLanguage: string;
     add: string;
+    /**
+     * Why a first language cannot be added yet.
+     *
+     * A form the metaschema admits holds at least one question, so a language declaration is
+     * refused on an empty form. This is the prerequisite in the panel that states it, rather than
+     * the generic structural refusal an author cannot act on.
+     */
+    needsQuestion: string;
+    /** Why the store refused the declaration the author typed. */
+    notAdded: string;
     translate: string;
     /** What the copy-from-English action writes, and why it is not a translation. */
     machineNote: string;
@@ -715,6 +772,8 @@ interface LocaleWords {
   readonly structure: StudioCopy['structure'];
   readonly source: StudioCopy['source'];
   readonly refusal: StudioCopy['refusal'];
+  readonly diagnostics: StudioCopy['diagnostics'];
+  readonly errorBoundary: StudioCopy['errorBoundary'];
   readonly preview: {
     readonly ready: string;
     readonly notReady: string;
@@ -747,6 +806,93 @@ interface LocaleWords {
   readonly editor: StudioCopy['editor'];
   readonly rail: StudioCopy['rail'];
 }
+
+/** The action that removes each reason the store refuses a change, in English. */
+const EN_REFUSAL_GUIDANCE: RefusalGuidance = {
+  MALFORMED_COMMAND: 'Try the change again from the panel. If it keeps failing, reload the page.',
+  UNKNOWN_FIELD: 'Add the question first, then choose it here.',
+  UNKNOWN_OPTION: 'Choose an answer this question offers, or add that answer first.',
+  MISSING_OPTION_DOMAIN: 'Give this question at least one answer to choose from.',
+  UNKNOWN_MESSAGE: 'Add the question, answer or check that owns this text first.',
+  UNDECLARED_LOCALE: 'Add this language under Languages before you write its text.',
+  INVALID_LOCALE:
+    'Write a language as a short tag such as es or pt-BR. A language name such as Spanish is not one.',
+  UNKNOWN_RULE: 'Add the check first, then mention it here.',
+  UNKNOWN_GATE:
+    'Add the check first, then make it the one that decides whether the form can be sent.',
+  UNKNOWN_SCREEN: 'Add the screen first, then name it here.',
+  UNKNOWN_DATASET: 'Add the table first, then choose it here.',
+  UNKNOWN_CONTEXT_ROOT: 'Add the value this form starts from, then use it here.',
+  UNREPRESENTABLE_EXPRESSION:
+    'Write the check as text, or build it from questions this form already has.',
+  DUPLICATE_ID: 'Choose a name nothing else uses, or retire the old one instead of replacing it.',
+  PUBLISHED_FIELD:
+    'This question is already published: retire it and add a new one instead of changing it.',
+  ALREADY_DEPRECATED: 'Nothing to do: this question is already retired.',
+  UNKNOWN_LAYOUT: 'Choose a part of the page this form actually has.',
+  INVALID_STRUCTURE: 'Change the value the message names so it fits this form.',
+  UNKNOWN_PROPERTY: 'Remove the setting this form does not have, or use the one it does.',
+  C11_VIOLATION:
+    'Only a section, a note or a page can be shown just sometimes; move the check there.',
+  INVALID_LAYOUT:
+    'Put this part where the page can hold it: a page inside the form, a question inside a page or a group.',
+  COLUMN_OVERFLOW: 'Widen the group, or make this question narrower.',
+  UNKNOWN_TABLE: 'Open the table this change belongs to first.',
+  UNKNOWN_ROW: 'Add the row first, then change it here.',
+  UNKNOWN_COLUMN: 'Add the column first, then fill it in here.',
+  INVALID_CELL: 'Write the value the way its column asks: text, a number, a date or a choice.',
+  DUPLICATE_KEY: 'Choose a key no other row uses, or change how repeated keys are matched.',
+  INVALID_ROW: 'Fill the row in the way this table asks.',
+  INVALID_COLUMNS:
+    'Keep at least one key column, and remove the rows before you change what they are addressed by.',
+  INVALID_TABLE: 'Use the action this table supports.',
+  DATASET_PIN_MISMATCH:
+    'Publish the form against the version the rows now state, or start a new version of the table.',
+  STALE_EDITION: 'Choose the version that was published or a later one: a form never moves back.',
+};
+
+/** The action that removes each problem a build reports, in English. */
+const EN_DIAGNOSTIC_GUIDANCE: DiagnosticGuidance = {
+  JSON_INGEST_ERROR:
+    'Fix the text at the position given: each name once, every quote closed, and no decimal written as a bare number.',
+  YAML_INGEST_ERROR:
+    'Fix the text at the position given, and use only the plain YAML that JSON also understands.',
+  SCHEMA_INVALID: 'Change the value the message names to the shape this form expects.',
+  DUPLICATE_IDENTIFIER: 'Choose a name no other part of the form uses.',
+  DUPLICATE_WRITER: 'Keep one place that works out this answer.',
+  CYCLE_DETECTED: 'Break the loop: work the value out once and read the saved answer elsewhere.',
+  INVALID_ROW_KEY: 'Choose a text or whole-number answer inside the row as its key.',
+  INVALID_CONTROL: 'Choose a way to answer that this kind of question offers, or remove it.',
+  INVALID_RULE_SCOPE: 'Change what the check applies to, or the part it names.',
+  SIGNATURE_COVERAGE:
+    'List what the signature covers, and make the compared digest use the same list.',
+  INVALID_TEST_VALUE:
+    'Change the answers or the expected result of the test case to what this form declares.',
+  UNRESOLVED_MESSAGE_KEY:
+    'Write this text under Translations, or point the question or check at text this form has.',
+  MESSAGE_LOCALE: 'Write this text for every language the form declares.',
+  DATASET_DECLARATION_MISSING:
+    'This form uses a table that was not supplied: open the table it names and try again.',
+  MESSAGE_COMPILE_ERROR:
+    'Rewrite this text so every placeholder is balanced and has the right kind of value.',
+  MESSAGE_BINDING:
+    'Give the check the value its message mentions, or remove the placeholder from the message.',
+  RULE_REFERENCE: 'Move the check into the part that decides, or name a check this form has.',
+  UNKNOWN_OPTION: 'Use an answer this question offers.',
+  PRIMARY_SELECTION: 'Choose one check as the one that decides, or remove that choice.',
+  LAYOUT_STRUCTURE: 'Move or rename the part the message names so the page can hold it.',
+  OVERLAY_REFUSED:
+    'Change the named extra layer so it adds to the published form instead of removing or renaming anything.',
+  EXPR_PARSE_ERROR: 'Fix the check at the position given.',
+  TYPE_MISMATCH: 'Compare or convert the value first so both sides are the same kind.',
+  UNKNOWN_IDENTIFIER: 'Use a name this form declares.',
+  MONEY_ARITHMETIC: 'Add or subtract amounts, or convert them with the amount helpers.',
+  PATTERN_UNSUPPORTED: 'Rewrite the pattern without look-ahead, back-references or nested repeats.',
+  COST_BUDGET_EXCEEDED: 'Split the check into smaller named checks.',
+  TABLE_NOT_DECLARED: 'Add the table this form uses, or correct its name.',
+  INVALID_CONSTANT_EXPRESSION:
+    'Change the numbers or the bounds so the calculation can produce a value.',
+};
 
 const EN: LocaleWords = {
   title: 'Admin Studio',
@@ -1074,6 +1220,20 @@ const EN: LocaleWords = {
     detail: 'What went wrong',
     repair: 'How to fix it',
     technical: 'Technical details',
+    guidance: EN_REFUSAL_GUIDANCE,
+  },
+  diagnostics: { guidance: EN_DIAGNOSTIC_GUIDANCE },
+  errorBoundary: {
+    title: 'This screen stopped working',
+    body: 'Something went wrong while showing this page. Reload to try again, or reset the work saved on this device to start over.',
+    reload: 'Reload the page',
+    reset: 'Reset the saved work',
+    resetHint: 'This deletes the work saved in this browser.',
+    copy: 'Copy the error details',
+    copied: 'The details are on your clipboard.',
+    copyRefused:
+      'This browser did not allow the details to be copied. Select them below and copy them yourself.',
+    details: 'Technical details',
   },
   preview: {
     ready: 'Ready to fill in. Nothing is published yet.',
@@ -1126,6 +1286,8 @@ const EN: LocaleWords = {
     languages: 'Languages',
     addLanguage: 'Add a language',
     add: 'Add',
+    needsQuestion: 'Add a question first: a form needs one before it can hold another language.',
+    notAdded: 'This language was not added. Try a different tag.',
     translate: 'Copy the English text (needs a translator)',
     machineNote:
       'This copies the English text into each language that is missing it. A translator still has to replace it, and you cannot publish until they do. The host can waive the copied text instead.',
@@ -1460,6 +1622,102 @@ const EN: LocaleWords = {
   },
 };
 
+/** The action that removes each reason the store refuses a change, in Spanish. */
+const ES_REFUSAL_GUIDANCE: RefusalGuidance = {
+  MALFORMED_COMMAND:
+    'Vuelve a intentar el cambio desde el panel. Si sigue fallando, recarga la página.',
+  UNKNOWN_FIELD: 'Añade primero la pregunta y luego elígela aquí.',
+  UNKNOWN_OPTION: 'Elige una respuesta que ofrezca esta pregunta, o añádela primero.',
+  MISSING_OPTION_DOMAIN: 'Da a esta pregunta al menos una respuesta entre la que elegir.',
+  UNKNOWN_MESSAGE:
+    'Añade primero la pregunta, la respuesta o la comprobación a la que pertenece este texto.',
+  UNDECLARED_LOCALE: 'Añade este idioma en Idiomas antes de escribir su texto.',
+  INVALID_LOCALE:
+    'Escribe el idioma como una etiqueta corta, por ejemplo es o pt-BR. Un nombre como Spanish no lo es.',
+  UNKNOWN_RULE: 'Añade primero la comprobación, y luego menciónala aquí.',
+  UNKNOWN_GATE:
+    'Añade primero la comprobación, y luego haz que sea la que decide si el formulario se puede enviar.',
+  UNKNOWN_SCREEN: 'Añade primero la pantalla, y luego nómbrala aquí.',
+  UNKNOWN_DATASET: 'Añade primero la tabla, y luego elígela aquí.',
+  UNKNOWN_CONTEXT_ROOT:
+    'Añade primero el valor con el que empieza este formulario, y luego úsalo aquí.',
+  UNREPRESENTABLE_EXPRESSION:
+    'Escribe la comprobación como texto, o constrúyela con preguntas que este formulario ya tiene.',
+  DUPLICATE_ID:
+    'Elige un nombre que no use nada más, o retira el anterior en lugar de sustituirlo.',
+  PUBLISHED_FIELD:
+    'Esta pregunta ya está publicada: retírala y añade una nueva en lugar de cambiarla.',
+  ALREADY_DEPRECATED: 'No hay nada que hacer: esta pregunta ya está retirada.',
+  UNKNOWN_LAYOUT: 'Elige una parte de la página que este formulario tenga de verdad.',
+  INVALID_STRUCTURE: 'Cambia el valor que indica el mensaje para que encaje en este formulario.',
+  UNKNOWN_PROPERTY: 'Quita el ajuste que este formulario no tiene, o usa el que sí tiene.',
+  C11_VIOLATION:
+    'Solo una sección, una nota o una página pueden mostrarse únicamente a veces; mueve allí la comprobación.',
+  INVALID_LAYOUT:
+    'Coloca esta parte donde la página pueda contenerla: una página dentro del formulario, una pregunta dentro de una página o un grupo.',
+  COLUMN_OVERFLOW: 'Amplía el grupo, o haz esta pregunta más estrecha.',
+  UNKNOWN_TABLE: 'Abre primero la tabla a la que pertenece este cambio.',
+  UNKNOWN_ROW: 'Añade primero la fila, y luego cámbiala aquí.',
+  UNKNOWN_COLUMN: 'Añade primero la columna, y luego rellénala aquí.',
+  INVALID_CELL: 'Escribe el valor como pide su columna: texto, un número, una fecha o una opción.',
+  DUPLICATE_KEY:
+    'Elige una clave que no use otra fila, o cambia cómo se emparejan las claves repetidas.',
+  INVALID_ROW: 'Rellena la fila como pide esta tabla.',
+  INVALID_COLUMNS:
+    'Mantén al menos una columna clave y quita las filas antes de cambiar aquello por lo que se identifican.',
+  INVALID_TABLE: 'Usa la acción que admite esta tabla.',
+  DATASET_PIN_MISMATCH:
+    'Publica el formulario con la versión que ahora indican las filas, o empieza una versión nueva de la tabla.',
+  STALE_EDITION: 'Elige la versión que se publicó o una posterior: un formulario nunca retrocede.',
+};
+
+/** The action that removes each problem a build reports, in Spanish. */
+const ES_DIAGNOSTIC_GUIDANCE: DiagnosticGuidance = {
+  JSON_INGEST_ERROR:
+    'Corrige el texto en la posición indicada: cada nombre una vez, todas las comillas cerradas y ningún decimal escrito como número suelto.',
+  YAML_INGEST_ERROR:
+    'Corrige el texto en la posición indicada y usa solo el YAML sencillo que JSON también entiende.',
+  SCHEMA_INVALID: 'Cambia el valor que indica el mensaje a la forma que espera este formulario.',
+  DUPLICATE_IDENTIFIER: 'Elige un nombre que no use ninguna otra parte del formulario.',
+  DUPLICATE_WRITER: 'Deja un solo lugar que calcule esta respuesta.',
+  CYCLE_DETECTED:
+    'Rompe el bucle: calcula el valor una vez y lee la respuesta guardada en otro lugar.',
+  INVALID_ROW_KEY: 'Elige como clave una respuesta de texto o de número entero dentro de la fila.',
+  INVALID_CONTROL: 'Elige una forma de responder que ofrezca este tipo de pregunta, o quítala.',
+  INVALID_RULE_SCOPE: 'Cambia a qué se aplica la comprobación, o la parte que nombra.',
+  SIGNATURE_COVERAGE:
+    'Enumera lo que cubre la firma y haz que el resumen comparado use la misma lista.',
+  INVALID_TEST_VALUE:
+    'Cambia las respuestas o el resultado esperado del caso de prueba por lo que declara el formulario.',
+  UNRESOLVED_MESSAGE_KEY:
+    'Escribe este texto en Traducciones, o apunta la pregunta o la comprobación a un texto que el formulario tenga.',
+  MESSAGE_LOCALE: 'Escribe este texto para todos los idiomas que declara el formulario.',
+  DATASET_DECLARATION_MISSING:
+    'Este formulario usa una tabla que no se ha facilitado: abre la tabla que nombra y vuelve a intentarlo.',
+  MESSAGE_COMPILE_ERROR:
+    'Reescribe este texto para que cada marcador esté equilibrado y tenga el tipo de valor correcto.',
+  MESSAGE_BINDING:
+    'Da a la comprobación el valor que menciona su mensaje, o quita el marcador del mensaje.',
+  RULE_REFERENCE:
+    'Mueve la comprobación a la parte que decide, o nombra una comprobación que el formulario tenga.',
+  UNKNOWN_OPTION: 'Usa una respuesta que ofrezca esta pregunta.',
+  PRIMARY_SELECTION: 'Elige una comprobación como la que decide, o quita esa elección.',
+  LAYOUT_STRUCTURE:
+    'Mueve o cambia de nombre la parte que indica el mensaje para que la página pueda contenerla.',
+  OVERLAY_REFUSED:
+    'Cambia la capa adicional nombrada para que añada algo al formulario publicado en lugar de quitar o renombrar nada.',
+  EXPR_PARSE_ERROR: 'Corrige la comprobación en la posición indicada.',
+  TYPE_MISMATCH: 'Compara o convierte antes el valor para que ambos lados sean del mismo tipo.',
+  UNKNOWN_IDENTIFIER: 'Usa un nombre que declare este formulario.',
+  MONEY_ARITHMETIC: 'Suma o resta importes, o conviértelos con las funciones de importes.',
+  PATTERN_UNSUPPORTED:
+    'Reescribe el patrón sin búsquedas hacia delante, referencias anteriores ni repeticiones anidadas.',
+  COST_BUDGET_EXCEEDED: 'Divide la comprobación en comprobaciones más pequeñas con nombre.',
+  TABLE_NOT_DECLARED: 'Añade la tabla que usa este formulario, o corrige su nombre.',
+  INVALID_CONSTANT_EXPRESSION:
+    'Cambia los números o los límites para que el cálculo pueda dar un valor.',
+};
+
 const ES: LocaleWords = {
   title: 'Estudio de administración',
   intro:
@@ -1787,6 +2045,20 @@ const ES: LocaleWords = {
     detail: 'Qué ha fallado',
     repair: 'Cómo corregirlo',
     technical: 'Detalles técnicos',
+    guidance: ES_REFUSAL_GUIDANCE,
+  },
+  diagnostics: { guidance: ES_DIAGNOSTIC_GUIDANCE },
+  errorBoundary: {
+    title: 'Esta pantalla ha dejado de funcionar',
+    body: 'Algo ha fallado al mostrar esta página. Recarga para volver a intentarlo o restablece el trabajo guardado en este dispositivo para empezar de nuevo.',
+    reload: 'Recargar la página',
+    reset: 'Restablecer el trabajo guardado',
+    resetHint: 'Esto borra el trabajo guardado en este navegador.',
+    copy: 'Copiar los detalles del error',
+    copied: 'Los detalles están en el portapapeles.',
+    copyRefused:
+      'Este navegador no ha permitido copiar los detalles. Selecciónalos abajo y cópialos tú.',
+    details: 'Detalles técnicos',
   },
   preview: {
     ready: 'Listo para rellenar. Todavía no se ha publicado nada.',
@@ -1840,6 +2112,9 @@ const ES: LocaleWords = {
     languages: 'Idiomas',
     addLanguage: 'Añadir un idioma',
     add: 'Añadir',
+    needsQuestion:
+      'Añade primero una pregunta: un formulario necesita una antes de poder tener otro idioma.',
+    notAdded: 'No se ha añadido el idioma. Prueba con otra etiqueta.',
     translate: 'Copiar el texto en inglés (necesita un traductor)',
     machineNote:
       'Esto copia el texto en inglés a cada idioma al que le falta. Un traductor todavía tiene que sustituirlo, y no se puede publicar hasta que lo haga, o hasta que el host exima el texto copiado.',
@@ -2172,6 +2447,101 @@ const ES: LocaleWords = {
   },
 };
 
+/** The action that removes each reason the store refuses a change, in Portuguese. */
+const PT_REFUSAL_GUIDANCE: RefusalGuidance = {
+  MALFORMED_COMMAND:
+    'Tente a alteração novamente no painel. Se continuar a falhar, recarregue a página.',
+  UNKNOWN_FIELD: 'Adicione primeiro a pergunta e depois escolha-a aqui.',
+  UNKNOWN_OPTION: 'Escolha uma resposta que esta pergunta ofereça, ou adicione-a primeiro.',
+  MISSING_OPTION_DOMAIN: 'Dê a esta pergunta pelo menos uma resposta para escolher.',
+  UNKNOWN_MESSAGE:
+    'Adicione primeiro a pergunta, a resposta ou a verificação a que este texto pertence.',
+  UNDECLARED_LOCALE: 'Adicione este idioma em Idiomas antes de escrever o respetivo texto.',
+  INVALID_LOCALE:
+    'Escreva o idioma como uma etiqueta curta, por exemplo es ou pt-BR. Um nome como Spanish não o é.',
+  UNKNOWN_RULE: 'Adicione primeiro a verificação e depois mencione-a aqui.',
+  UNKNOWN_GATE:
+    'Adicione primeiro a verificação e faça dela a que decide se o formulário pode ser enviado.',
+  UNKNOWN_SCREEN: 'Adicione primeiro o ecrã e depois nomeie-o aqui.',
+  UNKNOWN_DATASET: 'Adicione primeiro a tabela e depois escolha-a aqui.',
+  UNKNOWN_CONTEXT_ROOT: 'Adicione primeiro o valor com que este formulário começa e use-o aqui.',
+  UNREPRESENTABLE_EXPRESSION:
+    'Escreva a verificação como texto, ou construa-a com perguntas que este formulário já tem.',
+  DUPLICATE_ID: 'Escolha um nome que nada mais use, ou retire o anterior em vez de o substituir.',
+  PUBLISHED_FIELD:
+    'Esta pergunta já está publicada: retire-a e adicione uma nova em vez de a alterar.',
+  ALREADY_DEPRECATED: 'Não há nada a fazer: esta pergunta já está retirada.',
+  UNKNOWN_LAYOUT: 'Escolha uma parte da página que este formulário tenha de facto.',
+  INVALID_STRUCTURE: 'Altere o valor que a mensagem indica para que encaixe neste formulário.',
+  UNKNOWN_PROPERTY: 'Retire a definição que este formulário não tem, ou use a que tem.',
+  C11_VIOLATION:
+    'Apenas uma secção, uma nota ou uma página podem ser mostradas só às vezes; mova a verificação para lá.',
+  INVALID_LAYOUT:
+    'Coloque esta parte onde a página a possa conter: uma página dentro do formulário, uma pergunta dentro de uma página ou de um grupo.',
+  COLUMN_OVERFLOW: 'Alargue o grupo, ou torne esta pergunta mais estreita.',
+  UNKNOWN_TABLE: 'Abra primeiro a tabela a que esta alteração pertence.',
+  UNKNOWN_ROW: 'Adicione primeiro a linha e depois altere-a aqui.',
+  UNKNOWN_COLUMN: 'Adicione primeiro a coluna e depois preencha-a aqui.',
+  INVALID_CELL: 'Escreva o valor como a coluna pede: texto, um número, uma data ou uma opção.',
+  DUPLICATE_KEY:
+    'Escolha uma chave que nenhuma outra linha use, ou altere a forma como as chaves repetidas são emparelhadas.',
+  INVALID_ROW: 'Preencha a linha como esta tabela pede.',
+  INVALID_COLUMNS:
+    'Mantenha pelo menos uma coluna chave e remova as linhas antes de alterar aquilo por que são identificadas.',
+  INVALID_TABLE: 'Use a ação que esta tabela admite.',
+  DATASET_PIN_MISMATCH:
+    'Publique o formulário com a versão que as linhas agora indicam, ou comece uma nova versão da tabela.',
+  STALE_EDITION: 'Escolha a versão que foi publicada ou uma posterior: um formulário nunca recua.',
+};
+
+/** The action that removes each problem a build reports, in Portuguese. */
+const PT_DIAGNOSTIC_GUIDANCE: DiagnosticGuidance = {
+  JSON_INGEST_ERROR:
+    'Corrija o texto na posição indicada: cada nome uma vez, todas as aspas fechadas e nenhum decimal escrito como número solto.',
+  YAML_INGEST_ERROR:
+    'Corrija o texto na posição indicada e use apenas o YAML simples que o JSON também entende.',
+  SCHEMA_INVALID: 'Altere o valor que a mensagem indica para a forma que este formulário espera.',
+  DUPLICATE_IDENTIFIER: 'Escolha um nome que nenhuma outra parte do formulário use.',
+  DUPLICATE_WRITER: 'Deixe um único lugar que calcule esta resposta.',
+  CYCLE_DETECTED:
+    'Quebre o ciclo: calcule o valor uma vez e leia a resposta guardada noutro lugar.',
+  INVALID_ROW_KEY: 'Escolha como chave uma resposta de texto ou de número inteiro dentro da linha.',
+  INVALID_CONTROL: 'Escolha uma forma de responder que este tipo de pergunta ofereça, ou remova-a.',
+  INVALID_RULE_SCOPE: 'Altere a que se aplica a verificação, ou a parte que nomeia.',
+  SIGNATURE_COVERAGE:
+    'Enumere o que a assinatura cobre e faça o resumo comparado usar a mesma lista.',
+  INVALID_TEST_VALUE:
+    'Altere as respostas ou o resultado esperado do caso de teste para o que o formulário declara.',
+  UNRESOLVED_MESSAGE_KEY:
+    'Escreva este texto em Traduções, ou aponte a pergunta ou a verificação para um texto que o formulário tenha.',
+  MESSAGE_LOCALE: 'Escreva este texto para todos os idiomas que o formulário declara.',
+  DATASET_DECLARATION_MISSING:
+    'Este formulário usa uma tabela que não foi fornecida: abra a tabela que nomeia e tente novamente.',
+  MESSAGE_COMPILE_ERROR:
+    'Reescreva este texto para que cada marcador esteja equilibrado e tenha o tipo de valor correto.',
+  MESSAGE_BINDING:
+    'Dê à verificação o valor que a sua mensagem menciona, ou remova o marcador da mensagem.',
+  RULE_REFERENCE:
+    'Mova a verificação para a parte que decide, ou nomeie uma verificação que o formulário tenha.',
+  UNKNOWN_OPTION: 'Use uma resposta que esta pergunta ofereça.',
+  PRIMARY_SELECTION: 'Escolha uma verificação como a que decide, ou remova essa escolha.',
+  LAYOUT_STRUCTURE:
+    'Mova ou renomeie a parte que a mensagem indica para que a página a possa conter.',
+  OVERLAY_REFUSED:
+    'Altere a camada adicional nomeada para que acrescente algo ao formulário publicado em vez de remover ou renomear o que quer que seja.',
+  EXPR_PARSE_ERROR: 'Corrija a verificação na posição indicada.',
+  TYPE_MISMATCH:
+    'Compare ou converta primeiro o valor para que ambos os lados sejam do mesmo tipo.',
+  UNKNOWN_IDENTIFIER: 'Use um nome que este formulário declare.',
+  MONEY_ARITHMETIC: 'Some ou subtraia montantes, ou converta-os com as funções de montantes.',
+  PATTERN_UNSUPPORTED:
+    'Reescreva o padrão sem procuras em frente, referências anteriores nem repetições aninhadas.',
+  COST_BUDGET_EXCEEDED: 'Divida a verificação em verificações mais pequenas com nome.',
+  TABLE_NOT_DECLARED: 'Adicione a tabela que este formulário usa, ou corrija o seu nome.',
+  INVALID_CONSTANT_EXPRESSION:
+    'Altere os números ou os limites para que o cálculo possa dar um valor.',
+};
+
 const PT: LocaleWords = {
   title: 'Estúdio de administração',
   intro:
@@ -2498,6 +2868,20 @@ const PT: LocaleWords = {
     detail: 'O que falhou',
     repair: 'Como corrigir',
     technical: 'Detalhes técnicos',
+    guidance: PT_REFUSAL_GUIDANCE,
+  },
+  diagnostics: { guidance: PT_DIAGNOSTIC_GUIDANCE },
+  errorBoundary: {
+    title: 'Este ecrã deixou de funcionar',
+    body: 'Algo correu mal ao mostrar esta página. Recarregue para tentar novamente ou reponha o trabalho guardado neste dispositivo para começar de novo.',
+    reload: 'Recarregar a página',
+    reset: 'Repor o trabalho guardado',
+    resetHint: 'Isto apaga o trabalho guardado neste navegador.',
+    copy: 'Copiar os detalhes do erro',
+    copied: 'Os detalhes estão na área de transferência.',
+    copyRefused:
+      'Este navegador não permitiu copiar os detalhes. Selecione-os abaixo e copie-os você.',
+    details: 'Detalhes técnicos',
   },
   preview: {
     ready: 'Pronto para preencher. Nada foi publicado.',
@@ -2551,6 +2935,9 @@ const PT: LocaleWords = {
     languages: 'Idiomas',
     addLanguage: 'Adicionar um idioma',
     add: 'Adicionar',
+    needsQuestion:
+      'Adicione primeiro uma pergunta: um formulário precisa de uma antes de poder ter outro idioma.',
+    notAdded: 'O idioma não foi adicionado. Tente outra etiqueta.',
     translate: 'Copiar o texto em inglês (precisa de um tradutor)',
     machineNote:
       'Isto copia o texto em inglês para cada idioma a que falta. Um tradutor ainda tem de o substituir, e não é possível publicar até o fazer, ou até o host dispensar o texto copiado.',
@@ -2882,6 +3269,111 @@ const PT: LocaleWords = {
   },
 };
 
+/** The action that removes each reason the store refuses a change, in French. */
+const FR_REFUSAL_GUIDANCE: RefusalGuidance = {
+  MALFORMED_COMMAND:
+    'Relancez la modification depuis le panneau. Si l’échec persiste, rechargez la page.',
+  UNKNOWN_FIELD: 'Ajoutez d’abord la question, puis choisissez-la ici.',
+  UNKNOWN_OPTION: 'Choisissez une réponse que cette question propose, ou ajoutez-la d’abord.',
+  MISSING_OPTION_DOMAIN: 'Donnez à cette question au moins une réponse au choix.',
+  UNKNOWN_MESSAGE:
+    'Ajoutez d’abord la question, la réponse ou la vérification à laquelle ce texte appartient.',
+  UNDECLARED_LOCALE: 'Ajoutez cette langue dans Langues avant d’en écrire le texte.',
+  INVALID_LOCALE:
+    'Écrivez la langue sous forme d’étiquette courte, par exemple es ou pt-BR. Un nom comme Spanish n’en est pas une.',
+  UNKNOWN_RULE: 'Ajoutez d’abord la vérification, puis mentionnez-la ici.',
+  UNKNOWN_GATE:
+    'Ajoutez d’abord la vérification, puis faites-en celle qui décide si le formulaire peut être envoyé.',
+  UNKNOWN_SCREEN: 'Ajoutez d’abord l’écran, puis nommez-le ici.',
+  UNKNOWN_DATASET: 'Ajoutez d’abord la table, puis choisissez-la ici.',
+  UNKNOWN_CONTEXT_ROOT:
+    'Ajoutez d’abord la valeur avec laquelle ce formulaire commence, puis utilisez-la ici.',
+  UNREPRESENTABLE_EXPRESSION:
+    'Écrivez la vérification sous forme de texte, ou construisez-la avec des questions que ce formulaire possède déjà.',
+  DUPLICATE_ID:
+    'Choisissez un nom que rien d’autre n’utilise, ou retirez l’ancien au lieu de le remplacer.',
+  PUBLISHED_FIELD:
+    'Cette question est déjà publiée : retirez-la et ajoutez-en une nouvelle au lieu de la modifier.',
+  ALREADY_DEPRECATED: 'Rien à faire : cette question est déjà retirée.',
+  UNKNOWN_LAYOUT: 'Choisissez une partie de la page que ce formulaire possède réellement.',
+  INVALID_STRUCTURE:
+    'Modifiez la valeur que le message indique pour qu’elle corresponde à ce formulaire.',
+  UNKNOWN_PROPERTY:
+    'Retirez le réglage que ce formulaire ne possède pas, ou utilisez celui qu’il possède.',
+  C11_VIOLATION:
+    'Seule une section, une note ou une page peut être affichée seulement parfois ; déplacez-y la vérification.',
+  INVALID_LAYOUT:
+    'Placez cette partie là où la page peut la contenir : une page dans le formulaire, une question dans une page ou un groupe.',
+  COLUMN_OVERFLOW: 'Élargissez le groupe, ou rendez cette question plus étroite.',
+  UNKNOWN_TABLE: 'Ouvrez d’abord la table à laquelle cette modification appartient.',
+  UNKNOWN_ROW: 'Ajoutez d’abord la ligne, puis modifiez-la ici.',
+  UNKNOWN_COLUMN: 'Ajoutez d’abord la colonne, puis remplissez-la ici.',
+  INVALID_CELL:
+    'Écrivez la valeur comme sa colonne le demande : du texte, un nombre, une date ou un choix.',
+  DUPLICATE_KEY:
+    'Choisissez une clé qu’aucune autre ligne n’utilise, ou changez la façon dont les clés répétées sont rapprochées.',
+  INVALID_ROW: 'Remplissez la ligne comme cette table le demande.',
+  INVALID_COLUMNS:
+    'Gardez au moins une colonne clé et retirez les lignes avant de changer ce qui les identifie.',
+  INVALID_TABLE: 'Utilisez l’action que cette table accepte.',
+  DATASET_PIN_MISMATCH:
+    'Publiez le formulaire avec la version que les lignes indiquent maintenant, ou commencez une nouvelle version de la table.',
+  STALE_EDITION:
+    'Choisissez la version qui a été publiée ou une version ultérieure : un formulaire ne revient jamais en arrière.',
+};
+
+/** The action that removes each problem a build reports, in French. */
+const FR_DIAGNOSTIC_GUIDANCE: DiagnosticGuidance = {
+  JSON_INGEST_ERROR:
+    'Corrigez le texte à la position indiquée : chaque nom une seule fois, toutes les guillemets fermées et aucun décimal écrit comme un nombre nu.',
+  YAML_INGEST_ERROR:
+    'Corrigez le texte à la position indiquée et n’utilisez que le YAML simple que JSON comprend aussi.',
+  SCHEMA_INVALID:
+    'Modifiez la valeur que le message indique pour qu’elle prenne la forme attendue par ce formulaire.',
+  DUPLICATE_IDENTIFIER: 'Choisissez un nom qu’aucune autre partie du formulaire n’utilise.',
+  DUPLICATE_WRITER: 'Gardez un seul endroit qui calcule cette réponse.',
+  CYCLE_DETECTED:
+    'Brisez la boucle : calculez la valeur une fois et lisez la réponse enregistrée ailleurs.',
+  INVALID_ROW_KEY:
+    'Choisissez comme clé une réponse texte ou un nombre entier à l’intérieur de la ligne.',
+  INVALID_CONTROL:
+    'Choisissez une façon de répondre que ce type de question propose, ou retirez-la.',
+  INVALID_RULE_SCOPE: 'Changez ce à quoi la vérification s’applique, ou la partie qu’elle nomme.',
+  SIGNATURE_COVERAGE:
+    'Énumérez ce que la signature couvre et faites en sorte que le résumé comparé utilise la même liste.',
+  INVALID_TEST_VALUE:
+    'Changez les réponses ou le résultat attendu du cas de test pour ce que le formulaire déclare.',
+  UNRESOLVED_MESSAGE_KEY:
+    'Écrivez ce texte dans Traductions, ou pointez la question ou la vérification vers un texte que le formulaire possède.',
+  MESSAGE_LOCALE: 'Écrivez ce texte pour toutes les langues que le formulaire déclare.',
+  DATASET_DECLARATION_MISSING:
+    'Ce formulaire utilise une table qui n’a pas été fournie : ouvrez la table qu’il nomme et réessayez.',
+  MESSAGE_COMPILE_ERROR:
+    'Réécrivez ce texte pour que chaque marqueur soit équilibré et ait le bon type de valeur.',
+  MESSAGE_BINDING:
+    'Donnez à la vérification la valeur que son message mentionne, ou retirez le marqueur du message.',
+  RULE_REFERENCE:
+    'Déplacez la vérification dans la partie qui décide, ou nommez une vérification que le formulaire possède.',
+  UNKNOWN_OPTION: 'Utilisez une réponse que cette question propose.',
+  PRIMARY_SELECTION: 'Choisissez une vérification comme celle qui décide, ou retirez ce choix.',
+  LAYOUT_STRUCTURE:
+    'Déplacez ou renommez la partie que le message indique pour que la page puisse la contenir.',
+  OVERLAY_REFUSED:
+    'Modifiez la couche supplémentaire nommée pour qu’elle ajoute au formulaire publié au lieu de retirer ou de renommer quoi que ce soit.',
+  EXPR_PARSE_ERROR: 'Corrigez la vérification à la position indiquée.',
+  TYPE_MISMATCH:
+    'Comparez ou convertissez d’abord la valeur pour que les deux côtés soient du même type.',
+  UNKNOWN_IDENTIFIER: 'Utilisez un nom que ce formulaire déclare.',
+  MONEY_ARITHMETIC:
+    'Additionnez ou soustrayez des montants, ou convertissez-les avec les fonctions de montant.',
+  PATTERN_UNSUPPORTED:
+    'Réécrivez le motif sans anticipation, sans référence arrière et sans répétition imbriquée.',
+  COST_BUDGET_EXCEEDED: 'Découpez la vérification en vérifications plus petites et nommées.',
+  TABLE_NOT_DECLARED: 'Ajoutez la table que ce formulaire utilise, ou corrigez son nom.',
+  INVALID_CONSTANT_EXPRESSION:
+    'Changez les nombres ou les bornes pour que le calcul puisse produire une valeur.',
+};
+
 const FR: LocaleWords = {
   title: 'Studio d’administration',
   intro:
@@ -3210,6 +3702,20 @@ const FR: LocaleWords = {
     detail: 'Ce qui a échoué',
     repair: 'Comment corriger',
     technical: 'Détails techniques',
+    guidance: FR_REFUSAL_GUIDANCE,
+  },
+  diagnostics: { guidance: FR_DIAGNOSTIC_GUIDANCE },
+  errorBoundary: {
+    title: 'Cet écran ne fonctionne plus',
+    body: 'Une erreur est survenue pendant l’affichage de cette page. Rechargez pour réessayer, ou réinitialisez le travail enregistré sur cet appareil pour repartir de zéro.',
+    reload: 'Recharger la page',
+    reset: 'Réinitialiser le travail enregistré',
+    resetHint: 'Cela supprime le travail enregistré dans ce navigateur.',
+    copy: 'Copier les détails de l’erreur',
+    copied: 'Les détails sont dans le presse-papiers.',
+    copyRefused:
+      'Ce navigateur n’a pas autorisé la copie des détails. Sélectionnez-les ci-dessous et copiez-les vous-même.',
+    details: 'Détails techniques',
   },
   preview: {
     ready: 'Prêt à remplir. Rien n’est publié.',
@@ -3265,6 +3771,9 @@ const FR: LocaleWords = {
     languages: 'Langues',
     addLanguage: 'Ajouter une langue',
     add: 'Ajouter',
+    needsQuestion:
+      'Ajoutez d’abord une question : un formulaire en a besoin avant de pouvoir accueillir une autre langue.',
+    notAdded: 'Cette langue n’a pas été ajoutée. Essayez une autre étiquette.',
     translate: 'Copier le texte anglais (nécessite un traducteur)',
     machineNote:
       'Cela copie le texte anglais dans chaque langue où il manque. Un traducteur doit encore le remplacer, et vous ne pouvez pas publier tant que ce n’est pas fait, ou que l’hôte déroge au texte copié.',
@@ -3655,6 +4164,8 @@ export function studioCopy(locale: string | undefined): StudioCopy {
     structure: words.structure,
     source: words.source,
     refusal: words.refusal,
+    diagnostics: words.diagnostics,
+    errorBoundary: words.errorBoundary,
     preview: words.preview,
     translations: words.translations,
     machineText: words.machineText,
