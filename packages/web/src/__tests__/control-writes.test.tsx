@@ -580,6 +580,37 @@ describe('every editable primitive × control pair', () => {
   });
 });
 
+describe('a duration entry the wire cannot hold', () => {
+  it('keeps the committed duration and states why the entry is refused', () => {
+    const container = mount({
+      label: 'duration refusal',
+      primitive: 'duration',
+      control: 'duration',
+      field: { unit: 'minutes' },
+      initial: { amount: 15, unit: 'minutes' },
+    });
+    const element = input(container);
+
+    // `MODEL-2.1.24` makes the amount a whole number at least zero, so the record keeps 15 and
+    // the entry says why instead of silently replacing what the reader typed.
+    change(element, '-5');
+    expect(stored(container)).toEqual({ amount: 15, unit: 'minutes' });
+    expect(element.value).toBe('-5');
+    expect(element.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      container.querySelector('[data-binding="f_value"] [role="alert"]')?.textContent ?? '',
+      'a refused duration entry is explained',
+    ).not.toBe('');
+
+    change(element, '1.5');
+    expect(stored(container)).toEqual({ amount: 15, unit: 'minutes' });
+    expect(
+      container.querySelector('[data-binding="f_value"] [role="alert"]')?.textContent ?? '',
+      'a fractional duration entry is explained',
+    ).not.toBe('');
+  });
+});
+
 describe('a password control', () => {
   it('masks the entry and asks the credential manager not to autocomplete or correct it', () => {
     const container = mount({

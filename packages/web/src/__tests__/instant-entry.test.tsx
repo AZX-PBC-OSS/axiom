@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { FormProvider, useField } from '@azx-pbc/axiom-react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
-import type { CompiledMessage, CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * An instant is entered as a local date and a local clock, and stored as the wire's canonical
@@ -14,10 +15,6 @@ import { RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const DOCUMENT: CompiledSchema = {
   schemaId: 'theme_datetime_entry',

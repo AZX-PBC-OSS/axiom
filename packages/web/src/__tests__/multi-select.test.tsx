@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CompiledMessage, CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import { FormProvider, seededIdFactory, useForm } from '@azx-pbc/axiom-react';
 import type { FormHandle } from '@azx-pbc/axiom-react';
 import type { ReactElement } from 'react';
 import { RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * A multi-pick is a checkbox group.
@@ -16,10 +17,6 @@ import { RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const DOCUMENT: CompiledSchema = {
   schemaId: 'shared_multi_select',

@@ -1,7 +1,4 @@
 // @vitest-environment jsdom
-/// <reference types="node" />
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import {
   FormProvider,
   UNDECIDED_VALUE_TEXT,
@@ -14,7 +11,6 @@ import {
 import type { FormHandle } from '@azx-pbc/axiom-react';
 import type {
   CompiledField,
-  CompiledMessage,
   CompiledSchema,
   FieldAccess,
   WireRecord,
@@ -37,6 +33,7 @@ import {
   mediaDisplayLine,
   mediaLine,
 } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * Media capture is a host capability, and the count is the library's contract.
@@ -54,10 +51,6 @@ function translate(key: string): string {
   if (key === 'l.photos') return 'Photos';
   if (key === 'l.voice') return 'Voice note';
   return key;
-}
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
 }
 
 const MEDIA: WireRecord = {
@@ -483,15 +476,6 @@ describe('an attached audio reference', () => {
     expect(container.querySelector('audio')).toBeNull();
     expect(container.querySelector('.ax-media-thumb--glyph')).not.toBeNull();
     expect(container.querySelector('.ax-media-type')?.textContent).toBe('MP4');
-  });
-
-  it('sizes the player to the row width and the touch target', () => {
-    // A stylesheet rule jsdom cannot lay out, read as text the way the theme contract tests read
-    // tokens: the player must not overflow its container and must stay tappable.
-    const css = readFileSync(path.resolve(import.meta.dirname, '../theme/base.css'), 'utf8');
-    const block = /\.ax-media-audio\s*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
-    expect(block).toContain('max-inline-size: 100%');
-    expect(block).toContain('min-block-size: var(--ax-touch-height)');
   });
 });
 

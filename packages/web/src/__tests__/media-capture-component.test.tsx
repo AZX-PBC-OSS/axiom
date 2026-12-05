@@ -443,6 +443,31 @@ describe('a granted camera', () => {
     expect(store.mock.calls[0]?.[0]).toMatchObject({ source: 'camera', mime: 'image/jpeg' });
   });
 
+  it('names the live preview from the host copy table in every locale', async () => {
+    for (const locale of ['en', 'es', 'pt', 'fr', 'ar', 'de', 'it', 'ru', 'zh'] as const) {
+      const fake = fakeStream();
+      render(
+        <LocaleContext.Provider value={locale}>
+          <MediaCapture
+            name="Cover photo"
+            accept={['image/*']}
+            platform={platformWith({ getUserMedia: async () => fake.stream })}
+            store={async () => MEDIA}
+          />
+        </LocaleContext.Provider>,
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: captureMessages(locale).startLive('image') }),
+      );
+      // The preview is the one thing the panel paints itself, so its name has to be a sentence
+      // the host's copy table can state: a literal here is a name no host can translate.
+      expect(
+        await screen.findByLabelText(captureMessages(locale).livePreview('image')),
+      ).toBeDefined();
+      cleanup();
+    }
+  });
+
   it('stops every track when the panel unmounts', async () => {
     const fake = fakeStream();
     const { unmount } = render(

@@ -1,17 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
-import type {
-  CompiledField,
-  CompiledMessage,
-  CompiledRule,
-  CompiledSchema,
-  ExprNode,
-} from '@azx-pbc/axiom-runtime';
-import { FormProvider, fieldErrorId } from '@azx-pbc/axiom-react';
+import type { CompiledField, CompiledRule, CompiledSchema, ExprNode } from '@azx-pbc/axiom-runtime';
+import { FormProvider, fieldErrorId, seededIdFactory } from '@azx-pbc/axiom-react';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 import type { ControlComponentProps } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 afterEach(cleanup);
 
@@ -25,10 +20,6 @@ afterEach(cleanup);
  */
 
 const TRUE: ExprNode = { kind: 'literal', domain: 'boolean', value: true };
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const FIELD: CompiledField = {
   fieldId: 'f_visit',
@@ -384,5 +375,159 @@ describe('a host control slot', () => {
     expect(button.getAttribute('data-may-write')).toBe('false');
     expect(() => fireEvent.click(button)).not.toThrow();
     expect(refusalCode).toBe('ACCESS_DENIED');
+  });
+
+  it('tells a slot that a refused setValue is a refusal rather than a landed write', () => {
+    let outcome: 'returned' | 'threw' = 'threw';
+    function CustomSignature({
+      controlId,
+      mayWrite,
+      setValue,
+    }: ControlComponentProps): ReactElement {
+      return (
+        <button
+          id={controlId}
+          type="button"
+          data-may-write={String(mayWrite)}
+          onClick={() => {
+            try {
+              // A `signature_ref` is written by the host's ceremony, never by a user write, so
+              // the binding refuses this; the slot's own `setValue` must not hide that.
+              setValue({ id: 'sig_1', status: 'CAPTURED' });
+              outcome = 'returned';
+            } catch {
+              outcome = 'threw';
+            }
+          }}
+        >
+          Sign
+        </button>
+      );
+    }
+    const schema: CompiledSchema = {
+      schemaId: 'custom_slot_refused_write',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_sig',
+          primitive: 'signature_ref',
+          control: 'signature_capture',
+          labelKey: 'l.visit',
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_sig', colSpan: 1 }],
+        },
+      ],
+      ...(SCHEMA.messages === undefined ? {} : { messages: SCHEMA.messages }),
+    };
+    const { container } = render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_sig: null }}
+        access={[{ fieldId: 'f_sig', access: 'read_write' }]}
+        showErrors="always"
+        idPrefix="slotrefused"
+        idFactory={seededIdFactory('slotrefused')}
+      >
+        <RenderedForm
+          fields={schema.fields}
+          translate={(key) => key}
+          components={{ signature_capture: CustomSignature }}
+        />
+      </FormProvider>,
+    );
+    const button = container.querySelector<HTMLButtonElement>('#slotrefused-f_sig');
+    if (button === null) throw new Error('the signature slot painted no button');
+    expect(button.getAttribute('data-may-write')).toBe('false');
+    fireEvent.click(button);
+    expect(outcome).toBe('threw');
+  });
+});
+
+/** One call per render of the slot, so one control's repaint is observable. */
+const onPaint = vi.fn();
+
+function CountedText(props: ControlComponentProps): ReactElement {
+  onPaint();
+  return (
+    <input
+      id={props.controlId}
+      type="text"
+      value={typeof props.value === 'string' ? props.value : ''}
+      onChange={(event) => props.setValue(event.target.value)}
+    />
+  );
+}
+
+/** A flat document of `count` text fields, with no compiler in the way. */
+function wideSchema(count: number): CompiledSchema {
+  const fields: CompiledField[] = Array.from({ length: count }, (_unused, index) => ({
+    fieldId: `f_${String(index)}`,
+    primitive: 'string',
+    control: 'text',
+    labelKey: 'l.value',
+  }));
+  return {
+    schemaId: 'render_repaint_scope',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields,
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.value',
+        columns: 1,
+        children: fields.map((field) => ({
+          kind: 'field' as const,
+          fieldId: field.fieldId,
+          colSpan: 1,
+        })),
+      },
+    ],
+    messages: { 'l.value': { en: message('Value') } },
+    locales: ['en'],
+    defaultLocale: 'en',
+  };
+}
+
+describe('a keystroke in a long form', () => {
+  it('repaints one binding rather than the tree', () => {
+    const schema = wideSchema(500);
+    onPaint.mockClear();
+    const { container } = render(
+      <FormProvider
+        compiled={schema}
+        initialValues={Object.fromEntries(schema.fields.map((field) => [field.fieldId, '1']))}
+        access={schema.fields.map((field) => ({
+          fieldId: field.fieldId,
+          access: 'read_write' as const,
+        }))}
+        idPrefix="wide"
+        idFactory={seededIdFactory('wide')}
+      >
+        <RenderedForm
+          fields={schema.fields}
+          translate={(key) => key}
+          components={{ text: CountedText }}
+        />
+      </FormProvider>,
+    );
+    expect(onPaint).toHaveBeenCalledTimes(500);
+    onPaint.mockClear();
+
+    const first = container.querySelector<HTMLInputElement>('#wide-f_0');
+    if (first === null) throw new Error('no first control');
+    fireEvent.change(first, { target: { value: '2' } });
+
+    // The layout is built once and each control subscribes to its own binding: a long form does
+    // not spend a reader's frame repainting controls whose values did not change.
+    expect(onPaint).toHaveBeenCalledTimes(1);
+    expect(first.value).toBe('2');
   });
 });

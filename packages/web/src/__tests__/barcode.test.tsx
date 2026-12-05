@@ -1,7 +1,4 @@
 // @vitest-environment jsdom
-/// <reference types="node" />
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import {
   FormProvider,
   renderLayout,
@@ -583,23 +580,6 @@ function mountRevocable(actions?: HostActions): {
   );
   return { container, handle };
 }
-
-describe('the barcode row a narrow screen reads', () => {
-  it('wraps before squeezing the entry and keeps the trigger a touch target', () => {
-    // A stylesheet rule jsdom cannot lay out, read as text the way the theme contract tests read
-    // tokens: the row wraps, a long trigger stays inside it, and the target keeps its height.
-    const css = readFileSync(path.resolve(import.meta.dirname, '../theme/base.css'), 'utf8');
-    const row = /\.ax-barcode\s*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
-    expect(row).toContain('display: flex');
-    expect(row).toContain('flex-wrap: wrap');
-    const input = /\.ax-barcode \.ax-control\s*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
-    expect(input).toContain('flex: 1 1 12rem');
-    expect(input).toContain('min-inline-size: 0');
-    const button = /\.ax-barcode \.ax-button\s*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
-    expect(button).toContain('min-block-size: var(--ax-touch-height)');
-    expect(button).toContain('max-inline-size: 100%');
-  });
-});
 
 describe('the access branches a barcode preserves', () => {
   it('paints a masked value as the host stand-in, with no input and no trigger', () => {

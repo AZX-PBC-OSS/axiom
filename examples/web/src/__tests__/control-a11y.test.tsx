@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { FormProvider, useForm } from '@azx-pbc/axiom-react';
-import type { CompiledMessage, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message';
 
 /**
  * The states a control announces beyond its visible text.
@@ -16,10 +17,6 @@ import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const ROWS: CompiledSchema = {
   schemaId: 's_row_groups',

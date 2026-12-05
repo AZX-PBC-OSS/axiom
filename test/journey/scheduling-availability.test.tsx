@@ -865,7 +865,10 @@ describe('live scheduling availability with record-valued timeslots', () => {
     const morning = offeredWindows()[0];
     if (morning === undefined) throw new Error('expected the morning window');
     fireEvent.mouseDown(morning);
-    expect(morning.getAttribute('aria-selected')).toBe('true');
+    // Committing the controlled value replaces the navigation session and its option nodes.
+    expect(
+      screen.getByRole('option', { name: /9:00 AM–11:00 AM UTC/ }).getAttribute('aria-selected'),
+    ).toBe('true');
     expect(screen.getByTestId('verdict').textContent).toBe('SUBMIT');
   });
 

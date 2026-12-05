@@ -200,8 +200,9 @@ artifact this page actually admitted.
 ## Accessibility notes
 
 - Focus after a submit: a successful submission moves focus to the report heading and announces
-  the verdict in a polite live region; a server refusal focuses the refusal. The error summary
-  already takes focus for a local refusal.
+  the verdict in a polite live region; a server refusal is announced without moving focus. A
+  local refusal moves focus to the first invalid control, or to the error summary when no control
+  can take it.
 - A principal whose payload omits a value sees the localized handoff beside that binding, with
   no required mark on a value the reader cannot settle. A genuinely empty fillable requirement
   still blocks with its declared sentence; a server-held value leaves Submit available. The
@@ -210,10 +211,8 @@ artifact this page actually admitted.
   step list. Going back stays available. The render tree exposes each step's gate but no
   field-level blocker list per step, so the host derives the page's blockers from `useLayout()`
   and the session summary.
-- Host chrome is English and lives outside the localised subtree, or is marked `lang="en"`; the
-  artifact's own text keeps the selected locale. A few English strings hard-coded by the shared
-  renderer are marked `lang="en"` by the host, because that renderer is another package's
-  surface.
+- Host chrome comes from the selected locale's `chromeFor` table, and the artifact's own text
+  keeps the same selected locale inside the localised subtree.
 - Reduced motion is respected; every control has a visible focus ring; status is always stated
   in text as well as colour.
 

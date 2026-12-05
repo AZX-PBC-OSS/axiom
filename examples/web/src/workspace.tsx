@@ -86,7 +86,8 @@ import {
 } from './form-support';
 import type { EvaluationBase } from './form-support';
 import { CapabilitiesPanel } from './capabilities';
-import { chromeFor, formatInstantValue, hostCopyWithDisplay } from './host-copy';
+import { chromeFor, formatInstantValue, hostCopyWithDisplay, submitFailureCopy } from './host-copy';
+import type { SubmitFailure } from './host-copy';
 import { readReportView } from './inspect';
 import { LocaleShell } from './locale-shell';
 import { replaceQuery } from './query';
@@ -524,9 +525,8 @@ function ReadyWorkspace({
   if (served.kind === 'failed') {
     return (
       <Frame title={showcaseOf(fixture.name).title} chrome={chrome} locale={locale} onBack={onBack}>
-        <section role="alert" data-served="failed">
+        <section role="alert" data-served="failed" data-failure-detail={served.detail}>
           <h2>{chrome.loadFailedTitle}</h2>
-          <p>{served.detail}</p>
           <p>{chrome.loadFailedHint}</p>
           <button
             type="button"
@@ -552,9 +552,8 @@ function ReadyWorkspace({
   if (starting.kind === 'refused') {
     return (
       <Frame title={showcaseOf(fixture.name).title} chrome={chrome} locale={locale} onBack={onBack}>
-        <section role="alert" data-served="failed">
+        <section role="alert" data-served="failed" data-failure-detail={starting.detail}>
           <h2>{chrome.recordMismatchTitle}</h2>
-          <p>{starting.detail}</p>
           <p>{chrome.recordMismatchHint}</p>
         </section>
       </Frame>
@@ -1115,9 +1114,13 @@ function ControlBar({
           ))}
         </select>
         {principalsFailure === undefined ? null : (
-          <div role="alert" className="notice notice--danger" data-principals-failure="">
+          <div
+            role="alert"
+            className="notice notice--danger"
+            data-principals-failure=""
+            data-failure-detail={principalsFailure}
+          >
             <p>{chrome.principalsFailed}</p>
-            <p>{principalsFailure}</p>
             <button type="button" data-principals-retry="" onClick={onRetryPrincipals}>
               {chrome.retry}
             </button>
@@ -1536,7 +1539,9 @@ function SubmitPanel({
   const previousStep = (): void => {
     wizard.previous();
   };
-  const [submissionError, setSubmissionError] = useState<string | undefined>(undefined);
+  const [submissionError, setSubmissionError] = useState<SubmitFailure | undefined>(undefined);
+  const submitFailure =
+    submissionError === undefined ? undefined : submitFailureCopy(submissionError, chrome);
   const saveTimer = useRef<number | undefined>(undefined);
   const queueUnavailable = useQueueUnavailable();
   const submitted = report !== undefined;
@@ -1650,7 +1655,7 @@ function SubmitPanel({
                 });
                 publish(shown);
               } else {
-                setSubmissionError(outcome.detail);
+                setSubmissionError({ kind: 'failed', detail: outcome.detail });
               }
               return;
             }
@@ -1659,7 +1664,7 @@ function SubmitPanel({
               publish(shownReportOf('server', answer.report, answer.record));
               clearDraft(fixture.name);
             } else if (answer.kind === 'refused') {
-              setSubmissionError(chrome.submitRefused);
+              setSubmissionError({ kind: 'refused' });
             } else {
               // The record is served, but the network did not carry the submission (or the
               // server could not answer). Seal the same record on this device and queue it when
@@ -1685,13 +1690,15 @@ function SubmitPanel({
                 });
                 publish(shown);
               } else {
-                setSubmissionError(answer.detail);
+                setSubmissionError({ kind: 'failed', detail: answer.detail });
               }
             }
           })
           .catch((error: unknown) => {
             setSubmissionError(
-              error instanceof Error ? error.message : chrome.submitFailedFallback,
+              error instanceof Error
+                ? { kind: 'failed', detail: error.message }
+                : { kind: 'failed' },
             );
           });
       }}
@@ -1741,9 +1748,9 @@ function SubmitPanel({
                   effectiveReport.offlineMode,
                 )}
           </p>
-          {submissionError === undefined ? null : (
-            <p role="alert" id="submission-error">
-              {submissionError}
+          {submitFailure === undefined ? null : (
+            <p role="alert" id="submission-error" data-failure-detail={submitFailure.detail}>
+              {submitFailure.text}
             </p>
           )}
           <ActionBar

@@ -1136,12 +1136,14 @@ function RecordsBody({
   opening,
   onOpen,
   onRetry,
+  failureLabel,
   retryLabel,
 }: {
   readonly state: RecordsView;
   readonly opening: string | undefined;
   readonly onOpen: (record: RecordSummary) => void;
   readonly onRetry: () => void;
+  readonly failureLabel: string;
   readonly retryLabel: string;
 }): ReactElement {
   switch (state.kind) {
@@ -1155,8 +1157,13 @@ function RecordsBody({
       return <p>Reading this process&rsquo;s records&hellip;</p>;
     case 'failed':
       return (
-        <div role="alert" className="notice notice--danger" data-records-failure="">
-          <p>{state.detail}</p>
+        <div
+          role="alert"
+          className="notice notice--danger"
+          data-records-failure=""
+          data-failure-detail={state.detail}
+        >
+          <p>{failureLabel}</p>
           <button type="button" data-records-retry="" onClick={onRetry}>
             {retryLabel}
           </button>
@@ -1211,6 +1218,7 @@ export function RecordsPanel({
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const [opening, setOpening] = useState<string | undefined>(undefined);
   const openAttempt = useRef(0);
+  const chrome = chromeFor(facts.locale);
   useEffect(() => {
     if (!facts.online) return;
     let cancelled = false;
@@ -1263,7 +1271,8 @@ export function RecordsPanel({
           void open(record);
         }}
         onRetry={retry}
-        retryLabel={chromeFor(facts.locale).retry}
+        failureLabel={chrome.recordsFailed}
+        retryLabel={chrome.retry}
       />
     </section>
   );

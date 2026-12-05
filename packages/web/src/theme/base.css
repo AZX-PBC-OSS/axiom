@@ -441,10 +441,13 @@
 }
 
 /* A choice mark is an 18px box with a 2px corner, in the accent only when it is checked. The row
- * is 44px whether the label sits beside it (standalone boolean, checkbox group) or above it. */
+ * is 44px whether the label sits beside it (standalone boolean, checkbox group) or above it. A
+ * switch is a `input[type="checkbox"]` with its own track, so these marks exclude it: without the
+ * `:not()`, the descendant selector outranks `input.ax-control--switch` and squeezes the track
+ * to the 18px mark. */
 input.ax-control--checkbox,
 input.ax-control--radio,
-.ax-choice input[type="checkbox"],
+.ax-choice input[type="checkbox"]:not(.ax-control--switch),
 .ax-choice input[type="radio"],
 .ax-check input[type="checkbox"] {
   appearance: none;
@@ -464,7 +467,7 @@ input.ax-control--radio,
 }
 
 input.ax-control--checkbox::after,
-.ax-choice input[type="checkbox"]::after,
+.ax-choice input[type="checkbox"]:not(.ax-control--switch)::after,
 .ax-check input[type="checkbox"]::after {
   content: "";
   inline-size: 0.5rem;
@@ -476,14 +479,14 @@ input.ax-control--checkbox::after,
 }
 
 input.ax-control--checkbox:checked,
-.ax-choice input[type="checkbox"]:checked,
+.ax-choice input[type="checkbox"]:not(.ax-control--switch):checked,
 .ax-check input[type="checkbox"]:checked {
   border-color: var(--ax-accent);
   background: var(--ax-accent);
 }
 
 input.ax-control--checkbox:checked::after,
-.ax-choice input[type="checkbox"]:checked::after,
+.ax-choice input[type="checkbox"]:not(.ax-control--switch):checked::after,
 .ax-check input[type="checkbox"]:checked::after {
   opacity: 1;
 }

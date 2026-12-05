@@ -1075,28 +1075,6 @@ pre {
   text-transform: uppercase;
 }
 
-/* The renderer states a required field with an asterisk; it is text, not only a colour. */
-[data-control] > label span[aria-hidden="true"] {
-  color: var(--ax-danger);
-  font-weight: var(--ax-weight-semibold);
-}
-
-[data-control] > p {
-  margin: var(--ax-space-1) 0 0;
-  color: var(--ax-fg-muted);
-  font-size: var(--ax-text-hint);
-}
-
-/* A failure is a paragraph inside the error container the binding owns. */
-[data-control] > div > p {
-  margin: var(--ax-space-1) 0 0;
-  padding-inline-start: var(--ax-space-2);
-  border-inline-start: 2px solid var(--ax-danger);
-  color: var(--ax-danger);
-  font-size: var(--ax-text-error);
-  font-weight: var(--ax-weight-regular);
-}
-
 [data-control] input:not([type="checkbox"]):not([type="radio"]):not(.ax-control--switch),
 [data-control] select,
 [data-control] textarea {

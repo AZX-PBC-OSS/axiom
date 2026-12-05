@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
 import { format } from 'date-fns';
 import { DayPicker } from 'react-day-picker';
 import type { DayPickerLocale } from 'react-day-picker/locale';
-import { sameWireValue } from '@azx-pbc/axiom-runtime';
+import { canonicalizeRestricted, compareCodePoints, sameWireValue } from '@azx-pbc/axiom-runtime';
 import type { OptionItem, WireValue } from '@azx-pbc/axiom-runtime';
 import { useAsyncOptions } from '@azx-pbc/axiom-react';
 import type { AsyncOptionList, RenderTranslate } from '@azx-pbc/axiom-react';
@@ -46,6 +46,8 @@ export interface SchedulePickerProps {
   readonly rowKey?: string | number;
   readonly onBlur: () => void;
   readonly onChange: (value: WireValue) => void;
+  /** The binding's writer, retired by reset even when the restored value is unchanged. */
+  readonly sessionWriter?: (value: WireValue) => void;
 }
 
 /**
@@ -121,7 +123,7 @@ function choicesOf(
   return [...choices].sort(
     (left, right) =>
       left.slot.startEpochMs - right.slot.startEpochMs ||
-      left.slot.value.slotId.localeCompare(right.slot.value.slotId),
+      compareCodePoints(left.slot.value.slotId, right.slot.value.slotId),
   );
 }
 
@@ -166,6 +168,7 @@ function ScheduleView({
   chosenDate,
   onChooseDate,
   translate,
+  onFocusWithinChange,
 }: {
   readonly pages: AsyncOptionList;
   readonly label: string;
@@ -183,6 +186,7 @@ function ScheduleView({
   readonly chosenDate: string | undefined;
   readonly onChooseDate: (date: string) => void;
   readonly translate: RenderTranslate | undefined;
+  readonly onFocusWithinChange?: (focused: boolean) => void;
 }): ReactElement {
   const locale = useLocale();
   const language = resolveLocale(locale).language;
@@ -214,7 +218,14 @@ function ScheduleView({
     selectedDate === undefined
       ? []
       : choices.filter((choice) => choice.slot.localDate === selectedDate);
-  const [movedTo, setMovedTo] = useState(0);
+  const [movedTo, setMovedTo] = useState(() => {
+    // A controlled write can remount the navigation session. The selected window, not the first
+    // card, is then the listbox's active descendant.
+    const selectedIndex = dayChoices.findIndex(
+      (choice) => selected !== undefined && sameWireValue(choice.slot.value, selected.value),
+    );
+    return Math.max(0, selectedIndex);
+  });
   const active = dayChoices.length === 0 ? -1 : Math.min(movedTo, dayChoices.length - 1);
   const status = statusSentence(pages, choices, text);
 
@@ -252,7 +263,14 @@ function ScheduleView({
   // `DateLib.formatMonthYear`, which formats the year-first locales with `Intl.DateTimeFormat`.
   const intlFreeCaption = language === 'zh';
   return (
-    <div className="ax-schedule" data-slot-picker="">
+    <div
+      className="ax-schedule"
+      data-slot-picker=""
+      onFocus={() => onFocusWithinChange?.(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) onFocusWithinChange?.(false);
+      }}
+    >
       <div className="ax-schedule-calendar">
         <DayPicker
           key={selectedDate ?? 'none'}
@@ -409,17 +427,64 @@ export function SchedulePicker(
   return <HostSchedule {...props} />;
 }
 
+type ScheduleNavigationProps =
+  | {
+      readonly chosenDate: string | undefined;
+      readonly onChooseDate: (date: string) => void;
+    }
+  | { readonly chosenDate?: undefined; readonly onChooseDate?: undefined };
+
 /** The host-loaded schedule: pages, loading, error and retry around the same view. */
-function HostSchedule(
-  props: SchedulePickerControlProps & {
-    readonly chosenDate: string | undefined;
-    readonly onChooseDate: (date: string) => void;
-  },
-): ReactElement {
+function HostSchedule(props: SchedulePickerControlProps & ScheduleNavigationProps): ReactElement {
   const pages = useAsyncOptions(props.fieldId, props.rowKey);
+  const focusWithinRef = useRef(false);
+  // A changed controlled value starts a new navigation session below the page owner, so an A → B
+  // → A update cannot revive navigation from the first A and a selection does not reload options.
+  // Equivalent immutable repaints keep the same canonical key.
+  const basis = canonicalizeRestricted(props.value ?? null);
+  return <ScheduleSession key={basis} {...props} pages={pages} focusWithinRef={focusWithinRef} />;
+}
+
+/**
+ * The props a schedule control receives from the adapter.
+ *
+ * The chosen day is not one of them: the loaded picker owns it so a parent repaint keeps the day
+ * the reader opened, and the alias is the published spelling a host renders the picker with.
+ */
+export type SchedulePickerControlProps = SchedulePickerProps;
+
+/** A day chosen in one binding session. */
+interface ScheduleDayChoice {
+  readonly date: string;
+  readonly writer: SchedulePickerControlProps['sessionWriter'];
+}
+
+function ScheduleSession(
+  props: SchedulePickerControlProps &
+    ScheduleNavigationProps & {
+      readonly pages: AsyncOptionList;
+      readonly focusWithinRef: { current: boolean };
+    },
+): ReactElement {
+  const [choice, setChoice] = useState<ScheduleDayChoice | undefined>(undefined);
+  const writer = props.sessionWriter;
+  // In the adapter, reset retires the writer even when it restores the same slot. That rebases
+  // navigation without remounting the control or discarding the reader's focus.
+  const chosenDate =
+    props.onChooseDate !== undefined
+      ? props.chosenDate
+      : choice !== undefined && choice.writer === writer
+        ? choice.date
+        : undefined;
+  const focusWithinRef = props.focusWithinRef;
+  useEffect(() => {
+    // A value change can replace the focused listbox. Restore it only when focus was inside this
+    // picker; an external update must not pull focus away from another control.
+    if (focusWithinRef.current) document.getElementById(props.controlId)?.focus();
+  }, [focusWithinRef, props.controlId]);
   return (
     <ScheduleView
-      pages={pages}
+      pages={props.pages}
       label={props.label}
       value={props.value}
       controlId={props.controlId}
@@ -427,28 +492,31 @@ function HostSchedule(
       required={props.required}
       invalid={props.invalid}
       busy={props.busy}
-      onRetry={pages.reload}
+      onRetry={props.pages.reload}
       onChange={props.onChange}
       onBlur={props.onBlur}
       disabled={props.disabled}
       readOnly={props.readOnly}
-      chosenDate={props.chosenDate}
-      onChooseDate={props.onChooseDate}
+      chosenDate={chosenDate}
+      onChooseDate={(date) => {
+        if (props.onChooseDate !== undefined) {
+          props.onChooseDate(date);
+          return;
+        }
+        setChoice({ date, writer });
+      }}
       translate={props.translate}
+      onFocusWithinChange={(focused) => {
+        focusWithinRef.current = focused;
+      }}
     />
   );
 }
 
-/**
- * The props a schedule control receives from the adapter.
- *
- * The chosen day is not one of them: `ScheduleField` owns it so a parent repaint keeps the day the
- * reader opened, and the alias is the published spelling a host renders the picker with.
- */
-export type SchedulePickerControlProps = SchedulePickerProps;
-
-/** A stateful wrapper, so the chosen day survives a parent repaint. */
+/** The adapter's stateful scheduling entry. */
 export function ScheduleField(props: SchedulePickerControlProps): ReactElement {
-  const [chosenDate, setChosenDate] = useState<string | undefined>(undefined);
-  return <SchedulePicker {...props} chosenDate={chosenDate} onChooseDate={setChosenDate} />;
+  if (!props.hasHostSource) {
+    return <UnsourcedSchedule controlId={props.controlId} />;
+  }
+  return <HostSchedule {...props} />;
 }

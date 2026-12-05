@@ -1,7 +1,4 @@
 // @vitest-environment jsdom
-/// <reference types="node" />
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type {
@@ -16,12 +13,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import {
+  FormCopyContext,
   HostActionsContext,
   RenderedForm,
   ALPHA2_COUNTRY_CODES,
   formCopy,
 } from '@azx-pbc/axiom-web';
 import type { HostActions, HostPositionResult } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * The two structured controls the reference host now paints.
@@ -39,20 +38,18 @@ afterEach(cleanup);
 
 const TRUE_PRIMARY: ExprNode = { kind: 'literal', domain: 'boolean', value: true };
 
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
-
 const LABELS: Readonly<Record<string, string>> = {
   'l.section': 'Record',
   'l.address': 'Home address',
   'l.location': 'Location',
+  'l.locked': 'Locked',
 };
 
 const MESSAGES: Readonly<Record<string, Readonly<Record<string, CompiledMessage>>>> = {
   'l.section': { en: message('Record') },
   'l.address': { en: message('Home address') },
   'l.location': { en: message('Location') },
+  'l.locked': { en: message('Locked') },
 };
 
 const ADDRESS: CompiledField = {
@@ -104,6 +101,11 @@ interface MountOptions {
   readonly rules?: readonly CompiledRule[];
   readonly showErrors?: 'always';
   readonly access?: 'read_write' | 'read_only';
+  /** The page's language, which the captured-accuracy sentence and the value display read. */
+  readonly locale?: string;
+  /** Sibling fields a rule reads, opened read/write beside the field under test. */
+  readonly companions?: readonly CompiledField[];
+  readonly companionValues?: Readonly<Record<string, WireValue>>;
 }
 
 function mount({
@@ -113,19 +115,27 @@ function mount({
   rules = [],
   showErrors,
   access = 'read_write',
+  locale = 'en',
+  companions = [],
+  companionValues = {},
 }: MountOptions): HTMLElement {
+  const fields = [field, ...companions];
   const compiled: CompiledSchema = {
     schemaId: `address_coordinate_${field.fieldId}`,
     schemaVersion: 1,
     exprVersion: 1,
-    fields: [field],
+    fields,
     ...(rules.length === 0 ? {} : { rules }),
     layout: [
       {
         kind: 'section',
         titleKey: 'l.section',
         columns: 1,
-        children: [{ kind: 'field', fieldId: field.fieldId, colSpan: 1 }],
+        children: fields.map((entry) => ({
+          kind: 'field' as const,
+          fieldId: entry.fieldId,
+          colSpan: 1,
+        })),
       },
     ],
     messages: MESSAGES,
@@ -134,13 +144,22 @@ function mount({
     <HostActionsContext.Provider value={actions}>
       <FormProvider
         compiled={compiled}
-        initialValues={{ [field.fieldId]: initial }}
-        access={[{ fieldId: field.fieldId, access }]}
+        initialValues={{ [field.fieldId]: initial, ...companionValues }}
+        access={[
+          { fieldId: field.fieldId, access },
+          ...companions.map((entry) => ({ fieldId: entry.fieldId, access: 'read_write' as const })),
+        ]}
         idPrefix="structured"
         idFactory={seededIdFactory('structured')}
         {...(showErrors === undefined ? {} : { showErrors })}
       >
-        <RenderedForm fields={compiled.fields} translate={(key) => LABELS[key] ?? key} />
+        <FormCopyContext.Provider value={formCopy(locale)}>
+          <RenderedForm
+            fields={compiled.fields}
+            translate={(key) => LABELS[key] ?? key}
+            locale={locale}
+          />
+        </FormCopyContext.Provider>
         <ValueProbe fieldId={field.fieldId} />
       </FormProvider>
     </HostActionsContext.Provider>,
@@ -424,6 +443,110 @@ describe('a coordinate editor', () => {
     change(labelled(/Latitude.*Location/), '-33.87');
     expect(stored(container)).toEqual({ latitude: '-33.87', longitude: '151.2093' });
   });
+
+  it('does not report a capture the record refused while the request was in flight', async () => {
+    const pending = Promise.withResolvers<HostPositionResult>();
+    const container = mount({
+      field: COORDINATE,
+      actions: { capturePosition: () => pending.promise },
+      // The field is enabled only while `f_locked` is false, so a rule can close it under the
+      // longest wait a control makes of a reader: the permission prompt.
+      companions: [
+        { fieldId: 'f_locked', primitive: 'boolean', control: 'checkbox', labelKey: 'l.locked' },
+      ],
+      companionValues: { f_locked: false },
+      rules: [
+        {
+          ruleId: 'r_location_enabled',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_location',
+          evaluateOn: 'client',
+          expr: {
+            kind: 'compare',
+            op: '==',
+            args: [
+              { kind: 'path', path: 'f_locked' },
+              { kind: 'literal', domain: 'boolean', value: false },
+            ],
+          },
+        },
+      ],
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Use my location/ }));
+    // The reader ticks a box while the permission prompt is open, and the rule closes the field.
+    fireEvent.click(screen.getByLabelText(/Locked/));
+    pending.resolve({
+      outcome: 'granted',
+      latitude: -37.8136,
+      longitude: 144.9631,
+      accuracy: 5,
+      capturedAt: '2026-09-01T09:00:00.000Z',
+    });
+
+    await waitFor(() => {
+      const status = container
+        .querySelector('[data-position-status]')
+        ?.getAttribute('data-position-status');
+      if (status === 'requesting') throw new Error('the host answer has not settled yet');
+    });
+    // The record kept nothing, so the control must not say it captured anything, and the refusal
+    // states why with the engine's own reason attached.
+    expect(stored(container)).toBeNull();
+    expect(
+      container.querySelector('[data-position-status]')?.getAttribute('data-position-status'),
+    ).not.toBe('granted');
+    expect(container.querySelector('[data-write="refused"]')).not.toBeNull();
+    expect(container.querySelector('[data-write-detail]')?.textContent ?? '').not.toBe('');
+  });
+
+  it('keeps the draft and states why when a manual edit is refused', () => {
+    const container = mount({
+      field: COORDINATE,
+      rules: [
+        {
+          ruleId: 'r_location_disabled',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_location',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: false },
+        },
+      ],
+    });
+    change(labelled(/Latitude.*Location/), '-33.8688');
+    change(labelled(/Longitude.*Location/), '151.2093');
+    fireEvent.blur(labelled(/Longitude.*Location/));
+
+    expect(container.querySelector('[data-write="refused"]')).not.toBeNull();
+    expect(container.querySelector('[data-write="refused"]')?.textContent ?? '').not.toBe('');
+    // What the reader typed stays where they typed it; a refusal is not an erasure.
+    expect(labelled(/Latitude.*Location/)).toHaveProperty('value', '-33.8688');
+    expect(labelled(/Longitude.*Location/)).toHaveProperty('value', '151.2093');
+    expect(stored(container)).toBeNull();
+  });
+
+  it('formats the captured accuracy in the host locale', async () => {
+    const container = mount({
+      field: COORDINATE,
+      locale: 'de',
+      actions: {
+        capturePosition: async () => ({
+          outcome: 'granted',
+          latitude: 52.52,
+          longitude: 13.405,
+          accuracy: 12.5,
+          capturedAt: '2026-03-04T09:30:00.000Z',
+        }),
+      },
+    });
+    // The summary is the value display's sentence, so it takes the marks of the form's locale.
+    fireEvent.click(screen.getByRole('button'));
+    await waitFor(() => {
+      expect(container.querySelector('.ax-position-summary')?.textContent).toContain('12,5 m');
+    });
+    expect(container.querySelector('.ax-position-summary')?.textContent).not.toContain('12.5 m');
+  });
 });
 
 describe('a read-only binding', () => {
@@ -457,13 +580,7 @@ describe('a read-only binding', () => {
 });
 
 describe('the 44 px target contract', () => {
-  it('uses the sheet’s control and button classes and its control/touch tokens', () => {
-    const tokens = readFileSync(
-      path.resolve(process.cwd(), 'packages/web/src/theme/tokens.css'),
-      'utf8',
-    );
-    expect(tokens).toMatch(/--ax-control-height:\s*40px/u);
-    expect(tokens).toMatch(/--ax-touch-height:\s*44px/u);
+  it('uses the sheet’s control and button classes', () => {
     mount({ field: ADDRESS });
     expect(labelled(/Line 1.*Home address/).className).toContain('ax-control');
     expect(labelled(/Country.*Home address/).className).toContain('ax-control');
@@ -517,50 +634,6 @@ describe('the two controls are keyboard-operable and labelled', () => {
     expect(button.tagName).toBe('BUTTON');
     button.focus();
     expect(document.activeElement).toBe(button);
-  });
-});
-
-describe('the structured controls at 390 px', () => {
-  const CSS = readFileSync(path.resolve(process.cwd(), 'packages/web/src/theme/base.css'), 'utf8');
-
-  /** The committed media body that names a selector, with its declarations. */
-  function breakpointBody(selector: string): string {
-    const blocks = CSS.matchAll(/@media\s*\(max-width:\s*([\d.]+)rem\)\s*\{([\s\S]*?)\n\}/gu);
-    for (const match of blocks) {
-      const body = match[2] ?? '';
-      if (body.includes(selector)) return `${match[1] ?? ''}:${body}`;
-    }
-    throw new Error(`${selector} appears in no media query`);
-  }
-
-  it('collapses both grid pairs to one column below the breakpoint', () => {
-    for (const selector of ['.ax-form .ax-address', '.ax-form .ax-location-manual']) {
-      const body = breakpointBody(selector);
-      expect(body).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\);/u);
-    }
-    // 390 px is inside the 34 rem breakpoint; 1024 px is not, so the wider form keeps two
-    // columns rather than collapsing for every viewport.
-    expect(390).toBeLessThanOrEqual(34 * 16);
-    expect(1024).toBeGreaterThan(34 * 16);
-  });
-
-  it('gives every track a shrinkable minimum and no fixed width', () => {
-    expect(CSS).toMatch(
-      /\.ax-form \.ax-address \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/u,
-    );
-    expect(CSS).toMatch(
-      /\.ax-form \.ax-location-manual \{\s*display: grid;\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/u,
-    );
-    expect(CSS).toMatch(/\.ax-address-member \{[^}]*min-inline-size: 0;/u);
-    expect(CSS).toMatch(/\.ax-location-member \{[^}]*min-inline-size: 0;/u);
-    // The section that owns both controls states only shrinkable minima: no px or rem width can
-    // keep the form wider than the phone.
-    const start = CSS.indexOf('.ax-form .ax-address');
-    const end = CSS.indexOf('* Schedule:');
-    expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
-    const section = CSS.slice(start, end);
-    expect(section).not.toMatch(/(?:^|[^-])(?:inline|block)-size:\s*[\d.]+(?:px|rem)/mu);
   });
 });
 

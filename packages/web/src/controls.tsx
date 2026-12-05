@@ -1022,6 +1022,7 @@ function Entry({
             {...(rowKey === undefined ? {} : { rowKey })}
             onBlur={field.onBlur}
             onChange={(value) => write(value)}
+            sessionWriter={field.setValue}
           />
         );
       }

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { FormProvider, fieldErrorId, seededIdFactory } from '@azx-pbc/axiom-react';
 import { RenderedForm } from '@azx-pbc/axiom-web';
+import { mountControl, schemaFor } from './control-harness.js';
 
 afterEach(cleanup);
 
@@ -96,5 +97,31 @@ describe('a media collection with nothing answered yet', () => {
       }
     }
     expect(dangling).toEqual([]);
+  });
+});
+
+describe('a single captured reference', () => {
+  it('is described by its hint and by the failure the adapter states', () => {
+    const schema = schemaFor(
+      'media_capture',
+      { primitive: 'media_ref' },
+      { field: { descriptionKey: 'l.value' } },
+    );
+    const { container } = mountControl(
+      'media_capture',
+      { primitive: 'media_ref' },
+      { schema, initialValues: { f_value: null } },
+    );
+    const hint = container.querySelector<HTMLElement>('[data-binding="f_value"] p.ax-hint');
+    if (hint === null) throw new Error('the adapter painted no hint');
+    const value = container.querySelector<HTMLElement>('[data-binding="f_value"] output');
+    if (value === null) throw new Error('the control painted no value');
+    // The reader who lands on the value hears the field's help text and its failure, both of
+    // which are painted rather than merely named.
+    const describedBy = (value.getAttribute('aria-describedby') ?? '').split(' ');
+    expect(describedBy).toContain(hint.id);
+    expect(describedBy).toContain(fieldErrorId('contract', 'f_value'));
+    expect(value.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(fieldErrorId('contract', 'f_value'))).not.toBeNull();
   });
 });

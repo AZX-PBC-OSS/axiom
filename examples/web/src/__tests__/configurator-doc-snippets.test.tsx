@@ -1,7 +1,4 @@
 // @vitest-environment jsdom
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createElement, useEffect, useState } from 'react';
 import type { ComponentType, ReactElement } from 'react';
@@ -27,6 +24,7 @@ import { FIXTURES, admitFixture } from '@azx-pbc/example-shared/fixtures';
 import type { AdmittedFixture } from '@azx-pbc/example-shared/fixtures';
 import { Configurator, useConfirmationStage } from '@azx-pbc/example-shared/configurator';
 import { usStatesLoader } from '../host-options.js';
+import { importSnippet } from './doc-snippet.js';
 
 /**
  * The configurator guide's components, executed rather than only typechecked.
@@ -35,8 +33,6 @@ import { usStatesLoader } from '../host-options.js';
  * passing if the guide dropped a provider port, left a declined dialog painted, or proposed an
  * alternative without the staged choice it was meant to repair.
  */
-
-const REPOSITORY = join(import.meta.dirname, '../../../..');
 
 interface ConfirmationWording {
   readonly title: string;
@@ -81,27 +77,6 @@ interface HostGuideModule {
     readonly wording: (key: 'title' | 'accept' | 'decline') => string;
     readonly refusalSentence: (code: string) => string;
   }>;
-}
-
-/** Imports one extracted block selected by an exported declaration, with no copy in this suite. */
-async function importSnippet<T>(file: string, exportedName: string): Promise<T> {
-  const corpus = JSON.parse(
-    readFileSync(join(REPOSITORY, 'spec/corpus/integration/snippets.json'), 'utf8'),
-  ) as {
-    readonly snippets: readonly { readonly file: string; readonly source: string }[];
-  };
-  const snippet = corpus.snippets.find(
-    (entry) => entry.file === file && entry.source.includes(`export function ${exportedName}`),
-  );
-  if (snippet === undefined) throw new Error(`${file} exports no ${exportedName} snippet`);
-  const directory = mkdtempSync(join(REPOSITORY, '.guide-example-'));
-  try {
-    const target = join(directory, 'snippet.tsx');
-    writeFileSync(target, snippet.source, 'utf8');
-    return (await import(pathToFileURL(target).href)) as T;
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
 }
 
 let guide: GuideModule;

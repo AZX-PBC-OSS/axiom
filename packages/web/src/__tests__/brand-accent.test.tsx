@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { applyBrandAccent } from '../theme/presets.js';
 import type { AccentBrand } from '../theme/presets.js';
 import { describe, expect, it } from 'vitest';
@@ -294,25 +292,28 @@ describe('applyBrandAccent', () => {
     expect(element.style.getPropertyValue('--ax-accent')).toBe('#8ca4ff');
   });
 
-  it('pins the fallback palette to the sheet', () => {
-    const tokens = readFileSync(
-      path.resolve(process.cwd(), 'packages/web/src/theme/tokens.css'),
-      'utf8',
-    );
-    const light = /:root\s*\{[^}]*--ax-surface:\s*(#[0-9a-f]{6})/i.exec(tokens);
-    const dark = /\[data-ax-scheme="dark"\]\s*\{[^}]*--ax-surface:\s*(#[0-9a-f]{6})/i.exec(tokens);
-    expect(light?.[1]?.toLowerCase()).toBe('#ffffff');
-    expect(dark?.[1]?.toLowerCase()).toBe('#161618');
+  it('measures the collision against the success ink of the scheme in force', () => {
+    // No stylesheet is loaded here, so the guard's own fallback palette is what it measures: the
+    // light success green in the light scheme and the dark one under `dark`. A fallback that
+    // drifted from the sheet would let a green brand collapse information onto success in every
+    // environment that renders without the sheet.
+    const dark = root();
+    dark.setAttribute('data-ax-scheme', 'dark');
+    expect(
+      applyBrandAccent(dark, {
+        accent: '#4ade80',
+        accentHover: '#86efac',
+        accentSoft: '#12301f',
+        accentContrast: '#bbf7d0',
+        onAccent: '#0b1f14',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(dark.style.getPropertyValue('--ax-accent')).toBe('#4ade80');
+    expect(dark.style.getPropertyValue('--ax-info')).toBe('');
 
-    // The collision check compares a brand against the success ink, so its fallback has to be
-    // the hue the sheet actually paints; a drifted copy would let a green brand collapse
-    // information onto success in every environment without a stylesheet.
-    const successLight = /:root\s*\{[^}]*--ax-ok:\s*(#[0-9a-f]{6})/i.exec(tokens);
-    const successDark = /\[data-ax-scheme="dark"\]\s*\{[^}]*--ax-ok:\s*(#[0-9a-f]{6})/i.exec(
-      tokens,
-    );
-    expect(successLight?.[1]?.toLowerCase()).toBe('#157347');
-    expect(successDark?.[1]?.toLowerCase()).toBe('#4ade80');
+    const light = root();
+    expect(applyBrandAccent(light, GREEN)).toEqual({ kind: 'applied' });
+    expect(light.style.getPropertyValue('--ax-info')).toBe('');
   });
 });
 

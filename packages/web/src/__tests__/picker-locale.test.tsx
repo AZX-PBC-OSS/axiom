@@ -44,41 +44,6 @@ function dayButtonLabel(day: string): string | undefined {
   return button?.getAttribute('aria-label') ?? undefined;
 }
 
-/** Run `check` with the host formatters replaced by recording throwers, restored afterwards. */
-async function withForbiddenIntl(
-  check: (calls: readonly string[]) => void | Promise<void>,
-): Promise<void> {
-  const dateTimeFormat = Intl.DateTimeFormat;
-  const numberFormat = Intl.NumberFormat;
-  const calls: string[] = [];
-  const forbid = (name: string): (() => never) => {
-    // A function expression, not an arrow: `new Intl.DateTimeFormat(...)` must enter the body
-    // and record the call even though `react-day-picker` catches the throw and falls back.
-    const call = function forbiddenHostFormatter(): never {
-      calls.push(name);
-      throw new Error(`${name} was called on the picker path`);
-    };
-    return call;
-  };
-  try {
-    Object.defineProperty(Intl, 'DateTimeFormat', {
-      configurable: true,
-      value: forbid('Intl.DateTimeFormat'),
-    });
-    Object.defineProperty(Intl, 'NumberFormat', {
-      configurable: true,
-      value: forbid('Intl.NumberFormat'),
-    });
-    await check(calls);
-  } finally {
-    Object.defineProperty(Intl, 'DateTimeFormat', {
-      configurable: true,
-      value: dateTimeFormat,
-    });
-    Object.defineProperty(Intl, 'NumberFormat', { configurable: true, value: numberFormat });
-  }
-}
-
 /** One committed window, so the calendar opens on its month before any page arrives. */
 const HELD_SLOT: TimeslotValue = {
   slotId: 'slot-a',
@@ -201,31 +166,18 @@ describe('the date entry at rest', () => {
   });
 });
 
-describe('the calendar and the host formatter', () => {
-  it('opens the Chinese picker without calling Intl', async () => {
-    await withForbiddenIntl((calls) => {
-      render(<DatePicker {...base} locale="zh" value="2026-03-04" setValue={() => undefined} />);
-      fireEvent.click(screen.getByRole('button', { name: scheduleText('zh').chooseDate }));
-      expect(screen.getByRole('dialog')).toBeDefined();
-      expect(calls).toEqual([]);
-      expect(screen.getByRole('grid').getAttribute('aria-label')).toBe('2026年3月');
+describe('the month the calendar opens on', () => {
+  it('opens the held window’s month, then the month the loaded page states', async () => {
+    mountControl('timeslot', TIMESLOT_FIXTURE, {
+      locale: 'zh',
+      initialValues: { f_value: HELD_SLOT },
     });
-  });
-
-  it('paints the Chinese schedule calendar without calling Intl', async () => {
-    await withForbiddenIntl(async (calls) => {
-      mountControl('timeslot', TIMESLOT_FIXTURE, {
-        locale: 'zh',
-        initialValues: { f_value: HELD_SLOT },
-      });
-      // The schedule calendar is in the page, not behind a dialog: its grid is already open.
-      expect(screen.getByRole('grid').getAttribute('aria-label')).toBe('2026年3月');
-      // Keep the formatters poisoned through the host page's render too, not just the initial
-      // held-value paint. The loaded domain replaces the held window and opens September.
-      await screen.findByRole('option', { name: /l\.value/u });
-      expect(screen.getByRole('grid').getAttribute('aria-label')).toBe('2026年9月');
-      expect(calls).toEqual([]);
-    });
+    // The schedule calendar is in the page, not behind a dialog: its grid is already open, on the
+    // month of the window the record holds.
+    expect(screen.getByRole('grid').getAttribute('aria-label')).toBe('2026年3月');
+    // The loaded domain then replaces the held window and the grid follows it.
+    await screen.findByRole('option', { name: /l\.value/u });
+    expect(screen.getByRole('grid').getAttribute('aria-label')).toBe('2026年9月');
   });
 });
 

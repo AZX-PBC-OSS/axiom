@@ -820,7 +820,10 @@ describe('full-featured residential intake end-to-end journey', () => {
     const nextDay = await screen.findByRole('option', { name: /11:00 AM–1:00 PM UTC/ });
     expect(screen.queryByRole('option', { name: /2:00 PM–4:00 PM UTC/ })).toBeNull();
     fireEvent.mouseDown(nextDay);
-    expect(nextDay.getAttribute('aria-selected')).toBe('true');
+    // The controlled write replaces the navigation session, so read the option now painted.
+    expect(
+      screen.getByRole('option', { name: /11:00 AM–1:00 PM UTC/ }).getAttribute('aria-selected'),
+    ).toBe('true');
     expect(host.availabilityRequests).toContainEqual({
       postalCode: '01608',
       preferredDate: '2026-07-15',
@@ -904,7 +907,9 @@ describe('full-featured residential intake end-to-end journey', () => {
     enter(screen.getByLabelText(/^Preferred visit date/), '2026-07-20');
     const morningSlot = await screen.findByRole('option', { name: /11:00 AM–1:00 PM UTC/ });
     fireEvent.mouseDown(morningSlot);
-    expect(morningSlot.getAttribute('aria-selected')).toBe('true');
+    expect(
+      screen.getByRole('option', { name: /11:00 AM–1:00 PM UTC/ }).getAttribute('aria-selected'),
+    ).toBe('true');
 
     // 5. In-document consent wording rendered, acknowledgement checked, and signature captured.
     expect(

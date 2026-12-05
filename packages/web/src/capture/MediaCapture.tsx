@@ -349,9 +349,17 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
     }
   };
 
+  /**
+   * Leave whatever the panel was doing: stop the clock, the recorder and the device.
+   *
+   * The recorded bytes go with them. `stopRecorder` detaches the recorder's callbacks, so the
+   * `onstop` that normally drains `chunksRef` can never arrive: a reset, a cancel or a chosen file
+   * would otherwise keep every buffered Blob of an abandoned attempt alive in a mounted panel.
+   */
   const stopEverything = (): void => {
     clearTimer();
     stopRecorder();
+    chunksRef.current = [];
     releaseStream();
   };
 

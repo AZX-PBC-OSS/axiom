@@ -46,13 +46,17 @@ export function RecordPage(props: {
       valueDisplay={displayValue}
     >
       <h2>Record details</h2>
-      <TextField fieldId="f_note" />
+      <TextField fieldId="f_note" translate={translate} />
       <SubmitRow />
     </FormProvider>
   );
 }
 
-function TextField(props: { readonly fieldId: string }): ReactNode {
+export function TextField(props: {
+  readonly fieldId: string;
+  /** The host's catalogue, by message key; the description beside the control is its text. */
+  readonly translate: (key: string) => string;
+}): ReactNode {
   const field = useField(props.fieldId);
   if (!field.visible) return null;
   // One labelled wrapper in every branch: a static value keeps the same visible and accessible
@@ -67,7 +71,7 @@ function TextField(props: { readonly fieldId: string }): ReactNode {
   const help =
     field.a11y.descriptionId === undefined ||
     field.descriptor.descriptionKey === undefined ? null : (
-      <p id={field.a11y.descriptionId}>{translate(field.descriptor.descriptionKey)}</p>
+      <p id={field.a11y.descriptionId}>{props.translate(field.descriptor.descriptionKey)}</p>
     );
   const failure = field.showError ? (
     <p aria-live="polite" id={field.a11y.errorId}>
@@ -974,7 +978,7 @@ The reference web adapter accepts four capture callbacks via host actions: signa
 
 `scanBarcode` is optional in the same way: an editable `barcode` binding renders a text input for manual entry, and the scan button beside it appears only when your app provides the callback. It receives the field ID (plus an optional `label` naming the field), resolves with the decoded code, and the adapter treats `undefined` or an empty string as a cancel. If the callback throws or rejects, the adapter shows the localized failure copy in a `role="alert"` node and leaves the text input editable.
 
-`@azx-pbc/axiom-web` also exports reference dialog panels you can mount: `MediaCapture` (camera, microphone, elapsed timer, and file picker fallback) and `SignatureCapture` (drawing pad, typed name, and image upload). Both take a `store(blob)` callback returning a `media_ref`, request device permissions only on explicit user action, keep the file picker usable if permissions are denied, and release media tracks on unmount. Omitting these host actions leaves the controls in read-only mode.
+`@azx-pbc/axiom-web` also exports reference dialog panels you can mount: `MediaCapture` (camera, microphone, elapsed timer, and file picker fallback) and `SignatureCapture` (drawing pad, typed name, and image upload). Both take an async `store` callback with an `AbortSignal`: `MediaCapture` supplies `CapturedMedia`, while `SignatureCapture` supplies its PNG `Blob`. The callback resolves to a `media_ref` or `undefined`; the signal aborts when the reader abandons the capture or leaves the panel. The panels request device permissions only on explicit user action, keep the file picker usable if permissions are denied, and release media tracks on unmount. Omitting these host actions leaves the controls in read-only mode.
 
 Audio attachments play back inline: when your app supplies `mediaSrc` and a reference's MIME type is `audio/*`, the rendered preview includes an `<audio controls>` player so recorded speech notes and other audio play in place. Omitting `mediaSrc` keeps the stored reference visible without a player.
 

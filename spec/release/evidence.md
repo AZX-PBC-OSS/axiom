@@ -299,9 +299,9 @@ axe with the WCAG 2.2 A and AA tag list. The offline requirement is measured in 
   `aria-labelledby` and `aria-controls` in every admitted control resolves inside the rendered
   tree (`test/a11y/ids.test.tsx`). axe does not check `aria-controls` at all.
 - Contrast: the token contract recomputes every body-text, boundary and focus-ring pairing from
-  the two theme sheets and asserts the ratio it claims, in light and in dark
-  (`packages/web/src/__tests__/theme-contract.test.ts`), and the accent guard refuses a brand
-  colour that would break it (`brand-accent.test.tsx`).
+  the resolved light and dark palettes and asserts the ratio it claims
+  (`examples/web/e2e/theme-contract.spec.ts`), and the accent guard refuses a brand colour that
+  would break it (`brand-accent.test.tsx`).
 - Reflow is clean at 320 px and at 200% zoom, and every control's own target is at least 44 by 44
   px, measured on the rendered boxes rather than read from the sheet
   (`examples/web/e2e/layout.spec.ts`).

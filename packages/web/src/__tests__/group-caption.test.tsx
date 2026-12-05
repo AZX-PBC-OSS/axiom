@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CompiledMessage, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { FormProvider, seededIdFactory } from '@azx-pbc/axiom-react';
 import { RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * A group's caption names the group; it never answers for the reader.
@@ -14,12 +15,6 @@ import { RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-const message = (text: string): CompiledMessage => ({
-  source: text,
-  nodes: [{ kind: 'content', value: text }],
-  locale: 'en',
-});
 
 const FIELDS = [
   { fieldId: 'f_pick', primitive: 'boolean', control: 'radio', labelKey: 'l.pick' },

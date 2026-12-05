@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
 import type { HostActions } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * The control-clarity fixes, one case each.
@@ -23,10 +24,6 @@ import type { HostActions } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const LABELS: Readonly<Record<string, string>> = {
   'l.choice': 'Choice',

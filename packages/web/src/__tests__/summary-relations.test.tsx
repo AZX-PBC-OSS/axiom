@@ -22,6 +22,7 @@ import {
 } from '@azx-pbc/axiom-react';
 import { ErrorSummary, FormCopyContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import type { ControlComponentProps, ControlComponents } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * The summary's links land on the element the failure is about, that element states it is the one
@@ -34,12 +35,6 @@ import type { ControlComponentProps, ControlComponents } from '@azx-pbc/axiom-we
  */
 
 afterEach(cleanup);
-
-const message = (text: string): CompiledMessage => ({
-  source: text,
-  nodes: [{ kind: 'content', value: text }],
-  locale: 'en',
-});
 
 const FIELDS = [
   { fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' },

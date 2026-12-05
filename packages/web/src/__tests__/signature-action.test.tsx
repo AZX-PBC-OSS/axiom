@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { FormProvider } from '@azx-pbc/axiom-react';
-import type { CompiledMessage, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * The sign action follows the binding's write answer.
@@ -16,10 +17,6 @@ import { HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const DOCUMENT: CompiledSchema = {
   schemaId: 'theme_signature_action',
@@ -82,6 +79,25 @@ describe('a signature binding', () => {
   it('hides the sign action from a read-only viewer', () => {
     render(surface('read_only'));
     expect(document.querySelector('[data-binding="f_signature"] output')).not.toBeNull();
+    expect(document.querySelector('[data-binding="f_signature"] button')).toBeNull();
+  });
+
+  it('says why a page with no signer cannot sign here', () => {
+    // No `HostActions` provider at all: the reference host has no signer, which is the offline
+    // build. The control offers no action, so the only thing that can tell the reader the
+    // capability is missing is a sentence beside the value.
+    render(
+      <FormProvider
+        compiled={DOCUMENT}
+        initialValues={{ f_signature: SIGNATURE }}
+        access={[{ fieldId: 'f_signature', access: 'read_write' }]}
+        idPrefix="signature-nohost"
+      >
+        <RenderedForm fields={DOCUMENT.fields} translate={(key) => key} />
+      </FormProvider>,
+    );
+    const hint = document.querySelector('[data-binding="f_signature"] .ax-hint');
+    expect(hint?.textContent ?? '').not.toBe('');
     expect(document.querySelector('[data-binding="f_signature"] button')).toBeNull();
   });
 });

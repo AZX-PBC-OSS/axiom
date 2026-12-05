@@ -3,7 +3,6 @@ import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
-  CompiledMessage,
   CompiledRule,
   CompiledSchema,
   ExprNode,
@@ -16,6 +15,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { FormCopyContext, HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import type { FormCopy, HostActions } from '@azx-pbc/axiom-web';
+import { messagesOf } from './compiled-message.js';
 
 /**
  * The control-level findings from the adapter audit, one case each.
@@ -28,19 +28,6 @@ import type { FormCopy, HostActions } from '@azx-pbc/axiom-web';
 afterEach(cleanup);
 
 const TRUE: ExprNode = { kind: 'literal', domain: 'boolean', value: true };
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
-
-function messagesOf(
-  labels: Readonly<Record<string, string>>,
-): Readonly<Record<string, Readonly<Record<string, CompiledMessage>>>> {
-  const messages: Record<string, Readonly<Record<string, CompiledMessage>>> = {};
-  for (const [key, text] of Object.entries(labels)) messages[key] = { en: message(text) };
-  messages['l.section'] = { en: message('Record') };
-  return messages;
-}
 
 function schemaOf(
   field: CompiledField,
@@ -61,7 +48,7 @@ function schemaOf(
         children: [{ kind: 'field', fieldId: field.fieldId, colSpan: 1 }],
       },
     ],
-    messages: messagesOf(labels),
+    messages: messagesOf({ ...labels, 'l.section': 'Record' }),
   };
 }
 

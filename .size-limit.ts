@@ -130,6 +130,11 @@ import type { SizeLimitConfig } from 'size-limit';
  *    grouped custom-control caption rule, the blind `write_only` edit path, and the media lines
  *    that no longer fall back to a storage id. Every other door measured inside its 1% band, so
  *    its earlier exact seed stands.
+ * 24. Web test hygiene pass: re-measured `web-styles` (10,549 to 11,353 B) for the rules the
+ *    downstream and scheduler work added to the sheet since its last measurement, including the
+ *    `:not(.ax-control--switch)` guard that stops the 18px choice-mark rule from outranking the
+ *    switch track. Every other door measured inside its 1% band, so its earlier exact seed stands.
+ *    The ceiling derives from the new measurement as always.
  */
 
 /**
@@ -305,8 +310,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'web-styles',
     path: 'packages/web/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 10_549,
-    limitKb: 10.9,
+    measuredBytes: 11_353,
+    limitKb: 11.7,
   },
   {
     name: 'web-tokens',

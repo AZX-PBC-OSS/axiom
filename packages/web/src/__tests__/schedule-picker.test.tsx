@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { useLayoutEffect } from 'react';
 import type { ReactElement } from 'react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type {
@@ -13,7 +14,7 @@ import type {
   TimeslotValue,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
+import { FormProvider, seededIdFactory, useField, useFormHandle } from '@azx-pbc/axiom-react';
 import type { OptionLoader, RenderTranslate } from '@azx-pbc/axiom-react';
 import { FormCopyContext, formCopy } from '../copy.js';
 import type { FormCopy } from '../copy.js';
@@ -21,6 +22,7 @@ import { HostActionsContext, LocaleContext } from '../host.js';
 import { RenderedForm } from '../render/dom.js';
 import { ScheduleField } from '../schedule/SchedulePicker.js';
 import { durationLabel, isTimeslotValue, slotOf } from '../schedule/timeslot.js';
+import { message } from './compiled-message.js';
 
 /**
  * The scheduler a `timeslot` field paints: which windows it offers, what they are called, and
@@ -56,10 +58,6 @@ const translate: RenderTranslate = (key, params) =>
   key === 'm.taken'
     ? `${LABELS[key] ?? key} (${String(params?.['who'] ?? '')})`
     : (LABELS[key] ?? key);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const MESSAGES: Readonly<Record<string, Readonly<Record<string, CompiledMessage>>>> = {
   'l.slot': { en: message('Visit slot') },
@@ -154,11 +152,20 @@ interface MountOptions {
   readonly actions?: { readonly nativeTimeslot?: boolean };
   readonly loader?: OptionLoader;
   readonly translate?: RenderTranslate;
+  readonly handle?: { current: ReturnType<typeof useFormHandle> | undefined };
 }
 
 /** The scheduler mounted in a session, with one value probe for its field. */
 function mountSchedule(options: MountOptions = {}): HTMLElement {
   const schema = options.schema ?? timeslotSchema();
+  const handle = options.handle;
+  function CaptureHandle(): null {
+    const captured = useFormHandle();
+    useLayoutEffect(() => {
+      if (handle !== undefined) handle.current = captured;
+    }, [captured]);
+    return null;
+  }
   const provider = options.page ?? pageOf();
   const loader: OptionLoader =
     options.loader ?? (async () => (typeof provider === 'function' ? provider() : provider));
@@ -182,6 +189,7 @@ function mountSchedule(options: MountOptions = {}): HTMLElement {
         locale={options.locale ?? 'en'}
       />
       <ValueProbe />
+      {handle === undefined ? null : <CaptureHandle />}
     </FormProvider>
   );
   const { container } = render(
@@ -615,6 +623,8 @@ describe('a window the host refuses', () => {
     fireEvent.keyDown(list, { key: 'ArrowDown' });
     fireEvent.keyDown(list, { key: 'Enter' });
     await waitFor(() => expect(committed(container)).toEqual(free));
+    // Committing the controlled value must not strand the keyboard on a removed listbox.
+    expect(document.activeElement).toBe(container.querySelector('[role="listbox"]'));
   });
 
   it('names the refusal with the host sentence when the page states no key', async () => {
@@ -993,5 +1003,160 @@ describe('a window read outside the picker', () => {
       (cell) => cell.textContent,
     );
     expect(cells).toEqual(['Service-local window', '3 September 2026, 9:00 AM–10:00 AM UTC']);
+  });
+});
+
+describe('the calendar and the chosen window', () => {
+  it('keeps the keyboard inside the day grid when a day is chosen', async () => {
+    const container = mountSchedule({
+      page: pageOf(
+        slot('morning', '2026-09-02', '2026-09-02T09:00:00.000Z', '2026-09-02T10:00:00.000Z'),
+        slot('later', '2026-09-02', '2026-09-02T11:00:00.000Z', '2026-09-02T12:00:00.000Z'),
+      ),
+    });
+    await listbox(container);
+    const day = container.querySelector<HTMLButtonElement>(
+      '[data-slot-picker] .rdp-day_button:not([disabled])',
+    );
+    if (day === null) throw new Error('the calendar painted no day');
+    day.focus();
+    expect(document.activeElement).toBe(day);
+
+    // Choosing a day remounts the grid, so the focused node is replaced: what matters is that
+    // the keyboard lands back inside the grid rather than on the document, which is what a
+    // removed focused element leaves behind.
+    fireEvent.click(day);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(container.querySelector('[data-slot-picker]')?.contains(document.activeElement)).toBe(
+      true,
+    );
+  });
+
+  it('follows the restored slot rather than a day chosen before the reset', async () => {
+    const first = slot(
+      'first',
+      '2026-09-01',
+      '2026-09-01T09:00:00.000Z',
+      '2026-09-01T10:00:00.000Z',
+    );
+    const second = slot(
+      'second',
+      '2026-09-02',
+      '2026-09-02T09:00:00.000Z',
+      '2026-09-02T10:00:00.000Z',
+    );
+    const handle: NonNullable<MountOptions['handle']> = { current: undefined };
+    const container = mountSchedule({ page: pageOf(first, second), initial: first, handle });
+    await listbox(container);
+    const secondDay = [
+      ...container.querySelectorAll<HTMLButtonElement>('.rdp-day_button:not([disabled])'),
+    ].find((button) => button.textContent === '2');
+    if (secondDay === undefined) throw new Error('the second day is not offered');
+    fireEvent.click(secondDay);
+    expect(labelsOf(container)).toEqual(['9:00 AM–10:00 AM UTC']);
+    expect(offered(container)[0]?.getAttribute('aria-selected')).toBe('false');
+
+    act(() => {
+      handle.current?.reset({ f_slot: first });
+    });
+
+    await waitFor(() => {
+      expect(offered(container)[0]?.getAttribute('aria-selected')).toBe('true');
+    });
+    expect(container.querySelector('.ax-schedule-day-title')?.textContent).toContain('September 1');
+  });
+
+  it('keeps a direct host’s chosen day only until its controlled value changes', async () => {
+    const first = slot(
+      'first',
+      '2026-09-01',
+      '2026-09-01T09:00:00.000Z',
+      '2026-09-01T10:00:00.000Z',
+    );
+    const second = slot(
+      'second',
+      '2026-09-02',
+      '2026-09-02T09:00:00.000Z',
+      '2026-09-02T10:00:00.000Z',
+    );
+    const schema = timeslotSchema();
+    const form = (value: TimeslotValue): ReactElement => (
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_slot: value }}
+        access={[{ fieldId: 'f_slot', access: 'read_write' }]}
+        optionSources={{ s_slot: async () => pageOf(first, second) }}
+        idPrefix="sched"
+        idFactory={seededIdFactory('sched')}
+      >
+        <LocaleContext.Provider value="en">
+          <ScheduleField
+            fieldId="f_slot"
+            label="Visit slot"
+            value={value}
+            hasHostSource
+            controlId="sched-control"
+            describedBy={undefined}
+            required={false}
+            invalid={false}
+            busy={false}
+            disabled={false}
+            readOnly={false}
+            onBlur={() => undefined}
+            onChange={() => undefined}
+          />
+        </LocaleContext.Provider>
+      </FormProvider>
+    );
+    const { container, rerender } = render(form(first));
+    await listbox(container);
+    const secondDay = [
+      ...container.querySelectorAll<HTMLButtonElement>('.rdp-day_button:not([disabled])'),
+    ].find((button) => button.textContent === '2');
+    if (secondDay === undefined) throw new Error('the second day is not offered');
+    fireEvent.click(secondDay);
+    expect(container.querySelector('.ax-schedule-day-title')?.textContent).toContain('September 2');
+
+    rerender(form({ ...first }));
+
+    expect(container.querySelector('.ax-schedule-day-title')?.textContent).toContain('September 2');
+    expect(offered(container)[0]?.getAttribute('aria-selected')).toBe('false');
+
+    rerender(form(second));
+    expect(container.querySelector('.ax-schedule-day-title')?.textContent).toContain('September 2');
+    expect(offered(container)[0]?.getAttribute('aria-selected')).toBe('true');
+
+    // An undo can return the exact value that was current when the day was browsed. That old
+    // navigation must not reappear over the slot the host has now restored.
+    rerender(form(first));
+    expect(container.querySelector('.ax-schedule-day-title')?.textContent).toContain('September 1');
+    expect(offered(container)[0]?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('marks the chosen window as the option the listbox names', async () => {
+    const container = mountSchedule({
+      page: pageOf(
+        slot('morning', '2026-09-02', '2026-09-02T09:00:00.000Z', '2026-09-02T10:00:00.000Z'),
+        slot('later', '2026-09-02', '2026-09-02T11:00:00.000Z', '2026-09-02T12:00:00.000Z'),
+      ),
+    });
+    await listbox(container);
+    const options = offered(container);
+    const second = options[1];
+    if (second === undefined) throw new Error('only one window was offered');
+
+    fireEvent.mouseDown(second);
+
+    // The controlled write can replace the option nodes; read the currently painted listbox.
+    const currentOptions = offered(container);
+    expect(
+      currentOptions.find((option) => option.id === second.id)?.getAttribute('aria-selected'),
+    ).toBe('true');
+    expect(currentOptions[0]?.getAttribute('aria-selected')).toBe('false');
+    // The listbox names the same option it paints as selected, so a screen reader moved onto the
+    // listbox reads the window the press committed rather than the first one offered.
+    expect(container.querySelector('[role="listbox"]')?.getAttribute('aria-activedescendant')).toBe(
+      second.id,
+    );
   });
 });

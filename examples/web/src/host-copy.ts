@@ -133,8 +133,9 @@ export interface HostChrome {
   readonly openBundledOffline: string;
   readonly recordMismatchTitle: string;
   readonly recordMismatchHint: string;
-  /** A server-owned list the host could not read, and the action that asks again. */
+  /** Server-owned lists the host could not read, and the action that asks again. */
   readonly principalsFailed: string;
+  readonly recordsFailed: string;
   readonly retry: string;
   readonly submitRefused: string;
   readonly submitFailedFallback: string;
@@ -836,6 +837,7 @@ const EN: HostChrome = {
   recordMismatchTitle: 'The saved answers do not fit this form',
   recordMismatchHint: 'Open the newest version and fill in what it asks for.',
   principalsFailed: 'The principal list could not be read.',
+  recordsFailed: 'The record list could not be read.',
   retry: 'Try again',
   submitRefused:
     'The server refused the submission, so nothing was sent. Check your answers and submit again.',
@@ -1018,6 +1020,7 @@ const ES: HostChrome = {
   recordMismatchTitle: 'Las respuestas guardadas no encajan con este formulario',
   recordMismatchHint: 'Abre la versión más reciente y completa lo que solicita.',
   principalsFailed: 'No se pudo leer la lista de principales.',
+  recordsFailed: 'No se pudo leer la lista de registros.',
   retry: 'Inténtalo de nuevo',
   submitRefused:
     'El servidor rechazó el envío, así que no se envió nada. Revisa tus respuestas y vuelve a enviarlo.',
@@ -1202,6 +1205,7 @@ const PT: HostChrome = {
   recordMismatchTitle: 'As respostas guardadas não correspondem a este formulário',
   recordMismatchHint: 'Abra a versão mais recente e preencha o que é pedido.',
   principalsFailed: 'Não foi possível ler a lista de principais.',
+  recordsFailed: 'Não foi possível ler a lista de registos.',
   retry: 'Tentar novamente',
   submitRefused:
     'O servidor recusou o envio, por isso nada foi enviado. Verifique as suas respostas e envie novamente.',
@@ -1386,6 +1390,7 @@ const FR: HostChrome = {
   recordMismatchTitle: 'Les réponses enregistrées ne correspondent pas à ce formulaire',
   recordMismatchHint: 'Ouvrez la dernière version et renseignez ce qu’elle demande.',
   principalsFailed: 'La liste des profils n’a pas pu être lue.',
+  recordsFailed: 'La liste des enregistrements n’a pas pu être lue.',
   retry: 'Réessayer',
   submitRefused:
     'Le serveur a refusé l’envoi, rien n’a donc été transmis. Vérifiez vos réponses et réessayez.',
@@ -1567,6 +1572,7 @@ const AR: HostChrome = {
   recordMismatchTitle: 'لا تتوافق الإجابات المحفوظة مع هذا النموذج',
   recordMismatchHint: 'افتح أحدث إصدار وأكمل ما يطلبه.',
   principalsFailed: 'تعذرت قراءة قائمة المسؤولين.',
+  recordsFailed: 'تعذرت قراءة قائمة السجلات.',
   retry: 'إعادة المحاولة',
   submitRefused: 'رفض الخادم الإرسال، لذلك لم يُرسل شيء. راجع إجاباتك وأرسل مجدداً.',
   submitFailedFallback: 'تعذر إرسال النموذج.',
@@ -1761,6 +1767,7 @@ const DE: HostChrome = {
   recordMismatchTitle: 'Die gespeicherten Antworten passen nicht zu diesem Formular',
   recordMismatchHint: 'Öffnen Sie die neueste Version und füllen Sie sie aus.',
   principalsFailed: 'Die Liste der Prinzipale konnte nicht gelesen werden.',
+  recordsFailed: 'Die Liste der Datensätze konnte nicht gelesen werden.',
   retry: 'Erneut versuchen',
   submitRefused:
     'Der Server hat das Absenden abgelehnt, deshalb wurde nichts gesendet. Prüfen Sie Ihre Antworten und senden Sie erneut.',
@@ -1964,6 +1971,7 @@ const IT: HostChrome = {
   recordMismatchTitle: 'Le risposte salvate non corrispondono a questo modulo',
   recordMismatchHint: 'Apri la versione più recente e compila ciò che richiede.',
   principalsFailed: 'Non è stato possibile leggere l’elenco dei profili.',
+  recordsFailed: 'Non è stato possibile leggere l’elenco dei record.',
   retry: 'Riprova',
   submitRefused:
     'Il server ha rifiutato l’invio, quindi non è stato inviato nulla. Controlla le risposte e invia di nuovo.',
@@ -2168,6 +2176,7 @@ const RU: HostChrome = {
   recordMismatchTitle: 'Сохранённые ответы не подходят к этой форме',
   recordMismatchHint: 'Откройте последнюю версию и заполните нужные поля.',
   principalsFailed: 'Не удалось прочитать список субъектов.',
+  recordsFailed: 'Не удалось прочитать список записей.',
   retry: 'Повторить',
   submitRefused:
     'Сервер отклонил отправку, поэтому ничего не отправлено. Проверьте ответы и отправьте снова.',
@@ -2347,6 +2356,7 @@ const ZH: HostChrome = {
   recordMismatchTitle: '已保存的回答与此表单不匹配',
   recordMismatchHint: '请打开最新版本并按要求填写。',
   principalsFailed: '无法读取主体列表。',
+  recordsFailed: '无法读取记录列表。',
   retry: '重试',
   submitRefused: '服务器拒绝了此次提交，因此未发送任何内容。请检查回答后重试。',
   submitFailedFallback: '无法提交此表单。',
@@ -2436,6 +2446,34 @@ const CHROME: Readonly<Record<Locale, HostChrome>> = {
  */
 export function chromeFor(locale: string | undefined): HostChrome {
   return CHROME[resolveLocale(locale).language];
+}
+
+/**
+ * Why a submission painted no receipt.
+ *
+ * A server refusal is a fact the reader can act on; a `failed` submission is a transport, wire or
+ * runtime fault whose own text is an English diagnostic rather than a sentence. Keeping them as
+ * two arms lets the sentence be chosen when it is painted, so switching language re-reads the
+ * same fact instead of leaving the previous language on screen.
+ */
+export type SubmitFailure =
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'failed'; readonly detail?: string };
+
+/**
+ * The sentence a submission failure states, and the diagnostic that travels beside it.
+ *
+ * The painted text is always the locale's own sentence. The diagnostic is not painted, for the
+ * same reason the failed reload and the record mismatch do not paint theirs: it is a wire or
+ * runtime string in English, and `data-failure-detail` is where a developer reads it.
+ */
+export function submitFailureCopy(
+  failure: SubmitFailure,
+  chrome: HostChrome,
+): { readonly text: string; readonly detail: string | undefined } {
+  return failure.kind === 'refused'
+    ? { text: chrome.submitRefused, detail: undefined }
+    : { text: chrome.submitFailedFallback, detail: failure.detail };
 }
 
 function fieldWalk(fields: readonly CompiledField[], visit: (field: CompiledField) => void): void {

@@ -6,6 +6,7 @@ import { App } from '../App';
 import { chromeFor } from '../host-copy';
 import { loadPrincipals, loadRecords } from '../served';
 import { clearHostState, openFixture, openSettings } from './open-fixture';
+import { markServed, servedSignup } from './served-api';
 
 /**
  * Server-owned loads that fail are reported, not painted as a successful answer.
@@ -21,13 +22,6 @@ afterEach(() => {
   document.querySelector('meta[name="axiom-api"]')?.remove();
   clearHostState();
 });
-
-function serveApi(): void {
-  const marker = document.createElement('meta');
-  marker.setAttribute('name', 'axiom-api');
-  marker.setAttribute('content', '/api');
-  document.head.append(marker);
-}
 
 function signupRecord(): Readonly<Record<string, unknown>> {
   const source = FIXTURES.find((fixture) => fixture.name === 'signup');
@@ -133,7 +127,7 @@ describe('server-owned list failures', () => {
   ];
 
   it.each(cases)('$name returns a failed outcome', async ({ load, answer, session }) => {
-    serveApi();
+    markServed();
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>((input: RequestInfo | URL) => {
@@ -169,7 +163,7 @@ describe('a served record that cannot be loaded', () => {
         ),
     ],
   ])('%s', async (_name, answer) => {
-    serveApi();
+    markServed();
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(answer));
 
     render(<App />);
@@ -185,11 +179,66 @@ describe('a served record that cannot be loaded', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-render-tree]')).toHaveLength(1));
     expect(document.querySelector('main[data-offline="true"]')).not.toBeNull();
   });
+
+  it.each([
+    { name: 'failed reload', malformed: false },
+    { name: 'malformed record', malformed: true },
+  ])('keeps a $name localized without painting raw diagnostics', async ({ malformed }) => {
+    markServed();
+    const record = signupRecord();
+    let fixtureReads = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.endsWith('/session')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true })));
+        }
+        if (url.endsWith('/principals')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ principals: ['default', 'auditor'] })),
+          );
+        }
+        if (url.endsWith('/fixtures/signup')) {
+          fixtureReads += 1;
+          if (fixtureReads === 1) return Promise.resolve(new Response(JSON.stringify(record)));
+          return Promise.resolve(
+            malformed
+              ? new Response(JSON.stringify({ ...record, values: { f_full_name: 42 } }))
+              : new Response(null, { status: 503 }),
+          );
+        }
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }),
+    );
+
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+    openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'es' }));
+    const chrome = chromeFor('es');
+    fireEvent.change(screen.getByLabelText(chrome.principal), { target: { value: 'auditor' } });
+
+    const title = await screen.findByText(
+      malformed ? chrome.recordMismatchTitle : chrome.loadFailedTitle,
+    );
+    const failure = title.closest('[data-served="failed"]');
+    const detail = malformed ? '$.values.f_full_name' : 'the server answered 503';
+    expect(failure).not.toBeNull();
+    expect(failure?.textContent).toContain(
+      malformed ? chrome.recordMismatchHint : chrome.loadFailedHint,
+    );
+    // The reader sees the localized sentence; the transport detail stays identifiable for the
+    // developer debugging the served arm, which is what stops this repair from deleting it.
+    expect(failure?.textContent).not.toContain(detail);
+    expect(failure?.getAttribute('data-failure-detail')).toContain(detail);
+  });
 });
 
 describe('the served record list', () => {
   it('reports the fault with a retry instead of an empty account', async () => {
-    serveApi();
+    markServed();
     let records: () => Response = () => new Response(null, { status: 503 });
     stubApi({
       principals: () => new Response(JSON.stringify({ principals: ['default'] })),
@@ -212,7 +261,11 @@ describe('the served record list', () => {
       return element;
     });
     expect(failure.getAttribute('role')).toBe('alert');
-    expect(failure.textContent).toContain('The server answered 503 for the record list');
+    expect(failure.textContent).toContain(chrome.recordsFailed);
+    expect(failure.textContent).not.toContain('The server answered 503 for the record list');
+    expect(failure.getAttribute('data-failure-detail')).toBe(
+      'The server answered 503 for the record list',
+    );
     expect(screen.queryByText(/No records yet/u)).toBeNull();
 
     records = () => new Response(JSON.stringify({ records: [] }));
@@ -223,7 +276,7 @@ describe('the served record list', () => {
   });
 
   it('keeps the report view in the URL when a stored record opens and the width changes', async () => {
-    serveApi();
+    markServed();
     const summary = {
       id: 'rec-1',
       fixture: 'signup',
@@ -254,7 +307,7 @@ describe('the served record list', () => {
   });
 
   it('ignores a record detail that arrives after the reader leaves the records view', async () => {
-    serveApi();
+    markServed();
     const summary = {
       id: 'rec-1',
       fixture: 'signup',
@@ -292,7 +345,7 @@ describe('the served record list', () => {
 
 describe('a principal list that cannot be loaded', () => {
   it('reports the fault beside the picker and recovers on retry', async () => {
-    serveApi();
+    markServed();
     let principals: () => Response = () => new Response(null, { status: 500 });
     stubApi({
       principals: () => principals(),
@@ -303,6 +356,8 @@ describe('a principal list that cannot be loaded', () => {
     openFixture('signup');
     await waitFor(() => expect(document.querySelector('[data-render-tree]')).not.toBeNull());
     openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'es' }));
+    const chrome = chromeFor('es');
 
     const failure = await waitFor(() => {
       const element = document.querySelector('[data-principals-failure]');
@@ -310,12 +365,15 @@ describe('a principal list that cannot be loaded', () => {
       return element;
     });
     expect(failure.getAttribute('role')).toBe('alert');
-    expect(failure.textContent).toContain('The principal list could not be read.');
-    expect(failure.textContent).toContain('The server answered 500 for the principal list');
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined();
+    expect(failure.textContent).toContain(chrome.principalsFailed);
+    expect(failure.textContent).not.toContain('The server answered 500 for the principal list');
+    expect(failure.getAttribute('data-failure-detail')).toBe(
+      'The server answered 500 for the principal list',
+    );
+    expect(screen.getByRole('button', { name: chrome.retry })).toBeDefined();
 
     principals = () => new Response(JSON.stringify({ principals: ['default', 'auditor'] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: chrome.retry }));
 
     await waitFor(() => {
       const select = document.getElementById('principal-select');
@@ -333,5 +391,46 @@ describe('a principal list that cannot be loaded', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Records' }));
     expect(document.querySelector('[data-records-failure]')).toBeNull();
     expect(screen.getByText(/Offline: this device evaluates the record/u)).toBeDefined();
+  });
+});
+
+describe('a submission the server refused', () => {
+  it('reads the refusal in the language the reader switched to', async () => {
+    markServed();
+    servedSignup(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            refused: { reason: 'write_forbidden', fieldId: 'f_budget', by: 'server' },
+          }),
+          { status: 403 },
+        ),
+      ),
+    );
+
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    const alert = await waitFor(() => {
+      const node = document.getElementById('submission-error');
+      if (node === null) throw new Error('the page stated no submission failure');
+      return node;
+    });
+    // A refusal is a fact the reader can act on, so it is a sentence rather than a diagnostic:
+    // no wire text travels beside it.
+    expect(alert.textContent).toBe(chromeFor('en').submitRefused);
+    expect(alert.getAttribute('data-failure-detail')).toBeNull();
+
+    // The state says what happened, not what to say about it, so the sentence follows the
+    // language the reader switched to instead of freezing the one it was painted in. The two
+    // sentences differ, which is what makes the assertion below a proof of the derivation.
+    openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'es' }));
+    expect(chromeFor('es').submitRefused).not.toBe(chromeFor('en').submitRefused);
+    expect(document.getElementById('submission-error')?.textContent).toBe(
+      chromeFor('es').submitRefused,
+    );
   });
 });

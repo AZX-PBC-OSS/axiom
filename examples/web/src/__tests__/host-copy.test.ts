@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formCopy } from '@azx-pbc/axiom-web';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
-import { chromeFor, hostCopyWithDisplay } from '../host-copy';
+import { chromeFor, hostCopyWithDisplay, submitFailureCopy } from '../host-copy';
 
 /**
  * The host chrome selects its plural branch from the vendored CLDR registry.
@@ -179,6 +179,36 @@ describe('resolving the chrome locale', () => {
     for (const tag of ['pt_BR', 'PT', ' pt_BR ']) {
       expect(hostCopyWithDisplay(tag, DISPLAY_ARTIFACT).display(true), tag).toBe('Sim');
     }
+  });
+});
+
+describe('the sentence a submission failure states', () => {
+  it('reads the refusal in every locale, and carries no diagnostic', () => {
+    for (const locale of ['en', 'es', 'ar']) {
+      const chrome = chromeFor(locale);
+      expect(submitFailureCopy({ kind: 'refused' }, chrome), locale).toEqual({
+        text: chrome.submitRefused,
+        detail: undefined,
+      });
+    }
+  });
+
+  it('states a transport fault in the locale\u2019s own words and keeps the diagnostic apart', () => {
+    const chrome = chromeFor('es');
+    expect(
+      submitFailureCopy({ kind: 'failed', detail: 'the server answered 503' }, chrome),
+    ).toEqual({ text: chrome.submitFailedFallback, detail: 'the server answered 503' });
+    // The reader never reads the diagnostic: the two halves are separate fields, so a host that
+    // paints the text cannot paint the diagnostic by accident.
+    expect(chrome.submitFailedFallback).not.toContain('503');
+  });
+
+  it('states a fault with no detail as the same sentence', () => {
+    const chrome = chromeFor('fr');
+    expect(submitFailureCopy({ kind: 'failed' }, chrome)).toEqual({
+      text: chrome.submitFailedFallback,
+      detail: undefined,
+    });
   });
 });
 

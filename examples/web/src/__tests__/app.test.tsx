@@ -5,13 +5,22 @@ import { evaluatePresentation } from '@azx-pbc/axiom-runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { DRAFT_TTL_MS } from '../draft';
+import { chromeFor } from '../host-copy';
+import { connectReceipts } from '../offline/receipt';
+import { mountStatusLine } from '../offline/status';
 import { clearHostState, openFixture, openSettings } from './open-fixture';
-import { FIXTURES, admitFixture, readArtifact, readVector } from '@azx-pbc/example-shared/fixtures';
+import { recordingQueue } from './recording-queue';
+import { markServed, servedSignup } from './served-api';
+import { FIXTURES, admitFixture, readArtifact } from '@azx-pbc/example-shared/fixtures';
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   document.querySelector('meta[name="axiom-api"]')?.remove();
+  // A case that mounted the offline status line owns the element and the sheet it injects; a
+  // later case in this file must not inherit either.
+  document.querySelector('[data-offline-status]')?.remove();
+  document.getElementById('axiom-offline-status-style')?.remove();
   clearHostState();
 });
 
@@ -393,50 +402,8 @@ describe('a width change in an open page', () => {
   });
 
   it('keeps a principal the reader switched to', async () => {
-    const marker = document.createElement('meta');
-    marker.setAttribute('name', 'axiom-api');
-    marker.setAttribute('content', '/api');
-    document.head.append(marker);
-
-    const source = FIXTURES.find((fixture) => fixture.name === 'signup');
-    if (source === undefined) throw new Error('no signup fixture');
-    const vector = readVector(source.vector, 'signup/vector.json');
-    const artifact = readArtifact(source.artifact, 'signup/artifact.json');
-    const record = {
-      values: vector.input.values,
-      context: {},
-      env: vector.env,
-      overlay: {
-        accessVersion: 1,
-        defaultAccess: 'read_write',
-        rules: artifact.fields.map((field) => ({
-          kind: 'exact',
-          match: field.fieldId,
-          access: 'read_write',
-        })),
-      },
-      redacted: [],
-      withheld: [],
-    };
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>((input: RequestInfo | URL) => {
-        const url =
-          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (url.endsWith('/session')) {
-          return Promise.resolve(new Response(JSON.stringify({ ok: true })));
-        }
-        if (url.endsWith('/principals')) {
-          return Promise.resolve(
-            new Response(JSON.stringify({ principals: ['default', 'auditor'] })),
-          );
-        }
-        if (url.endsWith('/fixtures/signup')) {
-          return Promise.resolve(new Response(JSON.stringify(record)));
-        }
-        return Promise.resolve(new Response(null, { status: 404 }));
-      }),
-    );
+    markServed();
+    servedSignup(() => Promise.resolve(new Response(null, { status: 404 })));
 
     render(<App />);
     openFixture('signup');
@@ -493,3 +460,218 @@ function controlKinds(): ReadonlySet<string> {
     ),
   );
 }
+
+describe('a submission the server never received', () => {
+  it('is not announced as sent', async () => {
+    markServed();
+    servedSignup(() => Promise.reject(new TypeError('Failed to fetch')));
+
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    const receipt = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-receipt]');
+      if (element === null) throw new Error('the page painted no receipt');
+      return element;
+    });
+    // The device sealed this record, so the receipt says where it came from and refuses the
+    // words a reader would read as "it arrived".
+    expect(receipt.querySelector('[data-report-origin]')?.getAttribute('data-report-origin')).toBe(
+      'offline',
+    );
+    expect(receipt.querySelector('h2')?.textContent).not.toBe('Your form was sent');
+    const outcome = receipt.querySelector('[data-receipt-outcome]');
+    expect(outcome?.getAttribute('data-receipt-outcome')).toBe('deferred');
+    expect(outcome?.textContent).not.toBe('Your answers have been recorded.');
+  });
+
+  it.each([
+    ['a 503 server error', () => Promise.resolve(new Response('unavailable', { status: 503 }))],
+    [
+      'a 200 without a report',
+      () => Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 })),
+    ],
+  ])('states the record is saved on the device on %s', async (_label, submitResponse) => {
+    markServed();
+    servedSignup(submitResponse);
+
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    const receipt = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-receipt]');
+      if (element === null) throw new Error('the page painted no receipt');
+      return element;
+    });
+    expect(receipt.querySelector('[data-report-origin]')?.getAttribute('data-report-origin')).toBe(
+      'offline',
+    );
+    expect(receipt.querySelector('h2')?.textContent).toBe('Saved on this device');
+    expect(
+      receipt.querySelector('[data-receipt-outcome]')?.getAttribute('data-receipt-outcome'),
+    ).toBe('deferred');
+  });
+
+  it('announces a server refusal through an alert without stealing focus', async () => {
+    markServed();
+    servedSignup(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            refused: { reason: 'write_forbidden', fieldId: 'f_budget', by: 'server' },
+          }),
+          { status: 403 },
+        ),
+      ),
+    );
+
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+    const submitButton = screen.getByRole('button', { name: 'Submit' });
+    submitButton.focus();
+    fireEvent.click(submitButton);
+
+    const alert = await waitFor(() => {
+      const node = document.getElementById('submission-error');
+      if (node === null) throw new Error('the page stated no submission failure');
+      return node;
+    });
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(alert.getAttribute('tabindex')).toBeNull();
+    expect(document.activeElement).not.toBe(alert);
+  });
+});
+
+describe('the sentence a blocked submission states', () => {
+  it('is painted once, in one place', () => {
+    render(<App />);
+    openFixture('request-info');
+    fireEvent.click(screen.getByLabelText(/There is a pet/));
+
+    // The reader is told the signature coverage once: the chip beside the form title counts it
+    // once, and a second copy of the same fact under it would be the same sentence twice.
+    const text = document.body.textContent ?? '';
+    expect(text.split('signature covers').length - 1).toBe(1);
+  });
+});
+
+describe('a sealed record queued under the principal that submitted it', () => {
+  it('carries the switched principal to the queue and to the receipt', async () => {
+    markServed();
+    servedSignup(() => Promise.reject(new TypeError('Failed to fetch')));
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-principal-1',
+    });
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findAllByText('Budget');
+
+      openSettings();
+      const select = await waitFor(() => {
+        const element = document.getElementById('principal-select');
+        if (!(element instanceof HTMLSelectElement) || element.options.length < 2) {
+          throw new Error('the principal picker has not loaded its choices');
+        }
+        return element;
+      });
+      fireEvent.change(select, { target: { value: 'auditor' } });
+      await screen.findAllByText('Budget');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+      await waitFor(() => {
+        const receipt = document.querySelector<HTMLElement>('section[data-receipt]');
+        expect(receipt?.getAttribute('data-receipt-principal')).toBe('auditor');
+        expect(held).toHaveLength(1);
+      });
+      // The queued submission is the switched principal's, so it is reconciled with the record
+      // that principal owns rather than the one the page mounted under.
+      expect(held[0]?.principal).toBe('auditor');
+    } finally {
+      bridge.disconnect();
+    }
+  });
+});
+
+describe('a receipt whose queue is unavailable', () => {
+  it('states it is local only rather than promising a send', async () => {
+    markServed();
+    servedSignup(() => Promise.reject(new TypeError('Failed to fetch')));
+    const statusLine = mountStatusLine();
+    statusLine.update({
+      online: false,
+      pending: 0,
+      failed: 0,
+      unreadable: 0,
+      shell: 'unavailable',
+      queue: 'unavailable',
+    });
+
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    const receipt = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('section[data-receipt]');
+      if (element === null) throw new Error('the page painted no receipt');
+      return element;
+    });
+    expect(receipt.getAttribute('data-offline-mode')).toBe('local-only');
+    const outcome = receipt.querySelector('[data-receipt-outcome]');
+    expect(outcome?.textContent).toBe(chromeFor('en').receiptLocalOnly);
+    expect(outcome?.textContent).not.toBe(chromeFor('en').receiptDeferred);
+  });
+
+  it('withdraws the queued mode from a receipt the queue can no longer hold', async () => {
+    markServed();
+    servedSignup(() => Promise.reject(new TypeError('Failed to fetch')));
+    const statusLine = mountStatusLine();
+    statusLine.update({
+      online: false,
+      pending: 0,
+      failed: 0,
+      unreadable: 0,
+      shell: 'ready',
+      queue: 'pending',
+    });
+
+    render(<App />);
+    openFixture('signup');
+    await screen.findAllByText('Budget');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => {
+      expect(
+        document.querySelector('section[data-receipt]')?.getAttribute('data-offline-mode'),
+      ).toBe('queued');
+    });
+
+    statusLine.update({
+      online: false,
+      pending: 0,
+      failed: 0,
+      unreadable: 0,
+      shell: 'unavailable',
+      queue: 'unavailable',
+    });
+
+    await waitFor(() => {
+      const receipt = document.querySelector<HTMLElement>('section[data-receipt]');
+      expect(receipt?.getAttribute('data-offline-mode')).toBe('local-only');
+      expect(document.querySelector('[data-receipt-outcome]')?.textContent).toBe(
+        chromeFor('en').receiptLocalOnly,
+      );
+    });
+  });
+});

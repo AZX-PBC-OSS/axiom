@@ -1,14 +1,11 @@
 // @vitest-environment jsdom
 import { FormProvider, useForm } from '@azx-pbc/axiom-react';
-import type {
-  CompiledMessage,
-  CompiledSchema,
-  ScreenReasonDeclaration,
-} from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema, ScreenReasonDeclaration } from '@azx-pbc/axiom-runtime';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * A failed screen states the artifact's own sentence and reasons, not its rule id.
@@ -20,10 +17,6 @@ import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const TEXTS: Readonly<Record<string, string>> = {
   'l.note': 'Note',

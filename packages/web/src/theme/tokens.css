@@ -22,7 +22,7 @@
  * information hue. `--ax-border` is the darker boundary because WCAG 1.4.11 asks an input's edge
  * to be distinguishable (3:1); it is a neutral,
  * not a component shade. Every body, secondary and status pairing below is AA on its surface and
- * on its soft fill, and `theme-contract.test.ts` recomputes the matrix from this text.
+ * on its soft fill, and the browser theme suite recomputes the matrix from the resolved palette.
  */
 
 :root {
