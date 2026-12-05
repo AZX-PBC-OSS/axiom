@@ -236,7 +236,7 @@ device, and the browser profile is the security boundary.
 | A refused submission         | Until the reader removes it. A refusal is terminal, so the row stays with its values and report until **Remove from this device** deletes it.                          |
 | A row this build cannot read | Moved to quarantine with its raw bytes and the reason, and kept until the reader removes it. It is counted and named in the status line; it is never silently deleted. |
 | A draft                      | Kept until the record is submitted, the reader starts another record, or 30 days pass (the next read deletes it).                                                      |
-| A sealed receipt             | Kept so `?receipt=<hash>` survives a reload, until 30 days pass or the record is reset.                                                                                |
+| A sealed receipt             | Kept so `?receipt=<hash>` survives a reload. Older than 30 days is swept when a form opens or a new receipt is written; the named receipt is deleted on reset.         |
 
 The status line is the remove action's home: when it reports a failed or unreadable entry it
 offers **Remove from this device**, which deletes terminal refusals and quarantined rows but never

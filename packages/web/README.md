@@ -26,14 +26,25 @@ import type {
   CompiledSchema,
   WireRecord,
 } from '@azx-pbc/axiom-runtime';
-import { FormCopyContext, HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
+import {
+  FormCopyContext,
+  HostActionsContext,
+  ErrorSummary,
+  RenderedForm,
+  formCopy,
+} from '@azx-pbc/axiom-web';
 import type { HostActions } from '@azx-pbc/axiom-web';
 
 declare const hostActions: HostActions;
 
 function FormBody(props: { readonly fields: readonly CompiledField[] }): ReactElement {
   const translate = useFormatMessage('en');
-  return <RenderedForm fields={props.fields} translate={translate} />;
+  return (
+    <>
+      <ErrorSummary fields={props.fields} translate={translate} />
+      <RenderedForm fields={props.fields} translate={translate} />
+    </>
+  );
 }
 
 export function Page(props: {
@@ -60,6 +71,8 @@ export function Page(props: {
 ```
 
 `RenderedForm` renders only the form body (no built-in submit button or `<form>` transport). Connect your submit button to `useForm().handleSubmit(save)`, which checks readiness and resolves when your save callback completes.
+
+`ErrorSummary` is the companion to `RenderedForm`. Mount it above the form: it announces blocking failures as an alert once a failure is decided, links each item to its control, includes any host-stated `extraItems`, and moves focus to the first invalid control (or the summary itself) after a refused submit. A layout that declares its own `error_summary` node already paints a summary inside the tree; mount only one, and note that the layout node alone does not perform the refused-submit focus handoff.
 
 ## Key exports
 

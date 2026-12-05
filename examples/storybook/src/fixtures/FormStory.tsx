@@ -7,7 +7,7 @@ import type {
   FieldRef,
   WireRecord,
 } from '@azx-pbc/axiom-runtime';
-import { ErrorSummary, HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
+import { ErrorSummary, HostActionsContext, RenderedForm, browserDefer } from '@azx-pbc/axiom-web';
 import type { FormWidth, HostActions } from '@azx-pbc/axiom-web';
 import type { ReactElement, ReactNode } from 'react';
 import { useMemo } from 'react';
@@ -52,6 +52,7 @@ export function FormStory(props: FormStoryProps): ReactElement {
         idPrefix="story"
         idFactory={seededIdFactory('story')}
         showErrors={props.showErrors ?? 'always'}
+        defer={browserDefer}
         {...(props.access === undefined ? {} : { access: props.access })}
         {...(props.redacted === undefined ? {} : { redacted: props.redacted })}
         {...(props.sessionWrites === undefined ? {} : { sessionWrites: props.sessionWrites })}

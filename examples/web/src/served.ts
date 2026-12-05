@@ -50,6 +50,18 @@ export type ServedLoad =
   | { readonly kind: 'served'; readonly record: ServedRecord }
   | { readonly kind: 'failed'; readonly detail: string };
 
+/** The principals the server names, a static build that has none, or a failure to report. */
+export type PrincipalsLoad =
+  | { readonly kind: 'loaded'; readonly principals: readonly string[] }
+  | { readonly kind: 'static' }
+  | { readonly kind: 'failed'; readonly detail: string };
+
+/** The records the server holds for this principal, a static build, or a failure to report. */
+export type RecordsLoad =
+  | { readonly kind: 'loaded'; readonly records: readonly RecordSummary[] }
+  | { readonly kind: 'static' }
+  | { readonly kind: 'failed'; readonly detail: string };
+
 /** What the server answered for one submission. */
 export type SubmitOutcome =
   | { readonly kind: 'accepted'; readonly report: string; readonly record?: RecordSummary }
@@ -312,43 +324,83 @@ function recordSummaryOf(value: unknown): RecordSummary | undefined {
   return { id, fixture, principal, submittedAt, status, reportHash, behaviorHash };
 }
 
-/** The principals the server serves, or an empty list on a static build. */
-export async function loadPrincipals(): Promise<readonly string[]> {
-  if (servedApiBase() === undefined) return [];
+/**
+ * The principals the server serves, or the reason this page could not read them.
+ *
+ * A static build is a fact, not a fault: there is no server to ask. Every other failure is
+ * reported as a failure, because an empty list would paint a server fault as a page that has
+ * one principal.
+ */
+export async function loadPrincipals(): Promise<PrincipalsLoad> {
+  if (servedApiBase() === undefined) return { kind: 'static' };
   let response: Response;
   try {
     response = await fetch(apiPath('/principals'), { headers: { accept: 'application/json' } });
   } catch {
-    return [];
+    return { kind: 'failed', detail: 'The principal list could not be reached' };
   }
-  if (!response.ok) return [];
+  if (!response.ok) {
+    return {
+      kind: 'failed',
+      detail: `The server answered ${String(response.status)} for the principal list`,
+    };
+  }
   const body: unknown = await response.json().catch(() => undefined);
   const principals = isRecord(body) ? body['principals'] : undefined;
-  return Array.isArray(principals)
-    ? principals.filter((name): name is string => typeof name === 'string')
-    : [];
+  if (!Array.isArray(principals)) {
+    return { kind: 'failed', detail: 'The server sent no principal list' };
+  }
+  const names: string[] = [];
+  for (const name of principals) {
+    if (typeof name !== 'string') {
+      return { kind: 'failed', detail: 'The server sent an invalid principal list' };
+    }
+    names.push(name);
+  }
+  return { kind: 'loaded', principals: names };
 }
 
-/** The records this principal may see, newest first, or none on a static build. */
-export async function loadRecords(principal?: string): Promise<readonly RecordSummary[]> {
-  if (servedApiBase() === undefined) return [];
-  let response: Response;
+/**
+ * The records this principal may see, newest first, or the reason the list could not be read.
+ *
+ * A static build keeps its records on the device and has none to list. A failed read is
+ * reported rather than answered with `[]`, so a server fault never looks like an empty account.
+ */
+export async function loadRecords(principal?: string): Promise<RecordsLoad> {
+  if (servedApiBase() === undefined) return { kind: 'static' };
   try {
     await establish(principal);
+  } catch {
+    return { kind: 'failed', detail: 'The demo session was refused' };
+  }
+  let response: Response;
+  try {
     response = await fetch(apiPath('/records'), {
       headers: { accept: 'application/json' },
     });
   } catch {
-    return [];
+    return { kind: 'failed', detail: 'The record list could not be reached' };
   }
-  if (!response.ok) return [];
+  if (!response.ok) {
+    return {
+      kind: 'failed',
+      detail: `The server answered ${String(response.status)} for the record list`,
+    };
+  }
   const body: unknown = await response.json().catch(() => undefined);
   const records = isRecord(body) ? body['records'] : undefined;
-  if (!Array.isArray(records)) return [];
-  return records.flatMap((entry) => {
+  if (!Array.isArray(records)) {
+    return { kind: 'failed', detail: 'The server sent no record list' };
+  }
+  const summaries: RecordSummary[] = [];
+  for (const entry of records) {
     const summary = recordSummaryOf(entry);
-    return summary === undefined ? [] : [summary];
-  });
+    if (summary === undefined) {
+      return { kind: 'failed', detail: 'The server sent an invalid record list' };
+    }
+    summaries.push(summary);
+  }
+  return { kind: 'loaded', records: summaries };
 }
 
 /** One record and its sealed report, or `undefined` when the server does not hold it for this principal. */

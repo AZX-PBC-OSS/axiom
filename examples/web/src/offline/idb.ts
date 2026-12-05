@@ -1,5 +1,11 @@
 import { QUEUED_SUBMISSION_VERSION } from './types';
-import type { ClaimRequest, QuarantinedSubmission, QueueBackend, QueuedSubmission } from './types';
+import type {
+  ClaimRequest,
+  QuarantinedSubmission,
+  QueueBackend,
+  QueuedSubmission,
+  RefusalDetail,
+} from './types';
 
 /**
  * The queue's durable store: IndexedDB, and nothing else.
@@ -44,6 +50,19 @@ function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
 }
 
+/** The structured refusal detail a row may carry, or a value this build will not read. */
+function isRefusalDetail(value: unknown): value is RefusalDetail {
+  if (!isRecord(value)) return false;
+  const reason = value['reason'];
+  const fieldId = value['fieldId'];
+  return (
+    typeof value['status'] === 'number' &&
+    Number.isInteger(value['status']) &&
+    (reason === undefined || typeof reason === 'string') &&
+    (fieldId === undefined || typeof fieldId === 'string')
+  );
+}
+
 /** The payload version a stored row states, with a missing member read as the first version. */
 function payloadVersionOf(value: Readonly<Record<string, unknown>>): number | undefined {
   const version = value['payloadVersion'];
@@ -75,7 +94,10 @@ function isQueuedSubmission(value: unknown): value is QueuedSubmission {
     isNullableString(value['nextAttemptAt']) &&
     isNullableString(value['claimToken']) &&
     isNullableString(value['claimedAt']) &&
-    isNullableString(value['failure'])
+    isNullableString(value['failure']) &&
+    (value['failureDetail'] === undefined ||
+      value['failureDetail'] === null ||
+      isRefusalDetail(value['failureDetail']))
   );
 }
 
@@ -279,6 +301,7 @@ export function createIndexedDbBackend(database: IDBDatabase): QueueBackend {
         claimToken: request.token,
         claimedAt: request.now,
         failure: null,
+        failureDetail: null,
       };
       await requestOf(store.put({ entry: claimed } satisfies BackendRow));
       await done;
@@ -299,7 +322,7 @@ export function createIndexedDbBackend(database: IDBDatabase): QueueBackend {
       return true;
     },
 
-    fail: async (clientId, token, reason) => {
+    fail: async (clientId, token, reason, detail) => {
       const transaction = database.transaction([STORE, QUARANTINE_STORE], 'readwrite');
       const done = settled(transaction);
       const store = transaction.objectStore(STORE);
@@ -316,6 +339,7 @@ export function createIndexedDbBackend(database: IDBDatabase): QueueBackend {
             claimToken: null,
             claimedAt: null,
             failure: reason,
+            failureDetail: detail,
           },
         } satisfies BackendRow),
       );

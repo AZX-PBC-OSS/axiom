@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { LayoutNode, LayoutNodeView } from '@azx-pbc/axiom-runtime';
 import { evaluatePresentation } from '@azx-pbc/axiom-runtime';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { DRAFT_TTL_MS } from '../draft';
 import { clearHostState, openFixture, openSettings } from './open-fixture';
-import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
-import { admitFixture } from '@azx-pbc/example-shared/fixtures';
-import { readArtifact } from '@azx-pbc/example-shared/fixtures';
+import { FIXTURES, admitFixture, readArtifact, readVector } from '@azx-pbc/example-shared/fixtures';
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
+  document.querySelector('meta[name="axiom-api"]')?.remove();
   clearHostState();
 });
 
@@ -356,6 +357,131 @@ describe('the served application', () => {
     expect(first.value).toBe('3.5');
     // The record container itself stays writable, so a row may still be removed.
     expect(document.querySelectorAll('[data-records] [data-row] button').length).toBeGreaterThan(0);
+  });
+});
+
+describe('a width change in an open page', () => {
+  function query(): URLSearchParams {
+    return new URLSearchParams(window.location.search);
+  }
+
+  function clickNarrow(): void {
+    const narrow = document.querySelector('[data-width-option="narrow"]');
+    if (!(narrow instanceof HTMLElement)) throw new Error('the page painted no width control');
+    fireEvent.click(narrow);
+  }
+
+  it('keeps the open tab and the sealed receipt it is showing', async () => {
+    render(<App />);
+    openFixture('signup');
+
+    // Sealing a record is what writes `?receipt=`, through the same report the page paints.
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await screen.findByTestId('report', undefined, { timeout: 2000 });
+    const receipt = query().get('receipt');
+    expect(receipt).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Rules' }));
+    expect(query().get('tab')).toBe('rules');
+
+    clickNarrow();
+
+    expect(query().get('width')).toBe('narrow');
+    expect(query().get('fixture')).toBe('signup');
+    expect(query().get('tab')).toBe('rules');
+    expect(query().get('receipt')).toBe(receipt);
+  });
+
+  it('keeps a principal the reader switched to', async () => {
+    const marker = document.createElement('meta');
+    marker.setAttribute('name', 'axiom-api');
+    marker.setAttribute('content', '/api');
+    document.head.append(marker);
+
+    const source = FIXTURES.find((fixture) => fixture.name === 'signup');
+    if (source === undefined) throw new Error('no signup fixture');
+    const vector = readVector(source.vector, 'signup/vector.json');
+    const artifact = readArtifact(source.artifact, 'signup/artifact.json');
+    const record = {
+      values: vector.input.values,
+      context: {},
+      env: vector.env,
+      overlay: {
+        accessVersion: 1,
+        defaultAccess: 'read_write',
+        rules: artifact.fields.map((field) => ({
+          kind: 'exact',
+          match: field.fieldId,
+          access: 'read_write',
+        })),
+      },
+      redacted: [],
+      withheld: [],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.endsWith('/session')) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true })));
+        }
+        if (url.endsWith('/principals')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ principals: ['default', 'auditor'] })),
+          );
+        }
+        if (url.endsWith('/fixtures/signup')) {
+          return Promise.resolve(new Response(JSON.stringify(record)));
+        }
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }),
+    );
+
+    render(<App />);
+    openFixture('signup');
+    await waitFor(() => expect(document.querySelector('[data-render-tree]')).not.toBeNull());
+    openSettings();
+    const select = await waitFor(() => {
+      const element = document.getElementById('principal-select');
+      if (!(element instanceof HTMLSelectElement) || element.options.length < 2) {
+        throw new Error('the principal picker has not loaded its choices');
+      }
+      return element;
+    });
+    fireEvent.change(select, { target: { value: 'auditor' } });
+    await waitFor(() => expect(query().get('principal')).toBe('auditor'));
+
+    clickNarrow();
+
+    expect(query().get('width')).toBe('narrow');
+    expect(query().get('principal')).toBe('auditor');
+    expect(query().get('fixture')).toBe('signup');
+    expect(query().get('tab')).toBe('form');
+
+    // Reopening the fixture is a navigation from the live query, so the session the URL names
+    // is the one the new workspace opens under rather than the principal this page mounted with.
+    openFixture('signup');
+    await waitFor(() => {
+      expect(document.getElementById('principal-select')).toHaveProperty('value', 'auditor');
+    });
+  });
+
+  it('sweeps receipts past the retention window when a workspace opens', () => {
+    const key = 'axiom.example.web.receipt.signup.abandoned';
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({
+        origin: 'offline',
+        text: '{}',
+        savedAt: new Date(Date.now() - DRAFT_TTL_MS - 1).toISOString(),
+      }),
+    );
+
+    render(<App />);
+    openFixture('signup');
+
+    expect(window.localStorage.getItem(key)).toBeNull();
   });
 });
 

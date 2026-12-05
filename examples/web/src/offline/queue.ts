@@ -206,7 +206,7 @@ export function createSubmissionQueue(options: QueueEngineOptions): SubmissionQu
             notify(() => options.onSent(claimed, outcome.report));
             await backend.complete(claimed.clientId, claim.token);
           } else if (outcome.kind === 'refused') {
-            await backend.fail(claimed.clientId, claim.token, outcome.reason);
+            await backend.fail(claimed.clientId, claim.token, outcome.reason, outcome.detail);
             notify(() => options.onFailed(claimed, outcome.reason));
           } else {
             const nextAttempt = new Date(now().getTime() + retryDelayMs(claimed.attempts + 1));

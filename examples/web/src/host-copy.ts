@@ -133,6 +133,9 @@ export interface HostChrome {
   readonly openBundledOffline: string;
   readonly recordMismatchTitle: string;
   readonly recordMismatchHint: string;
+  /** A server-owned list the host could not read, and the action that asks again. */
+  readonly principalsFailed: string;
+  readonly retry: string;
   readonly submitRefused: string;
   readonly submitFailedFallback: string;
   /** Served signature capture error copy, mapped from transport and HTTP outcomes. */
@@ -832,6 +835,8 @@ const EN: HostChrome = {
   openBundledOffline: 'Open the bundled record offline',
   recordMismatchTitle: 'The saved answers do not fit this form',
   recordMismatchHint: 'Open the newest version and fill in what it asks for.',
+  principalsFailed: 'The principal list could not be read.',
+  retry: 'Try again',
   submitRefused:
     'The server refused the submission, so nothing was sent. Check your answers and submit again.',
   submitFailedFallback: 'The form could not be submitted.',
@@ -1012,6 +1017,8 @@ const ES: HostChrome = {
   openBundledOffline: 'Abrir el registro incluido sin conexión',
   recordMismatchTitle: 'Las respuestas guardadas no encajan con este formulario',
   recordMismatchHint: 'Abre la versión más reciente y completa lo que solicita.',
+  principalsFailed: 'No se pudo leer la lista de principales.',
+  retry: 'Inténtalo de nuevo',
   submitRefused:
     'El servidor rechazó el envío, así que no se envió nada. Revisa tus respuestas y vuelve a enviarlo.',
   submitFailedFallback: 'No se pudo enviar el formulario.',
@@ -1194,6 +1201,8 @@ const PT: HostChrome = {
   openBundledOffline: 'Abrir o registo incluído sem ligação',
   recordMismatchTitle: 'As respostas guardadas não correspondem a este formulário',
   recordMismatchHint: 'Abra a versão mais recente e preencha o que é pedido.',
+  principalsFailed: 'Não foi possível ler a lista de principais.',
+  retry: 'Tentar novamente',
   submitRefused:
     'O servidor recusou o envio, por isso nada foi enviado. Verifique as suas respostas e envie novamente.',
   submitFailedFallback: 'Não foi possível enviar o formulário.',
@@ -1376,6 +1385,8 @@ const FR: HostChrome = {
   openBundledOffline: 'Ouvrir l’enregistrement inclus hors ligne',
   recordMismatchTitle: 'Les réponses enregistrées ne correspondent pas à ce formulaire',
   recordMismatchHint: 'Ouvrez la dernière version et renseignez ce qu’elle demande.',
+  principalsFailed: 'La liste des profils n’a pas pu être lue.',
+  retry: 'Réessayer',
   submitRefused:
     'Le serveur a refusé l’envoi, rien n’a donc été transmis. Vérifiez vos réponses et réessayez.',
   submitFailedFallback: 'Le formulaire n’a pas pu être envoyé.',
@@ -1555,6 +1566,8 @@ const AR: HostChrome = {
   openBundledOffline: 'فتح السجل المضمّن دون اتصال',
   recordMismatchTitle: 'لا تتوافق الإجابات المحفوظة مع هذا النموذج',
   recordMismatchHint: 'افتح أحدث إصدار وأكمل ما يطلبه.',
+  principalsFailed: 'تعذرت قراءة قائمة المسؤولين.',
+  retry: 'إعادة المحاولة',
   submitRefused: 'رفض الخادم الإرسال، لذلك لم يُرسل شيء. راجع إجاباتك وأرسل مجدداً.',
   submitFailedFallback: 'تعذر إرسال النموذج.',
   signatureUnreachable: 'تعذر الوصول إلى خدمة التوقيع. تحقق من الاتصال وحاول مرة أخرى.',
@@ -1747,6 +1760,8 @@ const DE: HostChrome = {
   openBundledOffline: 'Mitgelieferten Datensatz offline öffnen',
   recordMismatchTitle: 'Die gespeicherten Antworten passen nicht zu diesem Formular',
   recordMismatchHint: 'Öffnen Sie die neueste Version und füllen Sie sie aus.',
+  principalsFailed: 'Die Liste der Prinzipale konnte nicht gelesen werden.',
+  retry: 'Erneut versuchen',
   submitRefused:
     'Der Server hat das Absenden abgelehnt, deshalb wurde nichts gesendet. Prüfen Sie Ihre Antworten und senden Sie erneut.',
   submitFailedFallback: 'Das Formular konnte nicht abgesendet werden.',
@@ -1948,6 +1963,8 @@ const IT: HostChrome = {
   openBundledOffline: 'Apri la registrazione inclusa senza connessione',
   recordMismatchTitle: 'Le risposte salvate non corrispondono a questo modulo',
   recordMismatchHint: 'Apri la versione più recente e compila ciò che richiede.',
+  principalsFailed: 'Non è stato possibile leggere l’elenco dei profili.',
+  retry: 'Riprova',
   submitRefused:
     'Il server ha rifiutato l’invio, quindi non è stato inviato nulla. Controlla le risposte e invia di nuovo.',
   submitFailedFallback: 'Impossibile inviare il modulo.',
@@ -2150,6 +2167,8 @@ const RU: HostChrome = {
   openBundledOffline: 'Открыть встроенную запись без сети',
   recordMismatchTitle: 'Сохранённые ответы не подходят к этой форме',
   recordMismatchHint: 'Откройте последнюю версию и заполните нужные поля.',
+  principalsFailed: 'Не удалось прочитать список субъектов.',
+  retry: 'Повторить',
   submitRefused:
     'Сервер отклонил отправку, поэтому ничего не отправлено. Проверьте ответы и отправьте снова.',
   submitFailedFallback: 'Не удалось отправить форму.',
@@ -2327,6 +2346,8 @@ const ZH: HostChrome = {
   openBundledOffline: '离线打开内置记录',
   recordMismatchTitle: '已保存的回答与此表单不匹配',
   recordMismatchHint: '请打开最新版本并按要求填写。',
+  principalsFailed: '无法读取主体列表。',
+  retry: '重试',
   submitRefused: '服务器拒绝了此次提交，因此未发送任何内容。请检查回答后重试。',
   submitFailedFallback: '无法提交此表单。',
   signatureUnreachable: '无法连接到签名服务。请检查网络连接后重试。',
