@@ -500,6 +500,12 @@ describe('the media size formatter', () => {
     expect(humanSize(2000)).toBe('2 KB');
     expect(humanSize(1_400_000)).toBe('1.4 MB');
   });
+
+  it('returns no text for negative or non-finite byte counts', () => {
+    expect(humanSize(-1)).toBe('');
+    expect(humanSize(Number.NaN)).toBe('');
+    expect(humanSize(Number.POSITIVE_INFINITY)).toBe('');
+  });
 });
 
 function FieldProbe({ fieldId }: { readonly fieldId: string }): ReactElement {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LOCALES, resolveLocale } from '../format/index.js';
+import { COUNTRY_NAME_LOCALES } from '../format/country-names.js';
 
 /**
  * Nine languages, one resolver, one fallback.
@@ -10,8 +11,12 @@ import { LOCALES, resolveLocale } from '../format/index.js';
  */
 describe('locale resolution', () => {
   it('carries exactly the nine languages the tables cover', () => {
-    expect(LOCALES).toEqual(['en', 'es', 'fr', 'de', 'ru', 'it', 'zh', 'ar', 'pt']);
+    expect(LOCALES).toEqual(['en', 'es', 'pt', 'fr', 'ar', 'de', 'it', 'ru', 'zh']);
     expect(new Set(LOCALES).size).toBe(LOCALES.length);
+  });
+
+  it('carries the same languages, in the same order, as the vendored region table', () => {
+    expect([...LOCALES]).toEqual([...COUNTRY_NAME_LOCALES]);
   });
 
   it.each(LOCALES)('resolves %s to itself, with no region and no script', (locale) => {

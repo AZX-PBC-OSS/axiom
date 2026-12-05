@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { renderDisplayText, renderValueText, UNDECIDED_VALUE_TEXT } from '@azx-pbc/axiom-react';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
 import { formCopy } from '../copy.js';
 
@@ -37,8 +38,36 @@ describe('the host display port', () => {
     expect(formCopy('es').display(false)).toBe('No');
   });
 
-  it('leaves an empty list to the canonical text, which is empty', () => {
+  it('leaves an untyped empty list to the canonical text, which is empty', () => {
     expect(formCopy('en').display([])).toBe('');
+    // Without a declared item primitive the summary has no count to state, so the value reads
+    // as undecided where the dashboard paints it.
+    expect(renderDisplayText(renderValueText([], formCopy('en').display))).toBe(
+      UNDECIDED_VALUE_TEXT,
+    );
+  });
+
+  it.each([
+    ['en', '0 rows'],
+    ['es', '0 filas'],
+    ['pt', '0 linha'],
+    ['fr', '0 ligne'],
+    ['ar', '0 صفوف'],
+    ['de', '0 Zeilen'],
+    ['it', '0 righe'],
+    ['ru', '0 строк'],
+    ['zh', '0 行'],
+  ] as const)('%s states a declared empty record array as zero rows', (locale, summary) => {
+    expect(formCopy(locale).display([], 'array', 'record')).toBe(summary);
+  });
+
+  it('renders the zero-row summary where the undecided dash used to paint', () => {
+    expect(renderDisplayText(renderValueText([], formCopy('en').display, 'array', 'record'))).toBe(
+      '0 rows',
+    );
+    expect(renderDisplayText(renderValueText([], formCopy('ar').display, 'array', 'record'))).toBe(
+      '0 صفوف',
+    );
   });
 
   it('formats decimal strings and finite numbers in the host locale marks', () => {

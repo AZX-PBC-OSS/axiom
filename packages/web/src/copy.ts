@@ -8,6 +8,7 @@ import type { BufferRefusalReason, ValueDisplay } from '@azx-pbc/axiom-react';
 import type { DurationUnit, FieldAccess } from '@azx-pbc/axiom-runtime';
 import { COUNTRY_NAMES } from './format/country-names.js';
 import type { CountryLocale } from './format/country-names.js';
+import { formatBytes } from './format/bytes.js';
 import {
   formatCivilDate,
   formatInstant,
@@ -15,7 +16,7 @@ import {
   isInstantString,
 } from './format/date.js';
 import { DEFAULT_DIGIT_POLICY } from './format/digits.js';
-import { resolveLocale } from './format/locale.js';
+import { LOCALES, resolveLocale } from './format/locale.js';
 import type { Locale } from './format/locale.js';
 import { mediaTypeNameIn, mediaTypePluralIn, mediaTypeSeparatorIn } from './format/media-type.js';
 import { isCanonicalMoneyText } from './format/money.js';
@@ -1206,21 +1207,23 @@ function displayFor(locale: CountryLocale): ValueDisplay {
     if (typeof value === 'boolean') return value ? words.yes : words.no;
     if (Array.isArray(value)) {
       // A declared repeating-record array (`itemPrimitive === 'record'`) always summarizes as a
-      // row count even when row member keys overlap with structured primitives such as duration.
-      // Untyped arrays format structured value lists (money[], quantity[], duration[], address[],
-      // coordinate[], media_ref[], and timeslot[]) per item instead of summarizing as rows.
+      // row count, the empty array included: zero rows is what the count frame's zero category
+      // exists to state, and the undecided dash would read as a value that does not exist. An
+      // untyped array keeps the older shapes: it summarizes as rows only when it has entries and
+      // none of them is a structured value (money[], quantity[], duration[], address[],
+      // coordinate[], media_ref[], and timeslot[] format per item instead of summarizing).
       const isRowArray =
-        value.length > 0 &&
-        (itemPrimitive === 'record'
+        itemPrimitive === 'record'
           ? value.every(isRecord)
           : itemPrimitive === undefined &&
+            value.length > 0 &&
             value.every(
               (entry) =>
                 isRecord(entry) &&
                 !isMediaRefRecord(entry) &&
                 !isTimeslotRecord(entry) &&
                 structuredRecordText(entry, locale) === undefined,
-            ));
+            );
       if (isRowArray) {
         return countedText(locale, value.length, nouns);
       }
@@ -1237,67 +1240,36 @@ function displayFor(locale: CountryLocale): ValueDisplay {
   return display;
 }
 
-/** Byte-size unit symbols across all nine shipped locales. */
-const BYTE_UNITS: Readonly<
-  Record<CountryLocale, { readonly b: string; readonly kb: string; readonly mb: string }>
-> = Object.freeze({
-  en: { b: 'B', kb: 'KB', mb: 'MB' },
-  es: { b: 'B', kb: 'KB', mb: 'MB' },
-  pt: { b: 'B', kb: 'KB', mb: 'MB' },
-  fr: { b: 'o', kb: 'ko', mb: 'Mo' },
-  ar: { b: 'بايت', kb: 'كيلوبايت', mb: 'ميغابايت' },
-  de: { b: 'B', kb: 'KB', mb: 'MB' },
-  it: { b: 'B', kb: 'KB', mb: 'MB' },
-  ru: { b: 'Б', kb: 'КБ', mb: 'МБ' },
-  zh: { b: '字节', kb: 'KB', mb: 'MB' },
-});
-
 /**
- * A byte count as the size a sentence states, in the locale's marks and unit symbols.
+ * The offending size and the declared bound, each in the sentence's own units.
  *
- * This is the host's own presentation of a number the engine reported, so the catalogue owns
- * the units. The bound and the offending size pass through the same function, which is what makes
- * `Photo is 12 MB; the limit is 5 MB` compare two sizes rather than two integer byte counts.
+ * The bound and the offending size pass through the same formatter, which is what makes
+ * `Photo is 12 MB; the limit is 5 MB` compare two sizes rather than two integer byte counts, and
+ * the same formatter the capture panel's file line reads, so the two never disagree at GB scale
+ * and above.
  */
-function bytesText(bytes: number, locale: CountryLocale): string {
-  const units = BYTE_UNITS[locale];
-  if (bytes >= 1_000_000) return `${decimalText(bytes / 1_000_000, locale)} ${units.mb}`;
-  if (bytes >= 1_000) return `${decimalText(bytes / 1_000, locale)} ${units.kb}`;
-  return `${String(bytes)} ${units.b}`;
-}
-
-/**
- * A byte quotient without a trailing `.0`, written with the locale's decimal mark.
- *
- * The quotient is a number this host computes, so the separator is the catalogue's: Spanish and
- * French write `12,5 MB` / `12,5 Mo`, where an English full stop would state a different number.
- */
-function decimalText(value: number, locale: CountryLocale): string {
-  const text = Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10);
-  return groupCanonicalNumericText(text, locale, DEFAULT_DIGIT_POLICY);
-}
-
-/** The offending size and the declared bound, each in the sentence's own units. */
 function mediaSizeParts(
   limit: readonly string[] | number,
   value: string | number,
   locale: CountryLocale,
 ): { readonly size: string; readonly bound: string } {
   return {
-    size: typeof value === 'number' ? bytesText(value, locale) : value,
-    bound: typeof limit === 'number' ? bytesText(limit, locale) : limit.join(', '),
+    size: typeof value === 'number' ? formatBytes(value, locale) : value,
+    bound: typeof limit === 'number' ? formatBytes(limit, locale) : limit.join(', '),
   };
 }
 
 /**
- * The locales this catalogue carries.
+ * The locales this catalogue carries: the chrome's own locale list, and nothing else.
  *
  * `formCopy` answers English for a locale not named here, so the list is the difference between
- * "translated" and "fell back". It is exported because the parity gate cannot enumerate a private
- * table: a sixth locale added below without being named here would be invisible to the check that
- * every locale is complete.
+ * "translated" and "fell back". It is `LOCALES` itself rather than a second hand-listed copy, so
+ * a locale the format tables gain is a locale this catalogue carries, and a divergence between
+ * the two cannot compile. It is exported because the parity gate cannot enumerate a private
+ * table: the check that every locale is complete reads this list, and the generated region
+ * table's list against it.
  */
-export const FORM_COPY_LOCALES = ['en', 'es', 'pt', 'fr', 'ar', 'de', 'it', 'ru', 'zh'] as const;
+export const FORM_COPY_LOCALES: typeof LOCALES = LOCALES;
 
 /** One locale the catalogue carries. */
 export type FormCopyLocale = (typeof FORM_COPY_LOCALES)[number];

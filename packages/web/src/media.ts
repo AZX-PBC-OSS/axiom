@@ -1,9 +1,7 @@
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
-import { DEFAULT_DIGIT_POLICY } from './format/digits.js';
+import { formatBytes } from './format/bytes.js';
 import { resolveLocale } from './format/locale.js';
-import type { Locale } from './format/locale.js';
-import { groupCanonicalNumericText } from './format/number.js';
 
 /**
  * One media reference as a line of text and, when the host has one, a preview.
@@ -11,61 +9,17 @@ import { groupCanonicalNumericText } from './format/number.js';
  * The wire holds an id, a media type and a byte count. A screenshot that concatenated the id and
  * the type read as one malformed token (`coverimage/jpeg`), so every line here separates the
  * members with ` · ` and states the size in the units a person reads. Sizes are base 1000, the
- * unit spelling storage services and file managers use (`2 KB` is 2000 bytes); the base is
- * exported so a host or a test states the same convention rather than guessing.
+ * unit spelling storage services and file managers use (`2 KB` is 2000 bytes); the base and the
+ * unit table live in `format/bytes.ts`, the one formatter a media constraint sentence and a
+ * capture panel's file line share.
  */
 
 /** The byte base this module's sizes use: 1000, not 1024. */
-export const MEDIA_BYTE_BASE = 1000;
-
-interface ByteUnits {
-  readonly b: string;
-  readonly scaled: readonly [string, string, string, string];
-}
-
-const LATIN_BYTE_UNITS: ByteUnits = Object.freeze({
-  b: 'B',
-  scaled: ['KB', 'MB', 'GB', 'TB'] as const,
-});
-
-/**
- * Localized byte-size unit symbols across all nine shipped locales.
- *
- * French uses octet units (`o`, `ko`, `Mo`, `Go`, `To`), Russian uses Cyrillic units
- * (`Б`, `КБ`, `МБ`, `ГБ`, `ТБ`), Arabic uses Arabic unit words, Chinese uses `字节` for bytes
- * alongside `KB`/`MB`/`GB`/`TB`, and the remaining five keep `B`/`KB`/`MB`/`GB`/`TB`.
- */
-const BYTE_UNITS: Readonly<Record<Locale, ByteUnits>> = Object.freeze({
-  en: LATIN_BYTE_UNITS,
-  es: LATIN_BYTE_UNITS,
-  pt: LATIN_BYTE_UNITS,
-  de: LATIN_BYTE_UNITS,
-  it: LATIN_BYTE_UNITS,
-  fr: Object.freeze({ b: 'o', scaled: ['ko', 'Mo', 'Go', 'To'] as const }),
-  ru: Object.freeze({ b: 'Б', scaled: ['КБ', 'МБ', 'ГБ', 'ТБ'] as const }),
-  ar: Object.freeze({
-    b: 'بايت',
-    scaled: ['كيلوبايت', 'ميغابايت', 'غيغابايت', 'تيرابايت'] as const,
-  }),
-  zh: Object.freeze({ b: '字节', scaled: ['KB', 'MB', 'GB', 'TB'] as const }),
-});
+export { BYTE_BASE as MEDIA_BYTE_BASE } from './format/bytes.js';
 
 /** A byte count in human units, one decimal at most: `0 B`, `999 B`, `2 KB`, `1.4 MB`. */
 export function humanSize(bytes: number, locale?: string): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '';
-  const language = resolveLocale(locale).language;
-  const units = BYTE_UNITS[language];
-  if (bytes < MEDIA_BYTE_BASE) return `${String(bytes)} ${units.b}`;
-  let value = bytes / MEDIA_BYTE_BASE;
-  let unit = 0;
-  while (value >= MEDIA_BYTE_BASE && unit < units.scaled.length - 1) {
-    value /= MEDIA_BYTE_BASE;
-    unit += 1;
-  }
-  const rounded = Math.round(value * 10) / 10;
-  const canonical = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
-  const text = groupCanonicalNumericText(canonical, language, DEFAULT_DIGIT_POLICY);
-  return `${text} ${units.scaled[unit] ?? units.scaled[units.scaled.length - 1]}`;
+  return formatBytes(bytes, resolveLocale(locale).language);
 }
 
 /**

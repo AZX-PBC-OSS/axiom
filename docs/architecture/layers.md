@@ -44,7 +44,7 @@ Both reference renderers (`@azx-pbc/axiom-web` and `@azx-pbc/axiom-native`) are 
 - `src/controls.tsx`: `Control`, `ControlComponentProps`, `ControlComponents`.
 - `src/render/`: layout walk, containers, `RenderedForm`, `LayoutTree`, `ErrorSummary`.
 - `src/copy.ts`: 9-locale `FormCopy` catalog.
-- `src/format/`: 9-locale date, number, and money formatting without `Intl` (also exported on `./format`).
+- `src/format/`: 9-locale date, number, money, and byte-size formatting without `Intl` (date, number, and money also exported on `./format`).
 - `src/theme/`: `tokens.css`, `base.css`, `presets.ts`, `token-overrides.ts`, `ThemeScope.tsx`, `applyTheme`.
 - Verified by `test/packaging/theme-tokens.test.ts` (single owner of `tokens.css`, inlined into `packages/form-builder/dist/styles.css`) and `packages/web/src/__tests__/`.
 
@@ -125,7 +125,7 @@ Web and React Native ship as separate packages (`@azx-pbc/axiom-web` and `@azx-p
 | `theme/tokens.css`, `theme/base.css`            | CSS tokens (`./tokens.css`) and component stylesheet (`./styles.css`)                                                   |
 | `theme/index.ts`, `theme/presets.ts`            | `applyTheme`, `THEME_SCHEMES`, `THEME_DENSITIES`, `THEME_ATTRIBUTES`                                                    |
 | `pickers/`, `schedule/`, `media.ts`             | Date picker (`react-day-picker` + `date-fns`), signature pad (`signature_pad`), time/timeslot controls, media helpers   |
-| `format/`                                       | 9-locale date, number, and money formatting without `Intl` (`./format`)                                                 |
+| `format/`                                       | 9-locale date, number, money, and byte-size formatting without `Intl` (date, number, money on `./format`)               |
 | `countries.ts`, `address.tsx`, `coordinate.tsx` | Address/coordinate editors and localized country names                                                                  |
 
 #### Native package modules (`packages/native/src/`)
