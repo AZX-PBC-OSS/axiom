@@ -133,6 +133,9 @@ import type { SizeLimitConfig } from 'size-limit';
  *    locales that previously fell back to English; and `native-copy` (37,064 to 37,315 B) for the
  *    timeslot arm of the display port and the two nine-locale option-page status sentences. Both
  *    ceilings derive from the new measurements as always.
+ * 25. Offline draft lifecycle sentences: re-measured `native-copy` (37,315 to 37,783 B) for the
+ *    nine-locale draft-discard-failure and draft-read-failure keys the cached screen paints. Its
+ *    ceiling derives from the new measurement as always.
  */
 
 /**
@@ -146,7 +149,7 @@ import type { SizeLimitConfig } from 'size-limit';
  */
 export const SIZE_SEED_BASE = '36cb810';
 /** The date of the `SIZE_SEED_BASE` measurement. */
-export const SIZE_SEED_DATE = '2026-12-04';
+export const SIZE_SEED_DATE = '2026-12-05';
 
 export interface SizeDoorSeed {
   readonly name: string;
@@ -283,8 +286,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'native-copy',
     path: 'packages/native/dist/copy.js',
-    measuredBytes: 37_315,
-    limitKb: 38.5,
+    measuredBytes: 37_783,
+    limitKb: 39.0,
   },
   {
     name: 'native-projection',

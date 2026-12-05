@@ -140,6 +140,13 @@ safely (for example, prompt for explicit re-authentication or user discard).
     principal), or delete all `draft` and `report` rows on sign-out so the next user cannot read
     another user's drafts or sealed reports.
 
+    A host that shares one file scopes the draft id instead: `draftIdOf` in
+    [`examples/mobile-rn-expo/src/offline/drafts.ts`](../../examples/mobile-rn-expo/src/offline/drafts.ts)
+    percent-encodes both parts into the row's primary key, so one principal's key cannot spell
+    another's and the cached screen neither reads nor replaces a draft it did not write. Report
+    ids remain the host's, since nothing lists them: a host that offers a saved-report view scopes
+    or wipes them on sign-out itself.
+
 ## 3. Atomic publishing
 
 `publish()` writes the artifact and its supplied datasets inside a single write transaction so a
@@ -300,9 +307,10 @@ process restarts.
 `examples/mobile-rn-expo/src/offline/store.ts` implements `OfflineStore` over `expo-sqlite` using
 the exact schema and transactions above. `openDeviceStore()` opens the database and applies
 migrations before returning, and `src/offline/CacheScreen.tsx` demonstrates publishing a fixture,
-admitting it, rendering the form, sealing the report, and enqueueing the submission.
+admitting it, rendering the form, offering the saved answers one principal kept, sealing the
+report, and enqueueing the submission.
 
-Three device-specific facts are worth knowing when you port this adapter:
+Four device-specific facts are worth knowing when you port this adapter:
 
 - **The exclusive transaction has its own connection.** `withExclusiveTransactionAsync` opens a
   fresh native connection, so the pragmas applied to the store's connection do not reach it. The
@@ -317,6 +325,13 @@ Three device-specific facts are worth knowing when you port this adapter:
   leaves a state no sender can claim, so a queued row never names a report that was not already
   durable. A stop after the report write can leave a sealed report no queue row references; the
   host's retention policy owns its eventual cleanup.
+- **A read failure is not a missing draft.** The cached screen separates the two: a draft the
+  store could not read stops the screen with a retry, because opening an empty form would
+  overwrite answers nobody has read, while a draft that was read and cannot seed this version of
+  the form is passed over and reported through the screen's `onDiagnostic` channel. A resume
+  replays the saved row ids as the provider's `rowManifest`, and a submit files the ids the open
+  session holds, so a row that survives a removal keeps its identity and a row added since keeps
+  the one it was minted.
 
 `test/offline/device-store-parity.test.ts` runs this module against real SQLite files through
 `test/offline/device-sqlite-adapter.ts`, which models Expo's fresh-connection, deferred-`BEGIN`

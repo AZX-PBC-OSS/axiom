@@ -7,16 +7,6 @@ import type { OptionLoader, RenderControlNode, RenderTranslate } from '@azx-pbc/
 import { canonicalHash } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, FieldAccess, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
-import type {
-  ArtifactPin,
-  DatasetPin,
-  EnqueueOutcome,
-  PublishRequest,
-  PublishResult,
-  StoredArtifact,
-  StoredDataset,
-  SubmissionEnvelope,
-} from '@azx-pbc/axiom-runtime/cache';
 import {
   Control,
   HOST_COPY_LOCALES,
@@ -28,9 +18,11 @@ import {
 import App from '../App';
 import { FIXTURES } from '../src/artifacts';
 import type { FixtureSource } from '../src/artifacts';
+import { closableStore } from '../src/__tests__/closable-store';
+import type { ClosableStoreOverrides } from '../src/__tests__/closable-store';
 import { hostChrome } from '../src/host-chrome';
 import CacheScreen from '../src/offline/CacheScreen';
-import type { ClosableOfflineStore } from '../src/offline/CacheScreen';
+import type { ClosableOfflineStore } from '../src/offline/store';
 import { availabilitySource } from '../src/options';
 import { admitFixture } from '../src/readiness';
 import type { AdmittedFixture } from '../src/readiness';
@@ -90,42 +82,18 @@ interface HandleTracker {
 
 function trackedStore(
   tracker: HandleTracker,
-  overrides: {
-    readonly publish?: (request: PublishRequest) => Promise<PublishResult>;
-    readonly readArtifact?: (pin: ArtifactPin) => Promise<StoredArtifact | undefined>;
-    readonly readDatasets?: (pins: readonly DatasetPin[]) => Promise<readonly StoredDataset[]>;
-    readonly enqueue?: (submission: SubmissionEnvelope) => Promise<EnqueueOutcome>;
-  } = {},
+  overrides: ClosableStoreOverrides = {},
 ): ClosableOfflineStore {
   tracker.opens += 1;
-  const backing = tracker.backing;
-  return {
-    readArtifact: (pin) =>
-      overrides.readArtifact ? overrides.readArtifact(pin) : backing.readArtifact(pin),
-    readDatasets: (pins) =>
-      overrides.readDatasets ? overrides.readDatasets(pins) : backing.readDatasets(pins),
-    publish: (request) =>
-      overrides.publish ? overrides.publish(request) : backing.publish(request),
-    saveDraft: (draft) => backing.saveDraft(draft),
-    readDraft: (draftId) => backing.readDraft(draftId),
-    deleteDraft: (draftId) => backing.deleteDraft(draftId),
-    saveReport: (report) => backing.saveReport(report),
-    readReport: (reportId) => backing.readReport(reportId),
-    enqueue: (submission) =>
-      overrides.enqueue ? overrides.enqueue(submission) : backing.enqueue(submission),
-    readSubmissions: () => backing.readSubmissions(),
-    claimNext: (request) => backing.claimNext(request),
-    markSent: (claimToken, sentAt) => backing.markSent(claimToken, sentAt),
-    deleteSubmission: (submissionId) => backing.deleteSubmission(submissionId),
-    requeue: (claimToken) => backing.requeue(claimToken),
-    reclaimStale: (request) => backing.reclaimStale(request),
+  return closableStore(tracker.backing, {
+    ...overrides,
     close: async () => {
       tracker.closes += 1;
     },
-  };
+  });
 }
 
-describe('W-046: mounted choice, disclosure, and step states expose aria-* attributes', () => {
+describe('mounted choice, disclosure, and step states expose aria-* attributes', () => {
   it('exposes aria-checked on radio options and updates it on selection', () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('request-info'));
@@ -499,7 +467,7 @@ describe('the host shell', () => {
   });
 });
 
-describe('W-049: field errors link to inputs via aria-invalid and aria-describedby', () => {
+describe('field errors link to inputs via aria-invalid and aria-describedby', () => {
   it('marks an invalid text input with aria-invalid and connects its error element via aria-describedby', () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('signup'));
@@ -586,7 +554,7 @@ describe('W-049: field errors link to inputs via aria-invalid and aria-described
   });
 });
 
-describe('W-051: signature field with no signer paints localized signatureUnavailable copy', () => {
+describe('signature field with no signer paints localized signatureUnavailable copy', () => {
   it.each(HOST_COPY_LOCALES)(
     'displays the %s signatureUnavailable sentence when captureSignature is absent',
     (locale) => {
@@ -615,7 +583,7 @@ describe('W-051: signature field with no signer paints localized signatureUnavai
   );
 });
 
-describe('W-052: availability field with unset dependencies explains missing prerequisites', () => {
+describe('availability field with unset dependencies explains missing prerequisites', () => {
   it('explains missing date prerequisites instead of claiming no options are offered', async () => {
     const fixture = admitted('scheduling');
     const translate = translateFrom({
@@ -695,7 +663,7 @@ describe('W-052: availability field with unset dependencies explains missing pre
   });
 });
 
-describe('W-054 / F6, W-055, and C-08: CacheScreen handle lifetime, clean alerts, and principal', () => {
+describe('CacheScreen handle lifetime, clean alerts, and principal', () => {
   it('closes the SQLite handle on unmount after reaching ready state and queues principal', async () => {
     const tracker: HandleTracker = { opens: 0, closes: 0, backing: new MemoryOfflineStore() };
     const { unmount } = render(
@@ -872,7 +840,7 @@ describe('W-054 / F6, W-055, and C-08: CacheScreen handle lifetime, clean alerts
   });
 });
 
-describe('W-057: wizard step switches preserve section collapse and row refusal state', () => {
+describe('wizard step switches preserve section collapse and row refusal state', () => {
   const wizardDoc = compileOrThrow({
     schemaId: 's_wizard_state',
     schemaVersion: 1,

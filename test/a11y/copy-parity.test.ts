@@ -370,6 +370,8 @@ const NATIVE_OWNED = [
   'cacheDraftBody',
   'cacheDraftResume',
   'cacheDraftDiscard',
+  'cacheDraftDiscardFailed',
+  'cacheDraftReadFailed',
   'cacheRefusal',
   'cachePublishRefusal',
 ] as const satisfies readonly (keyof HostCopy)[];
@@ -520,6 +522,8 @@ const NATIVE_OWNED_PROBES = {
   cacheDraftBody: (copy) => copy.cacheDraftBody('2026-09-01'),
   cacheDraftResume: (copy) => copy.cacheDraftResume(),
   cacheDraftDiscard: (copy) => copy.cacheDraftDiscard(),
+  cacheDraftDiscardFailed: (copy) => copy.cacheDraftDiscardFailed(),
+  cacheDraftReadFailed: (copy) => copy.cacheDraftReadFailed(),
   cacheRefusal: (copy) => copy.cacheRefusal(OFFLINE_REFUSAL),
   cachePublishRefusal: (copy) => copy.cachePublishRefusal(PUBLISH_REFUSAL),
 } satisfies Readonly<Record<(typeof NATIVE_OWNED)[number], (copy: HostCopy) => string>>;

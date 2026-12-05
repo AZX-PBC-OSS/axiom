@@ -4,12 +4,14 @@ import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
 import type { EnqueueOutcome } from '@azx-pbc/axiom-runtime/cache';
 import { hostCopy } from '@azx-pbc/axiom-native';
 import CacheScreen from '../offline/CacheScreen';
-import type { ClosableOfflineStore } from '../offline/CacheScreen';
+import { closableStore } from './closable-store';
 
 /**
- * Regression proof for RN Host L8: an in-flight submit disables the submit button and ignores
- * double taps until `commitSubmission` settles, so rapid taps never mint duplicate reports or
- * queue rows.
+ * The cached form's submit path: one press at a time, and one visible outcome per attempt.
+ *
+ * An in-flight submit disables the control and ignores further taps until `commitSubmission`
+ * settles, so rapid taps never mint duplicate reports or queue rows; a blocked form and a
+ * refused write each paint their own sentence instead of a shared "something went wrong".
  */
 
 afterEach(() => {
@@ -23,18 +25,11 @@ describe('CacheScreen in-flight submit guard', () => {
     let saveReportCalls = 0;
     let releaseEnqueue: ((outcome: EnqueueOutcome) => void) | undefined;
 
-    const store: ClosableOfflineStore = {
-      publish: (input) => backing.publish(input),
-      readArtifact: (pin) => backing.readArtifact(pin),
-      readDatasets: (pins) => backing.readDatasets(pins),
-      saveDraft: (draft) => backing.saveDraft(draft),
-      readDraft: (draftId) => backing.readDraft(draftId),
-      deleteDraft: (draftId) => backing.deleteDraft(draftId),
+    const store = closableStore(backing, {
       saveReport: async (report) => {
         saveReportCalls += 1;
         return backing.saveReport(report);
       },
-      readReport: (reportId) => backing.readReport(reportId),
       enqueue: async (submission) => {
         enqueueCalls += 1;
         const outcome = await backing.enqueue(submission);
@@ -42,14 +37,7 @@ describe('CacheScreen in-flight submit guard', () => {
           releaseEnqueue = () => resolve(outcome);
         });
       },
-      readSubmissions: () => backing.readSubmissions(),
-      claimNext: (request) => backing.claimNext(request),
-      markSent: (claimToken, sentAt) => backing.markSent(claimToken, sentAt),
-      deleteSubmission: (submissionId) => backing.deleteSubmission(submissionId),
-      requeue: (claimToken) => backing.requeue(claimToken),
-      reclaimStale: (request) => backing.reclaimStale(request),
-      close: async () => undefined,
-    };
+    });
 
     const { unmount } = render(<CacheScreen openStore={async () => store} />);
     const submitButton = await screen.findByRole('button', {
@@ -86,27 +74,12 @@ describe('CacheScreen in-flight submit guard', () => {
     const backing = new MemoryOfflineStore();
     let enqueueCalls = 0;
 
-    const store: ClosableOfflineStore = {
-      publish: (input) => backing.publish(input),
-      readArtifact: (pin) => backing.readArtifact(pin),
-      readDatasets: (pins) => backing.readDatasets(pins),
-      saveDraft: (draft) => backing.saveDraft(draft),
-      readDraft: (draftId) => backing.readDraft(draftId),
-      deleteDraft: (draftId) => backing.deleteDraft(draftId),
-      saveReport: (report) => backing.saveReport(report),
-      readReport: (reportId) => backing.readReport(reportId),
+    const store = closableStore(backing, {
       enqueue: async (submission) => {
         enqueueCalls += 1;
         return backing.enqueue(submission);
       },
-      readSubmissions: () => backing.readSubmissions(),
-      claimNext: (request) => backing.claimNext(request),
-      markSent: (claimToken, sentAt) => backing.markSent(claimToken, sentAt),
-      deleteSubmission: (submissionId) => backing.deleteSubmission(submissionId),
-      requeue: (claimToken) => backing.requeue(claimToken),
-      reclaimStale: (request) => backing.reclaimStale(request),
-      close: async () => undefined,
-    };
+    });
 
     const { unmount } = render(<CacheScreen openStore={async () => store} />);
     const submitButton = await screen.findByRole('button', {
@@ -136,16 +109,9 @@ describe('CacheScreen in-flight submit guard', () => {
   it('shows the write-failure alert on commitSubmission rejection and allows a clean retry', async () => {
     const backing = new MemoryOfflineStore();
     let enqueueCalls = 0;
+    const causes: unknown[] = [];
 
-    const store: ClosableOfflineStore = {
-      publish: (input) => backing.publish(input),
-      readArtifact: (pin) => backing.readArtifact(pin),
-      readDatasets: (pins) => backing.readDatasets(pins),
-      saveDraft: (draft) => backing.saveDraft(draft),
-      readDraft: (draftId) => backing.readDraft(draftId),
-      deleteDraft: (draftId) => backing.deleteDraft(draftId),
-      saveReport: (report) => backing.saveReport(report),
-      readReport: (reportId) => backing.readReport(reportId),
+    const store = closableStore(backing, {
       enqueue: async (submission) => {
         enqueueCalls += 1;
         if (enqueueCalls === 1) {
@@ -153,16 +119,16 @@ describe('CacheScreen in-flight submit guard', () => {
         }
         return backing.enqueue(submission);
       },
-      readSubmissions: () => backing.readSubmissions(),
-      claimNext: (request) => backing.claimNext(request),
-      markSent: (claimToken, sentAt) => backing.markSent(claimToken, sentAt),
-      deleteSubmission: (submissionId) => backing.deleteSubmission(submissionId),
-      requeue: (claimToken) => backing.requeue(claimToken),
-      reclaimStale: (request) => backing.reclaimStale(request),
-      close: async () => undefined,
-    };
+    });
 
-    const { unmount } = render(<CacheScreen openStore={async () => store} />);
+    const { unmount } = render(
+      <CacheScreen
+        openStore={async () => store}
+        onDiagnostic={(diagnostic) => {
+          causes.push(diagnostic.cause);
+        }}
+      />,
+    );
     const submitButton = await screen.findByRole('button', {
       name: hostCopy('en').cacheSubmit(),
     });
@@ -178,6 +144,9 @@ describe('CacheScreen in-flight submit guard', () => {
     });
     expect(document.querySelector('[data-testid^="cache-status:"]')).toBeNull();
     expect(await backing.readSubmissions()).toHaveLength(0);
+    // The reader is told the localized sentence, and the cause reaches the host's diagnostics.
+    expect(causes).toHaveLength(1);
+    expect(causes[0]).toBeInstanceOf(Error);
 
     // Second attempt retries cleanly and succeeds.
     fireEvent.click(submitButton);

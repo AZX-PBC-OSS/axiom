@@ -51,14 +51,14 @@ import type { HostCopyLocale } from './locale.js';
  * date words and the window as UTC clocks, which is every fact the value carries and no zone the
  * device would have to invent.
  *
- * This example owns eighteen keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
+ * This example owns twenty keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
  * `test/a11y/copy-parity.test.ts`: `screenUnavailable` (states the screen id when no artifact
  * catalogue is at hand), `optionsNeedDependencies` (prompts for unanswered host-source
- * prerequisite fields), and the sixteen offline cache screen keys (`cacheLoading`,
+ * prerequisite fields), and the eighteen offline cache screen keys (`cacheLoading`,
  * `cacheOpenFailed`, `cacheOpenFailedDetail`, `cacheOffline`, `cacheRetry`, `cacheSubmit`,
  * `cacheSubmitWriteFailed`, `cacheSubmitInvalid`, `cacheSavedQueued`, `cacheSavedExisting`,
- * `cacheDraftTitle`, `cacheDraftBody`, `cacheDraftResume`, `cacheDraftDiscard`, `cacheRefusal`,
- * `cachePublishRefusal`).
+ * `cacheDraftTitle`, `cacheDraftBody`, `cacheDraftResume`, `cacheDraftDiscard`,
+ * `cacheDraftDiscardFailed`, `cacheDraftReadFailed`, `cacheRefusal`, `cachePublishRefusal`).
  *
  * The two ports below follow the same rule. A buffered entry refuses with a stable reason key,
  * which the host translates here; and a boolean or a list has no locale-neutral spelling, so the
@@ -261,6 +261,20 @@ export interface HostCopy {
   readonly cacheDraftResume: () => string;
   /** The control that discards the saved answers and starts fresh. */
   readonly cacheDraftDiscard: () => string;
+  /**
+   * A discard the store refused, so the saved answers are still on the device.
+   *
+   * It is not the submit-write sentence: nothing was submitted, and the work at risk is the
+   * answers the reader asked to delete rather than the ones on screen.
+   */
+  readonly cacheDraftDiscardFailed: () => string;
+  /**
+   * The store could not answer whether saved answers exist, so the screen offers a retry.
+   *
+   * Opening an empty form here would overwrite them on the next submit, so the screen says the
+   * answers could not be read rather than quietly treating them as absent.
+   */
+  readonly cacheDraftReadFailed: () => string;
   /** A signature the device cannot perform, in words as well as read-only. */
   readonly signatureUnavailable: (label: string) => string;
   /** One offline-gate refusal, with per-reason action language and no code. */
@@ -1822,6 +1836,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `You have saved answers from ${formatDraftTimestamp(updatedAt, 'en')}. You can resume them or start fresh.`,
     cacheDraftResume: () => 'Resume saved answers',
     cacheDraftDiscard: () => 'Start fresh',
+    cacheDraftDiscardFailed: () =>
+      'Your saved answers could not be deleted. They are still on this device, so try again.',
+    cacheDraftReadFailed: () =>
+      'Your saved answers could not be read. Nothing was replaced on this device, so try again.',
     signatureUnavailable: (label) => `${label} cannot be signed on this device.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -2006,6 +2024,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `Tienes respuestas guardadas de ${formatDraftTimestamp(updatedAt, 'es')}. Puedes continuar con ellas o empezar de nuevo.`,
     cacheDraftResume: () => 'Continuar con las respuestas guardadas',
     cacheDraftDiscard: () => 'Empezar de nuevo',
+    cacheDraftDiscardFailed: () =>
+      'No se pudieron borrar tus respuestas guardadas. Siguen en este dispositivo, así que inténtalo de nuevo.',
+    cacheDraftReadFailed: () =>
+      'No se pudieron leer tus respuestas guardadas. No se reemplazó nada en este dispositivo, así que inténtalo de nuevo.',
     signatureUnavailable: (label) => `${label} no se puede firmar en este dispositivo.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -2190,6 +2212,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `Tens respostas guardadas de ${formatDraftTimestamp(updatedAt, 'pt')}. Podes continuar com elas ou começar de novo.`,
     cacheDraftResume: () => 'Continuar com as respostas guardadas',
     cacheDraftDiscard: () => 'Começar de novo',
+    cacheDraftDiscardFailed: () =>
+      'Não foi possível apagar as tuas respostas guardadas. Continuam neste dispositivo, por isso tenta de novo.',
+    cacheDraftReadFailed: () =>
+      'Não foi possível ler as tuas respostas guardadas. Nada foi substituído neste dispositivo, por isso tenta de novo.',
     signatureUnavailable: (label) => `${label} não pode ser assinado neste dispositivo.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -2404,6 +2430,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `لديك إجابات محفوظة من ${formatDraftTimestamp(updatedAt, 'ar')}. يمكنك متابعتها أو البدء من جديد.`,
     cacheDraftResume: () => 'متابعة الإجابات المحفوظة',
     cacheDraftDiscard: () => 'البدء من جديد',
+    cacheDraftDiscardFailed: () =>
+      'تعذّر حذف إجاباتك المحفوظة. ما زالت على هذا الجهاز، فحاول مجددًا.',
+    cacheDraftReadFailed: () =>
+      'تعذّرت قراءة إجاباتك المحفوظة. لم يُستبدل شيء على هذا الجهاز، فحاول مجددًا.',
     signatureUnavailable: (label) => `تعذّر توقيع ${label} على هذا الجهاز.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -2589,6 +2619,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `Vous avez des réponses enregistrées du ${formatDraftTimestamp(updatedAt, 'fr')}. Vous pouvez les reprendre ou recommencer.`,
     cacheDraftResume: () => 'Reprendre les réponses enregistrées',
     cacheDraftDiscard: () => 'Recommencer',
+    cacheDraftDiscardFailed: () =>
+      "Vos réponses enregistrées n'ont pas pu être supprimées. Elles sont toujours sur cet appareil, alors réessayez.",
+    cacheDraftReadFailed: () =>
+      "Vos réponses enregistrées n'ont pas pu être lues. Rien n'a été remplacé sur cet appareil, alors réessayez.",
     signatureUnavailable: (label) => `${label} ne peut pas être signé sur cet appareil.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -2787,6 +2821,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `Sie haben gespeicherte Antworten vom ${formatDraftTimestamp(updatedAt, 'de')}. Sie können sie fortsetzen oder neu beginnen.`,
     cacheDraftResume: () => 'Gespeicherte Antworten fortsetzen',
     cacheDraftDiscard: () => 'Neu beginnen',
+    cacheDraftDiscardFailed: () =>
+      'Ihre gespeicherten Antworten konnten nicht gelöscht werden. Sie liegen weiterhin auf diesem Gerät; versuchen Sie es erneut.',
+    cacheDraftReadFailed: () =>
+      'Ihre gespeicherten Antworten konnten nicht gelesen werden. Auf diesem Gerät wurde nichts ersetzt; versuchen Sie es erneut.',
     signatureUnavailable: (label) => `${label} kann auf diesem Gerät nicht unterschrieben werden.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -2985,6 +3023,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `Hai risposte salvate del ${formatDraftTimestamp(updatedAt, 'it')}. Puoi riprenderle o ricominciare.`,
     cacheDraftResume: () => 'Riprendi le risposte salvate',
     cacheDraftDiscard: () => 'Ricomincia',
+    cacheDraftDiscardFailed: () =>
+      'Non è stato possibile eliminare le tue risposte salvate. Sono ancora su questo dispositivo, quindi riprova.',
+    cacheDraftReadFailed: () =>
+      'Non è stato possibile leggere le tue risposte salvate. Nulla è stato sostituito su questo dispositivo, quindi riprova.',
     signatureUnavailable: (label) => `${label}: firma non disponibile su questo dispositivo.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -3204,6 +3246,10 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `У вас есть сохранённые ответы от ${formatDraftTimestamp(updatedAt, 'ru')}. Их можно продолжить или начать заново.`,
     cacheDraftResume: () => 'Продолжить сохранённые ответы',
     cacheDraftDiscard: () => 'Начать заново',
+    cacheDraftDiscardFailed: () =>
+      'Не удалось удалить сохранённые ответы. Они остаются на этом устройстве, поэтому повторите попытку.',
+    cacheDraftReadFailed: () =>
+      'Не удалось прочитать сохранённые ответы. На этом устройстве ничего не заменено, поэтому повторите попытку.',
     signatureUnavailable: (label) => `Подписать ${label} на этом устройстве нельзя.`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {
@@ -3377,6 +3423,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       `你在 ${formatDraftTimestamp(updatedAt, 'zh')} 保存过回答。可以继续，也可以重新开始。`,
     cacheDraftResume: () => '继续已保存的回答',
     cacheDraftDiscard: () => '重新开始',
+    cacheDraftDiscardFailed: () => '无法删除已保存的回答。它们仍在此设备上，请重试。',
+    cacheDraftReadFailed: () => '无法读取已保存的回答。此设备上的内容未被替换，请重试。',
     signatureUnavailable: (label) => `${label}无法在此设备上签名。`,
     cacheRefusal: (refusal) => {
       switch (refusal.reason) {

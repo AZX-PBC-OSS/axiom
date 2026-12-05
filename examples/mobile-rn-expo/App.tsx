@@ -1,7 +1,7 @@
 import { FormProvider, seededIdFactory, useForm, useFormatMessage } from '@azx-pbc/axiom-react';
 import type { LocaleAttributes, OptionLoader, ValueDisplay } from '@azx-pbc/axiom-react';
 import { assertNever, directionOf } from '@azx-pbc/axiom-runtime';
-import type { AccessEntry, CompiledField } from '@azx-pbc/axiom-runtime';
+import type { CompiledField } from '@azx-pbc/axiom-runtime';
 import type { ReactElement, ReactNode } from 'react';
 import { lazy, Suspense, useContext, useMemo, useState } from 'react';
 import {
@@ -31,7 +31,6 @@ import {
   RenderedForm,
   declaresAlternatives,
   hostCopy,
-  renderNativeFormError,
   useConfirmationStage,
   useNativeSizeClass,
   useNativeTheme,
@@ -49,7 +48,9 @@ import { ScaleScreen } from './src/bench/mounted';
 import type { FixtureSource } from './src/artifacts';
 import { hostChrome } from './src/host-chrome';
 import type { HostChrome } from './src/host-chrome';
+import type { CacheDiagnostic } from './src/offline/CacheScreen';
 import { DEVICE_OPTION_SOURCES } from './src/options';
+import { sharedFormProps } from './src/form-config';
 import { admitFixture, evaluateAdmitted } from './src/readiness';
 import type {
   AdmittedFixture,
@@ -64,6 +65,16 @@ import { createReferenceSigner } from './src/signer';
  * workspace's jsdom lane must be able to mount this app without instantiating it.
  */
 const CachedScreen = lazy(() => import('./src/offline/CacheScreen'));
+
+/**
+ * Where the reference host sends the cache screen's diagnostics.
+ *
+ * A real host points this at its own log or telemetry: the reader is told a localized sentence,
+ * and the store error behind it is what someone answering a support call needs.
+ */
+function reportCacheDiagnostic(diagnostic: CacheDiagnostic): void {
+  console.warn(`axiom cache: ${diagnostic.event}`, diagnostic.cause);
+}
 
 /**
  * Offline device example app rendering committed fixtures under `NativeThemeProvider scheme="auto"`.
@@ -388,7 +399,12 @@ function ScreenPage({
             <ScaleScreen />
           ) : (
             <Suspense fallback={<Text style={styles.body}>{hostCopy(locale).cacheLoading()}</Text>}>
-              <CachedScreen {...(locale === undefined ? {} : { locale })} />
+              <CachedScreen
+                {...(locale === undefined ? {} : { locale })}
+                optionSources={optionSources}
+                actions={{ ...DEMO_HOST_ACTIONS, ...(actions ?? {}) }}
+                onDiagnostic={reportCacheDiagnostic}
+              />
             </Suspense>
           )}
         </PageFrame>
@@ -475,10 +491,6 @@ function FormPage({
   readonly locale: string | undefined;
   readonly onLocale: (locale: string) => void;
 }): ReactElement {
-  const accessProps =
-    fixture.vector.input.overlay === undefined
-      ? { access: fixture.vector.input.access ?? editableAccess(fixture) }
-      : { overlay: fixture.vector.input.overlay };
   const copy = hostCopy(locale);
   const stage = useConfirmationStage();
   return (
@@ -488,18 +500,14 @@ function FormPage({
         initialValues={fixture.initialValues}
         idFactory={seededIdFactory(fixture.artifact.schemaId)}
         env={{ ...fixture.vector.env, lookup: fixture.store }}
-        renderError={renderNativeFormError}
-        {...accessProps}
-        {...(fixture.vector.input.context === undefined
-          ? {}
-          : { context: fixture.vector.input.context })}
-        {...(fixture.vector.input.redacted === undefined
-          ? {}
-          : { redacted: fixture.vector.input.redacted })}
-        valueDisplay={copy.display}
         showErrors="touched"
-        optionSources={optionSources}
         onWriteProposed={stage.onWriteProposed}
+        {...sharedFormProps({
+          artifact: fixture.artifact,
+          vector: fixture.vector,
+          copy,
+          optionSources,
+        })}
       >
         <FormSession
           fixture={fixture}
@@ -666,27 +674,6 @@ function FormSession({
       <FormFocusProvider>{body}</FormFocusProvider>
     </HostActionsContext.Provider>
   );
-}
-
-/**
- * The access a device that means the form to be editable states.
- *
- * The runtime resolves every field an overlay does not mention to `read_only`, because failing
- * closed is the only safe default when a host has not decided. This example is the host, and it
- * grants `read_write` on every field the artifact declares, a repeating record's members
- * included, because a member is its own field reference and an unmentioned one resolves just as
- * read-only as an unmentioned top-level field.
- */
-function editableAccess(fixture: AdmittedFixture): readonly AccessEntry[] {
-  const entries: AccessEntry[] = [];
-  const visit = (fields: readonly CompiledField[]): void => {
-    for (const field of fields) {
-      entries.push({ fieldId: field.fieldId, access: 'read_write' });
-      if (field.fields !== undefined) visit(field.fields);
-    }
-  };
-  visit(fixture.artifact.fields);
-  return entries;
 }
 
 /**

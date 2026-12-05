@@ -1,4 +1,10 @@
-import type { OptionItem } from '@azx-pbc/axiom-runtime';
+import {
+  type OptionItem,
+  civilFromDays,
+  daysFromCivil,
+  formatPlainDate,
+  tryParsePlainDate,
+} from '@azx-pbc/axiom-runtime';
 import type { OptionLoader, OptionRequest } from '@azx-pbc/axiom-react';
 
 /**
@@ -30,19 +36,54 @@ function dateDependency(value: OptionRequest['dependsOn'][string]): string | und
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-/** The slots one window offers; an absent bound offers none rather than a guessed date. */
-export function availabilityItems(start: string): readonly OptionItem[] {
-  return BOOKABLE_WINDOWS.map((window) => ({
-    value: {
-      slotId: `slot_${window.id}`,
-      localDate: start,
-      start: `${start}T${window.start}:00.000Z`,
-      end: `${start}T${window.end}:00.000Z`,
-    },
-    // The service that books the window names it, so the label can state the hours the crew keeps
-    // instead of leaving the reader the renderer's UTC-only fallback for an unlabelled slot.
-    labelKey: `${window.name} callout, ${window.start} to ${window.end} UTC`,
-  }));
+/**
+ * The most days one answer offers.
+ *
+ * A booking window is a visit, not a season: a reader who states a year of dates should not wait
+ * for a thousand radios, so the device answers with the first fortnight of the window it was
+ * given.
+ */
+const MAX_BOOKABLE_DAYS = 14;
+
+/** Every civil day of the requested window, oldest first, bounded to `MAX_BOOKABLE_DAYS`. */
+function bookableDays(start: string, end: string): readonly string[] {
+  const from = tryParsePlainDate(start);
+  const to = tryParsePlainDate(end);
+  if (from === undefined || to === undefined) return [];
+  const first = daysFromCivil(from.year, from.month, from.day);
+  const last = daysFromCivil(to.year, to.month, to.day);
+  const days: string[] = [];
+  for (let day = first; day <= last && days.length < MAX_BOOKABLE_DAYS; day += 1) {
+    days.push(formatPlainDate(civilFromDays(day)));
+  }
+  return days;
+}
+
+/**
+ * The slots a requested window offers; a window without a readable bound offers none rather than
+ * a guessed date.
+ *
+ * A visit can fall on any day of the window the form states, so the offer states every day of it
+ * and names the day in each label: two Morning callouts on two days are two different bookings,
+ * and only the day separates them. The day is the wire's own civil date, because this device has
+ * no locale date words to render one with; the value the reader picks is displayed back in their
+ * own language by the renderer's `display` port.
+ */
+export function availabilityItems(start: string, end: string): readonly OptionItem[] {
+  return bookableDays(start, end).flatMap((day) =>
+    BOOKABLE_WINDOWS.map((window) => ({
+      value: {
+        slotId: `slot_${window.id}`,
+        localDate: day,
+        start: `${day}T${window.start}:00.000Z`,
+        end: `${day}T${window.end}:00.000Z`,
+      },
+      // The service that books the window names it, so the label can state the hours the crew
+      // keeps instead of leaving the reader the renderer's UTC-only fallback for an unlabelled
+      // slot.
+      labelKey: `${window.name} callout, ${day}, ${window.start} to ${window.end} UTC`,
+    })),
+  );
 }
 
 /**
@@ -55,7 +96,7 @@ export const availabilitySource: OptionLoader = async (request) => {
   const start = dateDependency(request.dependsOn['f_start_date']);
   const end = dateDependency(request.dependsOn['f_end_date']);
   if (start === undefined || end === undefined) return { items: [], nextCursor: null };
-  return { items: availabilityItems(start), nextCursor: null };
+  return { items: availabilityItems(start, end), nextCursor: null };
 };
 
 /**

@@ -260,12 +260,37 @@ function tableDocumentOf(text: string, expected: string): LookupTableDocument {
 }
 
 /**
+ * An offline store handle with explicit release, satisfied by `SqliteDeviceStore`.
+ *
+ * The release stays off `OfflineStore`: the screen that opens the device's cache owns the
+ * connection, and a `close` on the store contract itself would let every reader of that contract
+ * close a handle it never opened.
+ */
+export interface ClosableOfflineStore extends OfflineStore {
+  close(): Promise<void>;
+}
+
+/**
+ * The bytes one draft id holds are not a draft this build can read.
+ *
+ * A caller answers this one by discarding the draft: the row was read, so retrying the same read
+ * can only find the same bytes. A store that could not read at all states its own error instead,
+ * and that one is worth a retry because the draft behind it may still be a person's work.
+ */
+export class UnreadableDraftError extends Error {
+  constructor(draftId: string, options?: ErrorOptions) {
+    super(`the stored draft ${draftId} is not one this build can read`, options);
+    this.name = 'UnreadableDraftError';
+  }
+}
+
+/**
  * The device's SQLite store.
  *
  * A host opens one through `openDeviceStore`; the class is exported so a test or a host that
  * already owns a connection can wrap it without opening a second file handle.
  */
-export class SqliteDeviceStore implements OfflineStore {
+export class SqliteDeviceStore implements ClosableOfflineStore {
   private readonly db: DeviceSqliteDatabase;
 
   constructor(db: DeviceSqliteDatabase) {
@@ -537,19 +562,25 @@ export class SqliteDeviceStore implements OfflineStore {
       draftId,
     );
     if (row === null) return undefined;
-    const values = parseRestrictedJson(textColumn(row, 'values_json'));
-    const rowKeys = rowKeysOf(parseRestrictedJson(textColumn(row, 'row_keys_json')));
-    if (!isRecord(values) || rowKeys === undefined) {
-      throw new Error(`the stored draft ${draftId} is not one this build can read`);
+    try {
+      const values = parseRestrictedJson(textColumn(row, 'values_json'));
+      const rowKeys = rowKeysOf(parseRestrictedJson(textColumn(row, 'row_keys_json')));
+      if (!isRecord(values) || rowKeys === undefined) throw new UnreadableDraftError(draftId);
+      return {
+        draftId,
+        schemaId: textColumn(row, 'schema_id'),
+        schemaVersion: integerColumn(row, 'schema_version'),
+        values,
+        rowKeys,
+        updatedAt: textColumn(row, 'updated_at'),
+      };
+    } catch (error) {
+      // The row was read and its bytes are not a draft, which is a different answer from a store
+      // that could not read at all: the caller discards this one and retries that one.
+      throw error instanceof UnreadableDraftError
+        ? error
+        : new UnreadableDraftError(draftId, { cause: error });
     }
-    return {
-      draftId,
-      schemaId: textColumn(row, 'schema_id'),
-      schemaVersion: integerColumn(row, 'schema_version'),
-      values,
-      rowKeys,
-      updatedAt: textColumn(row, 'updated_at'),
-    };
   }
 
   async deleteDraft(draftId: string): Promise<boolean> {

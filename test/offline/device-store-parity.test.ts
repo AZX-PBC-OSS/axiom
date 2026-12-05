@@ -18,6 +18,7 @@ import type {
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   SqliteDeviceStore,
+  UnreadableDraftError,
   openMigratedStore,
 } from '../../examples/mobile-rn-expo/src/offline/store.js';
 import { wrapNodeSqliteForDeviceStore } from './device-sqlite-adapter.js';
@@ -612,14 +613,25 @@ describe('SqliteDeviceStore artifact, dataset, and draft storage', () => {
     const { db, store } = await openDeviceStoreOnNode();
     await store.saveDraft(draftOf({ f_name: 'kept' }));
 
+    // The class is the contract a caller branches on: bytes that were read and are not a draft
+    // are discarded, while a store that could not read at all is retried.
     db.prepare('UPDATE draft SET values_json = ?').run('[]');
-    await expect(store.readDraft('draft_parity')).rejects.toThrow(/is not one this build can read/);
+    await expect(store.readDraft('draft_parity')).rejects.toBeInstanceOf(UnreadableDraftError);
 
     db.prepare('UPDATE draft SET values_json = ?, row_keys_json = ?').run(
       '{}',
       '{"f_rows":[true]}',
     );
-    await expect(store.readDraft('draft_parity')).rejects.toThrow(/is not one this build can read/);
+    await expect(store.readDraft('draft_parity')).rejects.toBeInstanceOf(UnreadableDraftError);
+
+    db.prepare('UPDATE draft SET values_json = ?').run('{"f_name":');
+    const malformed = await store.readDraft('draft_parity').catch((error: unknown) => error);
+    expect(malformed).toBeInstanceOf(UnreadableDraftError);
+    if (!(malformed instanceof UnreadableDraftError)) {
+      throw new Error('the store refused unreadable bytes with something else');
+    }
+    // The parse refusal that named the offending text stays attached to the reported cause.
+    expect(malformed.cause).toBeInstanceOf(Error);
   });
 });
 

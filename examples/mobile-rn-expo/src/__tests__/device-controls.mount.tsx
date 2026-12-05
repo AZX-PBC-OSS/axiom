@@ -1153,9 +1153,11 @@ describe('a host-offered slot', () => {
       { s_availability: availabilitySource },
     );
 
-    expect(await screen.findByText('Morning callout, 09:00 to 11:00 UTC')).toBeDefined();
-    expect(screen.getByText('Midday callout, 11:00 to 13:00 UTC')).toBeDefined();
-    fireEvent.click(screen.getByText('Morning callout, 09:00 to 11:00 UTC'));
+    expect(
+      await screen.findByText('Morning callout, 2026-09-01, 09:00 to 11:00 UTC'),
+    ).toBeDefined();
+    expect(screen.getByText('Midday callout, 2026-09-01, 11:00 to 13:00 UTC')).toBeDefined();
+    fireEvent.click(screen.getByText('Morning callout, 2026-09-01, 09:00 to 11:00 UTC'));
     // The hours the service keeps are stamped as the UTC instants the wire carries, so the
     // window a reader picked is the one the record states.
     expect(JSON.parse(valueOf('f_slot'))).toEqual({
@@ -1189,7 +1191,7 @@ describe('a host-offered slot', () => {
     );
 
     const offered = await screen.findByRole('radio', {
-      name: 'Visit window: Morning callout, 09:00 to 11:00 UTC',
+      name: `Visit window: Morning callout, ${SLOT.localDate}, 09:00 to 11:00 UTC`,
     });
     expect(offered.getAttribute('aria-checked')).toBe('true');
   });
@@ -3561,6 +3563,49 @@ describe('a media preview', () => {
     // The list this device may no longer read is not the list it was shown, so the captured
     // reference is not appended to the copy the render still held.
     fireEvent.click(screen.getByRole('button', { name: 'Toggle access' }));
+    expect(JSON.parse(valueOf('f_docs'))).toEqual([existing]);
+  });
+
+  it('reports a refused append when access changes while capture is in flight', async () => {
+    let settle: ((reference: WireRecord | undefined) => void) | undefined;
+    const captureMedia = vi.fn<NonNullable<HostActions['captureMedia']>>().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const compiled = schemaOf([MEDIA_LIST]);
+    const existing = mediaReference('m_existing', 'image/jpeg');
+    function Screen(): ReactElement {
+      const [access, setAccess] = useState<'read_write' | 'read_only'>('read_write');
+      return (
+        <FormProvider
+          compiled={compiled}
+          initialValues={{ f_docs: [existing] }}
+          access={[{ fieldId: 'f_docs', access }]}
+          idFactory={seededIdFactory('media-refused')}
+        >
+          <button type="button" onClick={() => setAccess('read_only')}>
+            Make read-only
+          </button>
+          <RenderedForm fields={compiled.fields} translate={translate} />
+          <Probe fieldId="f_docs" />
+        </FormProvider>
+      );
+    }
+    render(
+      <HostActionsContext.Provider value={{ captureMedia }}>
+        <Screen />
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByRole('button', { name: 'Make read-only' }));
+    await act(async () => {
+      settle?.(mediaReference('m_captured', 'image/jpeg'));
+    });
+
+    expect(await screen.findByText(hostCopy('en').rowAddFailed())).toBeDefined();
     expect(JSON.parse(valueOf('f_docs'))).toEqual([existing]);
   });
 });

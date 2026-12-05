@@ -1172,7 +1172,7 @@ function SignatureEntry({
 /** Why a captured media reference could not be committed. */
 type MediaFailure =
   | { readonly kind: 'constraint'; readonly sentence: string }
-  | { readonly kind: 'failed'; readonly detail?: string };
+  | { readonly kind: 'failed'; readonly sentence: string; readonly detail?: string };
 
 /** Validates a host-returned `media_ref` against declared `accept`/`minBytes`/`maxBytes`. */
 function mediaConstraintRefusal(
@@ -1274,7 +1274,37 @@ function mediaFailureOf(error: unknown, copy: HostCopy): MediaFailure {
     error instanceof Error && error.message !== '' && error.message !== copy.mediaFailed()
       ? error.message
       : undefined;
-  return { kind: 'failed', ...(detail === undefined ? {} : { detail }) };
+  return {
+    kind: 'failed',
+    sentence: copy.mediaFailed(),
+    ...(detail === undefined ? {} : { detail }),
+  };
+}
+
+/**
+ * Appends one captured reference through the engine's structural door, outside the handler.
+ *
+ * The append commits the row the engine holds rather than the list this render can see, so every
+ * row already in the list keeps the identity it was keyed with; only the capture takes a new one.
+ * A refusal is the engine's own, and it is painted: a structural call throws what no component
+ * could catch from a press handler.
+ */
+function appendMediaRow(
+  append: (value: WireValue) => void,
+  reference: WireRecord,
+  copy: HostCopy,
+): MediaFailure | undefined {
+  try {
+    append(reference);
+    return undefined;
+  } catch (error) {
+    const detail = error instanceof Error && error.message !== '' ? error.message : undefined;
+    return {
+      kind: 'failed',
+      sentence: copy.rowAddFailed(),
+      ...(detail === undefined ? {} : { detail }),
+    };
+  }
 }
 
 /**
@@ -1365,18 +1395,6 @@ interface MediaRowListProps {
   readonly canRemove: boolean;
   /** The keys of an unaddressed list, kept by the binding that appends to it as well as removes. */
   readonly unaddressed: UnaddressedRowKeys;
-}
-
-function MediaRowList(props: MediaRowListProps): ReactElement {
-  // A row member already has its row binding; `useFieldArray` addresses only a top-level list and
-  // would refuse this field before its values could paint.
-  if (props.field.rowKey !== undefined) return <MediaRowListCore {...props} />;
-  return <AddressedMediaRowList {...props} />;
-}
-
-function AddressedMediaRowList(props: MediaRowListProps): ReactElement {
-  const array = useFieldArray(props.field.fieldId);
-  return <MediaRowListCore {...props} array={array} />;
 }
 
 function MediaRowListCore({
@@ -1505,19 +1523,37 @@ function invokeMediaCapture(
  * bytes, so every preview comes from the host, and a reference the host answers no URI for keeps
  * the text row it always had.
  */
-function MediaEntry({
-  node,
-  field,
-  write,
-  styles,
-  translate,
-}: {
+interface MediaEntryProps {
   readonly node: RenderControlNode;
   readonly field: FieldProps;
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
   readonly translate: RenderTranslate;
-}): ReactElement {
+}
+
+function MediaEntry(props: MediaEntryProps): ReactElement {
+  // A top-level list is addressed by the engine, so it takes the structural door and the rows it
+  // already holds keep their identities. A list declared inside a repeating record row has no row
+  // identity of its own, and `useFieldArray` refuses that binding before its values could paint,
+  // so each shape binds its own component rather than a hook that may not be called at all.
+  if (props.field.rowKey === undefined && props.node.declaration.primitive === 'array') {
+    return <AddressedMediaEntry {...props} />;
+  }
+  return <MediaEntryCore {...props} />;
+}
+
+function AddressedMediaEntry(props: MediaEntryProps): ReactElement {
+  return <MediaEntryCore {...props} array={useFieldArray(props.field.fieldId)} />;
+}
+
+function MediaEntryCore({
+  node,
+  field,
+  write,
+  styles,
+  translate,
+  array,
+}: MediaEntryProps & { readonly array?: FieldArray }): ReactElement {
   const form = useForm();
   const { captureMedia, mediaSrc } = useHostActions();
   const copy = useHostCopy();
@@ -1581,9 +1617,19 @@ function MediaEntry({
           // A list the session cannot answer for is not the list on screen: appending to the copy
           // this render holds would replace the items the record carries with the one just taken,
           // so nothing is written. The control has already painted its unreadable state, which is
-          // the whole answer here.
+          // the whole answer here. This read is live, not this render's `field`: an access answer
+          // can turn while the capture is in flight, and the publish that states it has not
+          // necessarily reached the render that started the capture.
           const current = latestMediaItems(form, field);
           if (current === undefined) return;
+          if (array !== undefined) {
+            // The engine appends the row it holds, so every row already in the list keeps the
+            // identity it was keyed with and only the capture takes a new one; committing
+            // `current + reference` instead would re-mint the survivors.
+            const refusal = appendMediaRow(array.append, reference, copy);
+            if (refusal !== undefined) setFailure(refusal);
+            return;
+          }
           // The appended row needs a key, and the rows on screen keep theirs only if the list about
           // to be committed is the one they were keyed for.
           if (sameWireValue(current, items)) unaddressed.expectAppend(reference);
@@ -1604,7 +1650,7 @@ function MediaEntry({
   return (
     <>
       {isArray ? (
-        <MediaRowList
+        <MediaRowListCore
           field={field}
           items={items}
           write={write}
@@ -1612,6 +1658,7 @@ function MediaEntry({
           copy={copy}
           canRemove={canCapture}
           unaddressed={unaddressed}
+          {...(array === undefined ? {} : { array })}
         />
       ) : (
         <MediaValue field={field} mediaSrc={mediaSrc} styles={styles} />
@@ -1648,7 +1695,7 @@ function MediaEntry({
       ) : (
         <View>
           <Text style={styles.danger} accessibilityRole="alert">
-            {copy.mediaFailed()}
+            {failure.sentence}
           </Text>
           {failure.detail === undefined ? null : (
             <Text style={styles.danger}>{failure.detail}</Text>

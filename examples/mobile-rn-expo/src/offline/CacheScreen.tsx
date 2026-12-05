@@ -1,31 +1,42 @@
 import { FormProvider, seededIdFactory, useForm, useFormatMessage } from '@azx-pbc/axiom-react';
-import { evaluate, toWireValue, wireDeclarationOf } from '@azx-pbc/axiom-runtime';
-import type { AccessEntry, CompiledField, CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
+import type { OptionLoader } from '@azx-pbc/axiom-react';
+import { assertNever, evaluate, toWireValue, wireDeclarationOf } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';
 import type {
   EnqueueOutcome,
   OfflineRefusal,
   OfflineStore,
   PublishRefusal,
+  StoredDraft,
 } from '@azx-pbc/axiom-runtime/cache';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
 import type { ReactElement, ReactNode } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
+  HostActionsContext,
   HostCopyContext,
   RenderedForm,
   hostCopy,
-  renderNativeFormError,
   useNativeTheme,
 } from '@azx-pbc/axiom-native';
-import type { NativeTheme } from '@azx-pbc/axiom-native';
+import type { HostActions, NativeTheme } from '@azx-pbc/axiom-native';
 import { FIXTURES } from '../artifacts';
+import { sharedFormProps } from '../form-config';
 import { readArtifact, readArtifactPin, readTables, readVector } from '../schema';
 import type { VectorDocument } from '../schema';
-import { openDeviceStore } from './store';
+import { openDeviceStore, UnreadableDraftError } from './store';
+import type { ClosableOfflineStore } from './store';
 import { commitSubmission } from './submit';
-import { draftIdOf, draftRowKeysOf, isUsableDraft } from './drafts';
+import {
+  draftIdOf,
+  draftRowKeysOf,
+  isUsableDraft,
+  resumableRowManifest,
+  rowIdScope,
+  sessionRowManifest,
+} from './drafts';
 import type { ResumedDraft } from './drafts';
 
 /**
@@ -37,11 +48,29 @@ import type { ResumedDraft } from './drafts';
  * submit path then seals the report into the same store and queues the submission, which is the
  * three facts an offline host owes: the form opens, the decision is reproducible, and the work
  * survives until a network appears.
+ *
+ * Saved answers are offered before the form mounts, and the two ways they can fail are answered
+ * differently: a store that cannot say whether a draft exists stops the screen with a retry,
+ * because opening an empty form would overwrite answers nobody has read, while a draft that was
+ * read and cannot seed this version of the form is discarded and reported to the host.
  */
 
-/** An offline store handle with explicit release, satisfied by `SqliteDeviceStore`. */
-export interface ClosableOfflineStore extends OfflineStore {
-  close(): Promise<void>;
+/**
+ * A failure the screen reports to its host, never into the reader's copy.
+ *
+ * A failure that changes what the reader can do paints its localized sentence. Every cause also
+ * reaches the host: a store's own error, a close that did not release, or why a draft was passed
+ * over.
+ */
+export interface CacheDiagnostic {
+  readonly event:
+    | 'open-failed'
+    | 'draft-read-failed'
+    | 'draft-discarded'
+    | 'draft-discard-failed'
+    | 'submit-failed'
+    | 'close-failed';
+  readonly cause: unknown;
 }
 
 export interface CacheScreenProps {
@@ -51,15 +80,25 @@ export interface CacheScreenProps {
    */
   readonly openStore?: () => Promise<ClosableOfflineStore>;
   /**
-   * Principal authority recorded on every queued `SubmissionEnvelope`. Defaults to the local
-   * device authority when no signed-in principal is supplied by the host.
+   * Principal authority recorded on every queued `SubmissionEnvelope`, and the scope of the
+   * saved answers this screen reads and writes. Defaults to the local device authority when no
+   * signed-in principal is supplied by the host.
    */
   readonly principal?: string;
   /** Locale used for loading and fallback copy before an artifact states `defaultLocale`. */
   readonly locale?: string;
+  /** The host's loaders for the option sources its artifacts name, as the bundled form uses. */
+  readonly optionSources?: Readonly<Record<string, OptionLoader>>;
+  /** The capabilities the host brings, as the bundled form uses them. */
+  readonly actions?: HostActions;
+  /** Where the screen reports what it could not use, for the host's own diagnostics. */
+  readonly onDiagnostic?: (diagnostic: CacheDiagnostic) => void;
 }
 
 const DEFAULT_CACHE_PRINCIPAL = 'device:local';
+
+/** No capabilities, for the mounts that supply none: one identity, so no control re-renders. */
+const NO_HOST_ACTIONS: HostActions = {};
 
 function resolvePrincipal(principal: string | undefined): string {
   if (principal === undefined) return DEFAULT_CACHE_PRINCIPAL;
@@ -67,17 +106,23 @@ function resolvePrincipal(principal: string | undefined): string {
   return trimmed === '' ? DEFAULT_CACHE_PRINCIPAL : trimmed;
 }
 
+/** Why the screen carries no form: the store, the held copy, or the saved answers failed. */
+type CacheFailure =
+  | { readonly kind: 'open' }
+  | { readonly kind: 'draft-read' }
+  | { readonly kind: 'publish'; readonly refusal: PublishRefusal };
+
 type CachedState =
   | { readonly kind: 'loading' }
   | {
       readonly kind: 'refused';
       readonly refusal: OfflineRefusal;
-      readonly locale: string | undefined;
+      readonly artifactLocale: string | undefined;
     }
   | {
       readonly kind: 'failed';
-      readonly publish?: PublishRefusal;
-      readonly locale: string | undefined;
+      readonly failure: CacheFailure;
+      readonly artifactLocale: string | undefined;
     }
   | {
       readonly kind: 'ready';
@@ -85,8 +130,6 @@ type CachedState =
       readonly artifactSha256: string;
       readonly store: ClosableOfflineStore;
       readonly lookup: MemoryLookupStore;
-      readonly recordDate: string | undefined;
-      readonly locale: string | undefined;
       readonly initialValues: Readonly<Record<string, WireValue>>;
       readonly draft: ResumedDraft | undefined;
       readonly choice: 'pending' | 'draft' | 'fresh';
@@ -108,17 +151,64 @@ function initialValuesOf(
   return wire;
 }
 
-/** Every field this example's host grants `read_write`; an unmentioned one resolves read-only. */
-function editableAccess(artifact: CompiledSchema): readonly AccessEntry[] {
-  const entries: AccessEntry[] = [];
-  const visit = (fields: readonly CompiledField[]): void => {
-    for (const field of fields) {
-      entries.push({ fieldId: field.fieldId, access: 'read_write' });
-      if (field.fields !== undefined) visit(field.fields);
+/**
+ * What the device's saved answers offered, and whether the screen may open without them.
+ *
+ * `unreadable` is the store failing to answer: the answers may well be there, so the screen says
+ * so and offers a retry rather than opening a form that would overwrite them. `unusable` is a
+ * draft that was read and cannot seed this form, which is the one case where starting fresh is
+ * the safe answer and the host is told what was dropped.
+ */
+type DraftRead =
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'resumed'; readonly draft: ResumedDraft }
+  | { readonly kind: 'unusable'; readonly cause: unknown }
+  | { readonly kind: 'unreadable'; readonly cause: unknown };
+
+async function readSavedDraft(
+  store: OfflineStore,
+  artifact: CompiledSchema,
+  draftId: string,
+): Promise<DraftRead> {
+  let saved: StoredDraft | undefined;
+  try {
+    saved = await store.readDraft(draftId);
+  } catch (error) {
+    // A draft whose bytes this build cannot read was still read: retrying the same row can only
+    // find the same bytes. Every other rejection is a store that could not answer, and that one
+    // may be holding a person's work behind a lock or a broken connection.
+    return error instanceof UnreadableDraftError
+      ? { kind: 'unusable', cause: error }
+      : { kind: 'unreadable', cause: error };
+  }
+  if (saved === undefined) return { kind: 'absent' };
+  if (!isUsableDraft(saved, artifact.schemaId, artifact.schemaVersion)) {
+    // The diagnostic an operator reads names which of the two reasons it was, because they call
+    // for different answers: a stale record is a build that moved on, an empty one is nothing
+    // lost.
+    return {
+      kind: 'unusable',
+      cause:
+        saved.schemaId === artifact.schemaId && saved.schemaVersion === artifact.schemaVersion
+          ? 'the saved answers hold no value to resume'
+          : `the saved answers are recorded for schema ${saved.schemaId} version ${String(saved.schemaVersion)} and this form is schema ${artifact.schemaId} version ${String(artifact.schemaVersion)}`,
+    };
+  }
+  try {
+    const values = initialValuesOf(artifact, saved.values);
+    if (Object.keys(values).length === 0) {
+      return {
+        kind: 'unusable',
+        cause: 'the saved answers name no field this form can resume',
+      };
     }
-  };
-  visit(artifact.fields);
-  return entries;
+    return {
+      kind: 'resumed',
+      draft: { values, rowKeys: saved.rowKeys, updatedAt: saved.updatedAt },
+    };
+  } catch (error) {
+    return { kind: 'unusable', cause: error };
+  }
 }
 
 /** The committed fixture this screen caches; it resolves one table, so the dataset path runs. */
@@ -128,18 +218,26 @@ export default function CacheScreen({
   openStore = openDeviceStore,
   principal,
   locale: hostLocale,
+  optionSources,
+  actions = NO_HOST_ACTIONS,
+  onDiagnostic,
 }: CacheScreenProps = {}): ReactElement {
   const [attempt, setAttempt] = useState(0);
   const resolvedPrincipal = resolvePrincipal(principal);
-  const retry = (): void => {
+  const retry = useCallback((): void => {
     setAttempt((current) => current + 1);
-  };
+  }, []);
   return (
     <CacheSession
-      key={attempt}
+      // A principal change is a new trust context, not a live prop of the old form: remount so
+      // the previous principal's answers cannot stay visible or submittable while this one opens.
+      key={`${attempt}:${resolvedPrincipal}`}
       openStore={openStore}
       principal={resolvedPrincipal}
       locale={hostLocale}
+      optionSources={optionSources}
+      actions={actions}
+      onDiagnostic={onDiagnostic}
       onRetry={retry}
     />
   );
@@ -150,14 +248,29 @@ function CacheSession({
   openStore,
   principal,
   locale: hostLocale,
+  optionSources,
+  actions,
+  onDiagnostic,
   onRetry,
 }: {
   readonly openStore: () => Promise<ClosableOfflineStore>;
   readonly principal: string;
   readonly locale: string | undefined;
+  readonly optionSources: Readonly<Record<string, OptionLoader>> | undefined;
+  readonly actions: HostActions;
+  readonly onDiagnostic: ((diagnostic: CacheDiagnostic) => void) | undefined;
   readonly onRetry: () => void;
 }): ReactElement {
   const [state, setState] = useState<CachedState>({ kind: 'loading' });
+  // The sink is reported to, never compared: a host that passes a fresh closure each render must
+  // not make this screen reopen its store for it.
+  const diagnostic = useRef(onDiagnostic);
+  useEffect(() => {
+    diagnostic.current = onDiagnostic;
+  }, [onDiagnostic]);
+  const report = useCallback((event: CacheDiagnostic): void => {
+    diagnostic.current?.(event);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -169,7 +282,9 @@ function CacheSession({
       closed = true;
       const handle = opened;
       opened = undefined;
-      void handle.close().catch(() => undefined);
+      void handle.close().catch((error: unknown) => {
+        report({ event: 'close-failed', cause: error });
+      });
     };
 
     void (async () => {
@@ -201,8 +316,8 @@ function CacheSession({
           closeOnce();
           setState({
             kind: 'failed',
-            publish: published,
-            locale: artifact.defaultLocale ?? hostLocale,
+            failure: { kind: 'publish', refusal: published },
+            artifactLocale: artifact.defaultLocale,
           });
           return;
         }
@@ -240,50 +355,57 @@ function CacheSession({
           setState({
             kind: 'refused',
             refusal: admission,
-            locale: stored.document.defaultLocale ?? hostLocale,
+            artifactLocale: stored.document.defaultLocale,
           });
           return;
         }
-        // A corrupt draft must not block the form: it is treated as absent and the next
-        // submit overwrites it, so the person always reaches a usable record.
-        const draftId = draftIdOf(stored.document.schemaId);
-        let draft: ResumedDraft | undefined;
-        try {
-          const saved = await store.readDraft(draftId);
-          if (
-            saved !== undefined &&
-            isUsableDraft(saved, stored.document.schemaId, stored.document.schemaVersion)
-          ) {
-            draft = {
-              values: initialValuesOf(stored.document, saved.values),
-              rowKeys: saved.rowKeys,
-              updatedAt: saved.updatedAt,
-            };
-          }
-        } catch {
-          draft = undefined;
-        }
+        const draftId = draftIdOf(stored.document.schemaId, principal);
+        const read = await readSavedDraft(store, stored.document, draftId);
         if (cancelled) {
           closeOnce();
           return;
         }
-        setState({
-          kind: 'ready',
-          artifact: stored.document,
-          artifactSha256: stored.sha256,
-          store,
-          lookup: new MemoryLookupStore(datasets.map((dataset) => dataset.document)),
-          recordDate: vector.env.recordDate,
-          locale: stored.document.defaultLocale ?? hostLocale,
-          initialValues: initialValuesOf(stored.document, vector.input.values),
-          draft,
-          choice: draft === undefined ? 'fresh' : 'pending',
-          draftId,
-          vector,
+        if (read.kind === 'unreadable') {
+          closeOnce();
+          report({ event: 'draft-read-failed', cause: read.cause });
+          setState({
+            kind: 'failed',
+            failure: { kind: 'draft-read' },
+            artifactLocale: stored.document.defaultLocale,
+          });
+          return;
+        }
+        if (read.kind === 'unusable') {
+          report({ event: 'draft-discarded', cause: read.cause });
+        }
+        const draft = read.kind === 'resumed' ? read.draft : undefined;
+        const lookup = new MemoryLookupStore(datasets.map((dataset) => dataset.document));
+        setState((previous) => {
+          if (previous.kind === 'ready' && previous.artifactSha256 === stored.sha256) {
+            // A replacement store returns a fresh object for the same bytes. Keep the live
+            // session's artifact and choice: a provider cannot exchange its compiled object, and
+            // a fresh draft prompt would discard the record being edited.
+            return { ...previous, store, lookup, vector };
+          }
+          return {
+            kind: 'ready',
+            artifact: stored.document,
+            artifactSha256: stored.sha256,
+            store,
+            lookup,
+            initialValues: initialValuesOf(stored.document, vector.input.values),
+            draft,
+            choice: draft === undefined ? 'fresh' : 'pending',
+            draftId,
+            vector,
+          };
         });
-      } catch {
+      } catch (error) {
         closeOnce();
-        if (!cancelled) setState({ kind: 'failed', locale: hostLocale });
+        if (!cancelled) {
+          report({ event: 'open-failed', cause: error });
+          setState({ kind: 'failed', failure: { kind: 'open' }, artifactLocale: undefined });
+        }
       }
     })();
 
@@ -291,58 +413,66 @@ function CacheSession({
       cancelled = true;
       closeOnce();
     };
-  }, [openStore, hostLocale]);
+  }, [openStore, principal, report]);
 
   if (state.kind === 'loading') {
     const copy = hostCopy(hostLocale);
     return <ThemedText>{copy.cacheLoading()}</ThemedText>;
   }
   if (state.kind === 'failed') {
-    const copy = hostCopy(state.locale);
-    const body =
-      state.publish === undefined
-        ? copy.cacheOpenFailedDetail()
-        : copy.cachePublishRefusal(state.publish);
-    return (
-      <View
-        accessibilityRole="alert"
-        testID={
-          state.publish === undefined ? 'cache-failure' : `cache-failure:${state.publish.reason}`
-        }
-      >
-        <ThemedText>{copy.cacheOpenFailed()}</ThemedText>
-        <ThemedText>{body}</ThemedText>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={copy.cacheRetry()}
-          onPress={onRetry}
-        >
-          <ThemedText>{copy.cacheRetry()}</ThemedText>
-        </Pressable>
-      </View>
-    );
+    const copy = hostCopy(state.artifactLocale ?? hostLocale);
+    const failure = state.failure;
+    switch (failure.kind) {
+      case 'draft-read':
+        return (
+          <FailureScreen
+            testID="cache-failure:draft-read"
+            headline={copy.cacheDraftReadFailed()}
+            retry={copy.cacheRetry()}
+            onRetry={onRetry}
+          />
+        );
+      case 'publish':
+        return (
+          <FailureScreen
+            testID={`cache-failure:${failure.refusal.reason}`}
+            headline={copy.cacheOpenFailed()}
+            body={copy.cachePublishRefusal(failure.refusal)}
+            retry={copy.cacheRetry()}
+            onRetry={onRetry}
+          />
+        );
+      case 'open':
+        return (
+          <FailureScreen
+            testID="cache-failure"
+            headline={copy.cacheOpenFailed()}
+            body={copy.cacheOpenFailedDetail()}
+            retry={copy.cacheRetry()}
+            onRetry={onRetry}
+          />
+        );
+      default:
+        return assertNever(failure);
+    }
   }
   if (state.kind === 'refused') {
-    const copy = hostCopy(state.locale);
+    const copy = hostCopy(state.artifactLocale ?? hostLocale);
     return (
-      <View accessibilityRole="alert" testID={`cache-refusal:${state.refusal.reason}`}>
-        <ThemedText>{copy.cacheOffline()}</ThemedText>
-        <ThemedText>{copy.cacheRefusal(state.refusal)}</ThemedText>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={copy.cacheRetry()}
-          onPress={onRetry}
-        >
-          <ThemedText>{copy.cacheRetry()}</ThemedText>
-        </Pressable>
-      </View>
+      <FailureScreen
+        testID={`cache-refusal:${state.refusal.reason}`}
+        headline={copy.cacheOffline()}
+        body={copy.cacheRefusal(state.refusal)}
+        retry={copy.cacheRetry()}
+        onRetry={onRetry}
+      />
     );
   }
+  const locale = state.artifact.defaultLocale ?? hostLocale;
   if (state.choice === 'pending' && state.draft !== undefined) {
     const draft = state.draft;
     const store = state.store;
     const draftId = state.draftId;
-    const locale = state.locale;
     return (
       <DraftChoice
         draft={draft}
@@ -352,27 +482,76 @@ function CacheSession({
             previous.kind === 'ready' ? { ...previous, choice: 'draft' } : previous,
           );
         }}
-        onDiscard={() => {
-          void store
-            .deleteDraft(draftId)
-            .catch(() => false)
-            .then(() => {
-              setState((previous) =>
-                previous.kind === 'ready'
-                  ? { ...previous, draft: undefined, choice: 'fresh' }
-                  : previous,
-              );
+        onDiscard={async () => {
+          let removed: boolean;
+          try {
+            removed = await store.deleteDraft(draftId);
+          } catch (error) {
+            report({ event: 'draft-discard-failed', cause: error });
+            return false;
+          }
+          if (!removed) {
+            report({
+              event: 'draft-discard-failed',
+              cause: 'the store held no saved answers under this draft id',
             });
+            return false;
+          }
+          setState((previous) =>
+            previous.kind === 'ready'
+              ? { ...previous, draft: undefined, choice: 'fresh' }
+              : previous,
+          );
+          return true;
         }}
       />
     );
   }
-  return <CachedForm state={state} principal={principal} />;
+  return (
+    <CachedForm
+      state={state}
+      principal={principal}
+      locale={locale}
+      optionSources={optionSources}
+      actions={actions}
+      onDiagnostic={report}
+    />
+  );
+}
+
+/** One failure the screen could not recover from in place: what happened, and the way back. */
+function FailureScreen({
+  testID,
+  headline,
+  body,
+  retry,
+  onRetry,
+}: {
+  readonly testID: string;
+  readonly headline: string;
+  /** What the reader can do about it, when the headline does not already say the whole of it. */
+  readonly body?: string;
+  readonly retry: string;
+  readonly onRetry: () => void;
+}): ReactElement {
+  return (
+    <View accessibilityRole="alert" testID={testID}>
+      <ThemedText>{headline}</ThemedText>
+      {body === undefined ? null : <ThemedText>{body}</ThemedText>}
+      <Pressable accessibilityRole="button" accessibilityLabel={retry} onPress={onRetry}>
+        <ThemedText>{retry}</ThemedText>
+      </Pressable>
+    </View>
+  );
 }
 
 /**
  * The saved-answers choice, offered before the provider mounts so resuming never discards
  * input the person already typed: the form opens exactly once, with the chosen record.
+ *
+ * A discard the store refused leaves the choice on screen with the reason in the reader's
+ * language, because the answers it names are still on the device and the next submit would
+ * overwrite them.
  */
 function DraftChoice({
   draft,
@@ -383,10 +562,12 @@ function DraftChoice({
   readonly draft: ResumedDraft;
   readonly locale: string | undefined;
   readonly onResume: () => void;
-  readonly onDiscard: () => void;
+  /** Forgets the saved answers, answering whether they are gone. */
+  readonly onDiscard: () => Promise<boolean>;
 }): ReactElement {
   const copy = hostCopy(locale);
   const [discarding, setDiscarding] = useState(false);
+  const [discardFailed, setDiscardFailed] = useState(false);
   return (
     <View accessibilityRole="alert">
       <ThemedText>{copy.cacheDraftTitle()}</ThemedText>
@@ -394,22 +575,43 @@ function DraftChoice({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={copy.cacheDraftResume()}
-        onPress={onResume}
+        accessibilityState={{ disabled: discarding }}
+        disabled={discarding}
+        onPress={() => {
+          // The same stale-press guard the discard states: a platform can dispatch a press it
+          // painted disabled, and resuming a record whose deletion is in flight is the one answer
+          // this choice must not give.
+          if (discarding) return;
+          onResume();
+        }}
       >
         <ThemedText>{copy.cacheDraftResume()}</ThemedText>
       </Pressable>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={copy.cacheDraftDiscard()}
+        accessibilityState={{ disabled: discarding }}
         disabled={discarding}
         onPress={() => {
           if (discarding) return;
           setDiscarding(true);
-          onDiscard();
+          setDiscardFailed(false);
+          void onDiscard().then((removed) => {
+            // A discarded draft replaces this choice with the fresh record, so only a failure
+            // has an answer to paint here.
+            if (removed) return;
+            setDiscarding(false);
+            setDiscardFailed(true);
+          });
         }}
       >
         <ThemedText>{copy.cacheDraftDiscard()}</ThemedText>
       </Pressable>
+      {discardFailed ? (
+        <View accessibilityRole="alert" testID="cache-draft-discard-failure">
+          <ThemedText>{copy.cacheDraftDiscardFailed()}</ThemedText>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -417,37 +619,58 @@ function DraftChoice({
 function CachedForm({
   state,
   principal,
+  locale,
+  optionSources,
+  actions,
+  onDiagnostic,
 }: {
   readonly state: Extract<CachedState, { kind: 'ready' }>;
   readonly principal: string;
+  readonly locale: string | undefined;
+  readonly optionSources: Readonly<Record<string, OptionLoader>> | undefined;
+  readonly actions: HostActions;
+  readonly onDiagnostic: (diagnostic: CacheDiagnostic) => void;
 }): ReactElement {
-  const chosenValues =
-    state.choice === 'draft' && state.draft !== undefined
-      ? state.draft.values
-      : state.initialValues;
-  const chosenRowKeys =
-    state.choice === 'draft' && state.draft !== undefined ? state.draft.rowKeys : undefined;
-  const copy = hostCopy(state.locale);
+  const resumed = state.choice === 'draft' ? state.draft : undefined;
+  const chosenValues = resumed?.values ?? state.initialValues;
+  // The saved ids are replayed only where they still reconcile with the resumed record; a
+  // manifest the session would refuse is worse than fresh identities.
+  const rowManifest =
+    resumed === undefined
+      ? undefined
+      : resumableRowManifest(state.artifact, resumed.values, resumed.rowKeys);
+  // Two visits mint under different scopes, so a row added after a resume never takes an id the
+  // replayed record already holds.
+  const idScope = useMemo(() => rowIdScope(state.artifact.schemaId), [state.artifact.schemaId]);
+  const copy = hostCopy(locale);
   const styles = useCacheStyles();
   return (
-    <HostCopyContext.Provider value={copy}>
-      <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
-        <FormProvider
-          compiled={state.artifact}
-          initialValues={chosenValues}
-          idFactory={seededIdFactory(`${state.artifact.schemaId}-cache`)}
-          env={{ ...state.vector.env, lookup: state.lookup }}
-          access={editableAccess(state.artifact)}
-          valueDisplay={copy.display}
-          renderError={renderNativeFormError}
-          {...(state.vector.input.context === undefined
-            ? {}
-            : { context: state.vector.input.context })}
-        >
-          <CachedBody state={state} principal={principal} initialRowKeys={chosenRowKeys} />
-        </FormProvider>
-      </ScrollView>
-    </HostCopyContext.Provider>
+    <HostActionsContext.Provider value={actions}>
+      <HostCopyContext.Provider value={copy}>
+        <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
+          <FormProvider
+            compiled={state.artifact}
+            initialValues={chosenValues}
+            idFactory={seededIdFactory(idScope)}
+            env={{ ...state.vector.env, lookup: state.lookup }}
+            {...(rowManifest === undefined ? {} : { rowManifest })}
+            {...sharedFormProps({
+              artifact: state.artifact,
+              vector: state.vector,
+              copy,
+              ...(optionSources === undefined ? {} : { optionSources }),
+            })}
+          >
+            <CachedBody
+              state={state}
+              principal={principal}
+              locale={locale}
+              onDiagnostic={onDiagnostic}
+            />
+          </FormProvider>
+        </ScrollView>
+      </HostCopyContext.Provider>
+    </HostActionsContext.Provider>
   );
 }
 
@@ -458,13 +681,15 @@ function CachedForm({
 function CachedBody({
   state,
   principal,
-  initialRowKeys,
+  locale,
+  onDiagnostic,
 }: {
   readonly state: Extract<CachedState, { kind: 'ready' }>;
   readonly principal: string;
-  readonly initialRowKeys: Readonly<Record<string, readonly (string | number)[]>> | undefined;
+  readonly locale: string | undefined;
+  readonly onDiagnostic: (diagnostic: CacheDiagnostic) => void;
 }): ReactElement {
-  const translate = useFormatMessage(state.artifact.defaultLocale ?? undefined);
+  const translate = useFormatMessage(locale);
   const styles = useCacheStyles();
   return (
     <>
@@ -474,8 +699,9 @@ function CachedBody({
       <CachedSubmit
         state={state}
         principal={principal}
+        locale={locale}
         translate={translate}
-        initialRowKeys={initialRowKeys}
+        onDiagnostic={onDiagnostic}
       />
     </>
   );
@@ -484,15 +710,17 @@ function CachedBody({
 function CachedSubmit({
   state,
   principal,
+  locale,
   translate,
-  initialRowKeys,
+  onDiagnostic,
 }: {
   readonly state: Extract<CachedState, { kind: 'ready' }>;
   readonly principal: string;
+  readonly locale: string | undefined;
   readonly translate: (key: string) => string;
-  readonly initialRowKeys: Readonly<Record<string, readonly (string | number)[]>> | undefined;
+  readonly onDiagnostic: (diagnostic: CacheDiagnostic) => void;
 }): ReactElement {
-  const copy = hostCopy(state.locale);
+  const copy = hostCopy(locale);
   const form = useForm();
   const styles = useCacheStyles();
   const [submitting, setSubmitting] = useState(false);
@@ -525,9 +753,17 @@ function CachedSubmit({
                 );
                 const now = new Date().toISOString();
                 const reportId = `report_${state.artifact.schemaId}_${String(Date.now())}`;
-                // The row keys travel beside the values: without them a restored draft names
-                // every row by position instead of by the identity the record states.
-                const rowKeys = draftRowKeysOf(state.artifact, values, initialRowKeys);
+                // The keys travel beside the values: the session's live identity is the only
+                // statement of which row is which, so a row that survived a removal keeps its id
+                // and a row added since carries the id the session minted for it.
+                const rowKeys = draftRowKeysOf(
+                  state.artifact,
+                  values,
+                  sessionRowManifest(
+                    state.artifact,
+                    (fieldId) => form.getField(fieldId).addressableRows,
+                  ),
+                );
                 const queued = await commitSubmission(state.store, {
                   report: {
                     reportId,
@@ -563,7 +799,9 @@ function CachedSubmit({
                 setFailure('invalid');
               },
             )
-            .catch(() => {
+            .catch((error: unknown) => {
+              // The reader sees the localized sentence; the cause reaches the host's diagnostics.
+              onDiagnostic({ event: 'submit-failed', cause: error });
               setFailure('write');
             })
             .finally(() => {
