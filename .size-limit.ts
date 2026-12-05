@@ -120,6 +120,11 @@ import type { SizeLimitConfig } from 'size-limit';
  *    plain-string `content` fallback beside it for the browsers that cannot parse alternative
  *    text. Every other door measured inside its 1% band, so its earlier exact seed stands.
  *    Ceilings derive from the new measurements as always.
+ * 22. Scheduler overhaul: re-measured `web-styles` (10,732 to 10,549 B) after the proportional
+ *    slot column, its axis labels and the loading skeleton gave way to a chronological card
+ *    stack: the removed rules outweigh the refused-window colour and reason line. Every other
+ *    door measured inside its 1% band, so its earlier exact seed stands. The ceiling derives
+ *    from the new measurement as always.
  */
 
 /**
@@ -295,8 +300,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'web-styles',
     path: 'packages/web/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 10_732,
-    limitKb: 11.1,
+    measuredBytes: 10_549,
+    limitKb: 10.9,
   },
   {
     name: 'web-tokens',

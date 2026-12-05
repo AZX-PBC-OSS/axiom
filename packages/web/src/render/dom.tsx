@@ -4,6 +4,7 @@ import {
   freeNaturalKey,
   renderDisplayText,
   renderErrorDetail,
+  renderFieldText,
   renderLayout,
   renderRowName,
   renderValueText,
@@ -34,6 +35,7 @@ import { Control, ControlComponentsContext } from '../controls.js';
 import type { ControlComponents } from '../controls.js';
 import { useHostCopy } from '../copy.js';
 import type { HostCopy } from '../copy.js';
+import { useValueDisplay } from '../display.js';
 import { isDecimalString } from '../format/number.js';
 import { LocaleContext, useLocale } from '../host.js';
 import { LayoutComponentsContext, useLayoutComponents } from './layout.js';
@@ -486,7 +488,7 @@ function SummaryView({
 }: {
   readonly node: Extract<RenderNode, { kind: 'summary_card' }>;
 }): ReactElement {
-  const copy = useHostCopy();
+  const display = useValueDisplay();
   const idPrefix = useIdPrefix();
   const titleId = structuralId(idPrefix, node.nodeId, '.title');
   return (
@@ -499,7 +501,7 @@ function SummaryView({
             <dt>{readout.label}</dt>
             <dd>
               <bdi {...(readoutDirection(readout.value) === undefined ? {} : { dir: 'ltr' })}>
-                {readoutTextOf(readout.value, copy.display)}
+                {readoutTextOf(readout.value, display)}
               </bdi>
             </dd>
           </div>
@@ -520,10 +522,16 @@ function SummaryField({
   readonly label: string;
 }): ReactElement {
   const field = useField(fieldId);
+  const display = useValueDisplay();
   // A computed total the engine cannot decide (a row was just added with no quantity) has no
   // text. A blank readout reads as "this total does not exist"; the dash says the same thing
-  // without the empty cell, and the label above it still names the total.
-  const text = renderDisplayText(field.text);
+  // without the empty cell, and the label above it still names the total. A timeslot is the one
+  // primitive the provider's value port states no words for, so it resolves through the same
+  // three-level priority a read-only binding uses; every other value keeps the provider's text.
+  const text =
+    field.descriptor.primitive === 'timeslot'
+      ? renderDisplayText(renderFieldText(field, display))
+      : renderDisplayText(field.text);
   return (
     <div>
       <dt>{label}</dt>

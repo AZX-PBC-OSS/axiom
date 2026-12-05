@@ -1,14 +1,35 @@
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { TimeslotValue } from '@azx-pbc/axiom-runtime';
+import { durationPhrase } from '../copy.js';
+import {
+  dateTimeGlue,
+  formatCivilDate,
+  isCivilDateString,
+  isInstantString,
+} from '../format/date.js';
 import { resolveLocale } from '../format/locale.js';
 import type { Locale } from '../format/locale.js';
 
-/** One offered window, read from the wire's `timeslot` value and the control's option page. */
+/**
+ * One offered window, read from the wire's `timeslot` value.
+ *
+ * The wire proves `start < end`, so the length is the epoch-ms difference and a window that
+ * crosses UTC midnight is ordinary rather than malformed. The clock readings are the instants'
+ * own UTC digits: the model states that `localDate` is the service-local civil date of `start`
+ * and Axiom ships no timezone database, so these minutes are labelled UTC wherever they are
+ * painted rather than presented as service time.
+ */
 export interface TimeslotSlot {
   readonly value: TimeslotValue;
   readonly localDate: string;
+  /** The UTC clock reading of `start`, in minutes after midnight. */
   readonly startMinutes: number;
+  /** The UTC clock reading of `end`, in minutes after midnight; below `startMinutes` overnight. */
   readonly endMinutes: number;
+  /** The window's real length in whole minutes, from the epoch-ms difference. */
+  readonly durationMinutes: number;
+  /** The UTC instant `start` names, in epoch milliseconds; the chronological sort key. */
+  readonly startEpochMs: number;
 }
 
 /** Whether a value is the `{ slotId, localDate, start, end }` record a timeslot carries. */
@@ -22,7 +43,7 @@ export function isTimeslotValue(value: unknown): value is TimeslotValue {
   );
 }
 
-/** The minutes after midnight an ISO instant's clock names, or `undefined` for malformed text. */
+/** The UTC clock reading an ISO instant spells, in minutes after midnight, or `undefined`. */
 export function clockMinutes(iso: string): number | undefined {
   const match = /T(\d{2}):(\d{2})/u.exec(iso);
   if (match === null) return undefined;
@@ -33,13 +54,32 @@ export function clockMinutes(iso: string): number | undefined {
   return hours * 60 + minutes;
 }
 
-/** One offered window, or `undefined` when the value is not a complete timeslot. */
+/**
+ * One offered window, or `undefined` when the value is not a complete, ordered timeslot.
+ *
+ * A window is valid when its instants are canonical and `start < end` in epoch milliseconds, so
+ * an overnight arrival and one ending at midnight are as ordinary as a same-day morning. The
+ * UTC clock readings are presentation only; the length comes from the instants themselves.
+ */
 export function slotOf(value: unknown): TimeslotSlot | undefined {
   if (!isTimeslotValue(value)) return undefined;
-  const start = clockMinutes(value.start);
-  const end = clockMinutes(value.end);
-  if (start === undefined || end === undefined || end <= start) return undefined;
-  return { value, localDate: value.localDate, startMinutes: start, endMinutes: end };
+  if (!isCivilDateString(value.localDate)) return undefined;
+  if (!isInstantString(value.start) || !isInstantString(value.end)) return undefined;
+  const startEpochMs = Date.parse(value.start);
+  const endEpochMs = Date.parse(value.end);
+  if (!Number.isFinite(startEpochMs) || !Number.isFinite(endEpochMs)) return undefined;
+  if (endEpochMs <= startEpochMs) return undefined;
+  const startMinutes = clockMinutes(value.start);
+  const endMinutes = clockMinutes(value.end);
+  if (startMinutes === undefined || endMinutes === undefined) return undefined;
+  return {
+    value,
+    localDate: value.localDate,
+    startMinutes,
+    endMinutes,
+    durationMinutes: Math.round((endEpochMs - startEpochMs) / 60_000),
+    startEpochMs,
+  };
 }
 
 /** The civil date of a local `Date`, as the wire's `YYYY-MM-DD`. */
@@ -111,12 +151,49 @@ export function rangeLabel(slot: TimeslotSlot, locale: string | undefined): stri
   return `${timeLabel(slot.startMinutes, locale)}–${timeLabel(slot.endMinutes, locale)}`;
 }
 
-/** The duration as text: `2 h`, `1 h 30 min`. */
-export function durationLabel(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (hours === 0) return `${String(rest)} min`;
-  return rest === 0 ? `${String(hours)} h` : `${String(hours)} h ${String(rest)} min`;
+/**
+ * A window as its UTC clock range, marked `UTC` so no reader mistakes the digits for local time.
+ *
+ * This is the picker's label under a day heading that already names the service date; the full
+ * label a read-only readout needs is `utcWindowLabel`.
+ */
+export function utcRangeLabel(slot: TimeslotSlot, locale: string | undefined): string {
+  return `${rangeLabel(slot, locale)} UTC`;
+}
+
+/**
+ * A window as a localized UTC label: the start instant's UTC date, then its UTC clock range.
+ *
+ * Used wherever a timeslot has to read as text without a host-supplied service label, such as a
+ * read-only binding, a summary cell or an unlabelled option. `localDate` is the service-local
+ * civil date, so pairing it with digits marked `UTC` could move the start to a different day.
+ * The instant itself supplies the date this fallback needs without a timezone database.
+ */
+export function utcWindowLabel(slot: TimeslotSlot, locale: string | undefined): string {
+  const language = languageOf(locale);
+  const range = utcRangeLabel(slot, locale);
+  const startDate = slot.value.start.slice(0, 10);
+  return isCivilDateString(startDate)
+    ? `${formatCivilDate(startDate, language)}${dateTimeGlue(language)}${range}`
+    : range;
+}
+
+/**
+ * The length of a window in the host locale's plural-aware words.
+ *
+ * The noun table is the catalogue's, so a slot card, a duration readout and a duration control's
+ * affix share one vocabulary. The default English answer keeps every existing call site valid.
+ */
+export function durationLabel(minutes: number, locale?: string): string {
+  const language = languageOf(locale);
+  const whole = Math.max(0, Math.round(minutes));
+  if (whole === 0) return durationPhrase(0, 'minutes', language);
+  const hours = Math.floor(whole / 60);
+  const rest = whole % 60;
+  const parts: string[] = [];
+  if (hours > 0) parts.push(durationPhrase(hours, 'hours', language));
+  if (rest > 0) parts.push(durationPhrase(rest, 'minutes', language));
+  return parts.join(' ');
 }
 
 /** The words a locale needs around the calendar and the slot list. */
@@ -136,6 +213,12 @@ export interface ScheduleText {
   readonly failed: (detail: string) => string;
   readonly retry: string;
   readonly invalidDate: string;
+  /** A domain keyed by a value this session may not read: no window can be offered. */
+  readonly withheld: string;
+  /** An editable timeslot field whose artifact declares no availability source. */
+  readonly noSource: string;
+  /** The action that asks a paginated domain for its next page. */
+  readonly more: string;
 }
 
 const TEXT: Readonly<Record<Locale, ScheduleText>> = {
@@ -155,6 +238,9 @@ const TEXT: Readonly<Record<Locale, ScheduleText>> = {
     failed: (detail) => `Availability could not be loaded: ${detail}`,
     retry: 'Try again',
     invalidDate: 'Use YYYY-MM-DD or the date as it is shown.',
+    withheld: 'Availability cannot be read in this session',
+    noSource: 'This timeslot field has no availability source.',
+    more: 'Show more times',
   },
   es: {
     previousMonth: 'Mes anterior',
@@ -172,6 +258,9 @@ const TEXT: Readonly<Record<Locale, ScheduleText>> = {
     failed: (detail) => `No se pudo cargar la disponibilidad: ${detail}`,
     retry: 'Reintentar',
     invalidDate: 'Usa AAAA-MM-DD o la fecha tal como se muestra.',
+    withheld: 'La disponibilidad no se puede leer en esta sesión',
+    noSource: 'Este campo de franja horaria no tiene una fuente de disponibilidad.',
+    more: 'Mostrar más horarios',
   },
   pt: {
     previousMonth: 'Mês anterior',
@@ -189,6 +278,9 @@ const TEXT: Readonly<Record<Locale, ScheduleText>> = {
     failed: (detail) => `Não foi possível carregar a disponibilidade: ${detail}`,
     retry: 'Tentar novamente',
     invalidDate: 'Use AAAA-MM-DD ou a data como é mostrada.',
+    withheld: 'A disponibilidade não pode ser lida nesta sessão',
+    noSource: 'Este campo de horário não tem uma fonte de disponibilidade.',
+    more: 'Mostrar mais horários',
   },
   fr: {
     previousMonth: 'Mois précédent',
@@ -206,6 +298,9 @@ const TEXT: Readonly<Record<Locale, ScheduleText>> = {
     failed: (detail) => `Les disponibilités n'ont pas pu être chargées : ${detail}`,
     retry: 'Réessayer',
     invalidDate: "Utilisez AAAA-MM-JJ ou la date telle qu'elle est affichée.",
+    withheld: 'Les disponibilités ne peuvent pas être lues dans cette session',
+    noSource: "Ce champ de créneau n'a pas de source de disponibilité.",
+    more: "Afficher plus d'horaires",
   },
   ar: {
     previousMonth: 'الشهر السابق',
@@ -223,6 +318,9 @@ const TEXT: Readonly<Record<Locale, ScheduleText>> = {
     failed: (detail) => `تعذّر تحميل المواعيد: ${detail}`,
     retry: 'حاول مرة أخرى',
     invalidDate: 'استخدم YYYY-MM-DD أو التاريخ كما يظهر.',
+    withheld: 'لا يمكن قراءة المواعيد في هذه الجلسة',
+    noSource: 'لا يحتوي حقل الموعد هذا على مصدر للتوفر.',
+    more: 'عرض المزيد من الأوقات',
   },
   de: {
     previousMonth: 'Vorheriger Monat',
@@ -240,6 +338,9 @@ const TEXT: Readonly<Record<Locale, ScheduleText>> = {
     failed: (detail) => `Verfügbarkeit konnte nicht geladen werden: ${detail}`,
     retry: 'Erneut versuchen',
     invalidDate: 'Verwenden Sie JJJJ-MM-TT oder das angezeigte Datum.',
+    withheld: 'Die Verfügbarkeit kann in dieser Sitzung nicht gelesen werden',
+    noSource: 'Dieses Zeitfensterfeld hat keine Verfügbarkeitsquelle.',
+    more: 'Weitere Zeiten anzeigen',
   },
   it: {
     previousMonth: 'Mese precedente',
@@ -257,6 +358,9 @@ const TEXT: Readonly<Record<Locale, ScheduleText>> = {
     failed: (detail) => `Impossibile caricare la disponibilità: ${detail}`,
     retry: 'Riprova',
     invalidDate: 'Usa AAAA-MM-GG o la data come viene mostrata.',
+    withheld: 'La disponibilità non può essere letta in questa sessione',
+    noSource: 'Questo campo di fascia oraria non ha una fonte di disponibilità.',
+    more: 'Mostra più orari',
   },
   ru: {
     previousMonth: 'Предыдущий месяц',
@@ -274,6 +378,9 @@ const TEXT: Readonly<Record<Locale, ScheduleText>> = {
     failed: (detail) => `Не удалось загрузить доступность: ${detail}`,
     retry: 'Повторить',
     invalidDate: 'Используйте ГГГГ-ММ-ДД или дату в показанном виде.',
+    withheld: 'Доступность нельзя прочитать в этой сессии',
+    noSource: 'У этого поля временного интервала нет источника доступности.',
+    more: 'Показать больше времени',
   },
   zh: {
     previousMonth: '上个月',
@@ -291,6 +398,9 @@ const TEXT: Readonly<Record<Locale, ScheduleText>> = {
     failed: (detail) => `无法加载可用时段：${detail}`,
     retry: '重试',
     invalidDate: '请使用 YYYY-MM-DD 或显示的日期格式。',
+    withheld: '本次会话无法读取可用时段',
+    noSource: '此时段字段没有可用时段来源。',
+    more: '显示更多时段',
   },
 };
 

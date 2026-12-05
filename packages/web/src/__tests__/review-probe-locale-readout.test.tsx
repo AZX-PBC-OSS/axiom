@@ -14,9 +14,8 @@ import {
   isInstantString,
 } from '../format/index.js';
 import { DatePicker } from '../pickers/DatePicker.js';
-import { LocaleContext } from '../host.js';
-import { ScheduleField } from '../schedule/SchedulePicker.js';
 import { scheduleText } from '../schedule/timeslot.js';
+import { TIMESLOT_FIXTURE, mountControl } from './control-harness.js';
 
 /**
  * The two halves of the nine-locale display path, and the picker path they share a locale with.
@@ -290,29 +289,13 @@ const pickerBase = {
   onBlur: () => undefined,
 } as const;
 
-const SCHEDULE_SLOT = JSON.stringify({
+/** One committed window, so the calendar opens on its month before any page arrives. */
+const HELD_SLOT = {
   slotId: 'slot-a',
   localDate: '2026-03-04',
-  start: '2026-03-04T09:00:00Z',
-  end: '2026-03-04T11:00:00Z',
-});
-
-const scheduleBase = {
-  fieldId: 'f_slot',
-  label: 'Slot',
-  value: undefined,
-  hasHostSource: false,
-  controlId: 's1',
-  describedBy: undefined,
-  required: false,
-  invalid: false,
-  busy: false,
-  disabled: false,
-  readOnly: false,
-  onBlur: () => undefined,
-  onChange: () => undefined,
-  declaredOptions: [{ code: SCHEDULE_SLOT }],
-} as const;
+  start: '2026-03-04T09:00:00.000Z',
+  end: '2026-03-04T11:00:00.000Z',
+};
 
 describe('the picker path in every shipped language', () => {
   it.each(LOCALES)('%s opens its calendar without any Intl formatter', (locale) => {
@@ -334,11 +317,10 @@ describe('the picker path in every shipped language', () => {
 
   it.each(LOCALES)('%s paints its schedule calendar without any Intl formatter', (locale) => {
     withAllIntlForbidden((calls) => {
-      render(
-        <LocaleContext.Provider value={locale}>
-          <ScheduleField {...scheduleBase} />
-        </LocaleContext.Provider>,
-      );
+      mountControl('timeslot', TIMESLOT_FIXTURE, {
+        locale,
+        initialValues: { f_value: HELD_SLOT },
+      });
       expect(screen.getByRole('grid')).toBeDefined();
       expect(calls).toEqual([]);
       cleanup();

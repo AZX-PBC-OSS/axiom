@@ -20,6 +20,7 @@ import type {
   FieldProps,
   RenderControlNode,
   RenderTranslate,
+  ValueDisplay,
 } from '@azx-pbc/axiom-react';
 import {
   AxiomError,
@@ -43,7 +44,9 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ChangeEvent, Context, KeyboardEvent, ReactElement } from 'react';
 import { formCopy, useHostCopy } from './copy.js';
 import type { FormCopy, HostCopy, WebBufferReason } from './copy.js';
+import { unavailableOptionReason, useValueDisplay } from './display.js';
 import { useHostActions, useLocale } from './host.js';
+import { OptionsMore } from './options-more.js';
 import { AddressEditor } from './address.js';
 import { CoordinateEditor } from './coordinate.js';
 import { DatePicker } from './pickers/DatePicker.js';
@@ -709,6 +712,7 @@ function ReadOnlyValue({
   readonly extraDescribedBy?: string;
 }): ReactElement {
   const copy = useHostCopy();
+  const display = useValueDisplay();
   // The same relation `Control` computes: the hint, the visible failure and the deferral are
   // three answers to "why is this what it is", so the control is described by all of them.
   // See `Control`: the note describes a withheld value, not a control the reader has answered.
@@ -722,7 +726,7 @@ function ReadOnlyValue({
   ]
     .filter((entry) => entry !== undefined && entry !== '')
     .join(' ');
-  const text = renderFieldText(field, copy.display);
+  const text = renderFieldText(field, display);
   // A computed value the engine cannot decide has no text. A blank cell reads as "this value
   // does not exist"; the shared dash says the same without the empty box.
   // A value this record holds and the device may not read was never entered here, so the
@@ -905,16 +909,17 @@ function Entry({
       // Nor does a `<select>`: an option is still selectable under a `readonly` attribute, so
       // the same refusal would be thrown out of `onChange`. Paint the read-only answer instead.
       if (field.readOnly) return <ReadOnlyValue field={field} id={id} control={node.control} />;
-      if (node.control === 'timeslot' && nativeTimeslot !== true) {
+      // An unsourced timeslot takes the configuration refusal in either presentation.
+      if (
+        node.control === 'timeslot' &&
+        (nativeTimeslot !== true || node.declaration.optionSource === undefined)
+      ) {
         return (
           <ScheduleField
             fieldId={node.fieldId}
             label={node.label}
             value={field.value}
             hasHostSource={node.declaration.optionSource !== undefined}
-            {...(node.declaration.options === undefined
-              ? {}
-              : { declaredOptions: node.declaration.options })}
             controlId={id}
             describedBy={describedBy}
             required={field.a11y.required}
@@ -922,6 +927,7 @@ function Entry({
             busy={field.a11y.busy}
             disabled={field.disabled}
             readOnly={field.readOnly}
+            translate={translate}
             {...(rowKey === undefined ? {} : { rowKey })}
             onBlur={field.onBlur}
             onChange={(value) => writeTo(field, value)}
@@ -1576,10 +1582,11 @@ function hostChoiceEntries(
   fieldLabel: string,
   translate: RenderTranslate,
   copy: HostCopy,
+  display: ValueDisplay,
 ): readonly ChoiceEntry[] {
   return items.map((item, index) => {
     const label =
-      item.labelKey === '' ? renderValueText(item.value, copy.display) : translate(item.labelKey);
+      item.labelKey === '' ? renderValueText(item.value, display) : translate(item.labelKey);
     const answer = answers.find((entry) => sameWireValue(entry.code, item.value));
     return {
       value: item.value,
@@ -2821,6 +2828,7 @@ function AsyncChoice({
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
+  const display = useValueDisplay();
   // The query belongs to the host-choice composite, not to one affordance it can temporarily
   // replace: an unreadable basis or an availability list must not revive an invisible filter.
   const [query, setQuery] = useState<string | undefined>(undefined);
@@ -2848,6 +2856,7 @@ function AsyncChoice({
             node.label,
             translate,
             copy,
+            display,
           )}
           multiple={false}
           allowClear={node.control !== 'radio'}
@@ -2907,18 +2916,27 @@ function AsyncChoice({
             return;
           }
           const item = pages.items[Number(value)];
-          if (item !== undefined) writeTo(field, item.value);
+          if (item !== undefined && item.available !== false) writeTo(field, item.value);
         }}
       >
         <option value="">{copy.selectPlaceholder()}</option>
-        {pages.items.map((item, index) => (
-          <option key={canonicalizeRestricted(item.value)} value={String(index)}>
-            {item.labelKey === ''
-              ? renderValueText(item.value, copy.display)
-              : translate(item.labelKey)}
-            {item.deprecated === true ? copy.deprecatedSuffix() : null}
-          </option>
-        ))}
+        {pages.items.map((item, index) => {
+          const label =
+            item.labelKey === '' ? renderValueText(item.value, display) : translate(item.labelKey);
+          const reason = unavailableOptionReason(item, label, translate, copy);
+          return (
+            <option
+              key={canonicalizeRestricted(item.value)}
+              value={String(index)}
+              disabled={reason !== undefined}
+              aria-disabled={reason === undefined ? undefined : true}
+            >
+              {label}
+              {item.deprecated === true ? copy.deprecatedSuffix() : null}
+              {reason === undefined ? null : ` (${reason})`}
+            </option>
+          );
+        })}
       </select>
       <OptionsStatus pages={pages} copy={copy} controlId={shared.id} />
     </>
@@ -2964,6 +2982,7 @@ function SearchableChoice({
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
+  const display = useValueDisplay();
   const listId = `${shared.id}-listbox`;
   const hintId = `${shared.id}-combobox-hint`;
   const [open, setOpen] = useState(false);
@@ -2971,7 +2990,7 @@ function SearchableChoice({
   const list = useRef<HTMLUListElement | null>(null);
   // A page that marks a code unavailable paints the choice list instead of this search (see
   // `choiceListSource`), so this list states no availability answer and no entry is refused.
-  const entries = hostChoiceEntries(pages.items, [], node.label, translate, copy);
+  const entries = hostChoiceEntries(pages.items, [], node.label, translate, copy, display);
   const held = field.value === undefined || field.value === null ? undefined : field.value;
   const committedItem =
     held === undefined ? undefined : pages.offered.find((item) => sameWireValue(item.value, held));
@@ -2979,7 +2998,7 @@ function SearchableChoice({
     held === undefined
       ? ''
       : committedItem === undefined || committedItem.labelKey === ''
-        ? renderValueText(held, copy.display)
+        ? renderValueText(held, display)
         : translate(committedItem.labelKey);
   const text = query ?? committed;
   const busy = pages.readable && pages.loading;
@@ -3696,6 +3715,7 @@ function HostListEntry({
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
+  const display = useValueDisplay();
   const { nativeMultiSelect } = useHostActions();
   const handoff = useChoiceListFocusHandoff(shared);
   const chosen = Array.isArray(field.value) ? field.value : [];
@@ -3719,6 +3739,7 @@ function HostListEntry({
             node.label,
             translate,
             copy,
+            display,
           )}
           multiple
           allowClear={false}
@@ -3856,70 +3877,11 @@ function OptionsStatus({
       )}
       <OptionsMore
         pages={pages}
-        copy={copy}
         controlId={controlId}
+        label={copy.loadMoreOptions()}
         {...(onLeave === undefined ? {} : { onLeave })}
       />
     </>
-  );
-}
-
-/**
- * The action that asks a paginated domain for its next page.
- *
- * A page list is bounded and cancellable, so the consumer advances it: the reader asks, the
- * machine loads one more page and the control re-reads the merged domain — including the
- * availability answers the new page carries. The action stays painted while a page is in flight,
- * so the keyboard rests on it across the load, and a press while one is loading is the machine's
- * to refuse rather than a second request.
- */
-function OptionsMore({
-  pages,
-  copy,
-  controlId,
-  onLeave,
-}: {
-  readonly pages: AsyncOptionList;
-  readonly copy: HostCopy;
-  readonly controlId: string;
-  readonly onLeave?: (destination: EventTarget | null) => void;
-}): ReactElement | null {
-  const [asked, setAsked] = useState(false);
-  const complete = !pages.loading && !pages.hasMore;
-  useEffect(() => {
-    if (!asked || !complete) return;
-    // The action that was pressed is gone, and the domain may have published an availability
-    // answer that replaces the affordance in a later commit, so the keyboard is handed over once
-    // both have settled. A reader who moved on during the load keeps where they went.
-    const handoff = setTimeout(() => {
-      setAsked(false);
-      if (document.activeElement === null || document.activeElement === document.body) {
-        document.getElementById(controlId)?.focus();
-      }
-    }, 0);
-    return () => {
-      clearTimeout(handoff);
-    };
-  }, [asked, complete, controlId]);
-  if (!pages.readable || !pages.hasMore || pages.error !== undefined) return null;
-  return (
-    <div
-      className="ax-actions"
-      data-options-more={controlId}
-      onBlur={(event) => onLeave?.(event.relatedTarget)}
-    >
-      <button
-        type="button"
-        className="ax-button ax-button--secondary"
-        aria-busy={pages.loading ? true : undefined}
-        onClick={() => {
-          setAsked(true);
-          pages.loadMore();
-        }}
-      >
-        {copy.loadMoreOptions()}
-      </button>
-    </div>
   );
 }
 

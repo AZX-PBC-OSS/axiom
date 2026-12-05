@@ -2,12 +2,13 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { format } from 'date-fns';
+import type { TimeslotValue } from '@azx-pbc/axiom-runtime';
 import { CALENDAR_LOCALES, LOCALES, calendarLocale, formatCivilDate } from '../format/index.js';
 import { DatePicker, datePickerLocale } from '../pickers/DatePicker.js';
 import { pickerLocale } from '../pickers/day-picker-locale.js';
-import { LocaleContext } from '../host.js';
-import { ScheduleField, schedulePickerLocale } from '../schedule/SchedulePicker.js';
+import { schedulePickerLocale } from '../schedule/SchedulePicker.js';
 import { civilDate as scheduleCivilDate, scheduleText } from '../schedule/timeslot.js';
+import { TIMESLOT_FIXTURE, mountControl } from './control-harness.js';
 import { civilDate } from './format-harness.js';
 
 /**
@@ -44,7 +45,9 @@ function dayButtonLabel(day: string): string | undefined {
 }
 
 /** Run `check` with the host formatters replaced by recording throwers, restored afterwards. */
-function withForbiddenIntl(check: (calls: readonly string[]) => void): void {
+async function withForbiddenIntl(
+  check: (calls: readonly string[]) => void | Promise<void>,
+): Promise<void> {
   const dateTimeFormat = Intl.DateTimeFormat;
   const numberFormat = Intl.NumberFormat;
   const calls: string[] = [];
@@ -66,7 +69,7 @@ function withForbiddenIntl(check: (calls: readonly string[]) => void): void {
       configurable: true,
       value: forbid('Intl.NumberFormat'),
     });
-    check(calls);
+    await check(calls);
   } finally {
     Object.defineProperty(Intl, 'DateTimeFormat', {
       configurable: true,
@@ -76,30 +79,13 @@ function withForbiddenIntl(check: (calls: readonly string[]) => void): void {
   }
 }
 
-/** One declared window, so the schedule picker paints its calendar view rather than an empty one. */
-const SCHEDULE_SLOT = JSON.stringify({
+/** One committed window, so the calendar opens on its month before any page arrives. */
+const HELD_SLOT: TimeslotValue = {
   slotId: 'slot-a',
   localDate: '2026-03-04',
-  start: '2026-03-04T09:00:00Z',
-  end: '2026-03-04T11:00:00Z',
-});
-
-const scheduleBase = {
-  fieldId: 'f_slot',
-  label: 'Slot',
-  value: undefined,
-  hasHostSource: false,
-  controlId: 's1',
-  describedBy: undefined,
-  required: false,
-  invalid: false,
-  busy: false,
-  disabled: false,
-  readOnly: false,
-  onBlur: () => undefined,
-  onChange: () => undefined,
-  declaredOptions: [{ code: SCHEDULE_SLOT }],
-} as const;
+  start: '2026-03-04T09:00:00.000Z',
+  end: '2026-03-04T11:00:00.000Z',
+};
 
 describe('the shared calendar locale', () => {
   it.each(LOCALES)(
@@ -216,8 +202,8 @@ describe('the date entry at rest', () => {
 });
 
 describe('the calendar and the host formatter', () => {
-  it('opens the Chinese picker without calling Intl', () => {
-    withForbiddenIntl((calls) => {
+  it('opens the Chinese picker without calling Intl', async () => {
+    await withForbiddenIntl((calls) => {
       render(<DatePicker {...base} locale="zh" value="2026-03-04" setValue={() => undefined} />);
       fireEvent.click(screen.getByRole('button', { name: scheduleText('zh').chooseDate }));
       expect(screen.getByRole('dialog')).toBeDefined();
@@ -226,16 +212,19 @@ describe('the calendar and the host formatter', () => {
     });
   });
 
-  it('paints the Chinese schedule calendar without calling Intl', () => {
-    withForbiddenIntl((calls) => {
-      render(
-        <LocaleContext.Provider value="zh">
-          <ScheduleField {...scheduleBase} />
-        </LocaleContext.Provider>,
-      );
+  it('paints the Chinese schedule calendar without calling Intl', async () => {
+    await withForbiddenIntl(async (calls) => {
+      mountControl('timeslot', TIMESLOT_FIXTURE, {
+        locale: 'zh',
+        initialValues: { f_value: HELD_SLOT },
+      });
       // The schedule calendar is in the page, not behind a dialog: its grid is already open.
-      expect(calls).toEqual([]);
       expect(screen.getByRole('grid').getAttribute('aria-label')).toBe('2026年3月');
+      // Keep the formatters poisoned through the host page's render too, not just the initial
+      // held-value paint. The loaded domain replaces the held window and opens September.
+      await screen.findByRole('option', { name: /l\.value/u });
+      expect(screen.getByRole('grid').getAttribute('aria-label')).toBe('2026年9月');
+      expect(calls).toEqual([]);
     });
   });
 });

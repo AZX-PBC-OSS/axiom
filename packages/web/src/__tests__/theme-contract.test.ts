@@ -446,6 +446,8 @@ describe('the token contract', () => {
     const reserved: Readonly<Record<string, string>> = {
       '--ax-space-0': 'the zero step; the spacing scale starts at --ax-space-1',
       '--ax-space-6': 'an upper spacing step for host chrome; the reference grid tops out below it',
+      '--ax-space-7':
+        'the widest spacing step, for host chrome; the reference grid tops out below it',
       '--ax-text-lg':
         'a larger prose step the form never paints; the form tops out at --ax-text-page',
       '--ax-text-xl':

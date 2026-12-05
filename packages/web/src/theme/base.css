@@ -1184,7 +1184,7 @@ output.ax-control {
 }
 
 /* ------------------------------------------------------------------------------------------
- * Schedule: a month grid and a proportional day column
+ * Schedule: a month grid and a chronological stack of day cards
  * ---------------------------------------------------------------------------------------- */
 
 .ax-schedule {
@@ -1305,22 +1305,19 @@ output.ax-control {
 }
 
 .ax-schedule-slots {
-  /* The axis labels live in a gutter of the list's own box, sized to the longest label the
-   * clock prints ("12:00 PM"), not in whatever margin happened to sit beside the timeline. A
-   * label painted outside a reserved gutter is off the left edge of a phone. */
-  position: relative;
-  block-size: 22rem;
+  /* A window is a card in a chronological stack, so two windows can never paint over one
+   * another: a nine-hour day, an overnight arrival and a window ending at midnight each take
+   * the block space their own content asks for. No fixed height and no proportional placement,
+   * because either one clips a long day or forces a short one to overlap its neighbours. */
+  display: grid;
+  gap: var(--ax-space-2);
+  min-inline-size: 0;
   max-inline-size: 100%;
-  margin-inline-start: calc(var(--ax-space-7) + var(--ax-space-2));
-  border-inline-start: 1px solid var(--ax-divider);
 }
 
 .ax-schedule-slot {
-  position: absolute;
-  inset-inline: 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: 2px;
   min-block-size: var(--ax-control-height);
   padding: var(--ax-space-1) var(--ax-space-2);
@@ -1329,7 +1326,7 @@ output.ax-control {
   background: var(--ax-surface);
   color: var(--ax-fg);
   cursor: pointer;
-  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .ax-schedule-slot:hover {
@@ -1347,6 +1344,12 @@ output.ax-control {
   outline-offset: var(--ax-focus-ring-offset);
 }
 
+/* A refused window keeps its reason in words, so the muted ink is never the only sign. */
+.ax-schedule-slot[data-option-state="unavailable"] {
+  color: var(--ax-fg-subtle);
+  cursor: not-allowed;
+}
+
 .ax-schedule-slot-time {
   font-size: var(--ax-text-hint);
   font-weight: var(--ax-weight-medium);
@@ -1358,34 +1361,10 @@ output.ax-control {
   font-size: var(--ax-text-xs);
 }
 
-.ax-schedule-axis {
-  position: absolute;
-  /* The reserved gutter above is the label's box: no negative margin and no -100% mirror, both
-   * of which place the text outside the list instead of inside the space made for it. */
-  inset-inline-start: calc(-1 * calc(var(--ax-space-7) + var(--ax-space-2)));
-  inline-size: calc(calc(var(--ax-space-7) + var(--ax-space-2)) - var(--ax-space-1));
-  color: var(--ax-fg-subtle);
-  font-size: var(--ax-text-xs);
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
-
-.ax-schedule-axis--start {
-  inset-block-start: 0;
-}
-
-.ax-schedule-axis--end {
-  inset-block-end: 0;
-}
-
-.ax-schedule-skeleton {
-  block-size: 22rem;
-  border-radius: var(--ax-radius-md);
-  background: repeating-linear-gradient(
-    180deg,
-    var(--ax-surface-2) 0 2.75rem,
-    var(--ax-surface) 2.75rem 3.5rem
-  );
+.ax-schedule-slot-reason {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-hint);
+  line-height: var(--ax-leading-body);
 }
 
 .ax-schedule-error {
@@ -1405,12 +1384,6 @@ output.ax-control {
 @media (max-width: 34rem) {
   .ax-schedule {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .ax-schedule-slots {
-    block-size: 20rem;
-    /* The gutter is the label's box, so it must not shrink below the label's measure. */
-    margin-inline-start: calc(var(--ax-space-7) + var(--ax-space-2));
   }
 }
 
@@ -2117,8 +2090,7 @@ button.ax-checkpoint__item:focus-visible {
  * change can take away. */
 @media (forced-colors: active) {
   /* Decorative layers are dropped so the platform owns every pixel. */
-  .ax-control.ax-control--signature_capture,
-  .ax-schedule-skeleton {
+  .ax-control.ax-control--signature_capture {
     forced-color-adjust: auto;
     background: Canvas;
   }

@@ -70,6 +70,13 @@ const INTEGER_OPTIONS = [
   { code: 2, labelKey: 'l.value' },
 ];
 
+/** The host-loaded scheduler a `timeslot` field paints; a case that mounts it directly uses this. */
+export const TIMESLOT_FIXTURE: ControlFixture = {
+  primitive: 'timeslot',
+  field: { optionSource: { kind: 'host', sourceId: 's_slot' } },
+  needsLoader: true,
+};
+
 /**
  * One declaration per control this adapter can paint as a writable affordance.
  *
@@ -130,11 +137,7 @@ export const CONTROL_FIXTURES: Readonly<Record<Control, ControlFixture | undefin
   rating: { primitive: 'integer', field: { options: INTEGER_OPTIONS } },
   likert: { primitive: 'integer', field: { options: INTEGER_OPTIONS } },
   percentage: { primitive: 'decimal' },
-  timeslot: {
-    primitive: 'timeslot',
-    field: { optionSource: { kind: 'host', sourceId: 's_slot' } },
-    needsLoader: true,
-  },
+  timeslot: TIMESLOT_FIXTURE,
 };
 
 const REQUIRED: CompiledRule = {

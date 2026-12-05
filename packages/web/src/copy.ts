@@ -16,6 +16,7 @@ import {
 } from './format/date.js';
 import { DEFAULT_DIGIT_POLICY } from './format/digits.js';
 import { resolveLocale } from './format/locale.js';
+import type { Locale } from './format/locale.js';
 import { mediaTypeNameIn, mediaTypePluralIn, mediaTypeSeparatorIn } from './format/media-type.js';
 import { isCanonicalMoneyText } from './format/money.js';
 import { formatDecimal, groupCanonicalNumericText, isDecimalString } from './format/number.js';
@@ -1104,11 +1105,21 @@ function durationTextFor(
   if (typeof amount !== 'number' || !Number.isFinite(amount) || !isDurationUnit(unit)) {
     return undefined;
   }
+  return durationPhrase(amount, unit, locale);
+}
+
+/**
+ * A measured span in a locale's plural-aware words.
+ *
+ * A decided `{ amount, unit }` readout and a schedule window's length are the same vocabulary,
+ * so both compose this one function rather than keeping a second noun table. Arabic's dual
+ * already means two, so it states no numeral before the noun; every other category keeps one.
+ */
+export function durationPhrase(amount: number, unit: DurationUnit, locale: Locale): string {
   const noun = countForm(locale, amount, DURATION_UNIT_FORMS[locale][unit]);
-  if (locale === 'ar' && cardinalCategory(locale, amount) === 'two') {
-    return noun;
-  }
-  return `${formatNumericText(String(amount), locale)} ${noun}`;
+  return locale === 'ar' && cardinalCategory(locale, amount) === 'two'
+    ? noun
+    : `${formatNumericText(String(amount), locale)} ${noun}`;
 }
 
 /** A coordinate as a person reads it: the pair, and its accuracy radius when one was captured. */

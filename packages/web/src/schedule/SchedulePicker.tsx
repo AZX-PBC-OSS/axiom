@@ -3,21 +3,26 @@ import type { KeyboardEvent, ReactElement } from 'react';
 import { format } from 'date-fns';
 import { DayPicker } from 'react-day-picker';
 import type { DayPickerLocale } from 'react-day-picker/locale';
-import type { WireValue } from '@azx-pbc/axiom-runtime';
+import { sameWireValue } from '@azx-pbc/axiom-runtime';
+import type { OptionItem, WireValue } from '@azx-pbc/axiom-runtime';
 import { useAsyncOptions } from '@azx-pbc/axiom-react';
+import type { AsyncOptionList, RenderTranslate } from '@azx-pbc/axiom-react';
+import { useFormCopy } from '../copy.js';
+import type { FormCopy } from '../copy.js';
+import { unavailableOptionReason } from '../display.js';
 import { resolveLocale } from '../format/locale.js';
 import { useLocale } from '../host.js';
+import { OptionsMore } from '../options-more.js';
 import { pickerLocale, pickerMonthYear } from '../pickers/day-picker-locale.js';
 import {
   civilDate,
   civilKey,
   durationLabel,
-  rangeLabel,
   scheduleText,
   slotOf,
-  timeLabel,
+  utcRangeLabel,
 } from './timeslot.js';
-import type { TimeslotSlot } from './timeslot.js';
+import type { ScheduleText, TimeslotSlot } from './timeslot.js';
 
 /** The controlled facts a default control hands a schedule picker. */
 export interface SchedulePickerProps {
@@ -32,6 +37,12 @@ export interface SchedulePickerProps {
   readonly busy: boolean;
   readonly disabled: boolean;
   readonly readOnly: boolean;
+  /**
+   * The host's message translator, so a page's `labelKey` paints its words. A host that renders
+   * this picker directly and states none keeps the record's own display label and the shipped UTC
+   * window; the key itself is never painted.
+   */
+  readonly translate?: RenderTranslate;
   readonly rowKey?: string | number;
   readonly onBlur: () => void;
   readonly onChange: (value: WireValue) => void;
@@ -46,36 +57,107 @@ export function schedulePickerLocale(locale: string | undefined): DayPickerLocal
   return pickerLocale(resolveLocale(locale).language);
 }
 
-/** One offered window as a slot, when a declared option carries a complete timeslot value. */
-function declaredSlots(
-  options: readonly { readonly code: string | number }[],
-): readonly TimeslotSlot[] {
-  const slots: TimeslotSlot[] = [];
-  for (const option of options) {
-    if (typeof option.code !== 'string') continue;
-    try {
-      const parsed: unknown = JSON.parse(option.code);
-      const slot = slotOf(parsed);
-      if (slot !== undefined) slots.push(slot);
-    } catch {
-      // A declared option code that is not a serialised timeslot offers no window; the calendar
-      // states the day as unavailable rather than inventing a time the artifact never named.
-    }
-  }
-  return slots;
+/** One offered window, already worded, with the host's answer when it may not be booked. */
+interface SlotChoice {
+  readonly slot: TimeslotSlot;
+  /** The card's own visible line: the artifact's label, the host's, or the UTC window. */
+  readonly label: string;
+  /** The host's translated sentence for a window its page marks unavailable. */
+  readonly reason?: string;
 }
 
-/** A calendar plus a proportional day column of offered windows. */
+/** The host's own label for a window, or the shipped UTC window when the host supplies none. */
+function fallbackLabel(slot: TimeslotSlot, copy: FormCopy, locale: string | undefined): string {
+  return copy.display(slot.value, 'timeslot') ?? utcRangeLabel(slot, locale);
+}
+
+/**
+ * A window's words, in the settled three-level order.
+ *
+ * The artifact's translated `labelKey` wins when the source states one; otherwise the host's own
+ * `FormCopy.display` answer for the record; otherwise the UTC window the instants decide, marked
+ * `UTC` rather than presented as service time. A record the host neither keyed nor formatted is
+ * never painted as its two wire instants.
+ */
+function slotLabel(
+  item: OptionItem,
+  slot: TimeslotSlot,
+  translate: RenderTranslate | undefined,
+  copy: FormCopy,
+  locale: string | undefined,
+): string {
+  if (item.labelKey !== '' && translate !== undefined) return translate(item.labelKey);
+  return fallbackLabel(slot, copy, locale);
+}
+
+/** The domain's offered items and, when it may still hold it, the committed window. */
+function choicesOf(
+  items: readonly OptionItem[],
+  held: TimeslotSlot | undefined,
+  keepHeld: boolean,
+  translate: RenderTranslate | undefined,
+  copy: FormCopy,
+  locale: string | undefined,
+): readonly SlotChoice[] {
+  const painted = items.flatMap((item): readonly SlotChoice[] => {
+    const slot = slotOf(item.value);
+    if (slot === undefined) return [];
+    const label = slotLabel(item, slot, translate, copy, locale);
+    const reason = unavailableOptionReason(item, label, translate, copy);
+    return [{ slot, label, ...(reason === undefined ? {} : { reason }) }];
+  });
+  // A page is a window on the host's domain, not the whole of it. The committed window stays on
+  // offer while the domain may still hold it on a page it has not painted, so the picker never
+  // looks as if the booking were somewhere else and never falls back to another day under the
+  // reader. Once the domain has answered whole and no longer offers it, the window is withdrawn
+  // rather than painted as a bookable answer the host just took away.
+  const keepHeldWindow = held !== undefined && keepHeld;
+  const heldIsPainted =
+    held === undefined || painted.some((choice) => sameWireValue(choice.slot.value, held.value));
+  const choices =
+    held === undefined || heldIsPainted || !keepHeldWindow
+      ? painted
+      : [...painted, { slot: held, label: fallbackLabel(held, copy, locale) }];
+  return [...choices].sort(
+    (left, right) =>
+      left.slot.startEpochMs - right.slot.startEpochMs ||
+      left.slot.value.slotId.localeCompare(right.slot.value.slotId),
+  );
+}
+
+/** The status line one phase of the availability answer states, when it states one. */
+function statusSentence(
+  pages: AsyncOptionList,
+  choices: readonly SlotChoice[],
+  text: ScheduleText,
+): string | undefined {
+  if (!pages.readable) return text.withheld;
+  // A failed page is painted as its alert with a retry action; a second sentence beside it would
+  // either repeat the failure or claim an answer the page never gave.
+  if (pages.error !== undefined) return undefined;
+  // A page that has not resolved is not an empty domain: no sentence may say it offers nothing.
+  // Before the first client effect there is no request in flight either, so an unresolved server
+  // render stays quiet rather than claiming the loader has started.
+  if (!pages.resolved) return pages.loading ? text.loading : undefined;
+  if (pages.items.length === 0) {
+    // A page the host filtered to nothing that states another page is unfinished, not empty.
+    return pages.hasMore ? undefined : text.noAvailability;
+  }
+  // A page of values that are not windows offers no bookable time, which is a different answer
+  // from a domain that has no availability at all.
+  return choices.length === 0 ? text.noTimes : undefined;
+}
+
+/** The calendar plus the offered windows for the chosen day. */
 function ScheduleView({
-  slots,
+  pages,
   label,
   value,
   controlId,
   describedBy,
   required,
   invalid,
-  loading,
-  error,
+  busy,
   onRetry,
   onChange,
   onBlur,
@@ -83,16 +165,16 @@ function ScheduleView({
   readOnly,
   chosenDate,
   onChooseDate,
+  translate,
 }: {
-  readonly slots: readonly TimeslotSlot[];
+  readonly pages: AsyncOptionList;
   readonly label: string;
   readonly value: WireValue | undefined;
   readonly controlId: string;
   readonly describedBy: string | undefined;
   readonly required: boolean;
   readonly invalid: boolean;
-  readonly loading: boolean;
-  readonly error: Error | undefined;
+  readonly busy: boolean;
   readonly onRetry: () => void;
   readonly onChange: (value: WireValue) => void;
   readonly onBlur: () => void;
@@ -100,53 +182,65 @@ function ScheduleView({
   readonly readOnly: boolean;
   readonly chosenDate: string | undefined;
   readonly onChooseDate: (date: string) => void;
+  readonly translate: RenderTranslate | undefined;
 }): ReactElement {
   const locale = useLocale();
   const language = resolveLocale(locale).language;
+  const copy = useFormCopy();
   const text = scheduleText(locale);
-  const selectedValue = slotOf(value ?? null);
-  const offeredDates = new Set(slots.map((slot) => slot.localDate));
-  const firstDate = slots[0]?.localDate;
-  const selectedDate =
-    chosenDate !== undefined && offeredDates.has(chosenDate)
-      ? chosenDate
-      : selectedValue !== undefined && offeredDates.has(selectedValue.localDate)
-        ? selectedValue.localDate
-        : firstDate;
-  const daySlots =
-    selectedDate === undefined ? [] : slots.filter((slot) => slot.localDate === selectedDate);
-  const axisStart = daySlots.reduce((low, slot) => Math.min(low, slot.startMinutes), 24 * 60);
-  const axisEnd = daySlots.reduce((high, slot) => Math.max(high, slot.endMinutes), 0);
-  const span = Math.max(axisEnd - axisStart, 60);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const active = daySlots.length === 0 ? -1 : Math.min(activeIndex, daySlots.length - 1);
-  const selectedSlotId = selectedValue === undefined ? '' : selectedValue.value.slotId;
+  const selected = slotOf(value ?? null);
+  // The committed window is on offer while the domain may still hold it: an unanswered page, a
+  // page that states another page, or evidence this basis already offered. A domain that has
+  // answered whole without it has withdrawn the window.
+  const keepHeld =
+    selected === undefined ||
+    !pages.resolved ||
+    pages.hasMore ||
+    pages.offered.some((item) => sameWireValue(item.value, selected.value));
+  // The page machine keeps one answer per value, with a repeated value's newest page winning.
+  // Painting the concatenated pages instead could leave an older available card selectable next
+  // to the card that now refuses the same booking.
+  const choices = choicesOf(pages.offered, selected, keepHeld, translate, copy, locale);
+  const offeredDates = new Set(choices.map((choice) => choice.slot.localDate));
+  const firstDate = choices[0]?.slot.localDate;
+  const chosenIsOffered = chosenDate !== undefined && offeredDates.has(chosenDate);
+  const selectedDate = chosenIsOffered
+    ? chosenDate
+    : selected !== undefined && offeredDates.has(selected.localDate)
+      ? selected.localDate
+      : firstDate;
+  const dayChoices =
+    selectedDate === undefined
+      ? []
+      : choices.filter((choice) => choice.slot.localDate === selectedDate);
+  const [movedTo, setMovedTo] = useState(0);
+  const active = dayChoices.length === 0 ? -1 : Math.min(movedTo, dayChoices.length - 1);
+  const status = statusSentence(pages, choices, text);
 
-  const choose = (slot: TimeslotSlot): void => {
-    if (disabled || readOnly) return;
-    onChange(slot.value);
+  const choose = (choice: SlotChoice): void => {
+    if (disabled || readOnly || choice.reason !== undefined) return;
+    onChange(choice.slot.value);
     onBlur();
   };
   const key = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (daySlots.length === 0 || disabled || readOnly) return;
+    if (dayChoices.length === 0 || disabled || readOnly) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
       event.preventDefault();
-      setActiveIndex((index) => Math.min(index + 1, daySlots.length - 1));
+      setMovedTo(Math.min(active + 1, dayChoices.length - 1));
     } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
       event.preventDefault();
-      setActiveIndex((index) => Math.max(index - 1, 0));
+      setMovedTo(Math.max(active - 1, 0));
     } else if (event.key === 'Home') {
       event.preventDefault();
-      setActiveIndex(0);
+      setMovedTo(0);
     } else if (event.key === 'End') {
       event.preventDefault();
-      setActiveIndex(daySlots.length - 1);
+      setMovedTo(dayChoices.length - 1);
     } else if (event.key === 'Enter' || event.key === ' ') {
-      const slot = daySlots[active];
-      if (slot !== undefined) {
-        event.preventDefault();
-        choose(slot);
-      }
+      const choice = dayChoices[active];
+      if (choice === undefined) return;
+      event.preventDefault();
+      choose(choice);
     }
   };
 
@@ -194,86 +288,124 @@ function ScheduleView({
         />
       </div>
       <div className="ax-schedule-day" data-schedule-day="">
-        <p className="ax-schedule-day-title" role="status">
-          {selectedDate === undefined
-            ? text.noAvailability
-            : month === undefined
-              ? selectedDate
-              : format(month, 'PPPP', { locale: calendar })}
-        </p>
-        {error === undefined ? null : (
-          <div className="ax-schedule-error" role="alert">
-            <p>{text.failed(error.message)}</p>
+        {/* A day heading states the day the windows below belong to. With no window offered there
+            is no day to name, and the status line is the only sentence: a title claiming "no
+            availability" beside "cannot be read" would state two different answers. */}
+        {selectedDate === undefined ? null : (
+          <p className="ax-schedule-day-title">
+            {month === undefined ? selectedDate : format(month, 'PPPP', { locale: calendar })}
+          </p>
+        )}
+        {pages.error === undefined || !pages.readable ? null : (
+          <div className="ax-schedule-error" role="alert" data-schedule-failed="">
+            <p>{text.failed(pages.error.message)}</p>
             <button type="button" className="ax-button ax-button--secondary" onClick={onRetry}>
               {text.retry}
             </button>
           </div>
         )}
-        {loading ? (
-          <div className="ax-schedule-skeleton" aria-busy="true" data-skeleton="">
-            <span className="ax-visually-hidden axiom-visually-hidden">{text.loading}</span>
-          </div>
-        ) : daySlots.length === 0 ? (
-          <p className="ax-hint" data-slot-empty="">
-            {text.noTimes}
+        {status === undefined ? null : (
+          <p className="ax-hint" role="status" data-schedule-status="">
+            {status}
           </p>
-        ) : (
+        )}
+        {dayChoices.length === 0 ? null : (
           <div
             id={controlId}
             className="ax-schedule-slots"
             role="listbox"
-            tabIndex={0}
+            tabIndex={disabled ? -1 : 0}
             aria-label={label}
             aria-describedby={describedBy}
             aria-required={required}
             aria-invalid={invalid}
+            aria-busy={busy ? true : undefined}
             aria-activedescendant={active < 0 ? undefined : `${controlId}-slot-${String(active)}`}
             onKeyDown={key}
             onBlur={onBlur}
           >
-            {axisStart < 24 * 60 ? (
-              <span className="ax-schedule-axis ax-schedule-axis--start" aria-hidden="true">
-                {timeLabel(axisStart, locale)}
-              </span>
-            ) : null}
-            {axisEnd > 0 ? (
-              <span className="ax-schedule-axis ax-schedule-axis--end" aria-hidden="true">
-                {timeLabel(axisEnd, locale)}
-              </span>
-            ) : null}
-            {daySlots.map((slot, index) => {
-              const top = ((slot.startMinutes - axisStart) / span) * 100;
-              const height = ((slot.endMinutes - slot.startMinutes) / span) * 100;
+            {dayChoices.map((choice, index) => {
               const id = `${controlId}-slot-${String(index)}`;
-              const chosen = selectedSlotId !== '' && slot.value.slotId === selectedSlotId;
+              const chosen =
+                selected !== undefined && sameWireValue(choice.slot.value, selected.value);
               return (
                 <div
                   key={id}
                   id={id}
                   role="option"
                   aria-selected={chosen}
+                  {...(choice.reason === undefined
+                    ? {}
+                    : { 'aria-disabled': true, 'data-option-state': 'unavailable' })}
                   className="ax-schedule-slot"
                   data-active={index === active ? '' : undefined}
                   data-selected={chosen ? '' : undefined}
-                  style={{ top: `${String(top)}%`, height: `${String(height)}%` }}
                   onMouseDown={(event) => {
                     event.preventDefault();
-                    setActiveIndex(index);
-                    choose(slot);
+                    setMovedTo(index);
+                    choose(choice);
                   }}
                 >
-                  <span className="ax-schedule-slot-time">{rangeLabel(slot, locale)}</span>
+                  <span className="ax-schedule-slot-time">{choice.label}</span>{' '}
+                  {/* The space is the word boundary a voice user reads: without it the label and
+                      the length are one token in the accessible name. It sits between flex items,
+                      so it paints nothing. */}
                   <span className="ax-schedule-slot-duration">
-                    {durationLabel(slot.endMinutes - slot.startMinutes)}
+                    {durationLabel(choice.slot.durationMinutes, locale)}
                   </span>
+                  {choice.reason === undefined ? null : (
+                    <>
+                      {' '}
+                      <span className="ax-schedule-slot-reason" data-option-reason="">
+                        {choice.reason}
+                      </span>
+                    </>
+                  )}
                 </div>
               );
             })}
           </div>
         )}
+        <OptionsMore pages={pages} controlId={controlId} label={text.more} />
       </div>
     </div>
   );
+}
+
+/**
+ * A timeslot field whose artifact declares no availability source.
+ *
+ * The refusal is an `<output>` because the adapter's label points at this binding's id: an
+ * output is labelable, so the visible caption names the notice and no `for` dangles. Its status
+ * role announces the sentence when it paints, and the field is left unmistakably unusable rather
+ * than painting a permanently empty calendar.
+ */
+function UnsourcedSchedule({ controlId }: { readonly controlId: string }): ReactElement {
+  const locale = useLocale();
+  return (
+    <output id={controlId} className="ax-error" data-schedule-unsourced="">
+      {scheduleText(locale).noSource}
+    </output>
+  );
+}
+
+/**
+ * A real scheduler for a `timeslot` field.
+ *
+ * The value is still the artifact's `{ slotId, localDate, start, end }`; this is presentation.
+ * A host that prefers the native select asks for `HostActions.nativeTimeslot`; a sourced field
+ * then paints that select instead, while an unsourced field keeps this configuration refusal.
+ */
+export function SchedulePicker(
+  props: SchedulePickerControlProps & {
+    readonly chosenDate: string | undefined;
+    readonly onChooseDate: (date: string) => void;
+  },
+): ReactElement {
+  if (!props.hasHostSource) {
+    return <UnsourcedSchedule controlId={props.controlId} />;
+  }
+  return <HostSchedule {...props} />;
 }
 
 /** The host-loaded schedule: pages, loading, error and retry around the same view. */
@@ -284,21 +416,16 @@ function HostSchedule(
   },
 ): ReactElement {
   const pages = useAsyncOptions(props.fieldId, props.rowKey);
-  const slots = pages.items.flatMap((item) => {
-    const slot = slotOf(item.value);
-    return slot === undefined ? [] : [slot];
-  });
   return (
     <ScheduleView
-      slots={slots}
+      pages={pages}
       label={props.label}
       value={props.value}
       controlId={props.controlId}
       describedBy={props.describedBy}
       required={props.required}
       invalid={props.invalid}
-      loading={pages.loading}
-      error={pages.error}
+      busy={props.busy}
       onRetry={pages.reload}
       onChange={props.onChange}
       onBlur={props.onBlur}
@@ -306,50 +433,18 @@ function HostSchedule(
       readOnly={props.readOnly}
       chosenDate={props.chosenDate}
       onChooseDate={props.onChooseDate}
+      translate={props.translate}
     />
   );
 }
 
 /**
- * A real scheduler for a `timeslot` field.
+ * The props a schedule control receives from the adapter.
  *
- * The value is still the artifact's `{ slotId, localDate, start, end }`; this is presentation.
- * A host that prefers the native select asks for `HostActions.nativeTimeslot` and this component
- * is never painted.
+ * The chosen day is not one of them: `ScheduleField` owns it so a parent repaint keeps the day the
+ * reader opened, and the alias is the published spelling a host renders the picker with.
  */
-export function SchedulePicker(
-  props: SchedulePickerControlProps & {
-    readonly chosenDate: string | undefined;
-    readonly onChooseDate: (date: string) => void;
-  },
-): ReactElement {
-  if (props.hasHostSource) return <HostSchedule {...props} />;
-  return (
-    <ScheduleView
-      slots={declaredSlots(props.declaredOptions ?? [])}
-      label={props.label}
-      value={props.value}
-      controlId={props.controlId}
-      describedBy={props.describedBy}
-      required={props.required}
-      invalid={props.invalid}
-      loading={false}
-      error={undefined}
-      onRetry={() => undefined}
-      onChange={props.onChange}
-      onBlur={props.onBlur}
-      disabled={props.disabled}
-      readOnly={props.readOnly}
-      chosenDate={props.chosenDate}
-      onChooseDate={props.onChooseDate}
-    />
-  );
-}
-
-/** The props a caller passes before this component owns the selected-day state. */
-export interface SchedulePickerControlProps extends SchedulePickerProps {
-  readonly declaredOptions?: readonly { readonly code: string | number }[];
-}
+export type SchedulePickerControlProps = SchedulePickerProps;
 
 /** A stateful wrapper, so the chosen day survives a parent repaint. */
 export function ScheduleField(props: SchedulePickerControlProps): ReactElement {

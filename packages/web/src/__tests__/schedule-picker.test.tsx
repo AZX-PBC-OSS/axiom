@@ -1,0 +1,947 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ReactElement } from 'react';
+import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
+import type {
+  CompiledMessage,
+  CompiledSchema,
+  OptionItem,
+  OptionPage,
+  TimeslotValue,
+  WireValue,
+} from '@azx-pbc/axiom-runtime';
+import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
+import type { OptionLoader, RenderTranslate } from '@azx-pbc/axiom-react';
+import { FormCopyContext, formCopy } from '../copy.js';
+import type { FormCopy } from '../copy.js';
+import { HostActionsContext, LocaleContext } from '../host.js';
+import { RenderedForm } from '../render/dom.js';
+import { ScheduleField } from '../schedule/SchedulePicker.js';
+import { durationLabel, isTimeslotValue, slotOf } from '../schedule/timeslot.js';
+
+/**
+ * The scheduler a `timeslot` field paints: which windows it offers, what they are called, and
+ * what it says when it can offer none.
+ *
+ * Every case reads the painted listbox, the status line and the record through the session
+ * binding, never the source: the label, the availability sentence, the further-page action and
+ * the refusal are what a reader is answered with, and the binding is what a press wrote.
+ */
+
+afterEach(cleanup);
+
+/** A window with the UTC instants a host page states. */
+function slot(id: string, localDate: string, start: string, end: string): TimeslotValue {
+  return { slotId: id, localDate, start, end };
+}
+
+/** A page of unlabelled windows, so each case says which label order it is testing. */
+function pageOf(...values: readonly TimeslotValue[]): OptionPage {
+  return { items: values.map((value) => ({ labelKey: '', value })), nextCursor: null };
+}
+
+const LABELS: Readonly<Record<string, string>> = {
+  'l.slot': 'Visit slot',
+  'l.morning': 'Morning visit',
+  'l.kind': 'Kind',
+  'l.a': 'First',
+  'm.taken': 'Another party booked this window',
+};
+
+/** The host's own translator: labels by key, and one sentence that states a parameter. */
+const translate: RenderTranslate = (key, params) =>
+  key === 'm.taken'
+    ? `${LABELS[key] ?? key} (${String(params?.['who'] ?? '')})`
+    : (LABELS[key] ?? key);
+
+function message(text: string): CompiledMessage {
+  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
+}
+
+const MESSAGES: Readonly<Record<string, Readonly<Record<string, CompiledMessage>>>> = {
+  'l.slot': { en: message('Visit slot') },
+  'l.morning': { en: message('Morning visit') },
+  'l.kind': { en: message('Kind') },
+  'l.a': { en: message('First') },
+  'm.taken': { en: message('Another party booked this window') },
+};
+
+/** The one-field document a scheduler is painted from. */
+function timeslotSchema(): CompiledSchema {
+  return {
+    schemaId: 'schedule_picker',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      {
+        fieldId: 'f_slot',
+        primitive: 'timeslot',
+        control: 'timeslot',
+        labelKey: 'l.slot',
+        optionSource: { kind: 'host', sourceId: 's_slot' },
+      },
+    ],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.slot',
+        columns: 1,
+        children: [{ kind: 'field', fieldId: 'f_slot', colSpan: 1 }],
+      },
+    ],
+    messages: MESSAGES,
+    locales: ['en'],
+    defaultLocale: 'en',
+  };
+}
+
+/** A timeslot whose availability is keyed by a sibling answer. */
+function dependentSchema(): CompiledSchema {
+  return {
+    ...timeslotSchema(),
+    fields: [
+      {
+        fieldId: 'f_kind',
+        primitive: 'string',
+        control: 'select',
+        labelKey: 'l.kind',
+        options: [
+          { code: 'a', labelKey: 'l.a' },
+          { code: 'b', labelKey: 'l.a' },
+        ],
+      },
+      {
+        fieldId: 'f_slot',
+        primitive: 'timeslot',
+        control: 'timeslot',
+        labelKey: 'l.slot',
+        optionSource: { kind: 'host', sourceId: 's_slot', dependsOn: ['f_kind'] },
+      },
+    ],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.slot',
+        columns: 1,
+        children: [
+          { kind: 'field', fieldId: 'f_kind', colSpan: 1 },
+          { kind: 'field', fieldId: 'f_slot', colSpan: 1 },
+        ],
+      },
+    ],
+  };
+}
+
+/** The record the session holds, read through the binding rather than through the markup. */
+function ValueProbe(): ReactElement {
+  const field = useField('f_slot');
+  return <output data-testid="value">{canonicalizeRestricted(field.value ?? null)}</output>;
+}
+
+interface MountOptions {
+  readonly page?: OptionPage | (() => Promise<OptionPage>);
+  readonly initial?: WireValue;
+  readonly locale?: string;
+  readonly copy?: FormCopy;
+  readonly schema?: CompiledSchema;
+  readonly access?: readonly {
+    readonly fieldId: string;
+    readonly access: 'read_write' | 'read_only' | 'hidden';
+  }[];
+  readonly actions?: { readonly nativeTimeslot?: boolean };
+  readonly loader?: OptionLoader;
+  readonly translate?: RenderTranslate;
+}
+
+/** The scheduler mounted in a session, with one value probe for its field. */
+function mountSchedule(options: MountOptions = {}): HTMLElement {
+  const schema = options.schema ?? timeslotSchema();
+  const provider = options.page ?? pageOf();
+  const loader: OptionLoader =
+    options.loader ?? (async () => (typeof provider === 'function' ? provider() : provider));
+  const translateField = options.translate ?? translate;
+  const form = (
+    <FormProvider
+      compiled={schema}
+      initialValues={{
+        f_slot: options.initial ?? null,
+        ...(schema.fields.some((field) => field.fieldId === 'f_kind') ? { f_kind: 'a' } : {}),
+      }}
+      access={options.access ?? [{ fieldId: 'f_slot', access: 'read_write' }]}
+      optionSources={{ s_slot: loader }}
+      showErrors="always"
+      idPrefix="sched"
+      idFactory={seededIdFactory('sched')}
+    >
+      <RenderedForm
+        fields={schema.fields}
+        translate={translateField}
+        locale={options.locale ?? 'en'}
+      />
+      <ValueProbe />
+    </FormProvider>
+  );
+  const { container } = render(
+    <FormCopyContext.Provider value={options.copy ?? formCopy(options.locale ?? 'en')}>
+      {options.actions === undefined ? (
+        form
+      ) : (
+        <HostActionsContext.Provider value={options.actions}>{form}</HostActionsContext.Provider>
+      )}
+    </FormCopyContext.Provider>,
+  );
+  return container;
+}
+
+/** Every window the listbox paints, in painted order. */
+function offered(container: HTMLElement): readonly HTMLElement[] {
+  return [...container.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')];
+}
+
+/** Every painted window's label, without its length line. */
+function labelsOf(container: HTMLElement): readonly (string | null | undefined)[] {
+  return offered(container).map(
+    (option) => option.querySelector('.ax-schedule-slot-time')?.textContent,
+  );
+}
+
+/** The listbox, once the host's page has arrived. */
+async function listbox(container: HTMLElement): Promise<HTMLElement> {
+  await waitFor(() => {
+    if (container.querySelector('[role="listbox"]') === null) {
+      throw new Error('the scheduler painted no listbox');
+    }
+    if (offered(container).length === 0) throw new Error('the offered windows have not arrived');
+  });
+  const list = container.querySelector<HTMLElement>('[role="listbox"]');
+  if (list === null) throw new Error('the scheduler painted no listbox');
+  return list;
+}
+
+/** The committed record, read from the session's binding after a press. */
+function committed(container: HTMLElement): unknown {
+  const probe = container.querySelector('[data-testid="value"]');
+  if (probe === null) throw new Error('no value probe');
+  return JSON.parse(probe.textContent ?? 'null');
+}
+
+/** The status line the scheduler states, or the empty string when it states none. */
+function statusOf(container: HTMLElement): string {
+  return container.querySelector('[data-schedule-status]')?.textContent ?? '';
+}
+
+describe('the windows a scheduler offers', () => {
+  it('paints an overnight arrival and a window ending at midnight instead of dropping them', async () => {
+    const container = mountSchedule({
+      page: pageOf(
+        // A Sydney 09:00 to 11:00 service window, spelled across UTC midnight.
+        slot('evening', '2026-09-02', '2026-09-01T23:00:00.000Z', '2026-09-02T01:00:00.000Z'),
+        // The last window of the service day, ending at UTC midnight.
+        slot('late', '2026-09-02', '2026-09-02T23:00:00.000Z', '2026-09-03T00:00:00.000Z'),
+      ),
+    });
+    await listbox(container);
+
+    expect(offered(container).map((option) => option.textContent)).toEqual([
+      '11:00 PM–1:00 AM UTC 2 hours',
+      '11:00 PM–12:00 AM UTC 1 hour',
+    ]);
+  });
+
+  it('reads a window length from its instants rather than from its clock digits', () => {
+    expect(
+      slotOf(
+        slot('overnight', '2026-09-02', '2026-09-01T23:00:00.000Z', '2026-09-02T01:00:00.000Z'),
+      )?.durationMinutes,
+    ).toBe(120);
+    expect(
+      slotOf(slot('midnight', '2026-09-02', '2026-09-02T23:00:00.000Z', '2026-09-03T00:00:00.000Z'))
+        ?.durationMinutes,
+    ).toBe(60);
+    // The wire's own `start < end` clause is the only ordering rule, so a reversed or empty
+    // window is refused here as well and a malformed host page cannot paint a negative length.
+    expect(
+      slotOf(
+        slot('reversed', '2026-09-02', '2026-09-02T10:00:00.000Z', '2026-09-02T09:00:00.000Z'),
+      ),
+    ).toBeUndefined();
+    expect(
+      slotOf(slot('empty', '2026-09-02', '2026-09-02T09:00:00.000Z', '2026-09-02T09:00:00.000Z')),
+    ).toBeUndefined();
+  });
+
+  it('orders the stack chronologically whatever order the page states', async () => {
+    const container = mountSchedule({
+      page: pageOf(
+        slot('afternoon', '2026-09-02', '2026-09-02T14:00:00.000Z', '2026-09-02T16:00:00.000Z'),
+        slot('morning', '2026-09-02', '2026-09-02T09:00:00.000Z', '2026-09-02T11:00:00.000Z'),
+      ),
+    });
+    await listbox(container);
+
+    expect(offered(container).map((option) => option.textContent)).toEqual([
+      '9:00 AM–11:00 AM UTC 2 hours',
+      '2:00 PM–4:00 PM UTC 2 hours',
+    ]);
+  });
+});
+
+describe('what a window is called', () => {
+  it('prefers the artifact label, then the host display, then the UTC window', async () => {
+    const items: OptionItem[] = [
+      {
+        labelKey: 'l.morning',
+        value: slot('keyed', '2026-09-02', '2026-09-02T09:00:00.000Z', '2026-09-02T10:00:00.000Z'),
+      },
+      {
+        labelKey: '',
+        value: slot('host', '2026-09-02', '2026-09-02T11:00:00.000Z', '2026-09-02T12:00:00.000Z'),
+      },
+      {
+        labelKey: '',
+        value: slot('bare', '2026-09-02', '2026-09-02T13:00:00.000Z', '2026-09-02T14:00:00.000Z'),
+      },
+    ];
+    const copy = formCopy('en');
+    const hostCopy: FormCopy = {
+      ...copy,
+      display: (value, primitive, itemPrimitive) =>
+        isTimeslotValue(value) && value.slotId === 'host'
+          ? 'Service window'
+          : copy.display(value, primitive, itemPrimitive),
+    };
+    const container = mountSchedule({ page: { items, nextCursor: null }, copy: hostCopy });
+    await listbox(container);
+
+    expect(labelsOf(container)).toEqual(['Morning visit', 'Service window', '1:00 PM–2:00 PM UTC']);
+  });
+
+  it('falls back past a label key rather than painting it when a direct host states no translator', async () => {
+    const schema = timeslotSchema();
+    const { container } = render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_slot: null }}
+        access={[{ fieldId: 'f_slot', access: 'read_write' }]}
+        optionSources={{
+          s_slot: async () => ({
+            items: [
+              {
+                labelKey: 'l.morning',
+                value: slot(
+                  'keyed',
+                  '2026-09-02',
+                  '2026-09-02T09:00:00.000Z',
+                  '2026-09-02T10:00:00.000Z',
+                ),
+              },
+            ],
+            nextCursor: null,
+          }),
+        }}
+        idPrefix="sched"
+        idFactory={seededIdFactory('sched')}
+      >
+        <LocaleContext.Provider value="en">
+          <ScheduleField
+            fieldId="f_slot"
+            label="Visit slot"
+            value={undefined}
+            hasHostSource
+            controlId="sched-control"
+            describedBy={undefined}
+            required={false}
+            invalid={false}
+            busy={false}
+            disabled={false}
+            readOnly={false}
+            onBlur={() => undefined}
+            onChange={() => undefined}
+          />
+        </LocaleContext.Provider>
+      </FormProvider>,
+    );
+    await waitFor(() => expect(container.querySelector('[role="listbox"]')).not.toBeNull());
+
+    expect(container.textContent).not.toContain('l.morning');
+    expect(container.querySelector('.ax-schedule-slot-time')?.textContent).toBe(
+      '9:00 AM–10:00 AM UTC',
+    );
+  });
+
+  it('localizes the length in the host language rather than printing English abbreviations', async () => {
+    const container = mountSchedule({
+      locale: 'de',
+      page: pageOf(
+        slot('morning', '2026-09-02', '2026-09-02T09:00:00.000Z', '2026-09-02T11:30:00.000Z'),
+      ),
+    });
+    await listbox(container);
+
+    expect(container.querySelector('.ax-schedule-slot-duration')?.textContent).toBe(
+      '2 Stunden 30 Minuten',
+    );
+  });
+
+  it.each([
+    ['en', '2 hours 30 minutes'],
+    ['es', '2 horas 30 minutos'],
+    ['pt', '2 horas 30 minutos'],
+    ['fr', '2 heures 30 minutes'],
+    ['de', '2 Stunden 30 Minuten'],
+    ['it', '2 ore 30 minuti'],
+    ['ru', '2 часа 30 минут'],
+    ['zh', '2 小时 30 分钟'],
+    ['ar', 'ساعتان 30 دقيقة'],
+  ] as const)('states a 150 minute window in %s in its own duration words', (locale, expected) => {
+    expect(durationLabel(150, locale)).toBe(expected);
+  });
+
+  it('keeps the English answer for a caller that states no locale', () => {
+    expect(durationLabel(90)).toBe('1 hour 30 minutes');
+    expect(durationLabel(0)).toBe('0 minutes');
+  });
+});
+
+describe('a paginated domain', () => {
+  it('offers the next page and keeps a committed window the first page does not hold', async () => {
+    const requested: (string | null)[] = [];
+    const second = slot(
+      'second',
+      '2026-09-02',
+      '2026-09-02T15:00:00.000Z',
+      '2026-09-02T16:00:00.000Z',
+    );
+    const loader: OptionLoader = async (request) => {
+      requested.push(request.cursor);
+      return request.cursor === null
+        ? {
+            items: [
+              {
+                labelKey: '',
+                value: slot(
+                  'first',
+                  '2026-09-02',
+                  '2026-09-02T09:00:00.000Z',
+                  '2026-09-02T10:00:00.000Z',
+                ),
+              },
+            ],
+            nextCursor: 'page-2',
+          }
+        : { items: [{ labelKey: '', value: second }], nextCursor: null };
+    };
+    const container = mountSchedule({ loader, initial: second });
+    await listbox(container);
+
+    // The committed window is on the page the picker has not asked for yet, and it stays on
+    // offer under the record's own selection rather than vanishing from under the reader.
+    expect(offered(container)).toHaveLength(2);
+    expect(offered(container)[1]?.getAttribute('aria-selected')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more times' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Show more times' })).toBeNull();
+    });
+    expect(requested).toEqual([null, 'page-2']);
+    expect(offered(container).map((option) => option.textContent)).toEqual([
+      '9:00 AM–10:00 AM UTC 1 hour',
+      '3:00 PM–4:00 PM UTC 1 hour',
+    ]);
+    // The action the press removed leaves the keyboard on the listbox rather than on `<body>`.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(container.querySelector('[role="listbox"]'));
+    });
+  });
+
+  it('uses the newest availability answer when a later page repeats a window', async () => {
+    const repeated = slot(
+      'repeated',
+      '2026-09-02',
+      '2026-09-02T09:00:00.000Z',
+      '2026-09-02T10:00:00.000Z',
+    );
+    const loader: OptionLoader = async (request) =>
+      request.cursor === null
+        ? { items: [{ labelKey: '', value: repeated }], nextCursor: 'page-2' }
+        : {
+            items: [
+              {
+                labelKey: '',
+                value: repeated,
+                available: false,
+                unavailableMessageKey: 'm.taken',
+                unavailableParams: { who: 'another party' },
+              },
+            ],
+            nextCursor: null,
+          };
+    const user = userEvent.setup();
+    const container = mountSchedule({ loader });
+    await listbox(container);
+
+    await user.click(screen.getByRole('button', { name: 'Show more times' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Show more times' })).toBeNull();
+    });
+
+    // Cursor drift can repeat a value. The page machine's newest answer is the booking rule,
+    // so an older available copy must not remain as a second, selectable card.
+    expect(offered(container)).toHaveLength(1);
+    const option = offered(container)[0];
+    if (option === undefined) throw new Error('the repeated window is not painted');
+    expect(option.getAttribute('aria-disabled')).toBe('true');
+    expect(option.textContent).toContain('Another party booked this window (another party)');
+    await user.click(option);
+    expect(committed(container)).toBeNull();
+  });
+
+  it('withdraws a committed window the answered domain no longer offers', async () => {
+    const withdrawn = slot(
+      'withdrawn',
+      '2026-09-02',
+      '2026-09-02T09:00:00.000Z',
+      '2026-09-02T10:00:00.000Z',
+    );
+    const other = slot(
+      'other',
+      '2026-09-02',
+      '2026-09-02T11:00:00.000Z',
+      '2026-09-02T12:00:00.000Z',
+    );
+    const container = mountSchedule({ page: pageOf(other), initial: withdrawn });
+
+    // A domain that has answered whole without the committed window has taken it away; the
+    // engine reports the held value as ineligible, so the picker must not re-offer it.
+    await waitFor(() => {
+      expect(offered(container).map((option) => option.textContent)).toEqual([
+        '11:00 AM–12:00 PM UTC 1 hour',
+      ]);
+    });
+    expect(committed(container)).toEqual(withdrawn);
+  });
+});
+
+describe('a window the host refuses', () => {
+  const taken = slot('taken', '2026-09-02', '2026-09-02T09:00:00.000Z', '2026-09-02T10:00:00.000Z');
+  const free = slot('free', '2026-09-02', '2026-09-02T11:00:00.000Z', '2026-09-02T12:00:00.000Z');
+
+  it('states the reason and refuses both a pointer and a keyboard press', async () => {
+    const container = mountSchedule({
+      page: {
+        items: [
+          {
+            labelKey: '',
+            value: taken,
+            available: false,
+            unavailableMessageKey: 'm.taken',
+            unavailableParams: { who: 'another party' },
+          },
+          { labelKey: '', value: free },
+        ],
+        nextCursor: null,
+      },
+    });
+    const list = await listbox(container);
+    const [refused, available] = offered(container);
+    if (refused === undefined || available === undefined) {
+      throw new Error('both windows must paint');
+    }
+
+    expect(refused.getAttribute('aria-disabled')).toBe('true');
+    expect(refused.textContent).toContain('Another party booked this window (another party)');
+    // A refused window stays pressable, and the press must reach no write.
+    fireEvent.mouseDown(refused);
+    expect(committed(container)).toBeNull();
+
+    // The listbox opens on the refused entry, so Enter refuses it too.
+    fireEvent.focus(list);
+    fireEvent.keyDown(list, { key: 'Enter' });
+    expect(committed(container)).toBeNull();
+
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    fireEvent.keyDown(list, { key: 'Enter' });
+    await waitFor(() => expect(committed(container)).toEqual(free));
+  });
+
+  it('names the refusal with the host sentence when the page states no key', async () => {
+    const container = mountSchedule({
+      page: { items: [{ labelKey: '', value: taken, available: false }], nextCursor: null },
+    });
+    await listbox(container);
+    expect(offered(container)[0]?.textContent).toContain(
+      formCopy('en').unavailableOption('9:00 AM–10:00 AM UTC'),
+    );
+  });
+
+  it('refuses an unavailable window in the native timeslot select', async () => {
+    const container = mountSchedule({
+      actions: { nativeTimeslot: true },
+      page: {
+        items: [
+          {
+            labelKey: '',
+            value: taken,
+            available: false,
+            unavailableMessageKey: 'm.taken',
+            unavailableParams: { who: 'another party' },
+          },
+          { labelKey: '', value: free },
+        ],
+        nextCursor: null,
+      },
+    });
+    const select = container.querySelector<HTMLSelectElement>('[data-binding="f_slot"] select');
+    if (select === null) throw new Error('the native timeslot select is not painted');
+    await waitFor(() => expect(select.options).toHaveLength(3));
+
+    const refused = select.options[1];
+    expect(refused?.disabled).toBe(true);
+    expect(refused?.getAttribute('aria-disabled')).toBe('true');
+    expect(refused?.textContent).toContain('Another party booked this window (another party)');
+
+    const user = userEvent.setup();
+    await user.selectOptions(select, '1');
+    expect(committed(container)).toEqual(free);
+    // The native option is disabled for real users; the write guard also refuses a synthetic
+    // change event rather than trusting every event target to honour that disabled state.
+    fireEvent.change(select, { target: { value: '0' } });
+    expect(committed(container)).toEqual(free);
+  });
+});
+
+describe('the states of an availability answer', () => {
+  const onlyWindow = slot(
+    'only',
+    '2026-09-02',
+    '2026-09-02T09:00:00.000Z',
+    '2026-09-02T10:00:00.000Z',
+  );
+
+  it('says a page is loading rather than claiming no availability', () => {
+    const container = mountSchedule({
+      loader: () => new Promise<OptionPage>(() => undefined),
+    });
+
+    expect(statusOf(container)).toBe('Loading availability…');
+    expect(container.textContent).not.toContain('No availability is offered');
+    expect(container.querySelector('[role="listbox"]')).toBeNull();
+  });
+
+  it('states neither loading nor an empty domain for an unresolved server render', () => {
+    const schema = timeslotSchema();
+    const html = renderToString(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_slot: null }}
+        access={[{ fieldId: 'f_slot', access: 'read_write' }]}
+        optionSources={{ s_slot: async () => pageOf(onlyWindow) }}
+        idPrefix="sched"
+        idFactory={seededIdFactory('sched')}
+      >
+        <RenderedForm fields={schema.fields} translate={translate} locale="en" />
+      </FormProvider>,
+    );
+
+    expect(html).not.toContain('Loading availability…');
+    expect(html).not.toContain('No availability is offered');
+    expect(html).not.toContain('No times on this day');
+  });
+
+  it('states a failed load with its detail and retries the page', async () => {
+    let attempts = 0;
+    const container = mountSchedule({
+      loader: async () => {
+        attempts += 1;
+        throw new Error('availability service offline');
+      },
+    });
+    await waitFor(() => {
+      expect(container.querySelector('[data-schedule-failed]')?.textContent).toContain(
+        'availability service offline',
+      );
+    });
+    expect(container.textContent).not.toContain('No availability is offered');
+    expect(container.textContent).not.toContain('No times on this day');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(attempts).toBe(2));
+  });
+
+  it('states an answered domain that offers nothing', async () => {
+    const container = mountSchedule({ page: pageOf() });
+    await waitFor(() => expect(statusOf(container)).toBe('No availability is offered'));
+    expect(container.querySelector('[role="listbox"]')).toBeNull();
+  });
+
+  it('states a page of values the control cannot offer apart from an empty domain', async () => {
+    const container = mountSchedule({
+      page: { items: [{ labelKey: '', value: 'not-a-window' }], nextCursor: null },
+    });
+    await waitFor(() => expect(statusOf(container)).toBe('No times on this day'));
+  });
+
+  it('states a withheld dependency and requests nothing', async () => {
+    const requested: (string | null)[] = [];
+    const container = mountSchedule({
+      schema: dependentSchema(),
+      access: [
+        { fieldId: 'f_kind', access: 'hidden' },
+        { fieldId: 'f_slot', access: 'read_write' },
+      ],
+      loader: async (request) => {
+        requested.push(request.cursor);
+        return pageOf();
+      },
+    });
+
+    await waitFor(() => {
+      expect(statusOf(container)).toBe('Availability cannot be read in this session');
+    });
+    expect(container.textContent).not.toContain('No availability is offered');
+    expect(requested).toEqual([]);
+  });
+
+  it('marks the listbox busy while the session submits', async () => {
+    const schema = timeslotSchema();
+    const form = (busy: boolean): ReactElement => (
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_slot: null }}
+        access={[{ fieldId: 'f_slot', access: 'read_write' }]}
+        optionSources={{ s_slot: async () => pageOf(onlyWindow) }}
+        idPrefix="sched"
+        idFactory={seededIdFactory('sched')}
+      >
+        <LocaleContext.Provider value="en">
+          <ScheduleField
+            fieldId="f_slot"
+            label="Visit slot"
+            value={undefined}
+            hasHostSource
+            controlId="sched-control"
+            describedBy={undefined}
+            required={false}
+            invalid={false}
+            busy={busy}
+            disabled={false}
+            readOnly={false}
+            translate={translate}
+            onBlur={() => undefined}
+            onChange={() => undefined}
+          />
+        </LocaleContext.Provider>
+      </FormProvider>
+    );
+    const { container, rerender } = render(form(true));
+    const list = await listbox(container);
+    expect(list.getAttribute('aria-busy')).toBe('true');
+
+    rerender(form(false));
+    expect(container.querySelector('[role="listbox"]')?.getAttribute('aria-busy')).toBeNull();
+  });
+});
+
+describe('a timeslot field with no availability source', () => {
+  it('states the configuration refusal instead of painting an empty calendar', () => {
+    const schema: CompiledSchema = {
+      ...timeslotSchema(),
+      fields: [
+        {
+          fieldId: 'f_slot',
+          primitive: 'timeslot',
+          control: 'timeslot',
+          labelKey: 'l.slot',
+        },
+      ],
+    };
+    const container = mountSchedule({ schema });
+
+    const refusal = container.querySelector('[data-schedule-unsourced]');
+    expect(refusal?.textContent).toContain('This timeslot field has no availability source.');
+    // An output is labelable, so the adapter's caption names the refusal instead of pointing at
+    // an element the branch never renders.
+    expect(refusal?.tagName).toBe('OUTPUT');
+    expect(refusal?.getAttribute('id')).toBe(
+      container.querySelector('label.ax-label')?.getAttribute('for'),
+    );
+    expect(container.querySelector('[data-slot-picker]')).toBeNull();
+    expect(container.querySelector('[role="grid"]')).toBeNull();
+  });
+
+  it('states the same refusal when the host asks for a native timeslot', () => {
+    const schema: CompiledSchema = {
+      ...timeslotSchema(),
+      fields: [
+        {
+          fieldId: 'f_slot',
+          primitive: 'timeslot',
+          control: 'timeslot',
+          labelKey: 'l.slot',
+        },
+      ],
+    };
+    const container = mountSchedule({ schema, actions: { nativeTimeslot: true } });
+
+    expect(container.querySelector('[data-schedule-unsourced]')?.textContent).toBe(
+      'This timeslot field has no availability source.',
+    );
+    expect(container.querySelector('[data-binding="f_slot"] select')).toBeNull();
+    expect(container.querySelector('[data-readonly="f_slot"]')).toBeNull();
+  });
+});
+
+describe('a window read outside the picker', () => {
+  const held = slot('held', '2026-09-02', '2026-09-01T23:00:00.000Z', '2026-09-02T01:00:00.000Z');
+  const windowLabel = '1 September 2026, 11:00 PM–1:00 AM UTC';
+  const copy = formCopy('en');
+  const hostCopy: FormCopy = {
+    ...copy,
+    display: (value, primitive, itemPrimitive) =>
+      primitive === 'timeslot' && isTimeslotValue(value) && value.slotId === 'held'
+        ? 'Service-local window'
+        : copy.display(value, primitive, itemPrimitive),
+  };
+
+  it('reads a read-only binding as a localized UTC window, never as its ISO instants', () => {
+    const schema = timeslotSchema();
+    const { container } = render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_slot: held }}
+        access={[{ fieldId: 'f_slot', access: 'read_only' }]}
+        idPrefix="sched"
+        idFactory={seededIdFactory('sched')}
+      >
+        <FormCopyContext.Provider value={formCopy('en')}>
+          <RenderedForm fields={schema.fields} translate={translate} locale="en" />
+        </FormCopyContext.Provider>
+      </FormProvider>,
+    );
+
+    const readout = container.querySelector('[data-readonly="f_slot"]');
+    expect(readout?.textContent).toBe(windowLabel);
+    expect(readout?.textContent).not.toContain('T23:00:00.000Z');
+  });
+
+  it('reads a summary field the way the read-only binding reads it', () => {
+    const schema: CompiledSchema = {
+      ...timeslotSchema(),
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.slot',
+          columns: 1,
+          children: [
+            {
+              kind: 'summary_card',
+              titleKey: 'l.slot',
+              readouts: [],
+              fields: ['f_slot'],
+            },
+          ],
+        },
+      ],
+    };
+    const { container } = render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_slot: held }}
+        access={[{ fieldId: 'f_slot', access: 'read_only' }]}
+        idPrefix="sched"
+        idFactory={seededIdFactory('sched')}
+      >
+        <FormCopyContext.Provider value={formCopy('en')}>
+          <RenderedForm fields={schema.fields} translate={translate} locale="en" />
+        </FormCopyContext.Provider>
+      </FormProvider>,
+    );
+
+    const cells = [...container.querySelectorAll('[data-summary] dd')].map(
+      (cell) => cell.textContent,
+    );
+    expect(cells).toEqual([windowLabel]);
+  });
+
+  it('labels an unlabelled native select option with the same UTC window', async () => {
+    const container = mountSchedule({
+      actions: { nativeTimeslot: true },
+      page: pageOf(held),
+    });
+    const select = container.querySelector<HTMLSelectElement>('[data-binding="f_slot"] select');
+    if (select === null) throw new Error('the native timeslot select is not painted');
+    await waitFor(() => expect(select.options).toHaveLength(2));
+
+    expect(select.options[1]?.textContent).toBe(windowLabel);
+  });
+
+  it('passes the timeslot primitive to the host display for a native option', async () => {
+    const native = mountSchedule({
+      actions: { nativeTimeslot: true },
+      copy: hostCopy,
+      page: pageOf(held),
+    });
+    const select = native.querySelector<HTMLSelectElement>('[data-binding="f_slot"] select');
+    if (select === null) throw new Error('the native timeslot select is not painted');
+    await waitFor(() => expect(select.options).toHaveLength(2));
+
+    expect(select.options[1]?.textContent).toBe('Service-local window');
+  });
+
+  it('uses the host display before the UTC fallback for summary readouts', () => {
+    const other = slot(
+      'other',
+      '2026-09-03',
+      '2026-09-03T09:00:00.000Z',
+      '2026-09-03T10:00:00.000Z',
+    );
+    const schema: CompiledSchema = {
+      ...timeslotSchema(),
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.slot',
+          columns: 1,
+          children: [
+            {
+              kind: 'summary_card',
+              titleKey: 'l.slot',
+              readouts: [
+                {
+                  labelKey: 'l.slot',
+                  value: { kind: 'literal', domain: 'timeslot', value: held },
+                },
+                {
+                  labelKey: 'l.slot',
+                  value: { kind: 'literal', domain: 'timeslot', value: other },
+                },
+              ],
+              fields: [],
+            },
+          ],
+        },
+      ],
+    };
+    const { container } = render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_slot: null }}
+        access={[{ fieldId: 'f_slot', access: 'read_only' }]}
+        idPrefix="sched"
+        idFactory={seededIdFactory('sched')}
+      >
+        <FormCopyContext.Provider value={hostCopy}>
+          <RenderedForm fields={schema.fields} translate={translate} locale="en" />
+        </FormCopyContext.Provider>
+      </FormProvider>,
+    );
+
+    const cells = [...container.querySelectorAll('[data-summary] dd')].map(
+      (cell) => cell.textContent,
+    );
+    expect(cells).toEqual(['Service-local window', '3 September 2026, 9:00 AM–10:00 AM UTC']);
+  });
+});
