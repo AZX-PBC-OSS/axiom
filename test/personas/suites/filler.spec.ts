@@ -31,7 +31,7 @@ import {
  * forgets their answer, a row that jumps, a file refused in a language only an engineer reads, a
  * reload that loses the draft, a receipt that is a digest instead of a sentence.
  *
- * The forms are the served corpus, not a probe. The request form carries the conditional pet
+ * The forms are the served corpus, not a synthetic stub. The request form carries the conditional pet
  * branch; the assessment form carries real repeating rows and the offline draft; the evidence
  * form is the only served form with a media capture; sign-up is the one served document that
  * declares Arabic. Where the product has no surface for a requirement, the case fails on that

@@ -19,7 +19,7 @@ import { describe, expect, it, vi } from 'vitest';
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 
 /**
- * A hang guard for the hostile-host child and the entry probes, never a latency budget. The
+ * A hang guard for the hostile-host child and the entry checks, never a latency budget. The
  * child executes a shipped entry in a fresh process, so the assertions read what it printed.
  */
 vi.setConfig({ testTimeout: 60_000 });

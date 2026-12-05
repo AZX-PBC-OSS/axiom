@@ -20,6 +20,7 @@ const repoRoot = path.resolve(import.meta.dirname, '../..');
 const CANONICAL = 'packages/web/src/theme/tokens.css';
 const BUILDER_ENTRY = 'packages/form-builder/src/styles/index.css';
 const BUILDER_STYLESHEET = 'packages/form-builder/dist/styles.css';
+const BUILDER_RULES_STYLESHEET = 'packages/form-builder/dist/rules.css';
 
 describe('the design-token contract', () => {
   it('is owned by the reference renderer and imported by the builder', () => {
@@ -58,5 +59,14 @@ describe('the design-token contract', () => {
       if (name === undefined) continue;
       expect(stylesheet, `${name} did not reach the builder stylesheet`).toContain(`${name}:`);
     }
+  });
+
+  it('ships component rules without token declarations in the token-free builder door', () => {
+    const shipped = path.join(repoRoot, BUILDER_RULES_STYLESHEET);
+    expect(existsSync(shipped), `${BUILDER_RULES_STYLESHEET} is not built`).toBe(true);
+    const rulesCss = readFileSync(shipped, 'utf8');
+    expect(rulesCss).toContain('.axb-rule-builder');
+    expect(rulesCss).not.toMatch(/:root\b/u);
+    expect(rulesCss).not.toMatch(/--ax-[a-z0-9-]+\s*:/u);
   });
 });

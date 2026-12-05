@@ -15,11 +15,11 @@ import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
  * exactly those locales, `defaultLocale` is one of them, and a message in a params-less slot
  * interpolates nothing.
  *
- * Each case mutates the complete document, so a probe cannot pass by failing to find the text
+ * Each case mutates the complete document, so a test cannot pass by failing to find the text
  * it meant to change, and the complete document is compiled first as the control.
  */
 
-interface ProbeDocument {
+interface LocaleDocument {
   schemaId: string;
   schemaVersion: number;
   exprVersion: number;
@@ -43,12 +43,12 @@ function catalogue(text: (locale: string) => string, locales: readonly string[] 
   return entries;
 }
 
-function baseDocument(locales: readonly string[] = LOCALES): ProbeDocument {
+function baseDocument(locales: readonly string[] = LOCALES): LocaleDocument {
   return {
     schemaId: 'demo_locales',
     schemaVersion: 1,
     exprVersion: 1,
-    // Locale text differs per locale so a probe that swapped the wrong entry would show.
+    // Locale text differs per locale so a case that swapped the wrong entry would show.
     locales: [...locales],
     defaultLocale: locales[0] ?? 'en',
     fields: [
@@ -68,7 +68,7 @@ function baseDocument(locales: readonly string[] = LOCALES): ProbeDocument {
   };
 }
 
-function source(document: ProbeDocument): string {
+function source(document: LocaleDocument): string {
   return `${JSON.stringify(document, null, 2)}\n`;
 }
 
@@ -78,7 +78,7 @@ function messages(text: string): Record<string, string> {
 }
 
 /** A document whose one rule raises a plural message, so the plural has a binding. */
-function pluralDocument(locales: readonly string[]): ProbeDocument {
+function pluralDocument(locales: readonly string[]): LocaleDocument {
   const document = baseDocument(locales);
   document.rules = [
     {
@@ -98,7 +98,7 @@ function pluralDocument(locales: readonly string[]): ProbeDocument {
   return document;
 }
 
-function diagnosticsOf(document: ProbeDocument): readonly SchemaDiagnostic[] {
+function diagnosticsOf(document: LocaleDocument): readonly SchemaDiagnostic[] {
   const result = compile(source(document));
   return result.ok ? [] : [...result.diagnostics];
 }
@@ -336,14 +336,14 @@ describe('message arguments in a params-less slot', () => {
     [
       'field labelKey',
       '$.fields[0].labelKey',
-      (document: ProbeDocument) => {
+      (document: LocaleDocument) => {
         document.messages['field.choice'] = messages('Choice {n}');
       },
     ],
     [
       'field descriptionKey',
       '$.fields[0].descriptionKey',
-      (document: ProbeDocument) => {
+      (document: LocaleDocument) => {
         document.fields[0]!['descriptionKey'] = 'field.help';
         document.messages['field.help'] = messages('Help {n}');
       },
@@ -351,7 +351,7 @@ describe('message arguments in a params-less slot', () => {
     [
       'field placeholderKey',
       '$.fields[0].placeholderKey',
-      (document: ProbeDocument) => {
+      (document: LocaleDocument) => {
         document.fields[0]!['placeholderKey'] = 'field.hint';
         document.messages['field.hint'] = messages('Hint {n}');
       },
@@ -359,7 +359,7 @@ describe('message arguments in a params-less slot', () => {
     [
       'option labelKey',
       '$.fields[0].options[1].labelKey',
-      (document: ProbeDocument) => {
+      (document: LocaleDocument) => {
         document.messages['option.b'] = messages('Option {n}');
         const options = document.fields[0]!['options'] as { code: string; labelKey: string }[];
         options[1]!['labelKey'] = 'option.b';
@@ -368,7 +368,7 @@ describe('message arguments in a params-less slot', () => {
     [
       'document titleKey',
       '$.titleKey',
-      (document: ProbeDocument) => {
+      (document: LocaleDocument) => {
         document.titleKey = 'schema.own_title';
         document.messages['schema.own_title'] = messages('Own title {n}');
       },
@@ -376,14 +376,14 @@ describe('message arguments in a params-less slot', () => {
     [
       'layout titleKey',
       '$.layout[0].titleKey',
-      (document: ProbeDocument) => {
+      (document: LocaleDocument) => {
         document.messages['schema.title'] = messages('Title {n}');
       },
     ],
     [
       'layout textKey',
       '$.layout[1].textKey',
-      (document: ProbeDocument) => {
+      (document: LocaleDocument) => {
         document.messages['section.hint'] = messages('Hint {n}');
         document.layout = [
           { kind: 'heading', titleKey: 'schema.title' },
@@ -482,7 +482,7 @@ describe('message arguments in a params-less slot', () => {
 });
 
 describe('a select branch needs a declared option domain', () => {
-  function selectDocument(): ProbeDocument {
+  function selectDocument(): LocaleDocument {
     const document = baseDocument();
     document.fields.push({ fieldId: 'f_note', primitive: 'string', control: 'text' });
     document.rules = [
@@ -707,7 +707,7 @@ describe('an unbound interpolated argument', () => {
       ]),
     );
     const rule = document.rules?.[0];
-    if (rule === undefined) throw new Error('the probe rule is gone');
+    if (rule === undefined) throw new Error('the fixture rule is gone');
     delete rule['params'];
     const binding = diagnosticsOf(document).filter((entry) => entry.code === 'MESSAGE_BINDING');
     expect(binding).toHaveLength(1);

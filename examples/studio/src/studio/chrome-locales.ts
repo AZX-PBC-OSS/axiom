@@ -16,3 +16,13 @@ export const STUDIO_CHROME_LOCALES = ['en', 'es', 'pt', 'fr'] as const;
 
 /** One language the studio's chrome carries. */
 export type StudioChromeLocale = (typeof STUDIO_CHROME_LOCALES)[number];
+
+/** The chrome language a requested locale resolves to, falling back to English when unsupported. */
+export function resolveChromeLocale(locale: string | undefined): StudioChromeLocale {
+  if (locale === undefined) return 'en';
+  const base = (locale.split('-')[0] ?? locale).toLowerCase();
+  for (const candidate of STUDIO_CHROME_LOCALES) {
+    if (candidate === base) return candidate;
+  }
+  return 'en';
+}

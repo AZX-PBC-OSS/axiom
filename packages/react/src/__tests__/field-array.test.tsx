@@ -20,31 +20,31 @@ const ROW_KEYS = advancedRows().map((row) =>
 );
 const EDITED = 'r3';
 
-interface ProbeLog {
+interface CaptureLog {
   readonly renders: Map<string, number>;
   readonly traces: PublishTrace[];
   readonly writes: Map<string, (value: WireValue) => void>;
   readonly arrays: Map<string, FieldArray>;
 }
 
-function createLog(): ProbeLog {
+function createLog(): CaptureLog {
   return { renders: new Map(), traces: [], writes: new Map(), arrays: new Map() };
 }
 
-function count(log: ProbeLog, key: string): void {
+function count(log: CaptureLog, key: string): void {
   log.renders.set(key, (log.renders.get(key) ?? 0) + 1);
 }
 
-function rendersOf(log: ProbeLog, key: string): number {
+function rendersOf(log: CaptureLog, key: string): number {
   return log.renders.get(key) ?? 0;
 }
 
-function RowProbe({
+function RowReader({
   rowKey,
   log,
 }: {
   readonly rowKey: string;
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
 }): ReactElement {
   const field = useField('f_row_value', rowKey);
   count(log, rowKey);
@@ -55,12 +55,12 @@ function RowProbe({
 }
 
 /** The list binds the array once and each row binds itself, which is the contract under test. */
-function ListProbe({
+function ListReader({
   fieldId,
   log,
 }: {
   readonly fieldId: string;
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
 }): ReactElement {
   const array = useFieldArray(fieldId);
   count(log, `$list:${fieldId}`);
@@ -82,7 +82,7 @@ function ListProbe({
       </span>
       {fieldId === 'f_rows'
         ? array.rows.map((row) => (
-            <RowProbe key={row.bindingKey} rowKey={String(row.rowKey)} log={log} />
+            <RowReader key={row.bindingKey} rowKey={String(row.rowKey)} log={log} />
           ))
         : array.rows.map((row) => <span key={row.bindingKey}>{String(row.rowKey)}</span>)}
     </div>
@@ -90,7 +90,7 @@ function ListProbe({
 }
 
 /** The dirty set, read on the form channel so a value edit cannot re-render the list. */
-function SummaryProbe(): ReactElement {
+function SummaryReader(): ReactElement {
   const summary = useFormState();
   return <span data-testid="dirty">{summary.dirtyFields.join(',')}</span>;
 }
@@ -100,7 +100,7 @@ function Harness({
   strict,
   readOnlyRows = false,
 }: {
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
   readonly strict: boolean;
   /** Whether the host grants only `read_only` on the array, so no structural write may pass. */
   readonly readOnlyRows?: boolean;
@@ -117,15 +117,15 @@ function Harness({
       access={access}
       onPublish={(trace) => log.traces.push(trace)}
     >
-      <SummaryProbe />
-      <ListProbe fieldId="f_rows" log={log} />
-      <ListProbe fieldId="f_tags" log={log} />
+      <SummaryReader />
+      <ListReader fieldId="f_rows" log={log} />
+      <ListReader fieldId="f_tags" log={log} />
     </FormProvider>
   );
   return strict ? <StrictMode>{tree}</StrictMode> : tree;
 }
 
-function array(log: ProbeLog, fieldId = 'f_rows'): FieldArray {
+function array(log: CaptureLog, fieldId = 'f_rows'): FieldArray {
   const current = log.arrays.get(fieldId);
   if (current === undefined) throw new Error(`${fieldId} never rendered`);
   return current;
@@ -135,7 +135,7 @@ function order(fieldId = 'f_rows'): string {
   return document.querySelector(`[data-testid="order:${fieldId}"]`)?.textContent ?? '';
 }
 
-function lastTrace(log: ProbeLog): PublishTrace {
+function lastTrace(log: CaptureLog): PublishTrace {
   const trace = log.traces.at(-1);
   if (trace === undefined) throw new Error('nothing was published');
   return trace;
@@ -282,7 +282,7 @@ describe('structural operations', () => {
     const log = createLog();
     render(<Harness log={log} strict={false} readOnlyRows />);
     // The list rendered from committed state, so the empty mutations line is an answer rather
-    // than a probe that never ran; a read-only container offers no button that would only throw.
+    // than a check that never ran; a read-only container offers no button that would only throw.
     expect(order()).toBe(ROW_KEYS.join(','));
     expect(document.querySelector('[data-testid="mutations:f_rows"]')?.textContent).toBe('');
 

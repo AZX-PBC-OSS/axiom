@@ -24,7 +24,7 @@ import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
  * artifact never pinned, and the door answered a sealed report. These cases pin the three
  * refusals — one per finding — and the stance a caller must state to get them.
  *
- * Each probe is written the way a server would call the door, through the package entry points,
+ * Each case is written the way a server would call the door, through the package entry points,
  * so the answer is the runtime's own rather than a local re-implementation.
  */
 
@@ -67,12 +67,12 @@ const S1_ACCESS = [
   { fieldId: 'f_other', access: 'read_write' },
 ] as const;
 
-/** The body the probe posts: a forged `read_only` value beside a legal one. */
+/** The body the client posts: a forged `read_only` value beside a legal one. */
 const S1_BODY = { values: { f_server: 1, f_other: 'x' } };
 
 describe('S1 — write authority at the submission door', () => {
   it('refuses a body value for a `read_only` binding, naming the field and the access', () => {
-    // The probe from the review: the rule reads the client's `f_server` and flips the verdict.
+    // Without write-authority enforcement, the rule reads the client's `f_server` and flips the verdict.
     const outcome = evaluateSubmission(
       S1_SCHEMA,
       S1_BODY,
@@ -263,7 +263,7 @@ function forgedHomeInspection(): { readonly values: Readonly<Record<string, Wire
 
 describe('S2 — a signature the body carries', () => {
   it('refuses a self-consistent forged signature with no stated capture', () => {
-    // The probe from the review: the forged blob verifies against the record it covers, so only
+    // The forged blob verifies against the record it covers, so only
     // the capture path can say who produced it. The door has not been told, so it refuses.
     const outcome = evaluateSubmission(HOME_INSPECTION, forgedHomeInspection(), { tier: 'server' });
 
@@ -410,8 +410,8 @@ const S5_SCHEMA: CompiledSchema = {
 
 describe('S5 — the artifact’s declared datasets are the allow-list', () => {
   it('refuses a rule that reads a table the artifact does not declare', () => {
-    // The probe from the review: no `datasets` member, a store that holds the table, and the
-    // rule used to resolve it and record provenance after the read had already happened.
+    // No `datasets` member with a store that holds the table: the door must refuse
+    // undeclared table resolution before provenance is recorded.
     const outcome = evaluateSubmission(
       S5_SCHEMA,
       { values: { f_code: 'alpha' } },
@@ -450,7 +450,7 @@ describe('S5 — the artifact’s declared datasets are the allow-list', () => {
       { lookup: store },
     );
     // The declaration is the allow-list: a declared table resolves through the same pinned port
-    // the evaluation always used, and the probe asserts the door no longer refuses the *name*.
+    // the evaluation always used, and this case asserts the door no longer refuses the *name*.
     expect(outcome.outcome).toBe('evaluated');
   });
 });
@@ -590,7 +590,7 @@ describe('S2b — the writable body is the one the accept door admits', () => {
   });
 
   it('accepts that body with the server’s held total, and stores both', () => {
-    // The probe from the chapter: `{"f_total":42,"f_note":"a"}` used to answer ACCESS_DENIED at
+    // Echoing `{"f_total":42,"f_note":"a"}` answers ACCESS_DENIED at
     // `$.values.f_total`; the documented body plus `heldValues` is accepted.
     const body = { values: { f_note: 'a' } };
     const authority = { heldValues: { f_total: 42 } };

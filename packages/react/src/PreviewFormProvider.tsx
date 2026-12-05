@@ -23,10 +23,10 @@ export type PreviewFormProviderProps = SessionProps &
  * and `explainField()`) carry neither `reportHash` nor `behaviorHash`.
  *
  * The session is created once per mount, so a host that switches to a different draft remounts
- * with a new `key`; swapping `preview` for one with a different `sourceHash` under a live session
- * is refused rather than silently evaluated against the draft the session opened with. A new
- * handle object for the same `sourceHash` is the same draft, so the session keeps the source it
- * opened with: a producer that changes behaviour must state a new hash.
+ * with a new `key`; swapping `preview` for one with a different `sourceHash` or `datasetHash`
+ * under a live session is refused rather than silently evaluating against the opening draft. A new
+ * handle object with the same `sourceHash` and `datasetHash` keeps the open record and adopts the
+ * new handle's presentation: a producer that changes behaviour must state a new identity.
  */
 export function PreviewFormProvider(props: PreviewFormProviderProps): ReactElement {
   // One access source, checked before a session is opened: either could be the stale answer.

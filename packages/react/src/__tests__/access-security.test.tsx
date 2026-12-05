@@ -36,7 +36,13 @@ function handleOf(log: Log): FormHandle | undefined {
   return log.handles.get('current');
 }
 
-function Probe({ fieldId, log }: { readonly fieldId: string; readonly log: Log }): ReactElement {
+function FieldReader({
+  fieldId,
+  log,
+}: {
+  readonly fieldId: string;
+  readonly log: Log;
+}): ReactElement {
   const field = useField(fieldId);
   log.fields.set(fieldId, field);
   return <span data-testid={fieldId} />;
@@ -106,9 +112,9 @@ describe('a stored write_only value', () => {
         access={HOOKS_ACCESS}
         maskedDisplay={{ f_masked: '••••' }}
       >
-        <Probe fieldId="f_secret" log={log} />
-        <Probe fieldId="f_masked" log={log} />
-        <Probe fieldId="f_hidden" log={log} />
+        <FieldReader fieldId="f_secret" log={log} />
+        <FieldReader fieldId="f_masked" log={log} />
+        <FieldReader fieldId="f_hidden" log={log} />
         <Watch fieldId="f_secret" log={log} />
         <Watch fieldId="f_masked" log={log} />
         <Summary log={log} />
@@ -137,8 +143,8 @@ describe('a masked value', () => {
         access={HOOKS_ACCESS}
         maskedDisplay={{ f_masked: '••••', f_name: 'not-a-mask' }}
       >
-        <Probe fieldId="f_masked" log={log} />
-        <Probe fieldId="f_name" log={log} />
+        <FieldReader fieldId="f_masked" log={log} />
+        <FieldReader fieldId="f_name" log={log} />
       </FormProvider>,
     );
 
@@ -192,7 +198,7 @@ describe('read-only diagnostics', () => {
           { fieldId: 'f_open', access: 'read_write' },
         ]}
       >
-        <Probe fieldId="f_locked" log={log} />
+        <FieldReader fieldId="f_locked" log={log} />
         <Summary log={log} />
       </FormProvider>,
     );
@@ -257,8 +263,8 @@ describe('allowMaskedRead', () => {
         overlay={MASKED_READ_OVERLAY}
         maskedDisplay={{ f_masked_read: '•••••' }}
       >
-        <Probe fieldId="f_masked_read" log={log} />
-        <Probe fieldId="f_check" log={log} />
+        <FieldReader fieldId="f_masked_read" log={log} />
+        <FieldReader fieldId="f_check" log={log} />
       </FormProvider>,
     );
 
@@ -280,7 +286,7 @@ describe('allowMaskedRead', () => {
           { fieldId: 'f_check', access: 'read_write' },
         ]}
       >
-        <Probe fieldId="f_check" log={log} />
+        <FieldReader fieldId="f_check" log={log} />
       </FormProvider>,
     );
 

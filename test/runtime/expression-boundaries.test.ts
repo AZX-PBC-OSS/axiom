@@ -20,7 +20,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 
 /**
- * Probes for the standalone Expr v1 frontend: the seams where a compiled artifact and the
+ * Boundary tests for the standalone Expr v1 frontend: the seams where a compiled artifact and the
  * runtime that evaluates it must agree, the static checks that keep a provably wrong
  * expression out of an artifact, and the semantics of the hand-written
  * pattern matcher.
@@ -91,7 +91,7 @@ describe('a context root declared with its `context.` prefix', () => {
       },
     };
     const schema: CompiledSchema = {
-      schemaId: 's_red_team',
+      schemaId: 'expression_boundaries',
       schemaVersion: 1,
       exprVersion: 1,
       context: { roots: prefixed.context?.roots ?? [] },

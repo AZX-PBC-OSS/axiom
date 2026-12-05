@@ -174,7 +174,7 @@ describe('a network-free evaluation', () => {
     ).toThrow(/network access attempted: dns\.lookup/);
     expect(trap.calls).toEqual(['XMLHttpRequest', 'WebSocket', 'http.get', 'dns.lookup']);
 
-    // `fetch` is trapped as a rejected promise rather than a throw, so it is probed for its
+    // `fetch` is trapped as a rejected promise rather than a throw, so it is checked for its
     // refusal alone: a resolved fetch would be a hole in the trap.
     await expect(
       (globalThis as unknown as { fetch: (url: string) => Promise<unknown> }).fetch(

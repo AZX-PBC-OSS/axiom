@@ -548,7 +548,6 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
         claimToken: null,
         claimedAt: null,
         failure: null,
-        failureDetail: null,
       };
       const held = await queue.enqueue(entry);
       represented.add(held.clientId);

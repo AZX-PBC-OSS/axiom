@@ -46,11 +46,11 @@ import { isTimeslotRecord, isValidTimeslotRecord } from './timeslot.js';
  * `display` is a value formatter rather than a sentence. It matches `@azx-pbc/axiom-web` across
  * booleans, lists, decimals, money amounts, quantities, durations, addresses, coordinates, civil
  * dates, UTC instants, and row-array counts across all nine locales without calling `Intl`. A
- * `timeslot` is the one value it formats and the reference renderer does not: a browser hands the
- * window to its schedule picker, while a device paints the offered option's text, and the wire's
- * ISO window is not prose. `display` therefore states the service's civil day in the locale's own
- * date words and the window as UTC clocks, which is every fact the value carries and no zone the
- * device would have to invent.
+ * `timeslot` is the one value it formats and the reference renderer's `FormCopy` leaves to its
+ * schedule picker: a device paints the offered option's text, and the wire's ISO window is not
+ * prose. `display` therefore derives both the date words and the clock range from the window's UTC
+ * start and end instants, keeping the date and clock self-consistent across midnight without
+ * inventing a timezone.
  *
  * This example owns twenty-one keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
  * `test/a11y/copy-parity.test.ts`: `screenUnavailable` (states the screen id when no artifact
@@ -1176,25 +1176,73 @@ function isMediaRefRecord(value: Readonly<Record<string, unknown>>): boolean {
   );
 }
 
+/** Friendly display token for a media MIME type, falling back to the upper-cased subtype. */
+function friendlyMediaType(mime: string): string {
+  const common: Readonly<Record<string, string>> = {
+    'image/jpeg': 'JPEG',
+    'image/jpg': 'JPEG',
+    'image/png': 'PNG',
+    'image/gif': 'GIF',
+    'image/webp': 'WEBP',
+    'image/svg+xml': 'SVG',
+    'application/pdf': 'PDF',
+    'application/zip': 'ZIP',
+    'text/plain': 'TXT',
+    'text/csv': 'CSV',
+  };
+  const known = common[mime.toLowerCase()];
+  if (known !== undefined) return known;
+  const slash = mime.indexOf('/');
+  return (slash === -1 ? mime : mime.slice(slash + 1)).toUpperCase();
+}
+
 /**
- * A timeslot as the service's day plus the UTC window it covers.
+ * Formats a captured `media_ref` as `<name> · <type> · <size>` (omitting absent members).
  *
- * The device holds both facts and neither a zone database nor `Intl` to turn one into the other,
- * so the fallback states each exactly rather than guessing the service's clock: the civil day in
- * the locale's own date words, then the window in the UTC hours the wire states. A host that
- * knows its service's zone answers with its own `display` port (an option's `labelKey` wins over
- * either), so this is the honest floor rather than the only spelling.
+ * The wire `id` is an internal storage handle, never a human-facing label, so unnamed references
+ * state their friendly type and localized size rather than leaking `id`.
+ */
+function mediaRefTextFor(
+  value: Readonly<Record<string, unknown>>,
+  locale: HostCopyLocale,
+): string | undefined {
+  if (!isMediaRefRecord(value)) return undefined;
+  const rawName = value['name'];
+  const rawFilename = value['filename'];
+  const name =
+    typeof rawName === 'string' && rawName !== ''
+      ? rawName
+      : typeof rawFilename === 'string' && rawFilename !== ''
+        ? rawFilename
+        : '';
+  const mime = typeof value['mime'] === 'string' ? value['mime'] : '';
+  const type = mime === '' ? '' : friendlyMediaType(mime);
+  const byteSize = value['byteSize'];
+  const size =
+    typeof byteSize === 'number' && Number.isFinite(byteSize) ? bytesText(byteSize, locale) : '';
+  const line = [name, type, size].filter((part) => part !== '').join(' · ');
+  return line === '' ? MEDIA_NOUNS[locale].file : line;
+}
+
+/**
+ * A timeslot as a self-consistent UTC label: the start instant's UTC date, then its UTC clock
+ * range.
+ *
+ * `localDate` is the service-local civil date, so pairing it with digits marked `UTC` could shift
+ * a cross-midnight slot to a different day. Deriving both the date words and the clock digits from
+ * the UTC instants keeps the fallback honest without a timezone database; a host that knows its
+ * service's zone answers with its own `display` port or an option `labelKey`.
  */
 function timeslotTextFor(
   value: Readonly<Record<string, unknown>>,
   locale: HostCopyLocale,
 ): string | undefined {
   if (!isValidTimeslotRecord(value)) return undefined;
-  const { localDate, start, end } = value;
-  return `${formatCivilDate(localDate, locale)}${INSTANT_DATE_TIME_GLUE[locale]}${instantClock(start)}–${instantClock(end)} UTC`;
+  const { start, end } = value;
+  return `${formatCivilDate(start.slice(0, 10), locale)}${INSTANT_DATE_TIME_GLUE[locale]}${instantClock(start)}–${instantClock(end)} UTC`;
 }
 
-/** Formats one structured wire record (money, address, coordinate, quantity, duration, or timeslot). */
+/** Formats one structured wire record (money, address, coordinate, quantity, duration, media, or timeslot). */
 function structuredRecordText(
   value: Readonly<Record<string, unknown>>,
   locale: HostCopyLocale,
@@ -1205,6 +1253,7 @@ function structuredRecordText(
     coordinateTextFor(value, locale) ??
     quantityTextFor(value, locale) ??
     durationTextFor(value, locale) ??
+    mediaRefTextFor(value, locale) ??
     timeslotTextFor(value, locale)
   );
 }

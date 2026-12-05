@@ -107,7 +107,7 @@ const FONT_TOKENS = ['--ax-font-mono', '--ax-font-sans'] as const;
 const SCRIM_TOKENS = ['--ax-overlay-scrim'] as const;
 
 /** Every token a host may restate. */
-export const THEME_TOKEN_NAMES: readonly string[] = [
+export const THEME_TOKEN_NAMES: readonly ThemeTokenName[] = [
   ...COLOUR_TOKENS,
   ...SCRIM_TOKENS,
   ...LENGTH_TOKENS,
@@ -270,7 +270,7 @@ function grammarOf(token: string): Grammar | undefined {
   return GRAMMARS.get(token);
 }
 
-/** The grammar one token accepts, in the words a refusal uses. */
+/** The grammar one token accepts, in the words a refusal uses after `is not`. */
 function grammarName(accepts: Grammar): string {
   if (accepts === isScrim) return 'a hex, rgb() or rgba() colour with an alpha channel';
   if (accepts === isColour) return 'a #rgb or #rrggbb colour';
@@ -282,6 +282,12 @@ function grammarName(accepts: Grammar): string {
   if (accepts === isDuration) return '0 or a duration such as 120ms or 0.2s';
   if (accepts === isEasing) return 'a timing keyword or a cubic-bezier() curve';
   return 'a comma-separated font stack or a font token reference';
+}
+
+/** The grammar one token accepts, without a leading article so `not a usable …` reads cleanly. */
+function usableGrammarName(accepts: Grammar): string {
+  if (accepts === isDuration) return 'duration such as 0, 120ms or 0.2s';
+  return grammarName(accepts).replace(/^a\s+/u, '');
 }
 
 /**
@@ -298,8 +304,8 @@ type VariableReference =
 
 const VAR_PREFIX = /^var\(/iu;
 const VAR_REFERENCE = /^var\(\s*(--[A-Za-z0-9_-]+)\s*(?:,\s*([\s\S]*?)\s*)?\)$/iu;
-/** A custom-property value is not a declaration: no delimiter and no line break may ride in it. */
-const VAR_DELIMITER = /[;{}\r\n]/u;
+/** A custom-property value is not a declaration: no declaration delimiter or CSS comment may ride in it. */
+const VAR_DELIMITER = /[;{}]|\/\*|\*\//u;
 const VAR_URL = /url\(/iu;
 
 /** Whether every opening parenthesis is closed, without a close arriving first. */
@@ -325,7 +331,7 @@ function variableReferenceOf(value: string): VariableReference {
   if (VAR_DELIMITER.test(value)) {
     return {
       kind: 'malformed',
-      reason: 'a var() value cannot carry a declaration delimiter or a line break',
+      reason: 'a var() value cannot carry a declaration delimiter or comment',
     };
   }
   if (VAR_URL.test(value)) {
@@ -443,7 +449,7 @@ export function validateTokenOverrides(tokens: ThemeTokens | undefined): TokenOv
           kind: 'invalid',
           refusal: {
             token,
-            reason: `${token} was restated as ${JSON.stringify(value)}, which refers to itself, so it is not a usable ${grammarName(accepts)}.`,
+            reason: `${token} was restated as ${JSON.stringify(value)}, which refers to itself, so it is not a usable ${usableGrammarName(accepts)}.`,
           },
         };
       }
@@ -478,7 +484,7 @@ export function validateTokenOverrides(tokens: ThemeTokens | undefined): TokenOv
       kind: 'invalid',
       refusal: {
         token: cycle,
-        reason: `${cycle} was restated as ${JSON.stringify(properties[cycle])}, which closes a var() loop, so every token in it would be left with no value and it is not a usable ${cycleGrammar === undefined ? 'token value' : grammarName(cycleGrammar)}.`,
+        reason: `${cycle} was restated as ${JSON.stringify(properties[cycle])}, which closes a var() loop, so every token in it would be left with no value and it is not a usable ${cycleGrammar === undefined ? 'token value' : usableGrammarName(cycleGrammar)}.`,
       },
     };
   }

@@ -18,8 +18,10 @@ import {
   fieldDomId,
   fieldErrorId,
   seededIdFactory,
+  useForm,
   useWizard,
 } from '@azx-pbc/axiom-react';
+import type { FormHandle } from '@azx-pbc/axiom-react';
 import { ErrorSummary, FormCopyContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import type { ControlComponentProps, ControlComponents } from '@azx-pbc/axiom-web';
 import { message } from './compiled-message.js';
@@ -1421,5 +1423,170 @@ describe('a summary card states one direction for one value', () => {
     expect(directions.get('Recap note')).toBeNull();
     expect(directions.get('Stored note')).toBeNull();
     expect(container.querySelector('[data-readonly="f_note"] bdi')?.getAttribute('dir')).toBeNull();
+  });
+});
+
+describe('a summary card that lists a stored media reference', () => {
+  const MEDIA = {
+    id: 'm_photo_1',
+    sha256: 'a'.repeat(64),
+    mime: 'image/jpeg',
+    byteSize: 4100,
+    tags: [],
+    status: 'CAPTURED',
+  } as const;
+
+  const MEDIA_SUMMARY_SCHEMA: CompiledSchema = {
+    schemaId: 'summary_media_ref',
+    schemaVersion: 1,
+    exprVersion: 1,
+    fields: [
+      { fieldId: 'f_photo', primitive: 'media_ref', control: 'media_capture', labelKey: 'l.photo' },
+      {
+        fieldId: 'f_gallery',
+        primitive: 'array',
+        control: 'tags',
+        labelKey: 'l.gallery',
+        rowKey: { mode: 'assigned' },
+        items: { primitive: 'media_ref' },
+      },
+    ],
+    rules: [],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.section',
+        columns: 1,
+        children: [
+          { kind: 'field', fieldId: 'f_photo', colSpan: 1 },
+          { kind: 'field', fieldId: 'f_gallery', colSpan: 1 },
+        ],
+      },
+      {
+        kind: 'summary_card',
+        titleKey: 'l.recap',
+        readouts: [{ labelKey: 'l.photo_readout', value: { kind: 'path', path: 'f_photo' } }],
+        fields: ['f_photo', 'f_gallery'],
+      },
+    ],
+    messages: {},
+  };
+
+  it('states the friendly type and size, never the internal storage id', () => {
+    const { container } = render(
+      <FormProvider
+        compiled={MEDIA_SUMMARY_SCHEMA}
+        initialValues={{ f_photo: MEDIA, f_gallery: [MEDIA] }}
+        access={[
+          { fieldId: 'f_photo', access: 'read_write' },
+          { fieldId: 'f_gallery', access: 'read_write' },
+        ]}
+        idPrefix="media-summary"
+        idFactory={seededIdFactory('media-summary')}
+      >
+        <RenderedForm fields={MEDIA_SUMMARY_SCHEMA.fields} translate={(key) => key} />
+      </FormProvider>,
+    );
+    const card = container.querySelector('[data-summary]');
+    const text = card?.textContent ?? '';
+    expect(text).not.toContain('m_photo_1');
+    expect(text).toContain('JPEG · 4.1 KB');
+    const cells = [...container.querySelectorAll('[data-summary] dd')].map(
+      (cell) => cell.textContent,
+    );
+    expect(cells).toEqual(['JPEG · 4.1 KB', 'JPEG · 4.1 KB', 'JPEG · 4.1 KB']);
+  });
+});
+
+describe('ErrorSummary refusal re-announcement and focus handoff', () => {
+  const REFUSAL_SCHEMA = schemaOf({
+    schemaId: 'summary_refusal_sequence',
+    fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' }],
+    layout: sectionOf(['f_note']),
+    rules: [requiredRule('f_note')],
+  });
+
+  function SubmitControls({
+    captureHandle,
+  }: {
+    readonly captureHandle: (handle: FormHandle) => void;
+  }): ReactElement {
+    const form = useForm();
+    captureHandle(form);
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          void form.handleSubmit(() => undefined);
+        }}
+      >
+        Submit
+      </button>
+    );
+  }
+
+  it('re-announces and re-focuses on repeated refusals with unchanged errors', async () => {
+    let handle: FormHandle | undefined;
+    const { container } = render(
+      <FormProvider
+        compiled={REFUSAL_SCHEMA}
+        initialValues={{ f_note: null }}
+        access={[{ fieldId: 'f_note', access: 'read_write' }]}
+        idPrefix="repeat-refusal"
+        idFactory={seededIdFactory('repeat-refusal')}
+        showErrors="submit"
+      >
+        <ErrorSummary fields={undefined} extraItems={undefined} translate={labelOf} />
+        <RenderedForm
+          fields={undefined}
+          locale={undefined}
+          width={undefined}
+          components={undefined}
+          layout={undefined}
+          translate={labelOf}
+        />
+        <SubmitControls
+          captureHandle={(next) => {
+            handle = next;
+          }}
+        />
+      </FormProvider>,
+    );
+    const submit = container.querySelector('button');
+    const input = container.querySelector<HTMLInputElement>('[data-binding="f_note"] input');
+    if (submit === null || input === null) throw new Error('missing submit button or input');
+
+    // First refusal announces and focuses the first invalid control.
+    submit.focus();
+    fireEvent.click(submit);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(input);
+    });
+    const region = container.querySelector('[data-error-summary]');
+    const firstList = region?.querySelector('ul');
+    expect(firstList).not.toBeNull();
+
+    // Moving focus back to the submit button and submitting unchanged errors again replaces the
+    // list inside the persistent live region and moves focus back to the invalid control.
+    submit.focus();
+    expect(document.activeElement).toBe(submit);
+    fireEvent.click(submit);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(input);
+    });
+    expect(container.querySelector('[data-error-summary]')).toBe(region);
+    expect(container.querySelector('[data-error-summary] ul')).not.toBe(firstList);
+
+    // A refuse -> reset -> refuse sequence resets submitCount to 0, yet the next refusal still
+    // moves focus and refreshes the announcement because it keys off verdictSequence.
+    act(() => {
+      handle?.reset({ f_note: null });
+    });
+    submit.focus();
+    expect(document.activeElement).toBe(submit);
+    fireEvent.click(submit);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(input);
+    });
   });
 });

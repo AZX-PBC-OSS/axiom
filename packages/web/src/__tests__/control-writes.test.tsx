@@ -56,8 +56,8 @@ function page(items: readonly { labelKey: string; value: WireValue }[]): OptionP
   return { items, nextCursor: null };
 }
 
-/** The probe reads the record, so a test cannot pass because the markup and the write agree. */
-function Probe(): ReactElement {
+/** The value reader reads the record, so a test cannot pass because the markup and the write agree. */
+function FieldValueReader(): ReactElement {
   const field = useField('f_value');
   return <output data-testid="value">{canonicalizeRestricted(field.value ?? null)}</output>;
 }
@@ -560,16 +560,16 @@ function mount(testCase: Case): HTMLElement {
       idFactory={seededIdFactory('writes')}
     >
       <RenderedForm fields={compiled.fields} translate={(key) => key} />
-      <Probe />
+      <FieldValueReader />
     </FormProvider>,
   );
   return container;
 }
 
 function stored(container: HTMLElement): WireValue {
-  const probe = container.querySelector('[data-testid="value"]');
-  if (probe === null) throw new Error('no probe');
-  return JSON.parse(probe.textContent ?? 'null') as WireValue;
+  const output = container.querySelector('[data-testid="value"]');
+  if (output === null) throw new Error('no value output');
+  return JSON.parse(output.textContent ?? 'null') as WireValue;
 }
 
 describe('every editable primitive × control pair', () => {
@@ -706,7 +706,7 @@ describe('a quantity after the record is reset', () => {
         idFactory={seededIdFactory('reset')}
       >
         <RenderedForm fields={compiled.fields} translate={(key) => key} />
-        <Probe />
+        <FieldValueReader />
         <Capture />
       </FormProvider>,
     );

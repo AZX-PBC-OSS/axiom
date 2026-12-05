@@ -127,7 +127,7 @@ export async function submit(page: Page): Promise<void> {
 export function submitControl(page: Page): ReturnType<Page['locator']> {
   return page
     .locator(
-      '[data-submit-control]:visible, [data-wizard-submit]:visible, [data-probe-submit]:visible',
+      '[data-submit-control]:visible, [data-wizard-submit]:visible, [data-fixture-submit]:visible',
     )
     .first();
 }

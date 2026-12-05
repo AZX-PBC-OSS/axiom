@@ -395,7 +395,7 @@ describe('the JSON shape a React Native host stores', () => {
 });
 
 /** The resolved answer the worker posts back. Narrowed at the thread boundary. */
-interface OfflineWorkerProbe {
+interface OfflineWorkerTrapCheck {
   readonly armed: readonly string[];
   readonly trapWorks: boolean;
 }
@@ -403,7 +403,7 @@ interface OfflineWorkerProbe {
 interface OfflineWorkerOutcome {
   readonly admission: Readonly<{ kind: string; reason?: string }>;
   readonly reportBytes: string | null;
-  readonly probe: OfflineWorkerProbe;
+  readonly trapCheck: OfflineWorkerTrapCheck;
 }
 
 interface OfflineWorkerInput {
@@ -413,7 +413,7 @@ interface OfflineWorkerInput {
   readonly recordText: string;
 }
 
-function isProbe(value: unknown): value is OfflineWorkerProbe {
+function isTrapCheck(value: unknown): value is OfflineWorkerTrapCheck {
   return (
     isRecord(value) &&
     Array.isArray(value['armed']) &&
@@ -428,7 +428,7 @@ function isWorkerOutcome(value: unknown): value is OfflineWorkerOutcome {
   return (
     typeof value['admission']['kind'] === 'string' &&
     (reportBytes === null || typeof reportBytes === 'string') &&
-    isProbe(value['probe'])
+    isTrapCheck(value['trapCheck'])
   );
 }
 
@@ -478,10 +478,10 @@ describe('the evaluation path runs in a worker with no host globals', () => {
 
     expect(outcome.admission).toEqual({ kind: 'admitted' });
     expect(outcome.reportBytes).toBe(mainBytes);
-    // The traps were armed before the runtime loaded and never tripped, and the deliberate probe
+    // The traps were armed before the runtime loaded and never tripped, and the deliberate check
     // after evaluation shows the trap mechanism can fail. Together they are the runtime half of
     // the claim; the module-closure check below is the static half.
-    expect(outcome.probe).toEqual({
+    expect(outcome.trapCheck).toEqual({
       armed: ['window', 'document', 'localStorage', 'navigator', 'process'],
       trapWorks: true,
     });

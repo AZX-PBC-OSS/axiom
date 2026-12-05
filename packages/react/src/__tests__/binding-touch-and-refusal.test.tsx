@@ -28,7 +28,7 @@ function createLog(): Log {
   return { fields: new Map(), summaries: new Map(), handles: new Map() };
 }
 
-function FieldProbe({
+function FieldReader({
   fieldId,
   rowKey,
   log,
@@ -42,12 +42,12 @@ function FieldProbe({
   return <span data-testid={field.bindingKey} />;
 }
 
-function SummaryProbe({ log }: { readonly log: Log }): ReactElement {
+function SummaryReader({ log }: { readonly log: Log }): ReactElement {
   log.summaries.set('current', useFormState());
   return <span data-testid="summary" />;
 }
 
-function HandleProbe({ log }: { readonly log: Log }): ReactElement {
+function HandleReader({ log }: { readonly log: Log }): ReactElement {
   log.handles.set('current', useForm());
   return <span data-testid="handle" />;
 }
@@ -79,8 +79,8 @@ describe('a blur on a binding no user write reaches', () => {
         ]}
         showErrors="touched"
       >
-        <SummaryProbe log={log} />
-        <FieldProbe fieldId="f_total" log={log} />
+        <SummaryReader log={log} />
+        <FieldReader fieldId="f_total" log={log} />
       </FormProvider>,
     );
 
@@ -110,7 +110,7 @@ describe('a blur on a binding no user write reaches', () => {
         )}
         showErrors="touched"
       >
-        <FieldProbe fieldId="f_signature" log={log} />
+        <FieldReader fieldId="f_signature" log={log} />
       </FormProvider>,
     );
 
@@ -141,8 +141,8 @@ describe('a refused entry', () => {
         }}
         access={[...ACCESS, { fieldId: 'f_row_key', access: 'read_write' }]}
       >
-        <HandleProbe log={log} />
-        <FieldProbe fieldId="f_row_key" rowKey="row_1" log={log} />
+        <HandleReader log={log} />
+        <FieldReader fieldId="f_row_key" rowKey="row_1" log={log} />
       </FormProvider>,
     );
 

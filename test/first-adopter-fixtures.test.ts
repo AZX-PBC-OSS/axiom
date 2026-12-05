@@ -30,7 +30,7 @@ import { describe, expect, it } from 'vitest';
  * report is what the runtime answers for the request it states. There is no hand-edited artifact
  * here, and this suite is the gate that keeps it that way.
  *
- * The two nested-measure probes beside the assessment are evidence for a limitation rather than
+ * The two nested-measure cases beside the assessment are evidence for a limitation rather than
  * a fixture: v1 refuses an item-scoped rule on an array declared inside another array, while a
  * record-level rule may read the same nested list. Both halves are asserted, so the finding in
  * `FIRST-ADOPTER-NOTES.md` cannot drift away from the compiler.

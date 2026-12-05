@@ -53,36 +53,36 @@ const COMPILED: CompiledSchema = {
   ],
 };
 
-interface Probe {
+interface CaptureLog {
   readonly fields: Map<string, FieldProps>;
   readonly summaries: FormSummary[];
 }
 
-function FieldProbe({
+function FieldReader({
   fieldId,
   log,
 }: {
   readonly fieldId: string;
-  readonly log: Probe;
+  readonly log: CaptureLog;
 }): ReactElement {
   log.fields.set(fieldId, useField(fieldId));
   return <span data-testid={fieldId} />;
 }
 
-function SummaryProbe({ log }: { readonly log: Probe }): ReactElement {
+function SummaryReader({ log }: { readonly log: CaptureLog }): ReactElement {
   log.summaries.push(useFormState());
   return <span data-testid="summary" />;
 }
 
 function mount(
   values: Readonly<Record<string, import('@azx-pbc/axiom-runtime').WireValue>>,
-): Probe {
-  const log: Probe = { fields: new Map(), summaries: [] };
+): CaptureLog {
+  const log: CaptureLog = { fields: new Map(), summaries: [] };
   render(
     <FormProvider compiled={COMPILED} initialValues={values} access={ACCESS} idPrefix="cardinality">
-      <FieldProbe fieldId="f_rows" log={log} />
-      <FieldProbe fieldId="f_name" log={log} />
-      <SummaryProbe log={log} />
+      <FieldReader fieldId="f_rows" log={log} />
+      <FieldReader fieldId="f_name" log={log} />
+      <SummaryReader log={log} />
     </FormProvider>,
   );
   return log;

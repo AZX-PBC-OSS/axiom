@@ -1,7 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { REQUIRED_COLOUR_TOKENS, contrastRatio, palette } from './contrast-audit.js';
 import { openFixture, openSettings } from './journeys.js';
+
+const WEB_THEME_DIST = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../packages/web/dist/theme',
+);
 
 /**
  * **The stylesheet's contract, measured in the browser.**
@@ -138,17 +146,17 @@ test.describe('the palette a form is painted from', () => {
     await chooseScheme(page, 'dark');
 
     const nested = await page.evaluate(() => {
-      const probe = document.createElement('div');
-      probe.setAttribute('data-ax-scheme', 'light');
-      document.querySelector('[data-render-tree]')?.append(probe);
-      const style = getComputedStyle(probe);
+      const swatch = document.createElement('div');
+      swatch.setAttribute('data-ax-scheme', 'light');
+      document.querySelector('[data-render-tree]')?.append(swatch);
+      const style = getComputedStyle(swatch);
       const values = Object.fromEntries(
         ['--ax-bg', '--ax-surface', '--ax-fg', '--ax-accent'].map((name) => [
           name,
           style.getPropertyValue(name).trim(),
         ]),
       );
-      probe.remove();
+      swatch.remove();
       return values;
     });
     // A nested scope that restates the surface but keeps a dark ink is a mixed state no contrast
@@ -157,15 +165,85 @@ test.describe('the palette a form is painted from', () => {
       expect(nested[name], name).toBe(light[name]);
     }
   });
+
+  test('measures brand contrast against non-hex host surfaces through the real cascade', async ({
+    page,
+  }) => {
+    await page.route('**/__axiom_theme__/*.js', async (route) => {
+      const filename = route.request().url().split('/').at(-1) ?? '';
+      if (filename !== 'presets.js' && filename !== 'token-overrides.js') {
+        await route.abort();
+        return;
+      }
+      const body = readFileSync(resolve(WEB_THEME_DIST, filename), 'utf8');
+      await route.fulfill({ contentType: 'text/javascript; charset=utf-8', body });
+    });
+    await openFixture(page, 'signup');
+
+    const results = await page.evaluate(async () => {
+      const presetsUrl = '/__axiom_theme__/presets.js';
+      const presets = (await import(presetsUrl)) as {
+        applyTheme: (
+          root: HTMLElement,
+          options: { readonly tokens?: Readonly<Record<string, string>> },
+        ) => { readonly kind: string };
+        applyBrandAccent: (
+          root: HTMLElement,
+          brand: {
+            readonly accent: string;
+            readonly accentHover: string;
+            readonly accentSoft: string;
+            readonly accentContrast: string;
+            readonly onAccent: string;
+          },
+        ) => { readonly kind: string; readonly ratio?: number; readonly reason?: string };
+      };
+      const brand = {
+        accent: '#1f46cc',
+        accentHover: '#1a3aa8',
+        accentSoft: '#eef2ff',
+        accentContrast: '#1b2f6e',
+        onAccent: '#ffffff',
+      };
+      const checkSurface = (hostSurface: string) => {
+        const swatch = document.createElement('div');
+        swatch.style.setProperty('--ui-surface', hostSurface);
+        document.body.append(swatch);
+        try {
+          presets.applyTheme(swatch, { tokens: { '--ax-surface': 'var(--ui-surface)' } });
+          return presets.applyBrandAccent(swatch, brand);
+        } finally {
+          swatch.remove();
+        }
+      };
+      return {
+        darkRgb: checkSurface('rgb(75 85 99)'),
+        darkOklch: checkSurface('oklch(0.45 0.02 257)'),
+        darkColorMix: checkSurface('color-mix(in srgb, #111113 70%, white)'),
+        darkNamed: checkSurface('slategray'),
+        lightRgb: checkSurface('rgb(255 255 255)'),
+        lightOklch: checkSurface('oklch(0.99 0 0)'),
+        lightNamed: checkSurface('white'),
+      };
+    });
+
+    expect(results.darkRgb.kind).toBe('refused');
+    expect(results.darkOklch.kind).toBe('refused');
+    expect(results.darkColorMix.kind).toBe('refused');
+    expect(results.darkNamed.kind).toBe('refused');
+    expect(results.lightRgb.kind).toBe('applied');
+    expect(results.lightOklch.kind).toBe('applied');
+    expect(results.lightNamed.kind).toBe('applied');
+  });
 });
 
 test.describe('the type scale', () => {
   test('sets the label, the control, the hint and the failure from their own tokens', async ({
     page,
   }) => {
-    // The layout probe paints the renderer with no workspace chrome: the host application's own
+    // The layout fixture paints the renderer with no workspace chrome: the host application's own
     // page styles are what the demo adds on top, and this case measures the shipped sheet.
-    await page.goto('/?probe=layout');
+    await page.goto('/?fixture=layout');
     await expect(page.locator('[data-render-tree]')).toBeVisible();
     const label = await computed(page, '.ax-label', [
       'font-size',
@@ -301,14 +379,14 @@ test.describe('the choice chrome', () => {
     expect(focused.offset).toBe(await token(page, '--ax-focus-ring-offset'));
 
     const disabled = await page.evaluate(() => {
-      const probe = document.createElement('input');
-      probe.type = 'checkbox';
-      probe.className = 'ax-control ax-control--checkbox';
-      probe.disabled = true;
-      document.querySelector('.ax-form')?.append(probe);
-      const style = getComputedStyle(probe);
+      const sample = document.createElement('input');
+      sample.type = 'checkbox';
+      sample.className = 'ax-control ax-control--checkbox';
+      sample.disabled = true;
+      document.querySelector('.ax-form')?.append(sample);
+      const style = getComputedStyle(sample);
       const border = { style: style.borderTopStyle, color: style.borderTopColor };
-      probe.remove();
+      sample.remove();
       return border;
     });
     // A dashed border carries the unavailable state in the shape as well as the ink.

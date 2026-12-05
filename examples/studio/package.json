@@ -37,6 +37,7 @@
     "yaml": "catalog:"
   },
   "devDependencies": {
+    "@babel/core": "catalog:",
     "@playwright/test": "catalog:",
     "@rolldown/plugin-babel": "catalog:",
     "@testing-library/react": "catalog:",

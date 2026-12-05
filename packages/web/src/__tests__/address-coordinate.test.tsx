@@ -11,7 +11,7 @@ import type {
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useLayoutEffect } from 'react';
 import type { ReactElement } from 'react';
 import {
@@ -21,7 +21,7 @@ import {
   ALPHA2_COUNTRY_CODES,
   formCopy,
 } from '@azx-pbc/axiom-web';
-import type { HostActions, HostPositionResult } from '@azx-pbc/axiom-web';
+import type { HostActions, HostPositionResult, PositionCaptureRequest } from '@azx-pbc/axiom-web';
 import { message } from './compiled-message.js';
 
 /**
@@ -91,7 +91,7 @@ const REQUIRED_LOCATION: CompiledRule = {
   fieldId: 'f_location',
 };
 
-function ValueProbe({ fieldId }: { readonly fieldId: string }): ReactElement {
+function FieldValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
   return <output data-testid="value">{canonicalizeRestricted(field.value ?? null)}</output>;
 }
@@ -164,7 +164,7 @@ function mount({
             locale={locale}
           />
         </FormCopyContext.Provider>
-        <ValueProbe fieldId={field.fieldId} />
+        <FieldValueReader fieldId={field.fieldId} />
         {handle === undefined ? null : <CaptureHandle targetRef={handle} />}
       </FormProvider>
     </HostActionsContext.Provider>,
@@ -185,9 +185,9 @@ function CaptureHandle({
 }
 
 function stored(container: HTMLElement): WireValue {
-  const probe = container.querySelector('[data-testid="value"]');
-  if (probe === null) throw new Error('no value probe');
-  return JSON.parse(probe.textContent ?? 'null') as WireValue;
+  const output = container.querySelector('[data-testid="value"]');
+  if (output === null) throw new Error('no value output');
+  return JSON.parse(output.textContent ?? 'null') as WireValue;
 }
 
 function labelled(name: RegExp): HTMLInputElement | HTMLSelectElement {
@@ -371,6 +371,84 @@ describe('a coordinate editor', () => {
     // The manual entries are the whole control, not a fallback behind a missing capability.
     expect(labelled(/Latitude.*Location/)).toBeDefined();
     expect(labelled(/Longitude.*Location/)).toBeDefined();
+  });
+
+  it('forwards label without rowKey at top level and forwards rowKey inside repeating rows', async () => {
+    const capturePosition = vi.fn(
+      async (_fieldId: string, _request?: PositionCaptureRequest): Promise<HostPositionResult> => ({
+        outcome: 'granted',
+        latitude: -33.8688,
+        longitude: 151.2093,
+        capturedAt: '2026-09-02T11:00:00.000Z',
+      }),
+    );
+    mount({ field: COORDINATE, actions: { capturePosition } });
+    fireEvent.click(screen.getByRole('button', { name: /Use my location/ }));
+    await waitFor(() => {
+      expect(capturePosition).toHaveBeenCalledWith('f_location', { label: 'Location' });
+    });
+    cleanup();
+    capturePosition.mockClear();
+
+    const repeated: CompiledSchema = {
+      schemaId: 'coordinate_row_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_stops',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_stop_id' },
+          labelKey: 'l.stops',
+          fields: [
+            { fieldId: 'f_stop_id', primitive: 'string', control: 'text', labelKey: 'l.stop' },
+            COORDINATE,
+          ],
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_stops', colSpan: 1 }],
+        },
+      ],
+      messages: MESSAGES,
+    };
+    render(
+      <HostActionsContext.Provider value={{ capturePosition }}>
+        <FormProvider
+          compiled={repeated}
+          initialValues={{
+            f_stops: [
+              { f_stop_id: 'stop-north', f_location: null },
+              { f_stop_id: 'stop-south', f_location: null },
+            ],
+          }}
+          access={[
+            { fieldId: 'f_stops', access: 'read_write' },
+            { fieldId: 'f_stop_id', access: 'read_write' },
+            { fieldId: 'f_location', access: 'read_write' },
+          ]}
+          idPrefix="coord-rows"
+          idFactory={seededIdFactory('coord-rows')}
+        >
+          <RenderedForm fields={repeated.fields} translate={(key) => LABELS[key] ?? key} />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    const buttons = screen.getAllByRole('button', { name: /Use my location/ });
+    expect(buttons).toHaveLength(2);
+    const secondButton = buttons[1];
+    if (secondButton === undefined) throw new Error('expected two position capture buttons');
+    fireEvent.click(secondButton);
+    await waitFor(() => {
+      expect(capturePosition).toHaveBeenCalledWith('f_location', {
+        label: 'Location',
+        rowKey: 'stop-south',
+      });
+    });
   });
 
   it('refuses an out-of-range latitude inline and writes nothing', () => {

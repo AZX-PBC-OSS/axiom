@@ -21,7 +21,7 @@ import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
  * reads `f_amounts`, so an unread value can be added and the decisions must not move.
  */
 const VALID_DOCUMENT = {
-  schemaId: 'robustness_probe',
+  schemaId: 'robustness_fixture',
   schemaVersion: 1,
   exprVersion: 1,
   fields: [
@@ -42,7 +42,7 @@ const VALID_DOCUMENT = {
       fieldId: 'f_count',
       severity: 'block',
       evaluateOn: 'client',
-      messageKey: 'm.probe',
+      messageKey: 'm.validation',
       expr: 'f_count >= 0',
     },
     {
@@ -52,11 +52,11 @@ const VALID_DOCUMENT = {
       fieldId: 'f_note',
       severity: 'warn',
       evaluateOn: 'client',
-      messageKey: 'm.probe',
+      messageKey: 'm.validation',
       expr: "f_note != 'bad'",
     },
   ],
-  messages: { 'm.probe': { en: 'probe' } },
+  messages: { 'm.validation': { en: 'validation' } },
 } as const;
 
 /** The document as the compiler's JSON front door reads it. */

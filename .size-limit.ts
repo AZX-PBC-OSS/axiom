@@ -142,6 +142,20 @@ import type { SizeLimitConfig } from 'size-limit';
  *    band; every other door had drifted by less than that, and recording its live bytes resets
  *    its tripwire against the tree as it now stands. Ceilings derive from the new measurements
  *    as always.
+ * 28. Builder optionSource editing, gate-item messageKey handling, RuleBuilder severity/defaultCompute,
+ *    and token-free `form-builder-rules` door: re-measured `builder-root` (338,740 to 339,209 B) and
+ *    `form-builder-root` (93,715 to 94,275 B), and added `form-builder-rules` (4,162 B) for the
+ *    published `./rules.css` asset door. Ceilings derive from the new measurements as always.
+ * 29. Assembled v0.0.10 pre-release hardening re-seed: measured all 27 doors live with
+ *    `pnpm exec size-limit --json` after landing discriminated session digests, live preview locale
+ *    refresh, `useFormRuleTargets`, `useBindingAttempt`, cross-renderer `media_ref` ID redaction,
+ *    repeating-row `HostActions` `rowKey` and `PositionCaptureRequest`, non-hex `brandColour`
+ *    surface contrast resolution, multiline font-stack overrides, and native `ErrorSummary` row
+ *    targeting, `InputChainContext`/`useInputChain`, UTC timeslot parity, and held-booking
+ *    retention. Updated `runtime-root` (145,945 B), `runtime-evaluate` (112,770 B), `compiler-root`
+ *    (306,508 B), `react-root` (168,076 B), `door-form-provider` (157,802 B), `web-root`
+ *    (183,890 B), `axiom-root` (187,269 B), `native-root` (92,667 B), and `native-copy` (38,608 B);
+ *    all other 18 doors measured unchanged. Ceilings derive from the new measurements as always.
  */
 
 /**
@@ -153,7 +167,7 @@ import type { SizeLimitConfig } from 'size-limit';
  * re-measures every door through `pnpm exec size-limit --json` and refuses a seed more than 1% away
  * from it, which no stale commit reference can satisfy.
  */
-export const SIZE_SEED_BASE = '4949729';
+export const SIZE_SEED_BASE = 'ca0f940';
 /** The date of the `SIZE_SEED_BASE` measurement. */
 export const SIZE_SEED_DATE = '2026-12-05';
 
@@ -177,14 +191,14 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'runtime-root',
     path: 'packages/runtime/dist/index.js',
-    measuredBytes: 145_824,
-    limitKb: 150.2,
+    measuredBytes: 145_945,
+    limitKb: 150.4,
   },
   {
     name: 'runtime-evaluate',
     path: 'packages/runtime/dist/evaluate.js',
-    measuredBytes: 112_662,
-    limitKb: 116.1,
+    measuredBytes: 112_770,
+    limitKb: 116.2,
   },
   {
     name: 'runtime-lookup',
@@ -225,8 +239,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'compiler-root',
     path: 'packages/compiler/dist/index.js',
-    measuredBytes: 306_395,
-    limitKb: 315.6,
+    measuredBytes: 306_508,
+    limitKb: 315.8,
   },
   {
     name: 'compiler-testing',
@@ -237,20 +251,20 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'react-root',
     path: 'packages/react/dist/index.js',
-    measuredBytes: 166_956,
-    limitKb: 172.0,
+    measuredBytes: 168_076,
+    limitKb: 173.2,
   },
   {
     name: 'door-form-provider',
     path: 'packages/react/dist/FormProvider.js',
-    measuredBytes: 156_843,
-    limitKb: 161.6,
+    measuredBytes: 157_802,
+    limitKb: 162.6,
   },
   {
     name: 'builder-root',
     path: 'packages/builder/dist/index.js',
-    measuredBytes: 338_740,
-    limitKb: 349.0,
+    measuredBytes: 339_209,
+    limitKb: 349.4,
   },
   {
     name: 'door-create-empty',
@@ -261,8 +275,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'web-root',
     path: 'packages/web/dist/index.js',
-    measuredBytes: 181_904,
-    limitKb: 187.4,
+    measuredBytes: 183_890,
+    limitKb: 189.5,
   },
   {
     name: 'web-format',
@@ -273,27 +287,27 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'form-builder-root',
     path: 'packages/form-builder/dist/index.js',
-    measuredBytes: 93_715,
-    limitKb: 96.6,
+    measuredBytes: 94_275,
+    limitKb: 97.2,
   },
   {
     name: 'axiom-root',
     path: 'packages/axiom/dist/index.js',
-    measuredBytes: 186_094,
-    limitKb: 191.7,
+    measuredBytes: 187_269,
+    limitKb: 192.9,
   },
   {
     name: 'native-root',
     path: 'packages/native/dist/index.js',
     ignore: ['react-native'],
-    measuredBytes: 91_368,
-    limitKb: 94.2,
+    measuredBytes: 92_667,
+    limitKb: 95.5,
   },
   {
     name: 'native-copy',
     path: 'packages/native/dist/copy.js',
-    measuredBytes: 38_003,
-    limitKb: 39.2,
+    measuredBytes: 38_608,
+    limitKb: 39.8,
   },
   {
     name: 'native-projection',
@@ -333,6 +347,13 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     disablePlugins: ['@size-limit/esbuild'],
     measuredBytes: 7_028,
     limitKb: 7.3,
+  },
+  {
+    name: 'form-builder-rules',
+    path: 'packages/form-builder/dist/rules.css',
+    disablePlugins: ['@size-limit/esbuild'],
+    measuredBytes: 4_162,
+    limitKb: 4.3,
   },
 ];
 

@@ -1372,10 +1372,10 @@ function buildGate(
   for (const item of spec.items) {
     const itemSource = storeExpression(document, item.expression, target);
     if (!itemSource.ok) return itemSource;
-    // The item's id is its identity, so a slot the rule already files text under stays; a new item
-    // uses the key the command states, or the one its id mints.
+    // A stated `messageKey` moves the item to that slot; when omitted, an existing item keeps the
+    // key it already files text under, and a new item mints its canonical key from its id.
     const itemKey =
-      prior.get(item.itemId) ?? item.messageKey ?? gateItemMessageKey(rule.ruleId, item.itemId);
+      item.messageKey ?? prior.get(item.itemId) ?? gateItemMessageKey(rule.ruleId, item.itemId);
     if (item.message !== undefined) written.push([itemKey, item.message]);
     items.push({
       itemId: item.itemId,
@@ -1610,30 +1610,46 @@ function editRuleIn(document: AuthoringDocument, command: EditRuleCommand): Appl
   }
   // A slot the edit restates under the key it already held is that slot's own, even when the
   // rule's own message shares it: a key-only rule and its gate item name one sentence, and the
-  // edit rewrites the sentence rather than another member's.
+  // edit rewrites the sentence rather than another member's. An item that names a different
+  // `messageKey` moves to that new slot instead of restating the prior shared one.
+  const priorGateKeys = new Map(
+    (rule.gate?.items ?? []).map((item) => [item.itemId, item.messageKey]),
+  );
   const restated = new Set<string>();
   for (const item of spec.gate?.items ?? []) {
-    const priorKey = rule.gate?.items.find(
-      (declared) => declared.itemId === item.itemId,
-    )?.messageKey;
-    if (priorKey !== undefined) restated.add(priorKey);
+    const priorKey = priorGateKeys.get(item.itemId);
+    if (priorKey !== undefined && (item.messageKey === undefined || item.messageKey === priorKey)) {
+      restated.add(priorKey);
+    }
   }
   const allowed = new Set(
     ruleOwnedMessageKeys(rule).filter((key) => !protectedKeys.has(key) || restated.has(key)),
   );
-  const priorItemIds = new Set((rule.gate?.items ?? []).map((item) => item.itemId));
-  const newItems = (spec.gate?.items ?? []).filter((item) => !priorItemIds.has(item.itemId));
-  const claimedItems = newItems.flatMap((item) =>
-    item.messageKey === undefined ? [] : [item.messageKey],
-  );
+  const claimedItems: string[] = [];
   // A gate item may state text and its key together. Only its textless arm is a second claim for
   // the same-command check; the literal arm is already represented in `written`.
-  const textlessItems = newItems.flatMap((item) =>
-    item.message === undefined && item.messageKey !== undefined ? [item.messageKey] : [],
-  );
-  const adoptedItem = foreignMessageKey(document, ruleOwnedMessageKeys(rule), claimedItems);
+  const textlessItems: string[] = [];
+  for (const item of spec.gate?.items ?? []) {
+    if (item.messageKey === undefined || item.messageKey === priorGateKeys.get(item.itemId)) {
+      continue;
+    }
+    claimedItems.push(item.messageKey);
+    if (item.message === undefined) textlessItems.push(item.messageKey);
+  }
+  const priorGateItemKeys = (rule.gate?.items ?? []).map((item) => item.messageKey);
+  const adoptedItem = foreignMessageKey(document, priorGateItemKeys, claimedItems);
   if (adoptedItem !== undefined) {
     return refuseAdoptedMessageKey(document, adoptedItem, '$.rules');
+  }
+  if (claimedItems.length > 0 && gate !== undefined) {
+    const claimedSet = new Set(claimedItems);
+    const seenGateKeys = new Set<string>();
+    for (const item of gate.items) {
+      if (seenGateKeys.has(item.messageKey) && claimedSet.has(item.messageKey)) {
+        return refuseCollision({ key: item.messageKey, scope: 'command' }, '$.rules');
+      }
+      seenGateKeys.add(item.messageKey);
+    }
   }
   // An alternative's slot is the one it already held: a new one may state a free key or a sentence,
   // never the key of another member, even the rule's own message.
@@ -1897,12 +1913,15 @@ function editFieldIn(
   // stay the author's on a published declaration for the same reason a message text does. Every
   // other member is what a device reads a value through, so it is refused.
   const rewrite =
-    spec.control !== undefined || spec.onHide !== undefined || spec.annotations !== undefined;
+    spec.control !== undefined ||
+    spec.onHide !== undefined ||
+    spec.annotations !== undefined ||
+    spec.optionSource !== undefined;
   if (published.fields.has(fieldId) && rewrite) {
     return refuse(
       'PUBLISHED_FIELD',
       '$.fields',
-      `field \`${fieldId}\` is published; a device reads its control, hiding policy and annotations, so retire it and add the declaration you need. Its help text and placeholder may still change.`,
+      `field \`${fieldId}\` is published; a device reads its control, option source, hiding policy and annotations, so retire it and add the declaration you need. Its help text and placeholder may still change.`,
     );
   }
   const {
@@ -1911,6 +1930,7 @@ function editFieldIn(
     placeholderKey: priorPlaceholder,
     onHide: priorOnHide,
     annotations: priorAnnotations,
+    optionSource: priorOptionSource,
     ...rest
   } = declaration.field;
   const control = editedMember(priorControl, spec.control);
@@ -1918,14 +1938,21 @@ function editFieldIn(
   const placeholderKey = editedMember(priorPlaceholder, spec.placeholderKey);
   const onHide = editedMember(priorOnHide, spec.onHide);
   const annotations = editedMember(priorAnnotations, spec.annotations);
-  const fields = withUpdatedField(document, fieldId, () => ({
+  const optionSource = editedMember(priorOptionSource, spec.optionSource);
+  const nextField: AuthoringField = {
     ...rest,
     ...(control === undefined ? {} : { control }),
     ...(descriptionKey === undefined ? {} : { descriptionKey }),
     ...(placeholderKey === undefined ? {} : { placeholderKey }),
     ...(onHide === undefined ? {} : { onHide }),
     ...(annotations === undefined ? {} : { annotations }),
-  }));
+    ...(optionSource === undefined ? {} : { optionSource }),
+  };
+  if (spec.control !== undefined || spec.optionSource !== undefined) {
+    const domain = missingOptionDomain(fieldId, nextField);
+    if (domain !== undefined) return { ok: false, refusal: domain };
+  }
+  const fields = withUpdatedField(document, fieldId, () => nextField);
   if (fields === undefined) {
     return refuse('UNKNOWN_FIELD', '$.fields', `field \`${fieldId}\` is not declared`);
   }

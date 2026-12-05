@@ -95,9 +95,9 @@ const CHAIN_SCHEMA: CompiledSchema = {
 };
 
 /** The record the session holds for the barcode field, stated as canonical text. */
-function Probe(): ReactElement {
+function FieldValueReader(): ReactElement {
   const field = useField('f_code');
-  return <span data-testid="probe">{JSON.stringify(field.value ?? null)}</span>;
+  return <span data-testid="value">{JSON.stringify(field.value ?? null)}</span>;
 }
 
 interface MountOptions {
@@ -124,7 +124,7 @@ function surface(options: MountOptions): ReactElement {
       {...(options.maskedDisplay === undefined ? {} : { maskedDisplay: options.maskedDisplay })}
     >
       <RenderedForm fields={schema.fields} translate={translate} />
-      <Probe />
+      <FieldValueReader />
     </FormProvider>
   );
   const themed =
@@ -182,7 +182,7 @@ function failureAlert(): Element | null {
 }
 
 function storedValue(): string {
-  return screen.getByTestId('probe').textContent ?? '';
+  return screen.getByTestId('value').textContent ?? '';
 }
 
 describe('a barcode with no host scan action', () => {
@@ -533,7 +533,7 @@ describe('a scan that settles after its control unmounted', () => {
 /**
  * A form whose barcode control can be taken off the screen while its session stays mounted.
  *
- * The probe stays beside the session, so a value written by a settlement that arrives after the
+ * The value reader stays beside the session, so a value written by a settlement that arrives after the
  * control unmounted is visible rather than merely silent.
  */
 function UnmountableBarcode({ actions }: { readonly actions: HostActions }): ReactElement {
@@ -552,7 +552,7 @@ function UnmountableBarcode({ actions }: { readonly actions: HostActions }): Rea
             Hide
           </button>
           {shown ? <RenderedForm fields={CODE_SCHEMA.fields} translate={translate} /> : null}
-          <Probe />
+          <FieldValueReader />
         </FormProvider>
       </HostActionsContext.Provider>
     </HostCopyContext.Provider>
@@ -594,7 +594,7 @@ describe('a barcode control rebound to another binding', () => {
             idFactory={seededIdFactory('native-barcode')}
           >
             <Control node={barcodeNode(schema, fieldId)} translate={translate} />
-            <TwoProbes />
+            <PairValueReader />
           </FormProvider>
         </HostActionsContext.Provider>
       </HostCopyContext.Provider>
@@ -612,20 +612,20 @@ describe('a barcode control rebound to another binding', () => {
     await pending.promise;
     // One further turn of the microtask queue, so the settlement's own work has run.
     await Promise.resolve();
-    expect(screen.getByTestId('probe:f_code').textContent).toBe('"OLD-1"');
-    expect(screen.getByTestId('probe:f_other').textContent).toBe('"OTHER-2"');
+    expect(screen.getByTestId('value:f_code').textContent).toBe('"OLD-1"');
+    expect(screen.getByTestId('value:f_other').textContent).toBe('"OTHER-2"');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
 /** Both barcode bindings, read through their sessions while the control shows one of them. */
-function TwoProbes(): ReactElement {
+function PairValueReader(): ReactElement {
   const code = useField('f_code');
   const other = useField('f_other');
   return (
     <>
-      <span data-testid="probe:f_code">{JSON.stringify(code.value ?? null)}</span>
-      <span data-testid="probe:f_other">{JSON.stringify(other.value ?? null)}</span>
+      <span data-testid="value:f_code">{JSON.stringify(code.value ?? null)}</span>
+      <span data-testid="value:f_other">{JSON.stringify(other.value ?? null)}</span>
     </>
   );
 }

@@ -228,8 +228,9 @@ function LivePreview(props: {
   const access = previewAccess(props.preview.fields, props.principal);
   return (
     <StudioCopyContext.Provider value={copy}>
+      {/* A locale repaint keeps the open record; a draft or dataset change starts a new session. */}
       <PreviewFormProvider
-        key={`${props.preview.sourceHash}:${props.locale}:${props.principal}`}
+        key={`${props.preview.sourceHash}:${props.preview.datasetHash}:${props.principal}`}
         preview={props.preview}
         initialValues={props.initialValues}
         idFactory={seededIdFactory(props.preview.sourceHash)}

@@ -14,7 +14,7 @@ afterEach(cleanup);
  * A repeating record is keyed by its natural identity, so a reorder changes the order of the
  * list and not the rows. A rule that failed on `r0` must keep naming `r0` after it moves, and
  * a row that arrives at a removed row's index must start from its own value rather than inherit
- * the failure of the row that used to sit there. The probes render from `useFieldArray`, as a
+ * the failure of the row that used to sit there. The row readers render from `useFieldArray`, as a
  * host's list does, so an appended row gets a control the moment it exists.
  */
 
@@ -70,7 +70,7 @@ function createLog(): Log {
   return { fields: new Map(), lists: new Map() };
 }
 
-function RowProbe({
+function RowReader({
   rowKey,
   log,
 }: {
@@ -89,7 +89,7 @@ function Rows({ log }: { readonly log: Log }): ReactElement {
     <ul>
       {list.rows.map((row) => (
         <li key={row.bindingKey}>
-          <RowProbe rowKey={row.rowKey} log={log} />
+          <RowReader rowKey={row.rowKey} log={log} />
         </li>
       ))}
     </ul>

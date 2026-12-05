@@ -24,7 +24,7 @@
  * the delta.
  *
  * Published doors are derived directly from every published workspace package's `exports` and
- * `bin` maps, plus the explicit `door-*` single-name probes: they are not separate published
+ * `bin` maps, plus the explicit `door-*` single-name import entries: they are not separate published
  * doors, but they are the graph a caller who imports one function receives.
  */
 import { readFileSync } from 'node:fs';
@@ -299,7 +299,7 @@ const GRAPH_CEILINGS: Readonly<
 };
 
 /**
- * Single-name import probes that are not separate manifest `exports` entries.
+ * Single-name import entries that are not separate manifest `exports` entries.
  *
  * `door-compile` fails if the YAML front door is ever folded back into `compile.ts`;
  * `door-form-provider` is the heaviest single-function import in the repository and is reported
@@ -314,7 +314,7 @@ export const SINGLE_NAME_DOORS: readonly EntryBudget[] = [
 
 /**
  * Every published code door across all workspace packages (derived from each manifest's `exports`
- * and `bin` maps), plus the single-name import probes, measured by the cross-package graph walk
+ * and `bin` maps), plus the single-name import entries, measured by the cross-package graph walk
  * on every run.
  *
  * Bytes are reported for every door and gated here where `size-limit` cannot bundle the door.

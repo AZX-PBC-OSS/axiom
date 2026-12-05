@@ -169,7 +169,7 @@ interface Log {
   readonly summaries: FormSummary[];
   readonly handles: FormHandle[];
   readonly submitted: unknown[];
-  /** The row keys the array's binding addresses, one entry per render of the rows probe. */
+  /** The row keys the array's binding addresses, one entry per render of the rows observer. */
   readonly rowKeys: Map<string, readonly (string | number)[]>;
 }
 
@@ -177,15 +177,15 @@ function newLog(): Log {
   return { summaries: [], handles: [], submitted: [], rowKeys: new Map() };
 }
 
-/** The session probes a host would mount beside the form. */
-function Probes({ log }: { readonly log: Log }): ReactElement {
+/** The session observers a host would mount beside the form. */
+function SessionObservers({ log }: { readonly log: Log }): ReactElement {
   log.summaries.push(useFormState());
   log.handles.push(useForm());
   return <span data-testid="state" />;
 }
 
 /** The row keys the draft's array binding addresses, which a resumed draft supplies. */
-function RowsProbe({ log }: { readonly log: Log }): null {
+function RowsObserver({ log }: { readonly log: Log }): null {
   const list = useFieldArray('f_lines');
   log.rowKeys.set(
     'f_lines',
@@ -239,6 +239,10 @@ function SubmitBar({ log }: { readonly log: Log }): ReactElement {
 
 interface MountProps {
   readonly log: Log;
+  /** The draft handle to mount, when a case recompiles the same draft for another request. */
+  readonly source?: PreviewFormSource;
+  /** The formatter the host paints labels with, matching the handle it mounts. */
+  readonly translate?: RenderTranslate;
   /** A host-side access switch: an overlay replaces the static entries a session started with. */
   readonly overlay?: AccessOverlay;
   /** Whether the renderer is handed the declarations rather than reading them from the session. */
@@ -251,27 +255,29 @@ interface MountProps {
 
 function Mount({
   log,
+  source = preview,
+  translate = TRANSLATE,
   overlay,
   suppliedFields = false,
   values = INITIAL_VALUES,
   rowManifest,
 }: MountProps): ReactElement {
-  const declarations = suppliedFields ? { fields: preview.fields } : {};
+  const declarations = suppliedFields ? { fields: source.fields } : {};
   const resume = rowManifest === undefined ? {} : { rowManifest };
   const body = (
     <>
       <WizardBar />
-      <ErrorSummary translate={TRANSLATE} {...declarations} />
-      <RenderedForm translate={TRANSLATE} {...declarations} />
+      <ErrorSummary translate={translate} {...declarations} />
+      <RenderedForm translate={translate} {...declarations} />
       <WizardNav />
       <SubmitBar log={log} />
-      <Probes log={log} />
-      <RowsProbe log={log} />
+      <SessionObservers log={log} />
+      <RowsObserver log={log} />
     </>
   );
   return overlay === undefined ? (
     <PreviewFormProvider
-      preview={preview}
+      preview={source}
       initialValues={values}
       access={SESSION_ACCESS}
       optionSources={zoneSources()}
@@ -283,7 +289,7 @@ function Mount({
     </PreviewFormProvider>
   ) : (
     <PreviewFormProvider
-      preview={preview}
+      preview={source}
       initialValues={values}
       overlay={overlay}
       optionSources={zoneSources()}
@@ -419,5 +425,55 @@ describe('a live preview of a half-translated draft', () => {
     const supplied = render(<Mount log={newLog()} suppliedFields />);
 
     expect(supplied.container.innerHTML).toBe(omittedHtml);
+  });
+});
+
+describe('a preview recompiled for another language', () => {
+  /** The same draft compiled for the author's other language, as a host recompiles it. */
+  const english = (() => {
+    const result = compilePreview(DOCUMENT, { locale: 'en' });
+    if (!result.ok) throw new Error(result.diagnostics[0]?.detail ?? 'the preview was refused');
+    return result;
+  })();
+
+  it('repaints in the new language and keeps the values, the step and the rows', async () => {
+    const log = newLog();
+    const mounted = render(<Mount log={log} />);
+    expect(screen.getAllByText('Dónde está').length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.change(screen.getByLabelText('Referencia', { exact: false }), {
+      target: { value: 'REF-1' },
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: 'next' }).click();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
+    const rowKeys = log.rowKeys.get('f_lines');
+
+    // A recompile for the same draft and datasets is the same session: the form repaints in the
+    // language the new handle was built for, and nothing the author entered is lost.
+    mounted.rerender(
+      <Mount log={log} source={english} translate={(key) => english.formatMessage(key)} />,
+    );
+
+    expect(screen.queryByText('Dónde está')).toBeNull();
+    expect(screen.getAllByText('Where it is').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByLabelText('Secret note', { exact: false })).toBeTruthy();
+    expect(latestHandle(log).getValues()['f_reference']).toBe('REF-1');
+    expect(log.rowKeys.get('f_lines')).toEqual(rowKeys);
+    expect(screen.getByRole('group', { name: 'Lines' })).toBeTruthy();
+  });
+
+  it('refuses a recompile against different datasets rather than keeping stale rules', () => {
+    const mounted = render(<Mount log={newLog()} />);
+
+    expect(() => {
+      mounted.rerender(
+        <Mount
+          log={newLog()}
+          source={{ ...preview, datasetHash: `${preview.datasetHash}:rebuilt` }}
+        />,
+      );
+    }).toThrow(/compiled against different datasets; mount a new provider \(a new key\)/);
   });
 });

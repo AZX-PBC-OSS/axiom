@@ -27,7 +27,7 @@ function createLog(): HarnessLog {
   return { traces: [], handles: new Map() };
 }
 
-function HandleProbe({ log }: { readonly log: HarnessLog }): null {
+function HandleReader({ log }: { readonly log: HarnessLog }): null {
   log.handles.set('current', useForm());
   return null;
 }
@@ -80,7 +80,7 @@ function Tree({ log, showFields, showList }: TreeProps): ReactElement {
         });
       }}
     >
-      <HandleProbe log={log} />
+      <HandleReader log={log} />
       {showFields ? <FieldConsumer fieldId="f_a" /> : null}
       {showFields ? <FieldConsumer fieldId="f_b" /> : null}
       {showList ? <ListConsumer /> : null}
@@ -127,7 +127,7 @@ describe('unmounting a field consumer', () => {
           });
         }}
       >
-        <HandleProbe log={log} />
+        <HandleReader log={log} />
         <FieldConsumer fieldId="f_b" />
       </FormProvider>,
     );

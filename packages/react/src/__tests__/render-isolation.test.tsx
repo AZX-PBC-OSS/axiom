@@ -12,31 +12,31 @@ afterEach(cleanup);
 
 const ROWS = initialRows().map((row) => String(row['f_row_key']));
 
-interface ProbeLog {
+interface CaptureLog {
   readonly renders: Map<string, number>;
   readonly traces: PublishTrace[];
   readonly writes: Map<string, (value: WireValue) => void>;
   readonly blurs: Map<string, () => void>;
 }
 
-function createLog(): ProbeLog {
+function createLog(): CaptureLog {
   return { renders: new Map(), traces: [], writes: new Map(), blurs: new Map() };
 }
 
-function rendersOf(log: ProbeLog, key: string): number {
+function rendersOf(log: CaptureLog, key: string): number {
   return log.renders.get(key) ?? 0;
 }
 
-function count(log: ProbeLog, key: string): void {
+function count(log: CaptureLog, key: string): void {
   log.renders.set(key, rendersOf(log, key) + 1);
 }
 
-function RowProbe({
+function RowReader({
   rowKey,
   log,
 }: {
   readonly rowKey: string;
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
 }): ReactElement {
   const field = useField('f_row_value', rowKey);
   count(log, rowKey);
@@ -47,7 +47,7 @@ function RowProbe({
   );
 }
 
-function FormProbe({ log }: { readonly log: ProbeLog }): ReactElement {
+function FormReader({ log }: { readonly log: CaptureLog }): ReactElement {
   const summary = useFormState();
   count(log, '$form');
   return (
@@ -58,7 +58,7 @@ function FormProbe({ log }: { readonly log: ProbeLog }): ReactElement {
 }
 
 interface HarnessProps {
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
   readonly strict: boolean;
   readonly display?: ShowErrorsPolicy;
   readonly tick?: number;
@@ -75,9 +75,9 @@ function Harness({ log, strict, display, tick = 0 }: HarnessProps): ReactElement
         onPublish={(trace) => log.traces.push(trace)}
       >
         {ROWS.map((rowKey) => (
-          <RowProbe key={rowKey} rowKey={rowKey} log={log} />
+          <RowReader key={rowKey} rowKey={rowKey} log={log} />
         ))}
-        <FormProbe log={log} />
+        <FormReader log={log} />
       </FormProvider>
       <span data-testid="tick">{tick}</span>
     </>
@@ -85,19 +85,19 @@ function Harness({ log, strict, display, tick = 0 }: HarnessProps): ReactElement
   return strict ? <StrictMode>{tree}</StrictMode> : tree;
 }
 
-function write(log: ProbeLog, rowKey: string, value: WireValue): void {
+function write(log: CaptureLog, rowKey: string, value: WireValue): void {
   const setValue = log.writes.get(rowKey);
   if (setValue === undefined) throw new Error(`${rowKey} never rendered`);
   setValue(value);
 }
 
-function blur(log: ProbeLog, rowKey: string): void {
+function blur(log: CaptureLog, rowKey: string): void {
   const onBlur = log.blurs.get(rowKey);
   if (onBlur === undefined) throw new Error(`${rowKey} never rendered`);
   onBlur();
 }
 
-function lastTrace(log: ProbeLog): PublishTrace {
+function lastTrace(log: CaptureLog): PublishTrace {
   const trace = log.traces.at(-1);
   if (trace === undefined) throw new Error('nothing was published');
   return trace;
@@ -107,7 +107,7 @@ describe.each([false, true])('row isolation (strict=%s)', (strict) => {
   it('re-renders the edited row, no sibling, and reports one rule evaluation', () => {
     const log = createLog();
     render(<Harness log={log} strict={strict} />);
-    // The assertion cannot pass by rendering nothing: every probe rendered at mount.
+    // The assertion cannot pass by rendering nothing: every reader rendered at mount.
     expect(rendersOf(log, BAD_ROW)).toBeGreaterThan(0);
     const before = new Map(ROWS.map((rowKey) => [rowKey, rendersOf(log, rowKey)]));
 
@@ -193,7 +193,7 @@ describe('the form channel', () => {
     );
   });
 
-  it('re-renders for an unrelated prop change, proving the probe is not inert', () => {
+  it('re-renders for an unrelated prop change, proving the reader is not inert', () => {
     const log = createLog();
     const view = render(<Harness log={log} strict={false} tick={0} />);
     const before = rendersOf(log, '$form');

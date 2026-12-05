@@ -42,6 +42,8 @@ export type HostPositionResult =
 export interface MediaCaptureRequest {
   /** The field's translated label, so a host sheet names what it is capturing for. */
   readonly label?: string;
+  /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
+  readonly rowKey?: string | number;
   /** The declaration's `accept` entries, already in their canonical lower-case spelling. */
   readonly accept?: readonly string[];
   /** The declaration's lower byte bound, when it states one. */
@@ -50,14 +52,25 @@ export interface MediaCaptureRequest {
   readonly maxBytes?: number;
 }
 
-/** The label a signature capture action carries, so a host sheet can name the field. */
+/** The label and optional row key a signature capture action carries, so a host sheet can name the field. */
 export interface SignatureCaptureRequest {
   readonly label?: string;
+  /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
+  readonly rowKey?: string | number;
 }
 
-/** The label a scan action carries, so a host scanner can name the code it is reading. */
+/** The label and optional row key a scan action carries, so a host scanner can name the code it is reading. */
 export interface BarcodeScanRequest {
   readonly label?: string;
+  /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
+  readonly rowKey?: string | number;
+}
+
+/** The label and optional row key a position capture action carries, so a host sheet can name the field. */
+export interface PositionCaptureRequest {
+  readonly label?: string;
+  /** The enclosing repeating row's key, when the field is bound inside a repeating record. */
+  readonly rowKey?: string | number;
 }
 
 /**
@@ -119,7 +132,10 @@ export interface HostActions {
    * Permission, hardware, and timeouts are the host's policy, and a denial is a stated outcome
    * rather than an empty promise.
    */
-  readonly capturePosition?: (fieldId: string) => Promise<HostPositionResult>;
+  readonly capturePosition?: (
+    fieldId: string,
+    request?: PositionCaptureRequest,
+  ) => Promise<HostPositionResult>;
 }
 
 /** The capabilities in force; a device that supplies none keeps capture controls read-only. */

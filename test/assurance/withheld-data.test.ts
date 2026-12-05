@@ -73,7 +73,7 @@ describe('a withheld value never leaves the engine', () => {
     // and that a withheld argument takes its siblings with it rather than being partially
     // rewritten into a payload the reader would hear wrong.
     const document = {
-      schemaId: 's_argument_probe',
+      schemaId: 's_argument_isolation',
       schemaVersion: 1,
       exprVersion: 1,
       fields: [

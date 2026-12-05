@@ -161,7 +161,10 @@ describe('a built package must have been emitted from the source on disk', () =>
         "import '../index.js';\n",
       );
       write(path.join(root, 'packages/alpha/src/nested/other.test.ts'), 'export {};\n');
-      write(path.join(root, 'packages/alpha/src/globals.d.ts'), 'declare const probe: true;\n');
+      write(
+        path.join(root, 'packages/alpha/src/globals.d.ts'),
+        'declare const ambientFlag: true;\n',
+      );
 
       expect(checkDistFreshness(root)).toEqual([]);
     });

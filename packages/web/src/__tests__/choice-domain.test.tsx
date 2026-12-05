@@ -48,7 +48,7 @@ function schemaOf(field: CompiledField, labels: Readonly<Record<string, string>>
   };
 }
 
-function Probe({ fieldId }: { readonly fieldId: string }): ReactElement {
+function FieldValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
   return <output data-testid={`value:${fieldId}`}>{JSON.stringify(field.value)}</output>;
 }
@@ -79,7 +79,7 @@ function mount(
         {...(options.valueDisplay === undefined ? {} : { valueDisplay: options.valueDisplay })}
       >
         <RenderedForm fields={compiled.fields} translate={(key) => labels[key] ?? key} />
-        <Probe fieldId={field.fieldId} />
+        <FieldValueReader fieldId={field.fieldId} />
       </FormProvider>
     </HostActionsContext.Provider>,
   );
@@ -386,7 +386,7 @@ describe('a field-backed native multiple selection', () => {
           idFactory={seededIdFactory('domain')}
         >
           <RenderedForm fields={schema.fields} translate={(key) => PICK_LABELS[key] ?? key} />
-          <Probe fieldId="f_pick" />
+          <FieldValueReader fieldId="f_pick" />
         </FormProvider>
       </HostActionsContext.Provider>,
     );

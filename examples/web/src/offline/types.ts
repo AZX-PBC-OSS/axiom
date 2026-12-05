@@ -69,13 +69,6 @@ export interface QueuedSubmission {
   readonly claimedAt: string | null;
   /** The server's refusal when `status` is `failed`. */
   readonly failure: string | null;
-  /**
-   * The server's own refusal detail, beside the sentence the reader sees.
-   *
-   * Optional because a row this device wrote before the member existed carries only the
-   * sentence; a reader treats that as a refusal whose detail is no longer known.
-   */
-  readonly failureDetail?: RefusalDetail | null;
 }
 
 /** What the server said about one attempt. */
@@ -128,7 +121,7 @@ export interface QueueBackend {
   /** Removes a record claimed under `token`, answering `false` when the token owns none. */
   complete(clientId: string, token: string): Promise<boolean>;
   /** Marks a record refused, clearing its claim. A terminal state; never retried. */
-  fail(clientId: string, token: string, reason: string, detail: RefusalDetail): Promise<boolean>;
+  fail(clientId: string, token: string, reason: string): Promise<boolean>;
   /** Returns a record to `queued` with the next permitted attempt. */
   retry(clientId: string, token: string, nextAttemptAt: string): Promise<boolean>;
   /** Clears transient backoff so an `online` event attempts immediately. */

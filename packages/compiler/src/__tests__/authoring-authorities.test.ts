@@ -30,7 +30,7 @@ const MESSAGES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 
 function documentOf(extra: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
   return {
-    schemaId: 'probe',
+    schemaId: 'authoring_authorities',
     schemaVersion: 1,
     exprVersion: 1,
     fields: [
@@ -138,7 +138,7 @@ describe('closedShapeErrors', () => {
   });
 
   it('refuses a missing required member', () => {
-    const document = { schemaId: 'probe', schemaVersion: 1, exprVersion: 1 };
+    const document = { schemaId: 'authoring_authorities', schemaVersion: 1, exprVersion: 1 };
 
     expect(closedShapeErrors(document).map((error) => error.keyword)).toContain('required');
   });

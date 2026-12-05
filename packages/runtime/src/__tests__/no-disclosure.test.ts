@@ -72,13 +72,13 @@ const path = (fieldId: string): ExprNode => ({ kind: 'path', path: fieldId });
  * arguments, so a leak has two chances to be emitted: a diagnostic's params, and a rule
  * result's params.
  */
-const PROBE: CompiledRule = {
-  ruleId: 'r_probe',
+const WITHHELD_READER: CompiledRule = {
+  ruleId: 'r_withheld_reader',
   kind: 'validate',
   scope: 'record',
   severity: 'block',
   evaluateOn: 'client',
-  messageKey: 'validate.probe',
+  messageKey: 'validate.withheld',
   expr: {
     kind: 'and',
     args: [
@@ -123,7 +123,7 @@ function schema(): CompiledSchema {
     schemaVersion: 1,
     exprVersion: 1,
     fields: FIELDS,
-    rules: [PROBE],
+    rules: [WITHHELD_READER],
     layout: LAYOUT,
   };
 }
@@ -158,7 +158,7 @@ describe('non-amplification of a withheld value', () => {
   it('never spells one in the derivation explain() returns', () => {
     const explanation = explain(schema(), INPUT, {});
     expectNoSentinel('explain', JSON.stringify(explanation));
-    expect(explanation.rules.map((rule) => rule.ruleId)).toEqual(['r_probe']);
+    expect(explanation.rules.map((rule) => rule.ruleId)).toEqual(['r_withheld_reader']);
   });
 
   it('never spells one in a diagnostic argument', () => {

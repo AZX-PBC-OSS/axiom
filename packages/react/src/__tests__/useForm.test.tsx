@@ -333,6 +333,32 @@ describe('the form handle', () => {
     });
   });
 
+  it('treats an explicitly undefined export-refusal channel as the default', async () => {
+    const recorder = createRecorder();
+    render(
+      <Harness
+        recorder={recorder}
+        access={HOOKS_ACCESS}
+        values={{ ...HOOKS_VALUES, f_signature: { ...WITHHELD_SIGNATURE } }}
+      />,
+    );
+    act(() => {
+      write(recorder, 'f_note', 'ready');
+    });
+    const onValid = vi.fn();
+
+    // A host that spreads an optional prop states `onExportRefused: undefined` rather than
+    // omitting it; the option is the channel's absence, so the refusal rejects as it does when
+    // the option is never stated at all.
+    await act(async () => {
+      await expect(
+        handleOf(recorder).handleSubmit(onValid, undefined, { onExportRefused: undefined }),
+      ).rejects.toBeInstanceOf(AxiomError);
+    });
+
+    expect(onValid).not.toHaveBeenCalled();
+  });
+
   it('propagates an error thrown by onExportRefused', async () => {
     const recorder = createRecorder();
     const log: SummaryLog = { summaries: new Map() };

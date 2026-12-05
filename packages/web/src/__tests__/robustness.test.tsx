@@ -71,14 +71,14 @@ function mountRecords(values: WireRecord): HTMLElement {
       idFactory={seededIdFactory('robust')}
     >
       <RenderedForm fields={schema.fields} translate={(key) => key} />
-      <CarsProbe />
+      <CarsValueReader />
     </FormProvider>,
   );
   return container;
 }
 
 /** The record the session holds, read through the binding rather than the markup. */
-function CarsProbe(): ReactElement {
+function CarsValueReader(): ReactElement {
   const field = useField('f_cars');
   return <output data-testid="cars">{JSON.stringify(field.value ?? null)}</output>;
 }
@@ -176,14 +176,14 @@ function mountMedia(
     >
       <HostActionsContext.Provider value={{ captureMedia }}>
         <RenderedForm fields={schema.fields} translate={(key) => key} />
-        <MediaProbe />
+        <MediaValueReader />
       </HostActionsContext.Provider>
     </FormProvider>,
   );
   return container;
 }
 
-function MediaProbe(): ReactElement {
+function MediaValueReader(): ReactElement {
   const field = useField('f_value');
   return <output data-testid="value">{JSON.stringify(field.value ?? null)}</output>;
 }

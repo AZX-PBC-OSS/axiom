@@ -65,15 +65,15 @@ function Capture({ targetRef }: { readonly targetRef: HandleRef }): null {
   return null;
 }
 
-function Probe(): ReactElement {
+function FieldValueReader(): ReactElement {
   const field = useField('f_value');
   return <output data-testid="value">{canonicalizeRestricted(field.value ?? null)}</output>;
 }
 
 function stored(container: HTMLElement): WireValue {
-  const probe = container.querySelector('[data-testid="value"]');
-  if (probe === null) throw new Error('no value probe');
-  return JSON.parse(probe.textContent ?? 'null') as WireValue;
+  const output = container.querySelector('[data-testid="value"]');
+  if (output === null) throw new Error('no value output');
+  return JSON.parse(output.textContent ?? 'null') as WireValue;
 }
 
 function schemaOf(fields: readonly CompiledField[]): CompiledSchema {
@@ -110,7 +110,7 @@ function mount(
       idFactory={seededIdFactory('refusal')}
     >
       <RenderedForm fields={compiled.fields} translate={(key) => key} />
-      <Probe />
+      <FieldValueReader />
       <Capture targetRef={handle} />
     </FormProvider>,
   );
@@ -466,7 +466,7 @@ describe('every control family that can be refused', () => {
         idFactory={seededIdFactory('refusal')}
       >
         <Control node={selectedNode(compiled, fieldId)} translate={(key) => key} />
-        <Probe />
+        <FieldValueReader />
         <Capture targetRef={handle} />
       </FormProvider>
     );

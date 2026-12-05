@@ -54,7 +54,7 @@ afterEach(cleanup);
 // The documents the proof compiles
 // ---------------------------------------------------------------------------
 
-interface ProbeDocument {
+interface LocaleTestDocument {
   schemaId: string;
   schemaVersion: number;
   exprVersion: number;
@@ -79,7 +79,10 @@ function catalogue(
 }
 
 /** A complete document whose declared locales are `locales`, text stated by `text`. */
-function baseDocument(locales: readonly string[], text: (locale: string) => string): ProbeDocument {
+function baseDocument(
+  locales: readonly string[],
+  text: (locale: string) => string,
+): LocaleTestDocument {
   return {
     schemaId: 'locale_proof',
     schemaVersion: 1,
@@ -107,7 +110,7 @@ function baseDocument(locales: readonly string[], text: (locale: string) => stri
 function pluralDocument(
   locales: readonly string[],
   sources: Readonly<Record<string, string>>,
-): ProbeDocument {
+): LocaleTestDocument {
   const document = baseDocument(locales, (locale) => `Choice (${locale})`);
   document.rules = [
     {
@@ -125,7 +128,7 @@ function pluralDocument(
   return document;
 }
 
-function compileOrThrow(document: ProbeDocument): CompiledSchema {
+function compileOrThrow(document: LocaleTestDocument): CompiledSchema {
   const result = compile(JSON.stringify(document));
   if (!result.ok) {
     throw new Error(
@@ -137,7 +140,7 @@ function compileOrThrow(document: ProbeDocument): CompiledSchema {
   return result.schema;
 }
 
-function diagnosticsOf(document: ProbeDocument): readonly SchemaDiagnostic[] {
+function diagnosticsOf(document: LocaleTestDocument): readonly SchemaDiagnostic[] {
   const result = compile(JSON.stringify(document));
   return result.ok ? [] : [...result.diagnostics];
 }
@@ -478,7 +481,7 @@ describe('cardinal selection for Chinese and Arabic', () => {
 // ---------------------------------------------------------------------------
 
 /** A component that records the direction `useDirection` answers for one request. */
-function DirectionProbe(props: {
+function DirectionObserver(props: {
   readonly locale?: string;
   readonly answered: string[];
 }): ReactElement {
@@ -493,7 +496,7 @@ function mountedDirection(schema: CompiledSchema, locale?: string): string | nul
     createElement(
       FormProvider,
       { compiled: schema, initialValues: {}, idPrefix: 'locale-proof' },
-      createElement(DirectionProbe, {
+      createElement(DirectionObserver, {
         answered,
         ...(locale === undefined ? {} : { locale }),
       }),

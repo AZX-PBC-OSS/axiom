@@ -1081,7 +1081,7 @@ describe('write_only media capture on native', () => {
 describe('a media capture whose access is revoked while it is in flight', () => {
   function VoiceValue(): ReactElement {
     const field = useField('f_voice');
-    return <span data-testid="probe:revoked-f_voice">{JSON.stringify(field.value ?? null)}</span>;
+    return <span data-testid="value:revoked-f_voice">{JSON.stringify(field.value ?? null)}</span>;
   }
 
   it('states the refusal when the value becomes read-only', async () => {
@@ -1154,7 +1154,7 @@ describe('a media capture whose access is revoked while it is in flight', () => 
     expect((await screen.findByRole('alert')).textContent).toBe(
       copy.notEditable('Voice note', 'read_only'),
     );
-    expect(screen.getByTestId('probe:revoked-f_voice').textContent).toBe('null');
+    expect(screen.getByTestId('value:revoked-f_voice').textContent).toBe('null');
   });
 });
 
@@ -1169,13 +1169,13 @@ describe('a media control rebound to another binding', () => {
     return node;
   }
 
-  function Probes(): ReactElement {
+  function FieldValueReaders(): ReactElement {
     const voice = useField('f_voice');
     const other = useField('f_other');
     return (
       <>
-        <span data-testid="probe:f_voice">{JSON.stringify(voice.value ?? null)}</span>
-        <span data-testid="probe:f_other">{JSON.stringify(other.value ?? null)}</span>
+        <span data-testid="value:f_voice">{JSON.stringify(voice.value ?? null)}</span>
+        <span data-testid="value:f_other">{JSON.stringify(other.value ?? null)}</span>
       </>
     );
   }
@@ -1226,7 +1226,7 @@ describe('a media control rebound to another binding', () => {
             idFactory={seededIdFactory('native-media-rebind')}
           >
             <Control node={mediaNode(doc, fieldId)} translate={translateFrom({})} />
-            <Probes />
+            <FieldValueReaders />
           </FormProvider>
         </HostActionsContext.Provider>
       </HostCopyContext.Provider>
@@ -1246,8 +1246,8 @@ describe('a media control rebound to another binding', () => {
     await pending.promise;
     await Promise.resolve();
 
-    expect(screen.getByTestId('probe:f_voice').textContent).toBe('null');
-    expect(screen.getByTestId('probe:f_other').textContent).toBe('null');
+    expect(screen.getByTestId('value:f_voice').textContent).toBe('null');
+    expect(screen.getByTestId('value:f_other').textContent).toBe('null');
   });
 });
 
@@ -1337,7 +1337,7 @@ describe('a media_ref array on native', () => {
     render(surface(arrayDoc('native_media_array_write_only_fill'), { access: 'write_only' }));
     fireEvent.click(screen.getByRole('button', { name: copy.attachMedia() }));
     await waitFor(() => {
-      expect(screen.getAllByLabelText(copy.removeMedia('m_photo_1'))).toHaveLength(1);
+      expect(screen.getAllByLabelText(copy.removeMedia('JPEG · 4.1 KB'))).toHaveLength(1);
     });
     expect(screen.getByRole('button', { name: copy.attachMedia() })).toBeDefined();
   });
@@ -1384,12 +1384,12 @@ describe('a media_ref array on native', () => {
     // The rows are the session's identities, so removing the first leaves the *second* element
     // mounted; a key derived from the value would reconcile the survivor as the removed row and
     // render a fresh element in its place.
-    const before = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    const before = screen.getAllByLabelText(copy.removeMedia('JPEG · 4.1 KB'));
     expect(before).toHaveLength(2);
     const [first, later] = before;
     if (first === undefined || later === undefined) throw new Error('expected two rows');
     fireEvent.click(first);
-    const after = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    const after = screen.getAllByLabelText(copy.removeMedia('JPEG · 4.1 KB'));
     expect(after).toHaveLength(1);
     expect(after[0]).toBe(later);
   });
@@ -1485,7 +1485,7 @@ describe('a media_ref array on native', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: copy.attachMedia() }));
     await waitFor(() => {
-      expect(screen.getAllByLabelText(copy.removeMedia('m_photo_1'))).toHaveLength(1);
+      expect(screen.getAllByLabelText(copy.removeMedia('JPEG · 4.1 KB'))).toHaveLength(1);
     });
   });
 
@@ -1506,12 +1506,12 @@ describe('a media_ref array on native', () => {
     );
     // The engine addresses no row of a list inside a repeating record row, so this list's keys are
     // its own: the survivor keeps the key it had, rather than inheriting the removed row's.
-    const before = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    const before = screen.getAllByLabelText(copy.removeMedia('JPEG · 4.1 KB'));
     expect(before).toHaveLength(2);
     const [first, later] = before;
     if (first === undefined || later === undefined) throw new Error('expected two rows');
     fireEvent.click(first);
-    const after = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    const after = screen.getAllByLabelText(copy.removeMedia('JPEG · 4.1 KB'));
     expect(after).toHaveLength(1);
     expect(after[0]).toBe(later);
   });
@@ -1531,7 +1531,7 @@ describe('a media_ref array on native', () => {
         f_visits: [{ f_photos: [reference, reference] }],
       }),
     );
-    const [first] = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    const [first] = screen.getAllByLabelText(copy.removeMedia('JPEG · 4.1 KB'));
     if (first === undefined) throw new Error('expected the first row');
 
     act(() => {
@@ -1539,7 +1539,7 @@ describe('a media_ref array on native', () => {
       first.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
-    expect(screen.getAllByLabelText(copy.removeMedia('m_photo_1'))).toHaveLength(1);
+    expect(screen.getAllByLabelText(copy.removeMedia('JPEG · 4.1 KB'))).toHaveLength(1);
   });
 
   it('keeps the surviving row mounted when a capture appends after a duplicate left a record row', async () => {
@@ -1557,7 +1557,7 @@ describe('a media_ref array on native', () => {
         f_visits: [{ f_photos: [reference, reference] }],
       }),
     );
-    const before = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    const before = screen.getAllByLabelText(copy.removeMedia('JPEG · 4.1 KB'));
     expect(before).toHaveLength(2);
     const [first, later] = before;
     if (first === undefined || later === undefined) throw new Error('expected two rows');
@@ -1567,9 +1567,9 @@ describe('a media_ref array on native', () => {
     // The appended row carries the same reference, so the list holds two rows again; the row the
     // reader left alone is the one that must still be mounted.
     await waitFor(() => {
-      expect(screen.getAllByLabelText(copy.removeMedia('m_photo_1'))).toHaveLength(2);
+      expect(screen.getAllByLabelText(copy.removeMedia('JPEG · 4.1 KB'))).toHaveLength(2);
     });
-    const after = screen.getAllByLabelText(copy.removeMedia('m_photo_1'));
+    const after = screen.getAllByLabelText(copy.removeMedia('JPEG · 4.1 KB'));
     expect(after[0]).toBe(later);
   });
 
@@ -1583,25 +1583,25 @@ describe('a media_ref array on native', () => {
       status: 'READY',
       tags: [],
     };
-    const second: WireRecord = { ...first, id: 'm_photo_2' };
+    const second: WireRecord = { ...first, id: 'm_photo_2', byteSize: 8192 };
     render(
       nestedSurface(nestedMediaDoc('native_nested_media_array'), {
         f_visits: [{ f_photos: [first, second] }],
       }),
     );
-    expect(screen.getByRole('button', { name: copy.removeMedia('m_photo_1') })).toBeDefined();
-    expect(screen.getByRole('button', { name: copy.removeMedia('m_photo_2') })).toBeDefined();
+    expect(screen.getByRole('button', { name: copy.removeMedia('JPEG · 4.1 KB') })).toBeDefined();
+    expect(screen.getByRole('button', { name: copy.removeMedia('JPEG · 8.2 KB') })).toBeDefined();
 
-    fireEvent.click(screen.getByRole('button', { name: copy.removeMedia('m_photo_1') }));
+    fireEvent.click(screen.getByRole('button', { name: copy.removeMedia('JPEG · 4.1 KB') }));
 
-    expect(screen.queryByRole('button', { name: copy.removeMedia('m_photo_1') })).toBeNull();
-    expect(screen.getByRole('button', { name: copy.removeMedia('m_photo_2') })).toBeDefined();
+    expect(screen.queryByRole('button', { name: copy.removeMedia('JPEG · 4.1 KB') })).toBeNull();
+    expect(screen.getByRole('button', { name: copy.removeMedia('JPEG · 8.2 KB') })).toBeDefined();
 
     fireEvent.click(screen.getByRole('button', { name: copy.attachMedia() }));
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: copy.removeMedia('m_photo_1') })).toBeDefined();
+      expect(screen.getByRole('button', { name: copy.removeMedia('JPEG · 4.1 KB') })).toBeDefined();
     });
-    expect(screen.getByRole('button', { name: copy.removeMedia('m_photo_2') })).toBeDefined();
+    expect(screen.getByRole('button', { name: copy.removeMedia('JPEG · 8.2 KB') })).toBeDefined();
   });
 
   it('offers no capture on a redacted list, which an append would replace', () => {

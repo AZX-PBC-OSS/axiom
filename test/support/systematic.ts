@@ -6,7 +6,7 @@ import fc from 'fast-check';
 /**
  * The seed and run policy of the systematic exercise layer.
  *
- * The suite proves the shapes a person thought of; these properties probe the shapes nobody
+ * The suite proves the shapes a person thought of; these properties exercise the shapes nobody
  * enumerated. Every property starts from one seed, so a CI run is the same property a developer
  * ran locally, and the run count is short enough that a commit can afford it. `pnpm fuzz`
  * raises the same properties to ten thousand runs without changing a line of them.

@@ -79,9 +79,9 @@ async function withScratchDocument<T>(
 }
 
 /** The smallest document that declares one client rule with whatever case list is passed. */
-function probeDocument(testCases?: readonly unknown[]): Readonly<Record<string, unknown>> {
+function adopterDocument(testCases?: readonly unknown[]): Readonly<Record<string, unknown>> {
   return {
-    schemaId: 's_adopter_probe',
+    schemaId: 's_adopter_sample',
     schemaVersion: 1,
     exprVersion: 1,
     fields: [{ fieldId: 'f_qty', primitive: 'integer', control: 'integer', labelKey: 'field.qty' }],
@@ -184,7 +184,7 @@ describe('an adopter document compiles to a device artifact and its cases run', 
 
 describe('the --from seam refuses what the device cannot prove', () => {
   it('reads every authoring document directly inside a --from directory, in path order', async () => {
-    const document = probeDocument([{ caseId: 'c_ok', values: { f_qty: 1 }, expected: 'PASS' }]);
+    const document = adopterDocument([{ caseId: 'c_ok', values: { f_qty: 1 }, expected: 'PASS' }]);
     await withScratchFiles(
       { 'b.json': JSON.stringify(document), 'a.json': JSON.stringify(document) },
       async (directory) => {
@@ -196,7 +196,7 @@ describe('the --from seam refuses what the device cannot prove', () => {
 
   it('reads a YAML document through the same authoring front door', async () => {
     const yaml = [
-      'schemaId: s_adopter_probe',
+      'schemaId: s_adopter_sample',
       'schemaVersion: 1',
       'exprVersion: 1',
       'fields:',
@@ -233,7 +233,7 @@ describe('the --from seam refuses what the device cannot prove', () => {
 
   it('names a declared case that does not hold at the client tier', async () => {
     await withScratchDocument(
-      probeDocument([{ caseId: 'c_wrong', values: { f_qty: 1 }, expected: 'FAIL' }]),
+      adopterDocument([{ caseId: 'c_wrong', values: { f_qty: 1 }, expected: 'FAIL' }]),
       async (directory) => {
         await expect(readDocumentCases(repoRoot, [directory])).rejects.toThrow(
           /declares cases that do not hold at the client tier:[\s\S]*case 1 `c_wrong`: expected FAIL, observed PASS/,
@@ -244,7 +244,7 @@ describe('the --from seam refuses what the device cannot prove', () => {
 
   it('refuses a case the device was never given the authority to decide', async () => {
     await withScratchDocument(
-      probeDocument([
+      adopterDocument([
         { caseId: 'c_server', values: { f_qty: 1 }, expected: 'PASS', tier: 'server' },
       ]),
       async (directory) => {
@@ -256,7 +256,7 @@ describe('the --from seam refuses what the device cannot prove', () => {
   });
 
   it('refuses a document that declares no case the device can run', async () => {
-    await withScratchDocument(probeDocument(), async (directory) => {
+    await withScratchDocument(adopterDocument(), async (directory) => {
       await expect(readDocumentCases(repoRoot, [directory])).rejects.toThrow(
         /declares no test case a client artifact carries/,
       );

@@ -384,7 +384,7 @@ const LAYOUT: readonly Record<string, unknown>[] = [
       },
       {
         // A readout that reads no row at all: it proves the channel still decides while the
-        // row array above is tainted (RED TEAM 1).
+        // row array above has a withheld sibling.
         labelKey: 'layout.readout',
         value: 'sum([1, 2])',
       },
@@ -727,17 +727,16 @@ describe('a computed cell answers the same in the rule and the readout', () => {
 });
 
 /**
- * RED TEAM 1.
+ * Withheld sibling isolation in presentation readouts.
  *
  * One document, one set of readable cells, two evaluation paths. Every row-scoped rule and
  * every field-level aggregate decides `f_qty`; the presentation readout folds the identical
- * `$it.f_qty` comprehension over the identical rows and answers `UNDECIDED`. The cause is
- * `WithheldTaint.note`: a read of the array path notes every *declared* member of the array,
- * so the masked `f_secret` sibling taints a read that never touches it. The array read itself
- * has already removed that member per row (`withoutUnreadableMembers`), so the container
- * value carries no withheld value to disclose.
+ * `$it.f_qty` comprehension over the identical rows and must also decide it rather than letting
+ * the masked `f_secret` sibling taint a read that never touches it. The array read itself has
+ * already removed that member per row (`withoutUnreadableMembers`), so the container value
+ * carries no withheld value to disclose.
  */
-describe('RED TEAM: a withheld sibling and the readout of readable row cells', () => {
+describe('withheld sibling and readable row cells', () => {
   it('folds the rows the rule and the field compute decide, not the rows the sibling taints', () => {
     const schema = compiled();
     const input: EvaluationInput = { values: VALUES, overlay: MASK_SECRET };
@@ -762,15 +761,13 @@ describe('RED TEAM: a withheld sibling and the readout of readable row cells', (
 });
 
 /**
- * RED TEAM 2.
+ * Computed row cell visibility in row-scoped option sources.
  *
- * A row-scoped option source reads the stored row (`withFieldSourceEligibility` →
- * `sourceField.rows[].value`), while a rule reads the same cell through the computed overlay
- * (`$it.f_vals`). When an item writer owns that cell, the two paths disagree about one
- * (field, row): the rule sees the written value, the eligibility answer sees no value and
- * therefore reads the domain as an empty list, refusing a selection the rule accepts.
+ * A row-scoped option source must see the same computed overlay (`$it.f_vals`) that a rule reads
+ * for a given (field, row), so an item writer owning that cell does not cause the eligibility
+ * check to see an empty list and refuse a selection the rule accepts.
  */
-describe('RED TEAM: a computed row cell and the row-scoped option source', () => {
+describe('computed row cell and row-scoped option source', () => {
   const COMPUTED_RULES: readonly Record<string, unknown>[] = [
     {
       ruleId: 'r_vals',

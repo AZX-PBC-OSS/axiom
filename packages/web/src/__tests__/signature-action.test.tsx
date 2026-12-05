@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
-import { FormProvider } from '@azx-pbc/axiom-react';
+import { FormProvider, seededIdFactory, useForm } from '@azx-pbc/axiom-react';
+import type { FormHandle } from '@azx-pbc/axiom-react';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
-import { cleanup, render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
+import type { SignatureCaptureRequest } from '@azx-pbc/axiom-web';
 import { message } from './compiled-message.js';
 
 /**
@@ -99,5 +102,196 @@ describe('a signature binding', () => {
     const hint = document.querySelector('[data-binding="f_signature"] .ax-hint');
     expect(hint?.textContent ?? '').not.toBe('');
     expect(document.querySelector('[data-binding="f_signature"] button')).toBeNull();
+  });
+
+  it('suppresses duplicate clicks while a signature capture is in flight', async () => {
+    const pending = Promise.withResolvers<string | undefined>();
+    const captureSignature = vi.fn(
+      (_fieldId: string, _request?: SignatureCaptureRequest) => pending.promise,
+    );
+    render(
+      <HostActionsContext.Provider value={{ captureSignature }}>
+        <FormProvider
+          compiled={DOCUMENT}
+          initialValues={{ f_signature: SIGNATURE }}
+          access={[{ fieldId: 'f_signature', access: 'read_write' }]}
+          idPrefix="sig-inflight"
+          idFactory={seededIdFactory('sig-inflight')}
+        >
+          <RenderedForm fields={DOCUMENT.fields} translate={(key) => key} />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    const button = screen.getByRole('button') as HTMLButtonElement;
+    act(() => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(captureSignature).toHaveBeenCalledTimes(1);
+    expect(captureSignature).toHaveBeenCalledWith('f_signature', { label: 'l.signature' });
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+
+    pending.resolve(undefined);
+    await waitFor(() => {
+      expect(button.disabled).toBe(false);
+    });
+    expect(button.getAttribute('aria-busy')).toBeNull();
+  });
+
+  it.each(['resolve', 'reject'] as const)(
+    'ignores a stale %s settlement after reset()',
+    async (mode) => {
+      const pending = Promise.withResolvers<string | undefined>();
+      let handle: FormHandle | undefined;
+      function Bridge(): null {
+        handle = useForm();
+        return null;
+      }
+      render(
+        <HostActionsContext.Provider value={{ captureSignature: () => pending.promise }}>
+          <FormProvider
+            compiled={DOCUMENT}
+            initialValues={{ f_signature: SIGNATURE }}
+            access={[{ fieldId: 'f_signature', access: 'read_write' }]}
+            idPrefix={`sig-reset-${mode}`}
+            idFactory={seededIdFactory(`sig-reset-${mode}`)}
+          >
+            <RenderedForm fields={DOCUMENT.fields} translate={(key) => key} />
+            <Bridge />
+          </FormProvider>
+        </HostActionsContext.Provider>,
+      );
+      const button = screen.getByRole('button') as HTMLButtonElement;
+      fireEvent.click(button);
+      expect(button.disabled).toBe(true);
+
+      act(() => {
+        handle?.reset({ f_signature: SIGNATURE });
+      });
+      expect(button.disabled).toBe(false);
+
+      await act(async () => {
+        if (mode === 'resolve') {
+          pending.resolve('Stale signer failure');
+          await pending.promise;
+        } else {
+          pending.reject(new Error('Stale signer error'));
+          await pending.promise.catch(() => undefined);
+        }
+      });
+
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(button.disabled).toBe(false);
+    },
+  );
+
+  it.each(['resolve', 'reject'] as const)(
+    'ignores a stale %s settlement after unmount',
+    async (mode) => {
+      const pending = Promise.withResolvers<string | undefined>();
+      function ToggleableSignature(): ReactElement {
+        const [shown, setShown] = useState(true);
+        return (
+          <HostActionsContext.Provider value={{ captureSignature: () => pending.promise }}>
+            <FormProvider
+              compiled={DOCUMENT}
+              initialValues={{ f_signature: SIGNATURE }}
+              access={[{ fieldId: 'f_signature', access: 'read_write' }]}
+              idPrefix={`sig-unmount-${mode}`}
+              idFactory={seededIdFactory(`sig-unmount-${mode}`)}
+            >
+              <button type="button" onClick={() => setShown(false)}>
+                Hide
+              </button>
+              {shown ? <RenderedForm fields={DOCUMENT.fields} translate={(key) => key} /> : null}
+            </FormProvider>
+          </HostActionsContext.Provider>
+        );
+      }
+      render(<ToggleableSignature />);
+      fireEvent.click(screen.getByRole('button', { name: /Sign/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
+
+      await act(async () => {
+        if (mode === 'resolve') {
+          pending.resolve('Late failure');
+          await pending.promise;
+        } else {
+          pending.reject(new Error('Late error'));
+          await pending.promise.catch(() => undefined);
+        }
+      });
+
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
+
+  it('forwards rowKey for a repeating-row signature capture', async () => {
+    const repeated: CompiledSchema = {
+      schemaId: 'signature_row_key',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_signoffs',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_signer_id' },
+          labelKey: 'l.signoffs',
+          fields: [
+            { fieldId: 'f_signer_id', primitive: 'string', control: 'text', labelKey: 'l.signer' },
+            {
+              fieldId: 'f_signature',
+              primitive: 'signature_ref',
+              control: 'signature_capture',
+              labelKey: 'l.signature',
+            },
+          ],
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_signoffs', colSpan: 1 }],
+        },
+      ],
+      messages: DOCUMENT.messages ?? {},
+    };
+    const captureSignature = vi.fn(async () => undefined);
+    render(
+      <HostActionsContext.Provider value={{ captureSignature }}>
+        <FormProvider
+          compiled={repeated}
+          initialValues={{
+            f_signoffs: [
+              { f_signer_id: 'row-alpha', f_signature: SIGNATURE },
+              { f_signer_id: 'row-beta', f_signature: SIGNATURE },
+            ],
+          }}
+          access={[
+            { fieldId: 'f_signoffs', access: 'read_write' },
+            { fieldId: 'f_signer_id', access: 'read_write' },
+            { fieldId: 'f_signature', access: 'read_write' },
+          ]}
+          idPrefix="sig-rows"
+          idFactory={seededIdFactory('sig-rows')}
+        >
+          <RenderedForm fields={repeated.fields} translate={(key) => key} />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+    const buttons = screen.getAllByRole('button', { name: /Sign/ });
+    expect(buttons).toHaveLength(2);
+    const secondButton = buttons[1];
+    if (secondButton === undefined) throw new Error('expected two signature buttons');
+    fireEvent.click(secondButton);
+    await waitFor(() => {
+      expect(captureSignature).toHaveBeenCalledWith('f_signature', {
+        label: 'l.signature',
+        rowKey: 'row-beta',
+      });
+    });
   });
 });

@@ -8,16 +8,16 @@ import { compile } from '@azx-pbc/axiom-compiler';
  * `required: true`, `minimum`, `maximum`, and the list cardinality `minItems`/`maxItems`
  * that is a fact of the shape rather than a rule.
  *
- * The tests are one probe each, so a failure names the member rather than an incidental
+ * Each test targets a single declaration member, so a failure names the member rather than an incidental
  * mismatch elsewhere.
  */
 
-interface ProbeField {
+interface TestField {
   fieldId: string;
   primitive: string;
   control?: string;
   rowKey?: { mode: 'natural' | 'assigned'; fieldId?: string };
-  fields?: ProbeField[];
+  fields?: TestField[];
   required?: boolean;
   requiredMessageKey?: string;
   minItems?: number;
@@ -28,7 +28,7 @@ interface ProbeField {
   maximumMessageKey?: string;
 }
 
-interface ProbeRule {
+interface RuleSpec {
   ruleId: string;
   kind: string;
   scope: string;
@@ -40,20 +40,20 @@ interface ProbeRule {
   expr: unknown;
 }
 
-interface ProbeDocument {
+interface DeclarationDocument {
   schemaId: string;
   schemaVersion: number;
   exprVersion: number;
-  fields: ProbeField[];
+  fields: TestField[];
   messages: Record<string, Record<string, string>>;
-  rules: ProbeRule[];
+  rules: RuleSpec[];
 }
 
 const TRUE = { kind: 'literal', domain: 'boolean', value: true } as const;
 
-function baseDocument(): ProbeDocument {
+function baseDocument(): DeclarationDocument {
   return {
-    schemaId: 'probe_declarations',
+    schemaId: 'declaration_shapes',
     schemaVersion: 1,
     exprVersion: 1,
     fields: [
@@ -80,11 +80,11 @@ function baseDocument(): ProbeDocument {
   };
 }
 
-function source(document: ProbeDocument): string {
+function source(document: DeclarationDocument): string {
   return `${JSON.stringify(document, null, 2)}\n`;
 }
 
-function expectOk(document: ProbeDocument) {
+function expectOk(document: DeclarationDocument) {
   const compiled = compile(source(document));
   if (!compiled.ok) {
     throw new Error(JSON.stringify(compiled.diagnostics, null, 2));
@@ -92,7 +92,7 @@ function expectOk(document: ProbeDocument) {
   return compiled.schema;
 }
 
-function diagnosticKeys(document: ProbeDocument): readonly string[] {
+function diagnosticKeys(document: DeclarationDocument): readonly string[] {
   const compiled = compile(source(document));
   if (compiled.ok) return ['ACCEPTED'];
   return compiled.diagnostics.map((diagnostic) => `${diagnostic.code} ${diagnostic.path}`);
@@ -141,7 +141,7 @@ describe('declaration members compile to the rules written by hand', () => {
   it('compiles minimum to the inclusive validate rule', () => {
     const document = baseDocument();
     document.fields[1] = {
-      ...(document.fields[1] as ProbeField),
+      ...(document.fields[1] as TestField),
       minimum: 2,
       minimumMessageKey: 'validate.low',
     };
@@ -173,7 +173,7 @@ describe('declaration members compile to the rules written by hand', () => {
 
   it('carries minItems/maxItems on the compiled field rather than a rule', () => {
     const document = baseDocument();
-    document.fields = [document.fields[2] as ProbeField];
+    document.fields = [document.fields[2] as TestField];
     const schema = expectOk(document);
     const rows = schema.fields.find((field) => field.fieldId === 'f_rows');
     expect(rows?.minItems).toBe(2);
@@ -185,7 +185,7 @@ describe('declaration members compile to the rules written by hand', () => {
 describe('a declaration is refused at the member that cannot mean it', () => {
   it('refuses minItems on a scalar field and points at minimum', () => {
     const document = baseDocument();
-    document.fields[1] = { ...(document.fields[1] as ProbeField), minItems: 1 };
+    document.fields[1] = { ...(document.fields[1] as TestField), minItems: 1 };
     const compiled = compile(source(document));
     if (compiled.ok) throw new Error('the document compiled');
     const diagnostic = compiled.diagnostics.find((entry) => entry.path === '$.fields[1].minItems');
@@ -195,7 +195,7 @@ describe('a declaration is refused at the member that cannot mean it', () => {
 
   it('refuses minimum on an array field and points at minItems', () => {
     const document = baseDocument();
-    document.fields[2] = { ...(document.fields[2] as ProbeField), minimum: 1 };
+    document.fields[2] = { ...(document.fields[2] as TestField), minimum: 1 };
     const compiled = compile(source(document));
     if (compiled.ok) throw new Error('the document compiled');
     const diagnostic = compiled.diagnostics.find((entry) => entry.path === '$.fields[2].minimum');
@@ -206,7 +206,7 @@ describe('a declaration is refused at the member that cannot mean it', () => {
   it('refuses a minimum greater than the maximum', () => {
     const document = baseDocument();
     document.fields[1] = {
-      ...(document.fields[1] as ProbeField),
+      ...(document.fields[1] as TestField),
       minimum: 5,
       maximum: 2,
       minimumMessageKey: 'validate.low',
@@ -217,7 +217,7 @@ describe('a declaration is refused at the member that cannot mean it', () => {
 });
 
 describe('the absent, empty and in-range list are three decided counts', () => {
-  const document = (): ProbeDocument => {
+  const document = (): DeclarationDocument => {
     const doc = baseDocument();
     doc.fields = [
       {
@@ -288,7 +288,7 @@ describe('the absent, empty and in-range list are three decided counts', () => {
 describe('the two counts are different refusals', () => {
   it('blocks one row against minItems: 2 on a field with the count stated', () => {
     const document = baseDocument();
-    const rows = { ...(document.fields[2] as ProbeField), minItems: 2 };
+    const rows = { ...(document.fields[2] as TestField), minItems: 2 };
     delete (rows as { maxItems?: number }).maxItems;
     document.fields[2] = rows;
     const schema = expectOk(document);
@@ -313,7 +313,7 @@ describe('the two counts are different refusals', () => {
   it('blocks value 1 against minimum: 2 on a numeric field with the value stated', () => {
     const document = baseDocument();
     document.fields[1] = {
-      ...(document.fields[1] as ProbeField),
+      ...(document.fields[1] as TestField),
       minimum: 2,
       minimumMessageKey: 'validate.low',
     };

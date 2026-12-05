@@ -82,7 +82,7 @@ const deferWithTheTestClock: QueryDefer = (callback, delayMs) => {
   };
 };
 
-interface Probe {
+interface SearchRecorder {
   readonly source: Source;
   readonly lists: AsyncOptionList[];
   readonly invalid: string[];
@@ -90,28 +90,28 @@ interface Probe {
   readonly writes: ((fieldId: string, value: WireValue) => void)[];
 }
 
-function createProbe(source: Source = sourceOf()): Probe {
+function createRecorder(source: Source = sourceOf()): SearchRecorder {
   return { source, lists: [], invalid: [], verdicts: [], writes: [] };
 }
 
 function Picker({
-  probe,
+  recorder,
   pageSize,
 }: {
-  readonly probe: Probe;
+  readonly recorder: SearchRecorder;
   readonly pageSize?: number;
 }): ReactElement {
   const list = useAsyncOptions('f_choice', undefined, pageSize);
   const field = useField('f_choice');
   const summary = useFormState();
-  probe.lists.push(list);
-  probe.invalid.push(
+  recorder.lists.push(list);
+  recorder.invalid.push(
     field.errors
       .filter((error) => error.kind === 'invalid-value')
       .map((error) => (error.kind === 'invalid-value' ? error.code : ''))
       .join(','),
   );
-  probe.verdicts.push(summary.verdict);
+  recorder.verdicts.push(summary.verdict);
   return (
     <span data-testid="items" data-offered={list.offered.length}>
       {list.items.map((item) => String(item.value)).join(',')}
@@ -119,20 +119,20 @@ function Picker({
   );
 }
 
-function Driver({ probe }: { readonly probe: Probe }): ReactElement {
+function Driver({ recorder }: { readonly recorder: SearchRecorder }): ReactElement {
   const form = useForm();
-  probe.writes.push((fieldId, value) => {
+  recorder.writes.push((fieldId, value) => {
     form.setValue(fieldId, value);
   });
   return <span />;
 }
 
 function Harness({
-  probe,
+  recorder,
   pageSize,
   defer = deferWithTheTestClock,
 }: {
-  readonly probe: Probe;
+  readonly recorder: SearchRecorder;
   readonly pageSize?: number;
   readonly defer?: QueryDefer | null;
 }): ReactElement {
@@ -141,23 +141,23 @@ function Harness({
       compiled={ADVANCED_SCHEMA}
       initialValues={ADVANCED_VALUES}
       access={ADVANCED_ACCESS}
-      optionSources={{ s_choice: probe.source.load }}
+      optionSources={{ s_choice: recorder.source.load }}
       {...(defer === null ? {} : { defer })}
     >
-      <Driver probe={probe} />
-      <Picker probe={probe} {...(pageSize === undefined ? {} : { pageSize })} />
+      <Driver recorder={recorder} />
+      <Picker recorder={recorder} {...(pageSize === undefined ? {} : { pageSize })} />
     </FormProvider>
   );
 }
 
-function latest(probe: Probe): AsyncOptionList {
-  const list = probe.lists.at(-1);
+function latest(recorder: SearchRecorder): AsyncOptionList {
+  const list = recorder.lists.at(-1);
   if (list === undefined) throw new Error('the picker never rendered');
   return list;
 }
 
-function writeOf(probe: Probe): (fieldId: string, value: WireValue) => void {
-  const write = probe.writes.at(0);
+function writeOf(recorder: SearchRecorder): (fieldId: string, value: WireValue) => void {
+  const write = recorder.writes.at(0);
   if (write === undefined) throw new Error('the driver never rendered');
   return write;
 }
@@ -177,50 +177,50 @@ async function waitOutDebounce(): Promise<void> {
 }
 
 /** Publishes text the way a control does, inside the act an event handler runs in. */
-async function editTo(probe: Probe, text: string): Promise<void> {
+async function editTo(recorder: SearchRecorder, text: string): Promise<void> {
   await act(async () => {
-    latest(probe).search(text);
+    latest(recorder).search(text);
   });
 }
 
 describe('a searched host domain', () => {
   it('refuses a search without a host timer instead of loading on every edit', async () => {
-    const probe = createProbe();
-    render(<Harness probe={probe} defer={null} />);
+    const recorder = createRecorder();
+    render(<Harness recorder={recorder} defer={null} />);
     await settle();
 
-    expect(() => latest(probe).search('bo')).toThrow(/defer/u);
+    expect(() => latest(recorder).search('bo')).toThrow(/defer/u);
     await waitOutDebounce();
-    expect(probe.source.requests.map((request) => request.query)).toEqual(['']);
+    expect(recorder.source.requests.map((request) => request.query)).toEqual(['']);
   });
 
   it('asks the loader once for a settled query, and not again for an edit that only adds spaces', async () => {
-    const probe = createProbe();
-    render(<Harness probe={probe} />);
+    const recorder = createRecorder();
+    render(<Harness recorder={recorder} />);
     await settle();
-    expect(probe.source.requests.map((request) => request.query)).toEqual(['']);
+    expect(recorder.source.requests.map((request) => request.query)).toEqual(['']);
 
-    await editTo(probe, 'b');
-    await editTo(probe, 'bo');
+    await editTo(recorder, 'b');
+    await editTo(recorder, 'bo');
     // The second distinct edit supersedes the first wait, so only the final text settles into a
     // loader call; the intermediate query never reaches the source.
-    expect(probe.source.requests).toHaveLength(1);
+    expect(recorder.source.requests).toHaveLength(1);
     await waitOutDebounce();
-    expect(probe.source.requests.map((request) => request.query)).toEqual(['', 'bo']);
-    expect(latest(probe).items.map((item) => item.value)).toEqual(['bolt', 'boiler']);
+    expect(recorder.source.requests.map((request) => request.query)).toEqual(['', 'bo']);
+    expect(latest(recorder).items.map((item) => item.value)).toEqual(['bolt', 'boiler']);
 
     // The surrounding whitespace trims to the query already asked, so the reader's pause costs
     // no request and no repaint.
-    await editTo(probe, '  bo  ');
+    await editTo(recorder, '  bo  ');
     await waitOutDebounce();
-    expect(probe.source.requests).toHaveLength(2);
-    expect(latest(probe).items.map((item) => item.value)).toEqual(['bolt', 'boiler']);
+    expect(recorder.source.requests).toHaveLength(2);
+    expect(latest(recorder).items.map((item) => item.value)).toEqual(['bolt', 'boiler']);
   });
 
   it('drops the page in flight at the edit, so its answer never paints', async () => {
     const resolvers: ((page: OptionPage) => void)[] = [];
     const requests: OptionRequest[] = [];
-    const probe = createProbe({
+    const recorder = createRecorder({
       requests,
       load: (request) => {
         requests.push(request);
@@ -229,55 +229,55 @@ describe('a searched host domain', () => {
         });
       },
     });
-    render(<Harness probe={probe} />);
+    render(<Harness recorder={recorder} />);
     await settle();
     expect(requests).toHaveLength(1);
 
-    await editTo(probe, 'bo');
+    await editTo(recorder, 'bo');
     // The request for the previous query is cancelled at the edit, before the debounce elapses.
     expect(requests[0]?.signal.aborted).toBe(true);
-    expect(latest(probe).items).toEqual([]);
-    expect(latest(probe).loading).toBe(true);
+    expect(latest(recorder).items).toEqual([]);
+    expect(latest(recorder).loading).toBe(true);
 
     resolvers[0]?.({ items: CATALOG, nextCursor: null });
     await settle();
-    expect(latest(probe).items).toEqual([]);
+    expect(latest(recorder).items).toEqual([]);
 
     await waitOutDebounce();
     expect(requests).toHaveLength(2);
     expect(requests[1]?.query).toBe('bo');
     resolvers[1]?.({ items: CATALOG.slice(0, 1), nextCursor: null });
     await settle();
-    expect(latest(probe).items.map((item) => item.value)).toEqual(['anvil']);
+    expect(latest(recorder).items.map((item) => item.value)).toEqual(['anvil']);
   });
 
   it('asks the next page of the current query and appends it to that query’s pages', async () => {
-    const probe = createProbe();
-    render(<Harness probe={probe} pageSize={1} />);
+    const recorder = createRecorder();
+    render(<Harness recorder={recorder} pageSize={1} />);
     await settle();
-    await editTo(probe, 'bo');
+    await editTo(recorder, 'bo');
     await waitOutDebounce();
     await settle();
-    expect(latest(probe).items.map((item) => item.value)).toEqual(['bolt']);
-    expect(latest(probe).hasMore).toBe(true);
+    expect(latest(recorder).items.map((item) => item.value)).toEqual(['bolt']);
+    expect(latest(recorder).hasMore).toBe(true);
 
-    latest(probe).loadMore();
+    latest(recorder).loadMore();
     await settle();
-    expect(probe.source.requests.map((request) => [request.query, request.cursor])).toEqual([
+    expect(recorder.source.requests.map((request) => [request.query, request.cursor])).toEqual([
       ['', null],
       ['bo', null],
       ['bo', '1'],
     ]);
-    expect(latest(probe).items.map((item) => item.value)).toEqual(['bolt', 'boiler']);
+    expect(latest(recorder).items.map((item) => item.value)).toEqual(['bolt', 'boiler']);
   });
 
   it('caps the text at 200 code points, an astral character costing one', async () => {
-    const probe = createProbe();
-    render(<Harness probe={probe} />);
+    const recorder = createRecorder();
+    render(<Harness recorder={recorder} />);
     await settle();
-    await editTo(probe, `${'😀'.repeat(199)}ab`);
+    await editTo(recorder, `${'😀'.repeat(199)}ab`);
     await waitOutDebounce();
-    const query = probe.source.requests.at(-1)?.query ?? '';
+    const query = recorder.source.requests.at(-1)?.query ?? '';
     // 201 code points became 200: the bound counts code points, so the emoji each cost one and
     // the text past the bound is gone rather than halved into a lone surrogate.
     expect(Array.from(query)).toHaveLength(200);
@@ -285,52 +285,52 @@ describe('a searched host domain', () => {
   });
 
   it('keeps the held value eligible across a query and leaves readiness alone', async () => {
-    const probe = createProbe();
-    render(<Harness probe={probe} />);
+    const recorder = createRecorder();
+    render(<Harness recorder={recorder} />);
     await settle();
-    act(() => writeOf(probe)('f_choice', 'anvil'));
+    act(() => writeOf(recorder)('f_choice', 'anvil'));
     await settle();
-    expect(probe.invalid.at(-1)).toBe('');
-    const verdict = probe.verdicts.at(-1);
+    expect(recorder.invalid.at(-1)).toBe('');
+    const verdict = recorder.verdicts.at(-1);
 
-    await editTo(probe, 'bo');
+    await editTo(recorder, 'bo');
     await waitOutDebounce();
     await settle();
 
     // The page the query paints offers nothing the record holds, and that is not a refusal: the
     // source still offers the value, and only the painted window moved.
-    expect(latest(probe).items.map((item) => item.value)).toEqual(['bolt', 'boiler']);
-    expect(latest(probe).offered.map((item) => item.value)).toEqual([
+    expect(latest(recorder).items.map((item) => item.value)).toEqual(['bolt', 'boiler']);
+    expect(latest(recorder).offered.map((item) => item.value)).toEqual([
       'anvil',
       'bolt',
       'boiler',
       'cable',
     ]);
-    expect(probe.invalid.at(-1)).toBe('');
-    expect(probe.verdicts.at(-1)).toBe(verdict);
+    expect(recorder.invalid.at(-1)).toBe('');
+    expect(recorder.verdicts.at(-1)).toBe(verdict);
 
     // A declared dependency is a different domain, and the value it no longer offers is refused.
-    act(() => writeOf(probe)('f_kind', 'b'));
+    act(() => writeOf(recorder)('f_kind', 'b'));
     await settle();
-    expect(probe.source.requests.at(-1)?.dependsOn).toEqual({ f_kind: 'b' });
+    expect(recorder.source.requests.at(-1)?.dependsOn).toEqual({ f_kind: 'b' });
   });
 
   it('keeps an answered empty domain answered while a search is in flight', async () => {
     // A source that answers nothing at all: the held value is refused, and a search must not
     // withdraw that refusal for as long as the reader is typing.
-    const probe = createProbe(sourceOf(() => []));
-    render(<Harness probe={probe} />);
+    const recorder = createRecorder(sourceOf(() => []));
+    render(<Harness recorder={recorder} />);
     await settle();
-    act(() => writeOf(probe)('f_choice', 'anvil'));
+    act(() => writeOf(recorder)('f_choice', 'anvil'));
     await settle();
-    expect(probe.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
+    expect(recorder.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
 
-    await editTo(probe, 'bo');
-    expect(probe.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
+    await editTo(recorder, 'bo');
+    expect(recorder.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
     await waitOutDebounce();
     await settle();
-    expect(probe.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
-    expect(latest(probe).offered).toEqual([]);
+    expect(recorder.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
+    expect(latest(recorder).offered).toEqual([]);
   });
 
   it('releases a pending query timer on unmount without asking the loader', async () => {
@@ -342,62 +342,62 @@ describe('a searched host domain', () => {
         release();
       };
     };
-    const probe = createProbe();
-    const view = render(<Harness probe={probe} defer={defer} />);
+    const recorder = createRecorder();
+    const view = render(<Harness recorder={recorder} defer={defer} />);
     await settle();
-    await editTo(probe, 'bo');
-    expect(latest(probe).loading).toBe(true);
+    await editTo(recorder, 'bo');
+    expect(latest(recorder).loading).toBe(true);
 
     view.unmount();
     await waitOutDebounce();
 
     expect(releases).toBe(1);
-    expect(probe.source.requests.map((request) => request.query)).toEqual(['']);
+    expect(recorder.source.requests.map((request) => request.query)).toEqual(['']);
   });
 
   it('drops the old basis evidence when a dependency moves during the debounce', async () => {
-    const probe = createProbe(sourceOf(catalogForKind));
-    render(<Harness probe={probe} />);
+    const recorder = createRecorder(sourceOf(catalogForKind));
+    render(<Harness recorder={recorder} />);
     await settle();
-    act(() => writeOf(probe)('f_choice', 'anvil'));
+    act(() => writeOf(recorder)('f_choice', 'anvil'));
     await settle();
-    expect(probe.invalid.at(-1)).toBe('');
+    expect(recorder.invalid.at(-1)).toBe('');
 
-    await editTo(probe, 'bo');
-    expect(latest(probe).loading).toBe(true);
-    act(() => writeOf(probe)('f_kind', 'b'));
+    await editTo(recorder, 'bo');
+    expect(latest(recorder).loading).toBe(true);
+    act(() => writeOf(recorder)('f_kind', 'b'));
     await settle();
     await waitOutDebounce();
     await settle();
 
     // The request answers the new dependency and the settled query together. Nothing the old
     // dependency offered may survive into that answer, or the held value stays eligible forever.
-    expect(probe.source.requests).toHaveLength(2);
-    expect(probe.source.requests.at(-1)).toMatchObject({
+    expect(recorder.source.requests).toHaveLength(2);
+    expect(recorder.source.requests.at(-1)).toMatchObject({
       dependsOn: { f_kind: 'b' },
       query: 'bo',
     });
-    expect(latest(probe).offered).toEqual([]);
-    expect(probe.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
+    expect(latest(recorder).offered).toEqual([]);
+    expect(recorder.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
   });
 
   it('refuses a held value a moved dependency no longer offers', async () => {
-    const probe = createProbe(sourceOf(catalogForKind));
-    render(<Harness probe={probe} />);
+    const recorder = createRecorder(sourceOf(catalogForKind));
+    render(<Harness recorder={recorder} />);
     await settle();
-    act(() => writeOf(probe)('f_choice', 'anvil'));
+    act(() => writeOf(recorder)('f_choice', 'anvil'));
     await settle();
-    await editTo(probe, 'bo');
+    await editTo(recorder, 'bo');
     await waitOutDebounce();
     await settle();
     // The query alone left the value eligible: the source still offers it.
-    expect(probe.invalid.at(-1)).toBe('');
+    expect(recorder.invalid.at(-1)).toBe('');
 
     // A declared dependency is a different domain, and it offers nothing at all, so the value
     // the record holds is refused exactly as it is without a search in hand.
-    act(() => writeOf(probe)('f_kind', 'b'));
+    act(() => writeOf(recorder)('f_kind', 'b'));
     await settle();
-    expect(probe.source.requests.at(-1)?.dependsOn).toEqual({ f_kind: 'b' });
-    expect(probe.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
+    expect(recorder.source.requests.at(-1)?.dependsOn).toEqual({ f_kind: 'b' });
+    expect(recorder.invalid.at(-1)).toBe('OPTION_NO_LONGER_ELIGIBLE');
   });
 });

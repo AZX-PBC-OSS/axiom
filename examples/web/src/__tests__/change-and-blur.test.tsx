@@ -50,16 +50,16 @@ function accessOf(fixture: AdmittedFixture): readonly AccessEntry[] {
   return entries;
 }
 
-interface Probe {
+interface SessionBridge {
   readonly field: () => FieldProps;
   readonly form: () => FormHandle;
 }
 
-function mount(fixture: AdmittedFixture, probe: Probe, hostedAccess = true): void {
+function mount(fixture: AdmittedFixture, bridge: SessionBridge, hostedAccess = true): void {
   function Capture(): null {
     const field = useField('f_email');
     const form = useForm();
-    Object.assign(probe, { field: () => field, form: () => form });
+    Object.assign(bridge, { field: () => field, form: () => form });
     return null;
   }
   render(
@@ -77,10 +77,10 @@ function mount(fixture: AdmittedFixture, probe: Probe, hostedAccess = true): voi
 }
 
 /** The canonical report the host produces from the session's submission. */
-async function submit(fixture: AdmittedFixture, probe: Probe): Promise<string> {
+async function submit(fixture: AdmittedFixture, bridge: SessionBridge): Promise<string> {
   let text = '';
   await act(async () => {
-    await probe.form().handleSubmit((values) => {
+    await bridge.form().handleSubmit((values) => {
       text = evaluateAdmitted(fixture, values);
     });
   });
@@ -89,18 +89,18 @@ async function submit(fixture: AdmittedFixture, probe: Probe): Promise<string> {
 
 it('produces the same report bytes for a change pass and a blur pass', async () => {
   const fixture = admitted('signup');
-  const probe = {} as Probe;
-  mount(fixture, probe);
+  const bridge = {} as SessionBridge;
+  mount(fixture, bridge);
 
   await act(async () => {
-    probe.field().setValue('grace@example.com');
+    bridge.field().setValue('grace@example.com');
   });
-  const afterChange = await submit(fixture, probe);
+  const afterChange = await submit(fixture, bridge);
 
   await act(async () => {
-    probe.field().onBlur();
+    bridge.field().onBlur();
   });
-  const afterBlur = await submit(fixture, probe);
+  const afterBlur = await submit(fixture, bridge);
 
   expect(afterChange).not.toBe('');
   expect(afterBlur).toBe(afterChange);
@@ -108,17 +108,17 @@ it('produces the same report bytes for a change pass and a blur pass', async () 
 
 it('applies a live access downgrade to the painted control', async () => {
   const fixture = admitted('signup');
-  const probe = {} as Probe;
-  mount(fixture, probe, false);
+  const bridge = {} as SessionBridge;
+  mount(fixture, bridge, false);
   const input = document.querySelector('[data-binding="f_email"] input');
   if (!(input instanceof HTMLInputElement)) throw new Error('no painted email input');
 
   await act(async () => {
-    probe.form().setAccess({ accessVersion: 1, defaultAccess: 'read_write', rules: [] });
+    bridge.form().setAccess({ accessVersion: 1, defaultAccess: 'read_write', rules: [] });
   });
   expect(input.disabled).toBe(false);
   await act(async () => {
-    probe.form().setAccess({ accessVersion: 2, defaultAccess: 'read_only', rules: [] });
+    bridge.form().setAccess({ accessVersion: 2, defaultAccess: 'read_only', rules: [] });
   });
   // A read-only control stays focusable and copyable: it is announced read-only, not disabled.
   expect(input.disabled).toBe(false);
@@ -127,17 +127,17 @@ it('applies a live access downgrade to the painted control', async () => {
 
 it('keeps the same report when a write changes nothing', async () => {
   const fixture = admitted('signup');
-  const probe = {} as Probe;
-  mount(fixture, probe);
+  const bridge = {} as SessionBridge;
+  mount(fixture, bridge);
 
   await act(async () => {
-    probe.field().setValue('grace@example.com');
+    bridge.field().setValue('grace@example.com');
   });
-  const before = await submit(fixture, probe);
+  const before = await submit(fixture, bridge);
 
   await act(async () => {
-    probe.field().setValue('grace@example.com');
-    probe.field().onBlur();
+    bridge.field().setValue('grace@example.com');
+    bridge.field().onBlur();
   });
-  expect(await submit(fixture, probe)).toBe(before);
+  expect(await submit(fixture, bridge)).toBe(before);
 });

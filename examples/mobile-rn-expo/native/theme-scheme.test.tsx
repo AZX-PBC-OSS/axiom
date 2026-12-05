@@ -34,11 +34,11 @@ function contrast(foreground: string, background: string): number {
 }
 
 /** Renders three tokens of the active theme as real DOM colours. */
-function PaletteProbe(): ReturnType<typeof Text> {
+function PaletteSwatch(): ReturnType<typeof Text> {
   const active = useNativeTheme();
   return (
     <Text
-      testID="probe"
+      testID="palette-swatch"
       style={{ color: active.color.background, backgroundColor: active.color.surface }}
     >
       {active.color.ink}
@@ -46,13 +46,13 @@ function PaletteProbe(): ReturnType<typeof Text> {
   );
 }
 
-function probe(container: HTMLElement): {
+function readPalette(container: HTMLElement): {
   readonly color: string;
   readonly background: string;
   readonly text: string;
 } {
-  const node = container.querySelector<HTMLElement>('[data-testid="probe"]');
-  if (node === null) throw new Error('the probe rendered no element');
+  const node = container.querySelector<HTMLElement>('[data-testid="palette-swatch"]');
+  if (node === null) throw new Error('the palette swatch rendered no element');
   const style = getComputedStyle(node);
   return { color: style.color, background: style.backgroundColor, text: node.textContent ?? '' };
 }
@@ -66,7 +66,7 @@ function renderScheme(
       {...(scheme === undefined ? {} : { scheme })}
       {...(overrides === undefined ? {} : { theme: overrides })}
     >
-      <PaletteProbe />
+      <PaletteSwatch />
     </NativeThemeProvider>,
   );
 }
@@ -140,7 +140,7 @@ describe('the shipped dark palette', () => {
 describe('NativeThemeProvider scheme', () => {
   it('selects the stated palette', () => {
     const light = renderScheme('light');
-    expect(probe(light.container)).toEqual({
+    expect(readPalette(light.container)).toEqual({
       color: rgb(theme.color.background),
       background: rgb(theme.color.surface),
       text: theme.color.ink,
@@ -148,7 +148,7 @@ describe('NativeThemeProvider scheme', () => {
     light.unmount();
 
     const dark = renderScheme('dark');
-    expect(probe(dark.container)).toEqual({
+    expect(readPalette(dark.container)).toEqual({
       color: rgb(darkTheme.color.background),
       background: rgb(darkTheme.color.surface),
       text: darkTheme.color.ink,
@@ -158,7 +158,7 @@ describe('NativeThemeProvider scheme', () => {
   it('follows the platform appearance under auto', () => {
     vi.spyOn(Appearance, 'getColorScheme').mockReturnValue('dark');
     const { container } = renderScheme('auto');
-    expect(probe(container).color).toBe(rgb(darkTheme.color.background));
+    expect(readPalette(container).color).toBe(rgb(darkTheme.color.background));
   });
 
   it('repaints when the platform appearance changes under auto', () => {
@@ -174,24 +174,24 @@ describe('NativeThemeProvider scheme', () => {
       };
     });
     const { container } = renderScheme('auto');
-    expect(probe(container).color).toBe(rgb(theme.color.background));
+    expect(readPalette(container).color).toBe(rgb(theme.color.background));
 
     act(() => {
       system = 'dark';
       listener?.({ colorScheme: 'dark' });
     });
-    expect(probe(container).color).toBe(rgb(darkTheme.color.background));
+    expect(readPalette(container).color).toBe(rgb(darkTheme.color.background));
   });
 
   it('composes an override over the scheme’s base and falls back when it is withdrawn', () => {
     const { container, rerender } = renderScheme('dark', { color: { surface: '#101014' } });
-    expect(probe(container).background).toBe(rgb('#101014'));
+    expect(readPalette(container).background).toBe(rgb('#101014'));
 
     rerender(
       <NativeThemeProvider scheme="dark" theme={{}}>
-        <PaletteProbe />
+        <PaletteSwatch />
       </NativeThemeProvider>,
     );
-    expect(probe(container).background).toBe(rgb(darkTheme.color.surface));
+    expect(readPalette(container).background).toBe(rgb(darkTheme.color.surface));
   });
 });

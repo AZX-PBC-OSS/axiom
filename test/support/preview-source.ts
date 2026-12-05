@@ -3,8 +3,10 @@ import {
   evaluatePresentation,
   inspectDeps,
   resolveSchemaLocale,
+  ruleTargets,
 } from '@azx-pbc/axiom-runtime';
 import type {
+  CompiledRule,
   CompiledSchema,
   Engine,
   EngineCandidate,
@@ -21,6 +23,7 @@ import { formatCatalogueMessage } from '@azx-pbc/axiom-runtime/messages';
 import type { MessageParam } from '@azx-pbc/axiom-runtime/messages';
 import type {
   PreviewCandidate,
+  PreviewCandidateDelta,
   PreviewEngine,
   PreviewFieldExplanation,
   PreviewFormSource,
@@ -40,20 +43,25 @@ import type {
  * Lives under `test/support/` because the package-internal preview suites mount it: the React
  * package must never import `@azx-pbc/axiom-builder` (the dependency graph runs builder ->
  * runtime <- react), so its own tests need a producer built from runtime primitives alone. The
- * assembled journey under `test/journey/` mounts the real `compilePreview` output instead, which
- * is what proves the builder's handle satisfies this contract. The memoised `getFormState`
- * identity and the `STALE_BASIS` refusal are contract, so the stand-in states them too.
+ * assembled journey under `test/journey/` mounts the real `compilePreview` output instead, and
+ * `test/support/preview-contract.ts` is the one executable contract both producers run against:
+ * memoised state identity, a memoised delta behind a released basis, no seal while staging, and
+ * every digest withheld.
  */
 
 /** What one draft source states besides the record it was compiled from. */
 export interface PreviewSourceOptions {
   readonly sourceHash?: string;
+  /** The dataset compilation identity the source states; a fixed stand-in when omitted. */
+  readonly datasetHash?: string;
   /** Override the rule reads the source publishes; `undefined` states none. */
   readonly ruleReads?: ReadonlyMap<string, readonly FieldRef[]> | undefined;
 }
 
 /** A report body without either digest a build is read from. */
-function reportFactsOf(report: ReportFacts & { readonly reportHash?: string }): PreviewReportFacts {
+function reportFactsOf(
+  report: ReportFacts & { readonly reportHash?: string | undefined },
+): PreviewReportFacts {
   const { behaviorHash: _behaviorHash, reportHash: _reportHash, ...facts } = report;
   return facts;
 }
@@ -88,15 +96,18 @@ function previewEngineOf(engine: Engine): PreviewEngine {
     return narrowed;
   };
   const narrow = (candidate: EngineCandidate): PreviewCandidate => {
+    // Reading `candidate.report` seals the candidate's report; `candidate.form.report` carries the
+    // same unsealed facts, so narrowing from `form` keeps preview staging zero-seal.
+    const form = formStateOf(candidate.form);
     const narrowed: PreviewCandidate = {
       outcome: candidate.outcome,
       basis: candidate.basis,
       operations: candidate.operations,
-      report: reportFactsOf(candidate.report),
-      form: formStateOf(candidate.form),
+      report: form.report,
+      form,
     };
     owned.set(narrowed, candidate);
-    return narrowed;
+    return Object.freeze(narrowed);
   };
   return {
     ...engine,
@@ -110,20 +121,35 @@ function previewEngineOf(engine: Engine): PreviewEngine {
       const proposed = engine.propose(operations);
       if (proposed.outcome === 'refused') return proposed;
       const candidate = narrow(proposed.candidate);
+      // The narrow delta is a view of the proposal the runtime owns, built on first read and
+      // memoised so a repeat read states the same object. Building it releases the runtime's
+      // proposal, which holds both sealed reports: a host that never reads the delta keeps none
+      // of that, and one that does keeps only the digest-free facts.
+      let pending: typeof proposed | undefined = proposed;
+      let delta: PreviewCandidateDelta | undefined;
+      const deltaOf = (): PreviewCandidateDelta => {
+        if (delta !== undefined) return delta;
+        if (pending === undefined) {
+          throw new Error('preview proposal delta source was released before delta was built');
+        }
+        const {
+          baseReportHash: _base,
+          candidateReportHash: _candidate,
+          ...narrowed
+        } = pending.delta;
+        pending = undefined;
+        delta = Object.freeze(narrowed);
+        return delta;
+      };
       const proposal: PreviewProposal = {
         outcome: 'proposed',
         candidate,
         addedBlockers: proposed.addedBlockers,
-        get delta() {
-          const {
-            baseReportHash: _base,
-            candidateReportHash: _candidate,
-            ...delta
-          } = proposed.delta;
-          return delta;
+        get delta(): PreviewCandidateDelta {
+          return deltaOf();
         },
       };
-      return proposal;
+      return Object.freeze(proposal);
     },
     commit: (candidate: PreviewCandidate) => {
       const derived = owned.get(candidate);
@@ -136,7 +162,7 @@ function previewEngineOf(engine: Engine): PreviewEngine {
       }
       return engine.commit(derived);
     },
-    explainField: (fieldId: string, rowKey?: string | number) =>
+    explainField: (fieldId, rowKey?: string | number) =>
       explanationOf(engine.explainField(fieldId, rowKey)),
   };
 }
@@ -150,6 +176,17 @@ function ruleReadsOf(
   return new Map(inspection.report.rules.map((rule) => [rule.ruleId, rule.reads] as const));
 }
 
+/** Every rule that decides exactly one binding, by rule id. */
+function ruleTargetMapOf(rules: readonly CompiledRule[]): ReadonlyMap<string, string> {
+  const targets = new Map<string, string>();
+  for (const rule of rules) {
+    const [only, ...rest] = ruleTargets(rule);
+    if (only === undefined || rest.length > 0) continue;
+    targets.set(rule.ruleId, only);
+  }
+  return targets;
+}
+
 /** The opaque draft handle a `<PreviewFormProvider>` mounts over. */
 export function previewSource(
   compiled: CompiledSchema,
@@ -159,6 +196,7 @@ export function previewSource(
   return {
     previewOnly: true,
     sourceHash: options.sourceHash ?? `draft:${compiled.schemaId}`,
+    datasetHash: options.datasetHash ?? `datasets:${compiled.schemaId}`,
     schemaId: compiled.schemaId,
     fields: compiled.fields,
     ...(compiled.locales === undefined ? {} : { locales: compiled.locales }),
@@ -166,6 +204,7 @@ export function previewSource(
     ...(compiled.primaryGateId === undefined ? {} : { primaryGateId: compiled.primaryGateId }),
     ...(compiled.context?.roots === undefined ? {} : { contextRoots: compiled.context.roots }),
     ...(reads === undefined ? {} : { ruleReads: reads }),
+    ruleTargets: ruleTargetMapOf(compiled.rules ?? []),
     formatMessage: (
       key: string,
       locale?: string,

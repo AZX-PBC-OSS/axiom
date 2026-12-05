@@ -11,7 +11,7 @@ import { compile, compileYaml } from '@azx-pbc/axiom-compiler';
  * stage in the comment, so a failure points at ingestion rather than at the language.
  */
 
-/** The smallest document the language stage accepts, as an object a probe can serialise. */
+/** The smallest document the language stage accepts, as an object a test can serialise. */
 function minimalDocument(): Record<string, unknown> {
   return {
     schemaId: 's_ingest_edges',

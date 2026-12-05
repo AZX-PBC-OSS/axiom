@@ -12,7 +12,7 @@ import type { CompiledRule } from '@azx-pbc/axiom-runtime';
  * compares against a money value.
  */
 
-interface BoundProbe {
+interface BoundCase {
   readonly field: Readonly<Record<string, unknown>>;
   readonly bound: string;
   readonly value: unknown;
@@ -41,7 +41,7 @@ function compiledRule(field: Readonly<Record<string, unknown>>): CompiledRule {
 }
 
 describe('a declared bound in each admitted domain', () => {
-  const probes: readonly BoundProbe[] = [
+  const cases: readonly BoundCase[] = [
     {
       field: {
         fieldId: 'f_total',
@@ -84,9 +84,9 @@ describe('a declared bound in each admitted domain', () => {
     },
   ];
 
-  it.each(probes)(
+  it.each(cases)(
     '$field.primitive $bound compiles to a comparison in its own domain',
-    ({ field, value, op }: BoundProbe) => {
+    ({ field, value, op }: BoundCase) => {
       const fieldId = String(field['fieldId']);
       expect(compiledRule(field)).toMatchObject({
         ruleId: `r_${fieldId}_${String(field['minimum'] !== undefined ? 'minimum' : 'maximum')}`,
@@ -122,7 +122,7 @@ describe('a declared bound in each admitted domain', () => {
     // The literal's domain is `money`, not `decimal`: an artefact whose bound carried the
     // wrong domain would fail `toWireValue` at emission or compare two unlike domains at
     // evaluation. Asserting the domain separately keeps that failure attributable.
-    const rule = compiledRule(probes[0]?.field ?? {});
+    const rule = compiledRule(cases[0]?.field ?? {});
     expect(rule.expr).toMatchObject({
       kind: 'or',
       args: [

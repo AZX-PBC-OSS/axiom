@@ -95,7 +95,7 @@ interface ForbiddenReference {
  * `Math.random` is deliberately absent: decimal.js inlines its own unused `Decimal.random()`
  * with one `Math.random` call, and the runtime never calls it. Determinism is pinned by the
  * golden report instead — a nondeterministic engine cannot reproduce those bytes twice. The
- * same dead path probes `crypto.getRandomValues`/`crypto.randomBytes`, so the crypto ban is
+ * same dead path checks `crypto.getRandomValues`/`crypto.randomBytes`, so the crypto ban is
  * written for the use this codebase could actually make — minting an identifier, the same
  * boundary the lint config draws — rather than for the whole object.
  */

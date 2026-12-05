@@ -96,8 +96,8 @@ const declarations: ExpressionDeclarations = {
       fields: [{ fieldId: 'price', primitive: 'money' }],
     },
     { fieldId: 'f_points', primitive: 'decimal' },
-    { fieldId: 'f_probe_a', primitive: 'integer' },
-    { fieldId: 'f_probe_b', primitive: 'integer' },
+    { fieldId: 'f_lookup_count_a', primitive: 'integer' },
+    { fieldId: 'f_lookup_count_b', primitive: 'integer' },
   ],
   datasets: [codeDocument, priceDocument, scoreDocument].map(declarationOf),
 };
@@ -112,7 +112,7 @@ function expr(source: string) {
 }
 
 const schema: CompiledSchema = {
-  schemaId: 'dataset_probe',
+  schemaId: 'dataset_expressions',
   schemaVersion: 1,
   exprVersion: 1,
   fields: declarations.fields ?? [],
@@ -289,7 +289,7 @@ describe('a table the store cannot resolve', () => {
           kind: 'compute',
           scope: 'field',
           evaluateOn: 'client',
-          fieldId: 'f_probe_a',
+          fieldId: 'f_lookup_count_a',
           expr: expr('sum(r in [lookup(t_price, [f_region, f_band], f_record_date)]: 1)'),
         },
         {
@@ -297,7 +297,7 @@ describe('a table the store cannot resolve', () => {
           kind: 'compute',
           scope: 'field',
           evaluateOn: 'client',
-          fieldId: 'f_probe_b',
+          fieldId: 'f_lookup_count_b',
           expr: expr('sum(r in [lookup(t_price, [f_region, f_band], f_record_date)]: 1)'),
         },
       ],

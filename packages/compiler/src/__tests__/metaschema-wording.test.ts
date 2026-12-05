@@ -113,7 +113,7 @@ describe('the metaschema refusal in the words an author acts on', () => {
   it.each(CASES)('$keyword reads $detail', ({ keyword, error, detail }) => {
     const diagnostic = diagnosticOf({
       keyword,
-      keywordLocation: '#/$defs/probe',
+      keywordLocation: '#/$defs/example',
       error,
     });
     expect(diagnostic.detail).toBe(detail);

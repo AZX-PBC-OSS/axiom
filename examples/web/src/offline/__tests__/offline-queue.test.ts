@@ -4,13 +4,7 @@ import type { QueueSnapshot } from '../queue';
 import { outcomeFromResponse, queuePath, refusalText } from '../sender';
 import { statusText } from '../status';
 import type { StatusView } from '../status';
-import type {
-  ClaimRequest,
-  QueueBackend,
-  QueuedSubmission,
-  RefusalDetail,
-  SendOutcome,
-} from '../types';
+import type { ClaimRequest, QueueBackend, QueuedSubmission, SendOutcome } from '../types';
 
 function entry(clientId: string, queuedAt: string): QueuedSubmission {
   return {
@@ -31,7 +25,6 @@ function entry(clientId: string, queuedAt: string): QueuedSubmission {
     claimToken: null,
     claimedAt: null,
     failure: null,
-    failureDetail: null,
   };
 }
 
@@ -92,12 +85,7 @@ class MemoryBackend implements QueueBackend {
     return true;
   }
 
-  async fail(
-    clientId: string,
-    token: string,
-    reason: string,
-    detail: RefusalDetail,
-  ): Promise<boolean> {
+  async fail(clientId: string, token: string, reason: string): Promise<boolean> {
     const held = this.rows.get(clientId);
     if (held === undefined || held.claimToken !== token) return false;
     this.rows.set(clientId, {
@@ -106,7 +94,6 @@ class MemoryBackend implements QueueBackend {
       claimToken: null,
       claimedAt: null,
       failure: reason,
-      failureDetail: detail,
     });
     return true;
   }
@@ -245,14 +232,8 @@ describe('the submit queue', () => {
     await queue.flush();
     expect(state.sends).toHaveLength(1);
     expect(state.snapshots.at(-1)?.failed).toBe(1);
-    // The reader's sentence is what the receipt paints; the server's own detail travels beside
-    // it on the terminal row, where an operator can read the status, reason and field.
+    // The reader's sentence is persisted on the terminal row so the receipt can state why it stopped.
     expect(state.backend.rows.get('client-1')?.failure).toBe('the server refused the submission');
-    expect(state.backend.rows.get('client-1')?.failureDetail).toEqual({
-      status: 403,
-      reason: 'write_forbidden',
-      fieldId: 'f_email',
-    });
     await queue.flush();
     expect(state.sends).toHaveLength(1);
   });
@@ -331,7 +312,7 @@ describe('the submit queue', () => {
         events.push(`complete:${clientId}`);
         return baseBackend.complete(clientId, token);
       },
-      fail: (clientId, token, reason, detail) => baseBackend.fail(clientId, token, reason, detail),
+      fail: (clientId, token, reason) => baseBackend.fail(clientId, token, reason),
       retry: (clientId, token, nextAttemptAt) => baseBackend.retry(clientId, token, nextAttemptAt),
       makeDue: () => baseBackend.makeDue(),
       discard: (clientId) => baseBackend.discard(clientId),

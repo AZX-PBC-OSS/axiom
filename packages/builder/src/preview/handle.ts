@@ -51,14 +51,14 @@ export type PreviewFormState = Omit<FormState, 'report'> & {
 /** What a caller may supply to a preview engine; the artifact is already fixed. */
 export interface PreviewEngineConfig {
   /** The record the session starts from; an empty record when the caller states none. */
-  readonly input?: EvaluationInput;
-  readonly env?: EvaluationEnv;
+  readonly input?: EvaluationInput | undefined;
+  readonly env?: EvaluationEnv | undefined;
   /**
    * The row keys a resumed draft already assigned, replayed so the session addresses the same
    * rows rather than minting fresh ids for them.
    */
-  readonly identity?: Readonly<Record<string, readonly string[]>>;
-  readonly ports?: EnginePorts;
+  readonly identity?: Readonly<Record<string, readonly string[]>> | undefined;
+  readonly ports?: EnginePorts | undefined;
 }
 
 /**
@@ -152,6 +152,15 @@ export interface PreviewSuccess {
    * same draft always produces the same one. It is deliberately not a report hash.
    */
   readonly sourceHash: string;
+  /**
+   * The compilation identity of the tables this preview compiled the draft against.
+   *
+   * A table's columns, kind and hit policy are derived from the document digest the compiler
+   * sealed, so a declaration's identity is the table, its version and that digest. A live session
+   * holds values entered against one set of tables, so a handle whose datasets moved is a
+   * different behaviour and a provider refuses to adopt it in place.
+   */
+  readonly datasetHash: string;
   readonly schemaId: string;
   /** The draft's field declarations, which a control binds and a renderer places. */
   readonly fields: readonly CompiledField[];
@@ -171,6 +180,14 @@ export interface PreviewSuccess {
   readonly contextRoots?: readonly ContextRoot[];
   /** Every rule's declared reads, so a failure waits for the operands it needs. */
   readonly ruleReads: ReadonlyMap<string, readonly FieldRef[]>;
+  /**
+   * Every rule that decides exactly one binding, by rule id.
+   *
+   * A warning dialog that names a reported `ruleId` links it to the control it is about through
+   * this map, so a host never reads the draft document to answer it. A rule naming several
+   * bindings, or none, is absent: one rule id cannot name one control.
+   */
+  readonly ruleTargets: ReadonlyMap<string, string>;
   /**
    * Renders one catalogue message with the text the preview compiled for it.
    *

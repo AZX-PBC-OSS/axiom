@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AxiomError } from '@azx-pbc/axiom-runtime';
 import type { CompiledMessage, CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { messageFormatter } from '../store/messages.js';
-import { compiledSessionSource } from '../session-source.js';
+import { compiledPresentation } from '../session-source.js';
 
 /**
  * A message with an argument the record has not decided yet.
@@ -32,7 +32,7 @@ const SCHEMA: CompiledSchema = {
 };
 
 describe('a message argument the record has not supplied', () => {
-  const source = compiledSessionSource(SCHEMA);
+  const source = compiledPresentation(SCHEMA);
 
   it('falls back to the message key instead of throwing', () => {
     const format = messageFormatter(source, undefined);
@@ -81,7 +81,7 @@ describe('a message argument the record has not supplied', () => {
         },
       },
     };
-    const brokenFormat = messageFormatter(compiledSessionSource(selectMissingOther), undefined);
+    const brokenFormat = messageFormatter(compiledPresentation(selectMissingOther), undefined);
     expect(() => brokenFormat('validate.select_broken', { kind: 'b' })).toThrow(/has no `other`/);
     expect(() => brokenFormat('validate.stray_pound', {})).toThrow(/outside a plural branch/);
 

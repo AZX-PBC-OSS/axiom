@@ -358,7 +358,7 @@ describe('the independent oracle', () => {
           { fieldId: 'f_late', access: 'masked' },
         ],
       };
-      // This sandbox expectation is a differential probe, not a committed golden: the four
+      // This sandbox expectation is a differential check, not a committed golden: the four
       // outcomes are the normative UNKNOWN answers, and the oracle must derive them independently.
       const expectedReport = evaluate(compiled.schema, toEvaluationInput(input), {});
       expect(expectedReport.rules.map((rule) => [rule.ruleId, rule.status])).toEqual([

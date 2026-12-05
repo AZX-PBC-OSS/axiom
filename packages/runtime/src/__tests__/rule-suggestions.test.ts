@@ -262,7 +262,7 @@ describe('a failing validate rule’s alternatives', () => {
     }
 
     // The witness itself: the same artifact on the failing side resolves the table once, so a
-    // zero above means the alternative was never evaluated rather than the probe being inert.
+    // zero above means the alternative was never evaluated rather than the lookup witness being inert.
     const failing = evaluate(schema(fields, [ramRule([reading])], declaring.datasets), writable, {
       lookup: calls,
     });

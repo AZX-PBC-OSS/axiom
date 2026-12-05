@@ -8,16 +8,25 @@ import * as formBuilderRoot from '@azx-pbc/axiom-form-builder';
 import type {
   BarcodeScanRequest as NativeBarcodeScanRequest,
   HostActions as NativeHostActions,
+  HostPositionResult as NativeHostPositionResult,
   NativeSizeClass as NativeRootSizeClass,
   NativeViewport,
   NativeViewportProviderProps,
+  PositionCaptureRequest as NativePositionCaptureRequest,
 } from '@azx-pbc/axiom-native';
 import * as nativeCopyDoor from '@azx-pbc/axiom-native/copy';
 import * as nativeProjectionDoor from '@azx-pbc/axiom-native/projection';
 import type { NativeSizeClass as NativeProjectionSizeClass } from '@azx-pbc/axiom-native/projection';
 import * as reactRoot from '@azx-pbc/axiom-react';
 import * as webRoot from '@azx-pbc/axiom-web';
-import type { BarcodeScanRequest, HostActions } from '@azx-pbc/axiom-web';
+import type {
+  BarcodeScanRequest,
+  HostActions,
+  HostPositionResult,
+  MediaCaptureRequest,
+  PositionCaptureRequest,
+  SignatureCaptureRequest,
+} from '@azx-pbc/axiom-web';
 import * as compilerTesting from '@azx-pbc/axiom-compiler/testing';
 import * as runtimeRoot from '@azx-pbc/axiom-runtime';
 import * as runtimeEvaluate from '@azx-pbc/axiom-runtime/evaluate';
@@ -94,7 +103,9 @@ const FORM_BUILDER_EXPORTS = [
   'capabilityRuleId',
   'commandsForInspectorChange',
   'commandsForRule',
+  'conditionExpression',
   'copyMessageFromDefault',
+  'defaultConditionDraft',
   'defaultOperatorFor',
   'defaultRuleTemplateDraft',
   'defaultValidationDraft',
@@ -154,6 +165,7 @@ const REACT_ROOT_EXPORTS = [
   'renderValueText',
   'seededIdFactory',
   'useAsyncOptions',
+  'useBindingAttempt',
   'useBufferedInput',
   'useDirection',
   'useField',
@@ -163,6 +175,7 @@ const REACT_ROOT_EXPORTS = [
   'useForm',
   'useFormFields',
   'useFormHandle',
+  'useFormRuleTargets',
   'useFormState',
   'useFormValueDisplay',
   'useFormatMessage',
@@ -291,6 +304,7 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'HOST_COPY_LOCALES',
   'HostActionsContext',
   'HostCopyContext',
+  'InputChainContext',
   'LayoutComponentsContext',
   'LayoutTree',
   'NATIVE_BREAKPOINTS',
@@ -316,6 +330,7 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'useControlComponents',
   'useHostActions',
   'useHostCopy',
+  'useInputChain',
   'useLayoutComponents',
   'useNativeSizeClass',
   'useNativeTheme',
@@ -450,25 +465,90 @@ function unexpectedNames(
   return exported.filter((name) => !permitted.has(name)).sort();
 }
 
-describe('the builder message-key door', () => {
-  it('publishes the canonical key constructors and document text locale at runtime', () => {
-    expect(Object.keys(builderRoot)).toEqual(
-      expect.arrayContaining([
-        'documentTextLocale',
-        'fieldDeclarationMessageKeys',
-        'fieldMessageKey',
-        'gateItemMessageKey',
-        'messageCardFieldIds',
-        'optionAvailabilityMessageKey',
-        'optionMessageKey',
-        'ruleMessageKey',
-        'screenReasonMessageKey',
-        'suggestionMessageKey',
-        'titleMessageKey',
-      ]),
-    );
+/** The builder root door, reviewed as a closed set. */
+const BUILDER_ROOT_EXPORTS = [
+  'AUTHORING_REFUSAL_CODES',
+  'AUTHORING_REFUSAL_REPAIRS',
+  'AuthoringError',
+  'COMMAND_KINDS',
+  'DATASET_COMMAND_KINDS',
+  'DATASET_COMMAND_KIND_SET',
+  'DATE_SPANS',
+  'DefinitionError',
+  'FIELD_PALETTE',
+  'FORMAT_CHECKS',
+  'HISTORY_LIMIT',
+  'MAX_MEMBER_NESTING',
+  'MAX_VISUAL_NESTING',
+  'ORDERED_COMPARISONS',
+  'PRESENCE_CHECKS',
+  'TEXT_MATCH_OPERATORS',
+  'admitsLocale',
+  'authoringRefusal',
+  'buildDocument',
+  'checkDatasetPin',
+  'compilePreview',
+  'createAuthoringStore',
+  'createDatasetStore',
+  'createDatasetTable',
+  'createEmptySchema',
+  'datasetDigest',
+  'datasetPinChecks',
+  'declaredEvidenceRepairs',
+  'defineDocument',
+  'diagnosticCardField',
+  'diffAgainstCompiled',
+  'diffAgainstPublished',
+  'documentIndex',
+  'documentTextLocale',
+  'duplicateDocument',
+  'emitVisual',
+  'evidenceSummary',
+  'exportMissingTranslations',
+  'fieldCards',
+  'fieldDeclarationMessageKeys',
+  'fieldMessageKey',
+  'gateItemMessageKey',
+  'importTranslations',
+  'layoutIndex',
+  'messageCardFieldIds',
+  'notCausalRepairs',
+  'optionAvailabilityMessageKey',
+  'optionMessageKey',
+  'parseCommand',
+  'parseDatasetCommand',
+  'parseVisual',
+  'projectRule',
+  'publishDataset',
+  'readDatasetDocument',
+  'readDocument',
+  'referencesOf',
+  'representVisual',
+  'reviewDocument',
+  'ruleExpressionSlots',
+  'ruleMessageKey',
+  'screenReasonMessageKey',
+  'serializeDocument',
+  'suggestFieldId',
+  'suggestionMessageKey',
+  'titleMessageKey',
+  'toVisual',
+  'translationGaps',
+  'unattachedDiagnostics',
+  'visualSource',
+] as const;
+
+describe('the builder root door', () => {
+  it('publishes exactly the reviewed builder exports and canonical key constructors', () => {
+    expect(Object.keys(builderRoot).sort()).toEqual([...BUILDER_ROOT_EXPORTS]);
     expect(builderRoot.ruleMessageKey('r_check')).toBe('rule.r_check');
     expect(builderRoot.gateItemMessageKey('r_check', 'i_one')).toBe('gate.r_check.i_one');
+  });
+
+  it('planted extra export: a helper added to the builder door is reported by name', () => {
+    expect(unexpectedNames([...BUILDER_ROOT_EXPORTS, 'slug'], BUILDER_ROOT_EXPORTS)).toEqual([
+      'slug',
+    ]);
   });
 });
 
@@ -507,10 +587,26 @@ describe('the web host door', () => {
     ]);
   });
 
-  it('publishes the scan request and the optional scan capability as types', () => {
-    expectTypeOf<BarcodeScanRequest>().toEqualTypeOf<{ readonly label?: string }>();
+  it('publishes the capture and scan requests and optional host capabilities as types', () => {
+    expectTypeOf<BarcodeScanRequest>().toEqualTypeOf<{
+      readonly label?: string;
+      readonly rowKey?: string | number;
+    }>();
+    expectTypeOf<SignatureCaptureRequest>().toEqualTypeOf<{
+      readonly label?: string;
+      readonly rowKey?: string | number;
+    }>();
+    expectTypeOf<PositionCaptureRequest>().toEqualTypeOf<{
+      readonly label?: string;
+      readonly rowKey?: string | number;
+    }>();
+    expectTypeOf<MediaCaptureRequest['rowKey']>().toEqualTypeOf<string | number | undefined>();
     expectTypeOf<HostActions['scanBarcode']>().toEqualTypeOf<
       ((fieldId: string, request?: BarcodeScanRequest) => Promise<string | undefined>) | undefined
+    >();
+    expectTypeOf<HostActions['capturePosition']>().toEqualTypeOf<
+      | ((fieldId: string, request?: PositionCaptureRequest) => Promise<HostPositionResult>)
+      | undefined
     >();
   });
 });
@@ -537,10 +633,24 @@ describe('the native host doors', () => {
     >();
   });
 
-  it('publishes the scan request and the optional scan capability as types', () => {
-    expectTypeOf<NativeBarcodeScanRequest>().toEqualTypeOf<{ readonly label?: string }>();
+  it('publishes the scan and position requests and optional capabilities as types', () => {
+    expectTypeOf<NativeBarcodeScanRequest>().toEqualTypeOf<{
+      readonly label?: string;
+      readonly rowKey?: string | number;
+    }>();
     expectTypeOf<NativeHostActions['scanBarcode']>().toEqualTypeOf<
       | ((fieldId: string, request?: NativeBarcodeScanRequest) => Promise<string | undefined>)
+      | undefined
+    >();
+    expectTypeOf<NativePositionCaptureRequest>().toEqualTypeOf<{
+      readonly label?: string;
+      readonly rowKey?: string | number;
+    }>();
+    expectTypeOf<NativeHostActions['capturePosition']>().toEqualTypeOf<
+      | ((
+          fieldId: string,
+          request?: NativePositionCaptureRequest,
+        ) => Promise<NativeHostPositionResult>)
       | undefined
     >();
   });

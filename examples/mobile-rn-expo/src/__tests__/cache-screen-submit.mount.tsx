@@ -288,20 +288,26 @@ describe('the assembled cached journey over the device database', () => {
     const slots = availabilityItems(REQUESTED_WINDOW.start, REQUESTED_WINDOW.end);
     const startingWindow = offeredWindow(slots, '09:00');
     const bookedWindow = offeredWindow(slots, '11:00');
+    const startingLabel =
+      startingWindow.value === null ? '' : (copy.display(startingWindow.value, 'timeslot') ?? '');
+    const bookedLabel =
+      bookedWindow.value === null ? '' : (copy.display(bookedWindow.value, 'timeslot') ?? '');
+    expect(startingLabel).not.toBe('');
+    expect(bookedLabel).not.toBe('');
     const { openStore, handles } = deviceStoreOn(DATABASE_FILE);
 
     const first = render(<CacheScreen openStore={openStore} principal={CACHED_PRINCIPAL} />);
 
     // The cached artifact's host source answered for the window the record holds: the slot the
-    // record already books is on screen under the service's own words, selected as the value the
-    // record carries, and no option states the raw wire window instead.
-    expect(await screen.findByText(startingWindow.labelKey)).toBeDefined();
-    expect(screen.getByText(bookedWindow.labelKey)).toBeDefined();
-    expect(chosenWindowLabel()).toContain(startingWindow.labelKey);
+    // record already books is on screen formatted by the active locale's display port, selected as
+    // the value the record carries, and no option states the raw wire window instead.
+    expect(await screen.findByText(startingLabel)).toBeDefined();
+    expect(screen.getByText(bookedLabel)).toBeDefined();
+    expect(chosenWindowLabel()).toContain(startingLabel);
     expect(document.body.textContent ?? '').not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u);
 
-    fireEvent.click(screen.getByText(bookedWindow.labelKey));
-    expect(chosenWindowLabel()).toContain(bookedWindow.labelKey);
+    fireEvent.click(screen.getByText(bookedLabel));
+    expect(chosenWindowLabel()).toContain(bookedLabel);
 
     fireEvent.click(screen.getByRole('button', { name: copy.cacheSubmit() }));
     await screen.findByTestId(/^cache-status:/u);
@@ -341,19 +347,32 @@ describe('the assembled cached journey over the device database', () => {
 
     const second = render(<CacheScreen openStore={openStore} principal={CACHED_PRINCIPAL} />);
     fireEvent.click(await screen.findByRole('button', { name: copy.cacheDraftResume() }));
-    expect(await screen.findByText(bookedWindow.labelKey)).toBeDefined();
-    expect(chosenWindowLabel()).toContain(bookedWindow.labelKey);
+    expect(await screen.findByText(bookedLabel)).toBeDefined();
+    expect(chosenWindowLabel()).toContain(bookedLabel);
+
+    // Resubmitting identical resumed answers is content-addressed by `reportHash`, so it reconciles
+    // against the existing queue row instead of enqueuing a duplicate entry.
+    fireEvent.click(screen.getByRole('button', { name: copy.cacheSubmit() }));
+    const existingStatus = await screen.findByTestId(/^cache-status:/u);
+    expect(existingStatus.textContent).toBe(copy.cacheSavedExisting());
 
     second.unmount();
     await waitFor(() => {
       expect(handles).toEqual({ opened: 2, closed: 2 });
     });
 
+    const afterResubmit = await committedJourney(DATABASE_FILE);
+    expect(afterResubmit.submissions).toHaveLength(1);
+    expect(afterResubmit.submissions[0]?.submission.submissionId).toBe(
+      submission.submission.submissionId,
+    );
+    expect(afterResubmit.submissions[0]?.submission.reportId).toBe(report.reportId);
+
     // A second principal on the same device is offered the record the artifact starts from, never
     // the first principal's saved answers.
     const third = render(<CacheScreen openStore={openStore} principal={OTHER_PRINCIPAL} />);
-    expect(await screen.findByText(startingWindow.labelKey)).toBeDefined();
-    expect(chosenWindowLabel()).toContain(startingWindow.labelKey);
+    expect(await screen.findByText(startingLabel)).toBeDefined();
+    expect(chosenWindowLabel()).toContain(startingLabel);
     expect(screen.queryByRole('button', { name: copy.cacheDraftResume() })).toBeNull();
 
     third.unmount();

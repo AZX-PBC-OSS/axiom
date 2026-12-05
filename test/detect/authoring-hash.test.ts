@@ -812,10 +812,10 @@ describe('a slot the command cannot carry is refused rather than dropped', () =>
 });
 
 // ---------------------------------------------------------------------------------------------
-// Red team
+// Hiding policy boundary
 // ---------------------------------------------------------------------------------------------
 
-describe('red team', () => {
+describe('hiding policy impact on behaviorHash', () => {
   /** The same document with its hiding policy spelled out at the document level. */
   function withDocumentOnHide(
     document: AuthoringDocument,

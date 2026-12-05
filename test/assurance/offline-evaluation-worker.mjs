@@ -86,7 +86,7 @@ let trapWorks = false;
 Object.defineProperty(globalThis, 'window', {
   configurable: true,
   get() {
-    throw new Error('trap probe');
+    throw new Error('trap check');
   },
 });
 try {
@@ -99,5 +99,5 @@ Reflect.deleteProperty(globalThis, 'window');
 parentPort.postMessage({
   admission,
   reportBytes,
-  probe: { armed: trappedNames, trapWorks },
+  trapCheck: { armed: trappedNames, trapWorks },
 });

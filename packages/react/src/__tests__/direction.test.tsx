@@ -47,7 +47,10 @@ const CATALOGUE_ONLY: CompiledSchema = {
   },
 };
 
-function Probe(props: { readonly locale?: string; readonly log: string[] }): ReactElement {
+function DirectionReader(props: {
+  readonly locale?: string;
+  readonly log: string[];
+}): ReactElement {
   const direction = useDirection(props.locale);
   props.log.push(direction);
   return <span data-dir={direction} data-locale={props.locale ?? ''} />;
@@ -63,7 +66,7 @@ function mount(
   const log: string[] = [];
   const { container } = render(
     <FormProvider compiled={schema} initialValues={{}} idPrefix="direction">
-      <Probe {...(locale === undefined ? {} : { locale })} log={log} />
+      <DirectionReader {...(locale === undefined ? {} : { locale })} log={log} />
     </FormProvider>,
   );
   return { container, log };

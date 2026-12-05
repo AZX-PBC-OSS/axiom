@@ -226,6 +226,54 @@ describe('a host control slot', () => {
     expect(container.querySelector('label.ax-label')).toBeNull();
   });
 
+  it('retains the accessible outer label for a custom address control when not writable and not readOnly', () => {
+    const disabledAddressSchema: CompiledSchema = {
+      ...ADDRESS_SCHEMA,
+      schemaId: 'custom_slot_disabled_address',
+      rules: [
+        {
+          ruleId: 'r_address_disabled',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_address',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: false },
+        },
+      ],
+    };
+    function CustomAddressReadout({
+      controlId,
+      mayWrite,
+      readOnly,
+    }: ControlComponentProps): ReactElement {
+      return (
+        <output id={controlId} data-may-write={String(mayWrite)} data-read-only={String(readOnly)}>
+          1 Test Street
+        </output>
+      );
+    }
+    const { container } = render(
+      <FormProvider
+        compiled={disabledAddressSchema}
+        initialValues={{ f_address: null }}
+        access={[{ fieldId: 'f_address', access: 'read_write' }]}
+        showErrors="always"
+        idPrefix="slot-disabled-addr"
+      >
+        <RenderedForm
+          fields={disabledAddressSchema.fields}
+          translate={(key) => key}
+          components={{ address: CustomAddressReadout }}
+        />
+      </FormProvider>,
+    );
+    const output = container.querySelector('#slot-disabled-addr-f_address');
+    expect(output?.getAttribute('data-may-write')).toBe('false');
+    expect(output?.getAttribute('data-read-only')).toBe('false');
+    const label = container.querySelector('label[for="slot-disabled-addr-f_address"]');
+    expect(label?.textContent).toBe('l.address');
+  });
+
   it('keeps the host component for a redacted value the access answer permits writing', () => {
     const { container } = render(
       <FormProvider

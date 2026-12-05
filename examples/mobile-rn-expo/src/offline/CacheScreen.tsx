@@ -882,7 +882,11 @@ function CachedSubmit({
                   { ...state.vector.env, lookup: state.lookup },
                 );
                 const now = new Date().toISOString();
-                const reportId = `report_${state.artifact.schemaId}_${String(Date.now())}`;
+                // Content-addressed by `reportHash` so resuming and resubmitting identical answers
+                // reconciles against the existing sealed report and queue row instead of minting a
+                // duplicate entry per wall-clock millisecond.
+                const reportId = `report_${state.artifact.schemaId}_${report.reportHash}`;
+                const submissionId = `submission_${encodeURIComponent(state.artifact.schemaId)}_${encodeURIComponent(principal)}_${report.reportHash}`;
                 // The keys travel beside the values: the session's live identity is the only
                 // statement of which row is which, so a row that survived a removal keeps its id
                 // and a row added since carries the id the session minted for it.
@@ -912,7 +916,7 @@ function CachedSubmit({
                     updatedAt: now,
                   },
                   submission: {
-                    submissionId: `submission_${reportId}`,
+                    submissionId,
                     schemaId: state.artifact.schemaId,
                     schemaVersion: state.artifact.schemaVersion,
                     artifactSha256: state.artifactSha256,

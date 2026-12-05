@@ -50,7 +50,7 @@ const DOCUMENT: CompiledSchema = {
 
 const ACCESS = [{ fieldId: 'f_note', access: 'read_write' as const }];
 
-function FieldProbe(): ReactElement {
+function FieldValueReader(): ReactElement {
   const field = useField('f_note');
   return (
     <button type="button" onClick={() => field.onBlur()}>
@@ -72,7 +72,7 @@ function mount(): void {
     >
       <ErrorSummary fields={DOCUMENT.fields} translate={translate} />
       <RenderedForm fields={DOCUMENT.fields} translate={translate} />
-      <FieldProbe />
+      <FieldValueReader />
     </FormProvider>,
   );
 }

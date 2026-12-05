@@ -1067,7 +1067,7 @@ function aggregateInterval(
 }
 
 function truthOfLiteral(node: ExprNode | undefined): Truth | undefined {
-  // The analyzer is called from untyped probe code as well as from the checker; a missing node
+  // The analyzer is called from untyped caller code as well as from the checker; a missing node
   // is "cannot say", never a property read on `undefined`.
   if (node === undefined) return undefined;
   if (node.kind !== 'literal' || node.domain !== 'boolean') return undefined;

@@ -2,21 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { checkSchema, compile } from '@azx-pbc/axiom-compiler';
 
 /**
- * Declaration-level probes: document facts the closed metaschema cannot express, because
- * they relate one declaration to another. Each probe mutates a freshly built document tree
- * and serialises it, so no probe can pass by failing to find the text it meant to change.
+ * Declaration-level checks: document facts the closed metaschema cannot express, because
+ * they relate one declaration to another. Each case mutates a freshly built document tree
+ * and serialises it, so no test can pass by failing to find the text it meant to change.
  */
-interface ProbeField {
+interface TestField {
   fieldId: string;
   primitive: string;
   control?: string;
   rowKey?: { mode: 'natural' | 'assigned'; fieldId?: string };
-  fields?: ProbeField[];
+  fields?: TestField[];
   options?: { code: string | number; labelKey: string }[];
   annotations?: Record<string, unknown>;
 }
 
-interface ProbeRule {
+interface RuleSpec {
   ruleId: string;
   kind: string;
   scope: string;
@@ -27,20 +27,20 @@ interface ProbeRule {
   expr: unknown;
 }
 
-interface ProbeDocument {
+interface DeclarationDocument {
   schemaId: string;
   schemaVersion: number;
   exprVersion: number;
   context: { roots: { path: string; primitive: string }[] };
-  fields: ProbeField[];
+  fields: TestField[];
   messages: Record<string, Record<string, string>>;
-  rules: ProbeRule[];
+  rules: RuleSpec[];
 }
 
-/** A document whose natural row key is valid, so a red probe is attributable to its mutation. */
-function probeDocument(): ProbeDocument {
+/** A document whose natural row key is valid, so a refusal is attributable to its mutation. */
+function baseDeclarationDocument(): DeclarationDocument {
   return {
-    schemaId: 'probe_declarations',
+    schemaId: 'declaration_rules',
     schemaVersion: 1,
     exprVersion: 1,
     context: { roots: [{ path: 'subject', primitive: 'string' }] },
@@ -75,7 +75,7 @@ function probeDocument(): ProbeDocument {
   };
 }
 
-function source(document: ProbeDocument): string {
+function source(document: DeclarationDocument): string {
   return `${JSON.stringify(document, null, 2)}\n`;
 }
 
@@ -91,16 +91,16 @@ function diagnosticDetails(source_text: string): readonly string[] {
 }
 
 describe('declaration checks', () => {
-  it('accepts the probe document before any mutation', () => {
-    // The control: every probe below differs from this document by one declaration only.
-    expect(diagnosticKeys(source(probeDocument()))).toEqual(['ACCEPTED']);
-    expect(checkSchema(source(probeDocument())).ok).toBe(true);
+  it('accepts the base document before any mutation', () => {
+    // The control: every case below differs from this document by one declaration only.
+    expect(diagnosticKeys(source(baseDeclarationDocument()))).toEqual(['ACCEPTED']);
+    expect(checkSchema(source(baseDeclarationDocument())).ok).toBe(true);
   });
 
   it('refuses a natural rowKey that names no member of the item declaration', () => {
-    const document = probeDocument();
+    const document = baseDeclarationDocument();
     const array = document.fields[0];
-    if (array?.rowKey === undefined) throw new Error('the probe array lost its rowKey');
+    if (array?.rowKey === undefined) throw new Error('the base array lost its rowKey');
     array.rowKey.fieldId = 'f_measure_code';
     expect(diagnosticKeys(source(document))).toContain(
       'INVALID_ROW_KEY $.fields[0].rowKey.fieldId',
@@ -112,9 +112,9 @@ describe('declaration checks', () => {
   });
 
   it('refuses a natural rowKey whose member is neither a string nor an integer', () => {
-    const document = probeDocument();
+    const document = baseDeclarationDocument();
     const array = document.fields[0];
-    if (array?.rowKey === undefined) throw new Error('the probe array lost its rowKey');
+    if (array?.rowKey === undefined) throw new Error('the base array lost its rowKey');
     array.rowKey.fieldId = 'f_flag';
     expect(diagnosticKeys(source(document))).toContain(
       'INVALID_ROW_KEY $.fields[0].rowKey.fieldId',
@@ -125,7 +125,7 @@ describe('declaration checks', () => {
   });
 
   it('refuses a natural rowKey whose member is computed', () => {
-    const document = probeDocument();
+    const document = baseDeclarationDocument();
     document.rules.push({
       ruleId: 'r_code_computed',
       kind: 'compute',
@@ -143,9 +143,9 @@ describe('declaration checks', () => {
   });
 
   it('refuses two options declaring one code in the same field', () => {
-    const document = probeDocument();
+    const document = baseDeclarationDocument();
     const codeField = document.fields[0]?.fields?.[0];
-    if (codeField?.options === undefined) throw new Error('the probe field lost its options');
+    if (codeField?.options === undefined) throw new Error('the base field lost its options');
     codeField.options.push({ code: 'M01', labelKey: 'msg.label' });
     expect(diagnosticKeys(source(document))).toContain(
       'DUPLICATE_IDENTIFIER $.fields[0].fields[0].options[1].code',
@@ -153,7 +153,7 @@ describe('declaration checks', () => {
   });
 
   it('refuses two context roots declaring one path', () => {
-    const document = probeDocument();
+    const document = baseDeclarationDocument();
     document.context.roots.push({ path: 'subject', primitive: 'integer' });
     expect(diagnosticKeys(source(document))).toContain(
       'DUPLICATE_IDENTIFIER $.context.roots[1].path',
@@ -161,7 +161,7 @@ describe('declaration checks', () => {
   });
 
   it('refuses two rules writing one field', () => {
-    const document = probeDocument();
+    const document = baseDeclarationDocument();
     document.rules.push({
       ruleId: 'r_total_again',
       kind: 'compute',
@@ -176,7 +176,7 @@ describe('declaration checks', () => {
   it('refuses a required rule on a deprecated field', () => {
     // EVOL-3.1.3: a deprecated field must not become required. The other half of the clause
     // needs the retained declaration to compare against, which one document does not carry.
-    const document = probeDocument();
+    const document = baseDeclarationDocument();
     document.fields.push({
       fieldId: 'f_legacy',
       primitive: 'string',

@@ -34,7 +34,7 @@ import {
  * The render budget of one keystroke on a five-hundred-field form.
  *
  * Every interaction below states the set of components that may render, and the suite fails when
- * any other component renders at all. The probes are the test's own wrappers: each one bumps a
+ * any other component renders at all. The readers are the test's own wrappers: each one bumps a
  * counter in its render body, so the numbers come from React's render calls and not from a
  * production counter the library could satisfy while re-rendering a tree.
  *
@@ -67,7 +67,7 @@ interface Mounted {
 }
 
 /**
- * The render serial every row probe was mounted with.
+ * The render serial every row reader was mounted with.
  *
  * A re-render keeps its serial; a remount mints a new one. That is what separates "the list
  * re-rendered" from "the rows were replaced", which a count alone cannot state.
@@ -79,7 +79,7 @@ function bump(counts: Map<string, number>, component: string): void {
   counts.set(component, (counts.get(component) ?? 0) + 1);
 }
 
-function ScalarProbe({
+function ScalarReader({
   fieldId,
   counts,
 }: {
@@ -103,7 +103,7 @@ function ScalarProbe({
  * binding. The memo is the boundary that makes a list re-render (on an add or a remove) stop at
  * the surviving rows; it is not a blanket around the form.
  */
-const RowProbe = memo(function RowProbe({
+const RowReader = memo(function RowReader({
   fieldId,
   rowKey,
   counts,
@@ -128,7 +128,7 @@ const RowProbe = memo(function RowProbe({
   );
 });
 
-function ArrayProbe({
+function ArrayReader({
   fieldId,
   memberId,
   counts,
@@ -146,7 +146,12 @@ function ArrayProbe({
   return (
     <div>
       {array.rows.map((row) => (
-        <RowProbe key={row.rowKey} fieldId={memberId} rowKey={String(row.rowKey)} counts={counts} />
+        <RowReader
+          key={row.rowKey}
+          fieldId={memberId}
+          rowKey={String(row.rowKey)}
+          counts={counts}
+        />
       ))}
       <button type="button" data-testid={`append-${fieldId}`} onClick={() => array.append(newRow)}>
         add
@@ -162,7 +167,7 @@ function ArrayProbe({
   );
 }
 
-function HandleProbe({ counts }: { readonly counts: Map<string, number> }): ReactElement {
+function HandleReader({ counts }: { readonly counts: Map<string, number> }): ReactElement {
   // The handle never subscribes, so a component holding only it must never render for a value.
   const handle: FormHandle = useForm();
   bump(counts, 'handle');
@@ -171,13 +176,13 @@ function HandleProbe({ counts }: { readonly counts: Map<string, number> }): Reac
   );
 }
 
-function SummaryProbe({ counts }: { readonly counts: Map<string, number> }): ReactElement {
+function SummaryReader({ counts }: { readonly counts: Map<string, number> }): ReactElement {
   const summary: FormSummary = useFormState();
   bump(counts, 'summary');
   return <span data-testid="summary">{summary.verdict}</span>;
 }
 
-function GateProbe({
+function GateReader({
   gateId,
   counts,
 }: {
@@ -189,7 +194,7 @@ function GateProbe({
   return <span data-testid={`gate-${gateId}`}>{gate?.open === true ? 'open' : 'closed'}</span>;
 }
 
-function ChromeProbe({
+function ChromeReader({
   nodeId,
   counts,
 }: {
@@ -201,13 +206,13 @@ function ChromeProbe({
   return <span data-testid={`chrome-${nodeId}`}>{slice.visible ? 'chrome' : 'hidden'}</span>;
 }
 
-function LayoutProbe({ counts }: { readonly counts: Map<string, number> }): ReactElement {
+function LayoutReader({ counts }: { readonly counts: Map<string, number> }): ReactElement {
   const views = useLayout();
   bump(counts, 'layout');
   return <span data-testid="layout">{String(views.length)}</span>;
 }
 
-function SectionProbe({ counts }: { readonly counts: Map<string, number> }): ReactElement {
+function SectionReader({ counts }: { readonly counts: Map<string, number> }): ReactElement {
   const slice: LayoutSlice = useSection('sec_summary');
   bump(counts, 'section');
   return <span data-testid="section">{String(slice.errorCount)}</span>;
@@ -217,18 +222,18 @@ function Body({ counts }: { readonly counts: Map<string, number> }): ReactElemen
   return (
     <>
       {SCALAR_IDS.map((fieldId) => (
-        <ScalarProbe key={fieldId} fieldId={fieldId} counts={counts} />
+        <ScalarReader key={fieldId} fieldId={fieldId} counts={counts} />
       ))}
-      <ArrayProbe fieldId="rows_a" memberId="f_ra_value" counts={counts} />
-      <ArrayProbe fieldId="rows_b" memberId="f_rb_value" counts={counts} />
-      <SummaryProbe counts={counts} />
-      <GateProbe gateId="g_open" counts={counts} />
-      <GateProbe gateId="g_other" counts={counts} />
-      <ChromeProbe nodeId="layout[1]" counts={counts} />
-      <ChromeProbe nodeId="layout[2]" counts={counts} />
-      <LayoutProbe counts={counts} />
-      <SectionProbe counts={counts} />
-      <HandleProbe counts={counts} />
+      <ArrayReader fieldId="rows_a" memberId="f_ra_value" counts={counts} />
+      <ArrayReader fieldId="rows_b" memberId="f_rb_value" counts={counts} />
+      <SummaryReader counts={counts} />
+      <GateReader gateId="g_open" counts={counts} />
+      <GateReader gateId="g_other" counts={counts} />
+      <ChromeReader nodeId="layout[1]" counts={counts} />
+      <ChromeReader nodeId="layout[2]" counts={counts} />
+      <LayoutReader counts={counts} />
+      <SectionReader counts={counts} />
+      <HandleReader counts={counts} />
     </>
   );
 }
@@ -480,7 +485,7 @@ const CASES: readonly Case[] = [
     label: 'a host re-render with unchanged inputs',
     run: ({ view, counts }) => view.rerender(<Harness counts={counts} tick={1} />),
     // The provider re-derives its candidate, sees the same inputs and publishes no new context
-    // value, so no consumer renders. A changed context object would render every probe here.
+    // value, so no consumer renders. A changed context object would render every reader here.
     budget: [],
   },
   {
@@ -510,9 +515,9 @@ describe('a 500-field form renders a keystroke only where the binding says', () 
 
   it.each(CASES.map((entry) => [entry.label, entry] as const))('%s', (_label, entry) => {
     const mounted = mount();
-    // The harness must have rendered the whole form: an unmounted probe would make every
+    // The harness must have rendered the whole form: an unmounted reader would make every
     // interaction's budget pass by measuring nothing.
-    expect(mounted.counts.size, 'the harness did not mount every probe').toBe(
+    expect(mounted.counts.size, 'the harness did not mount every reader').toBe(
       EXPECTED_COMPONENTS.length,
     );
     entry.prepare?.(mounted);

@@ -164,13 +164,16 @@ export type SaveResult =
 export type DraftSaveState =
   | { readonly kind: 'saved' }
   | { readonly kind: 'unsaved'; readonly reason: Exclude<SaveFailure, 'conflict'> }
-  | { readonly kind: 'conflict' };
+  | { readonly kind: 'conflict' }
+  | { readonly kind: 'foreign-gone' };
 
-/** The autosave writer: what it observed, and the one decision only the author can make. */
+/** The autosave writer: what it observed, and the decisions only the author can make. */
 export interface DraftAutosave {
   readonly state: DraftSaveState;
   /** Writes this session's draft over the entry's current document, because the author chose it. */
   readonly overwrite: () => void;
+  /** Records that the conflicting entry another session wrote is no longer present in storage. */
+  readonly markForeignGone: () => void;
 }
 
 /** The payload as it is serialised: the restored members plus the version that names the shape. */
@@ -518,23 +521,47 @@ function ledgerDebt(records: readonly MachineTextRecord[]): readonly string[] {
 }
 
 /**
+ * The durable publish facts both sides can reproduce without depending on compiler output.
+ *
+ * `baseline` inside `StoredPublished` is a compiler-derived projection recomputed on hydration,
+ * so hashing it would make a restored published draft self-conflict across a compiler or
+ * baseline-format upgrade. Only the published document's own canonical hash, the edition number
+ * and the behaviour hash belong to the durable work identity.
+ */
+function durablePublishedIdentity(published: StoredPublished | undefined): {
+  readonly documentHash: string;
+  readonly edition: number;
+  readonly behaviorHash: string;
+} | null {
+  if (published === undefined) return null;
+  return {
+    documentHash: canonicalHash(published.document),
+    edition: published.state.edition,
+    behaviorHash: published.state.behaviorHash,
+  };
+}
+
+/**
  * The identity two sessions share when they hold the same work.
  *
- * The document, copied-text ledger and publish record are the durable work. An entry that keeps
- * the document but drops ledger rows would reopen a gate nobody proved, and one that drops the
- * publish record would forget a revision another session created. What the identity deliberately
- * leaves out is each session's clock and open tab, because two windows saving one draft state
- * different values for those and neither replaced the other's work. A row's provenance (`recordedBy`,
- * `recordedAt`, `source`) is left out for the same reason: two tabs recording one copy state the
- * same debt with two different instants and authors, and one of them writing over the other loses
- * nothing. The row's text *is* in the identity, because a row stating other text is other evidence.
+ * The document, copied-text ledger and durable publish record are the durable work. An entry that
+ * keeps the document but drops ledger rows would reopen a gate nobody proved, and one that drops
+ * the publish record would forget a revision another session created. What the identity
+ * deliberately leaves out is each session's clock, open tab, ledger provenance (`recordedBy`,
+ * `recordedAt`, `source`) and the compiler-derived `baseline` inside `StoredPublished`, so two
+ * windows saving one draft or restoring across a compiler upgrade never self-conflict. The row's
+ * text *is* in the identity, because a row stating other text is other evidence.
  */
 export function draftIdentity(
   documentHash: string,
   records: readonly MachineTextRecord[],
   published: StoredPublished | undefined,
 ): string {
-  return canonicalHash({ documentHash, debt: ledgerDebt(records), published: published ?? null });
+  return canonicalHash({
+    documentHash,
+    debt: ledgerDebt(records),
+    published: durablePublishedIdentity(published),
+  });
 }
 
 /** The identity of the work one draft states, which is what a write is compared on. */
@@ -899,18 +926,51 @@ export function saveDraft(
   return { ok: false, reason: 'conflict' };
 }
 
-/** Writes one draft over whatever the entry holds, for the choice an author made explicitly. */
+/** Why raw storage bytes cannot be opened as a readable draft, or `undefined` when they can. */
+function unreadableRejection(text: string): DraftRejection | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return 'malformed';
+  }
+  const read = readDraftPayload(parsed);
+  return read.kind === 'readable' ? undefined : read.kind;
+}
+
+/**
+ * Writes one draft over whatever the entry holds, for the choice an author made explicitly.
+ *
+ * If the slot currently holds bytes this build cannot read (corrupted bytes or a payload from
+ * another release), those bytes are copied to quarantine before overwriting so choosing to keep
+ * this session's changes never destroys unreadable work silently.
+ */
 export function replaceDraft(
   draft: DraftSnapshot,
   storage: Storage | undefined = defaultStorage(),
 ): SaveResult {
   if (storage === undefined) return { ok: false, reason: 'unavailable' };
+  const key = draftKeyFor(draft.surface);
+  let current: string | null;
+  try {
+    current = storage.getItem(key);
+  } catch {
+    return { ok: false, reason: 'unavailable' };
+  }
+  if (current !== null && unreadableRejection(current) !== undefined) {
+    try {
+      storage.setItem(quarantineKeyFor(key), current);
+    } catch (cause) {
+      return { ok: false, reason: isQuotaError(cause) ? 'quota' : 'unavailable' };
+    }
+  }
   return writeEntry(draft, storage);
 }
 
-/** One write's failure as the state the page paints. */
-function stateOfFailure(reason: SaveFailure): DraftSaveState {
-  return reason === 'conflict' ? { kind: 'conflict' } : { kind: 'unsaved', reason };
+/** Whether `key` currently holds an entry (or refuses reads) in the default browser storage. */
+function hasStoredEntry(key: string): boolean {
+  const storage = defaultStorage();
+  return storage !== undefined && entryExists(storage, key);
 }
 
 /**
@@ -955,7 +1015,17 @@ export function useDraftAutosave(snapshot: AutosaveSnapshot, entryExisted: boole
       setState({ kind: 'saved' });
       return;
     }
-    setState(stateOfFailure(outcome.reason));
+    if (outcome.reason === 'conflict') {
+      // Once the author knows the conflicting entry was removed and storage is still empty, keep
+      // the explicit foreign-gone state instead of reviving a dead "Load the other draft" action.
+      setState((current) =>
+        current.kind === 'foreign-gone' && !hasStoredEntry(draftKeyFor(candidate.surface))
+          ? current
+          : { kind: 'conflict' },
+      );
+      return;
+    }
+    setState({ kind: 'unsaved', reason: outcome.reason });
   }, []);
 
   /** Writes one snapshot, at the entry only while it still holds the work this session holds. */
@@ -1021,6 +1091,13 @@ export function useDraftAutosave(snapshot: AutosaveSnapshot, entryExisted: boole
     const foreign = (event: StorageEvent): void => {
       // `key === null` is `localStorage.clear()`, which removes this entry with every other.
       if (event.key !== null && event.key !== key) return;
+      if (event.newValue === null) {
+        // Nothing foreign remains in storage to load; surface the explicit foreign-gone state.
+        setState((current) =>
+          current.kind === 'foreign-gone' ? current : { kind: 'foreign-gone' },
+        );
+        return;
+      }
       // The same work saved from another window is this session's own draft written again.
       // Remember seeing it even when it is only the pending local draft: the next edit may then
       // build on it instead of conflicting with the work this session last wrote.
@@ -1042,7 +1119,11 @@ export function useDraftAutosave(snapshot: AutosaveSnapshot, entryExisted: boole
     observe(replaceDraft(candidate), candidate);
   }, [observe]);
 
-  return { state, overwrite };
+  const markForeignGone = useCallback((): void => {
+    setState({ kind: 'foreign-gone' });
+  }, []);
+
+  return { state, overwrite, markForeignGone };
 }
 
 /**

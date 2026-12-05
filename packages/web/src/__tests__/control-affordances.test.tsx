@@ -67,7 +67,7 @@ interface MountOptions {
 }
 
 /** The stored value, so a test reads the record rather than the markup that agrees with it. */
-function ValueProbe({ fieldId }: { readonly fieldId: string }): ReactElement {
+function FieldValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
   return (
     <output data-testid={`value:${fieldId}`}>{canonicalizeRestricted(field.value ?? null)}</output>
@@ -108,7 +108,7 @@ function mount(options: MountOptions): HTMLElement {
             translate={(key) => labels[key] ?? key}
             {...(locale === undefined ? {} : { locale })}
           />
-          <ValueProbe fieldId={field.fieldId} />
+          <FieldValueReader fieldId={field.fieldId} />
         </FormProvider>
       </HostActionsContext.Provider>
     </FormCopyContext.Provider>,
@@ -116,11 +116,11 @@ function mount(options: MountOptions): HTMLElement {
   return container;
 }
 
-/** The record as the probe serialised it, parsed without asserting its shape. */
+/** The record as the value reader serialised it, parsed without asserting its shape. */
 function stored(container: HTMLElement, fieldId: string): unknown {
-  const probe = container.querySelector(`[data-testid="value:${fieldId}"]`);
-  if (probe === null) throw new Error('no value probe');
-  const parsed: unknown = JSON.parse(probe.textContent ?? 'null');
+  const output = container.querySelector(`[data-testid="value:${fieldId}"]`);
+  if (output === null) throw new Error('no value output');
+  const parsed: unknown = JSON.parse(output.textContent ?? 'null');
   return parsed;
 }
 
@@ -181,7 +181,7 @@ describe('a placeholder is a no-choice gesture', () => {
           idFactory={seededIdFactory('times')}
         >
           <RenderedForm fields={compiled.fields} translate={(key) => key} />
-          <ValueProbe fieldId="f_slot" />
+          <FieldValueReader fieldId="f_slot" />
         </FormProvider>
       </HostActionsContext.Provider>,
     );

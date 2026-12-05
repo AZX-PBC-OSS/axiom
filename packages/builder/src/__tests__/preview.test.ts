@@ -9,6 +9,7 @@ import {
   serializeDocument,
 } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument, AuthoringStore } from '@azx-pbc/axiom-builder';
+import { describePreviewContract } from '../../../../test/support/preview-contract.js';
 import { commitTranslations, emptyFourLocale } from './fixtures.js';
 
 /**
@@ -93,6 +94,7 @@ describe('an opaque preview', () => {
     expect(preview.ok).toBe(true);
     expect(Object.keys(preview).sort()).toEqual([
       'createPreviewEngine',
+      'datasetHash',
       'defaultLocale',
       'evaluateLayout',
       'evaluatePreview',
@@ -104,11 +106,27 @@ describe('an opaque preview', () => {
       'previewOnly',
       'resolveLocale',
       'ruleReads',
+      'ruleTargets',
       'schemaId',
       'sourceHash',
       'state',
       'translationGaps',
     ]);
+  });
+
+  it('accepts every option stated as an explicit undefined', () => {
+    // A host that spreads an optional option states it as `undefined` rather than omitting it,
+    // which the `exactOptionalPropertyTypes` floor refuses unless the option admits one.
+    const preview = compilePreview(twoFieldStore().getState().document, {
+      input: undefined,
+      env: undefined,
+      locale: undefined,
+      strict: undefined,
+      datasets: undefined,
+      tables: undefined,
+    });
+
+    expect(preview.ok).toBe(true);
   });
 
   it('states the declarations, catalogue and reads a session binds without an artifact', () => {
@@ -136,6 +154,11 @@ describe('an opaque preview', () => {
     // A rule's declared reads come from the artifact's own dependency inspection, so a binding
     // knows which operands a failure waits for.
     expect([...preview.ruleReads.keys()].sort()).toEqual(['r_note_visible', 'r_positive']);
+    // A rule that decides one binding is what a warning dialog links a reported rule id through.
+    expect([...preview.ruleTargets]).toEqual([
+      ['r_note_visible', 'f_note'],
+      ['r_positive', 'f_measure'],
+    ]);
     expect(preview.hasMessage('field.f_measure')).toBe(true);
     expect(preview.hasMessage('field.not_a_key')).toBe(false);
     expect(preview.formatMessage('field.f_measure', 'en')).toBe('Measure');
@@ -542,7 +565,10 @@ describe('an opaque preview', () => {
 
 describe('a preview of a draft that reads a dataset', () => {
   /** One compiled declaration of the `t_codes` set table, at `tableVersion`. */
-  function codesAt(tableVersion: number): CompiledDatasetDeclaration {
+  function codesAt(
+    tableVersion: number,
+    values: readonly string[] = ['A', 'B'],
+  ): CompiledDatasetDeclaration {
     const compiled = compileDataset({
       format: 'json',
       text: JSON.stringify({
@@ -550,7 +576,7 @@ describe('a preview of a draft that reads a dataset', () => {
         tableVersion,
         binding: 'behavior',
         kind: 'set',
-        values: ['A', 'B'],
+        values,
       }),
     });
     if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
@@ -611,6 +637,33 @@ describe('a preview of a draft that reads a dataset', () => {
     expect(Object.keys(preview.state.report)).not.toContain('behaviorHash');
   });
 
+  it('states a dataset identity that ignores table order and moves with the tables', () => {
+    const other = compileDataset({
+      format: 'json',
+      text: JSON.stringify({
+        tableId: 't_regions',
+        tableVersion: 1,
+        binding: 'behavior',
+        kind: 'set',
+        values: ['NSW'],
+      }),
+    });
+    if (!other.ok) throw new Error(JSON.stringify(other.diagnostics));
+    const extra = other.dataset.declaration;
+
+    const one = compilePreview(datasetDocument(), { datasets: [codesAt(1), extra] });
+    const reordered = compilePreview(datasetDocument(), { datasets: [extra, codesAt(1)] });
+    const moved = compilePreview(datasetDocument(), {
+      datasets: [codesAt(1, ['A', 'C']), extra],
+    });
+    if (!one.ok || !reordered.ok || !moved.ok) throw new Error('a preview was refused');
+
+    // A session compares this identity: reordering a host's table library has not changed a
+    // rule, while the same pinned version compiled from different bytes has.
+    expect(reordered.datasetHash).toBe(one.datasetHash);
+    expect(moved.datasetHash).not.toBe(one.datasetHash);
+  });
+
   it('refuses a declaration for another version of the pinned table', () => {
     const preview = compilePreview(datasetDocument(), { datasets: [codesAt(2)] });
 
@@ -618,4 +671,26 @@ describe('a preview of a draft that reads a dataset', () => {
     expect(preview.ok ? '' : preview.diagnostics[0]?.detail).toContain('pins to version 1');
     expect(preview.ok ? '' : preview.diagnostics[0]?.detail).toContain('states version 2');
   });
+});
+
+// The one executable contract every preview producer states, run here over the handle a real
+// `compilePreview` returns. The React package runs the same suite over its runtime stand-in, so
+// the builder's narrowing and the stand-in's cannot drift apart silently.
+describePreviewContract('compilePreview', () => {
+  const preview = compilePreview(twoFieldStore().getState().document);
+  if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+  return {
+    openEngine: () =>
+      preview.createPreviewEngine({
+        input: {
+          values: { f_measure: '4' },
+          access: [
+            { fieldId: 'f_measure', access: 'read_write' },
+            { fieldId: 'f_note', access: 'read_write' },
+          ],
+        },
+      }),
+    fieldId: 'f_note',
+    operations: [{ kind: 'value', ref: { fieldId: 'f_measure' }, value: '20', origin: 'user' }],
+  };
 });

@@ -1,7 +1,7 @@
 import type { MessageParam } from '@azx-pbc/axiom-runtime/messages';
 import { AxiomError, isRecord } from '@azx-pbc/axiom-runtime';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
-import type { SessionSource } from '../session-source.js';
+import type { SessionPresentation } from '../session-source.js';
 
 /**
  * What a message argument means, so a value the wire cannot format by itself is still shown.
@@ -94,7 +94,7 @@ const KINDS: ReadonlySet<string> = new Set<MessageValueKind>([
  * Passing no locale renders the document's default.
  */
 export function messageFormatter(
-  source: SessionSource,
+  presentation: SessionPresentation,
   locale: string | undefined,
   formatValue?: FormatValue,
 ): MessageFormatter {
@@ -133,14 +133,14 @@ export function messageFormatter(
     }
     let text: string;
     try {
-      text = source.formatMessage(key, locale, formatted);
+      text = presentation.formatMessage(key, locale, formatted);
     } catch (error) {
       // Only a declared message missing an argument falls back to the key: a rule's params name
       // record fields, and an undecided computed value is absent from them. Every other failure
       // (undeclared key, invalid locale tag, missing locale entry, malformed plural or select
       // AST, missing `other` branch, malformed count, or runtime argument failure) is a caller or
       // artifact defect and must surface rather than degrade silently into raw message keys.
-      if (source.declaresMessage(key) && isMissingArgumentError(error)) {
+      if (presentation.declaresMessage(key) && isMissingArgumentError(error)) {
         return key;
       }
       throw error;
@@ -166,12 +166,12 @@ function isMissingArgumentError(error: unknown): boolean {
  * declared and the catalogue lacks is a bug in the artifact, not in host data.
  */
 export function hostMessageFormatter(
-  source: SessionSource,
+  presentation: SessionPresentation,
   locale: string | undefined,
   formatValue?: FormatValue,
 ): MessageFormatter {
-  const format = messageFormatter(source, locale, formatValue);
-  return (key, params) => (source.declaresMessage(key) ? format(key, params) : key);
+  const format = messageFormatter(presentation, locale, formatValue);
+  return (key, params) => (presentation.declaresMessage(key) ? format(key, params) : key);
 }
 
 /** Whether the host wrapped an argument with the meaning its wire shape cannot state. */

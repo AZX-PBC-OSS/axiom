@@ -10,7 +10,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 
 /**
- * Adversarial probes at the projection boundary, `spec/semantics/canonical-v1.md`
+ * Boundary tests at the projection seam, `spec/semantics/canonical-v1.md`
  * a signature that travels must not outlive a value it binds, whichever
  * shape the covered target has.
  */
@@ -85,7 +85,7 @@ function compileDocument(authored: {
 }): CompiledSchema {
   const result = compile(
     JSON.stringify({
-      schemaId: 'red_team_projection',
+      schemaId: 'visibility_projection',
       schemaVersion: 1,
       exprVersion: 1,
       ...(authored.onHide === undefined ? {} : { onHide: authored.onHide }),
@@ -333,20 +333,20 @@ describe('a path that reads an intrinsic member', () => {
     { fieldId: 'currency', primitive: 'string', control: 'text' },
   ];
 
-  const probe = (op: 'is_relevant' | 'empty', path: string): CompiledRule => ({
+  const checkRule = (op: 'is_relevant' | 'empty', path: string): CompiledRule => ({
     ruleId: `r_${op}`,
     kind: 'validate',
     scope: 'field',
     fieldId: 'currency',
     severity: 'block',
     evaluateOn: 'client',
-    messageKey: 'validate.probe',
+    messageKey: 'validate.member_check',
     expr: { kind: 'call', op, args: [{ kind: 'path', path }] },
   });
 
   const VALUES = { f_fee: { minor: '1000', currency: 'USD', scale: 2 }, currency: 'stored' };
 
-  /** The probe's status per rule id, so the assertion never depends on declaration order. */
+  /** The check's status per rule id, so the assertion never depends on declaration order. */
   function statusOf(hidden: 'masked' | 'hidden'): Readonly<Record<string, Outcome>> {
     const input: EvaluationInput = {
       values: VALUES,
@@ -357,7 +357,7 @@ describe('a path that reads an intrinsic member', () => {
       schemaVersion: 1,
       exprVersion: 1,
       fields,
-      rules: [probe('is_relevant', 'f_fee.currency'), probe('empty', 'f_fee.currency')],
+      rules: [checkRule('is_relevant', 'f_fee.currency'), checkRule('empty', 'f_fee.currency')],
     };
     return Object.fromEntries(
       evaluate(compiled, input, {}).rules.map((result): readonly [string, Outcome] => [
@@ -387,7 +387,7 @@ describe('a path that reads an intrinsic member', () => {
       schemaVersion: 1,
       exprVersion: 1,
       fields,
-      rules: [probe('is_relevant', 'f_fee.currency'), probe('empty', 'f_fee.currency')],
+      rules: [checkRule('is_relevant', 'f_fee.currency'), checkRule('empty', 'f_fee.currency')],
     };
     const statuses = Object.fromEntries(
       evaluate(compiled, input, {}).rules.map((result) => [result.ruleId, result.status]),

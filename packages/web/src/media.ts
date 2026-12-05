@@ -2,6 +2,7 @@ import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
 import { formatBytes } from './format/bytes.js';
 import { resolveLocale } from './format/locale.js';
+import { mediaTypeShortName } from './format/media-type.js';
 
 /**
  * One media reference as a line of text and, when the host has one, a preview.
@@ -60,26 +61,12 @@ export function mediaBytes(value: WireValue | undefined): number | undefined {
   return typeof bytes === 'number' && Number.isFinite(bytes) ? bytes : undefined;
 }
 
-/** The friendly name of a common media type, or the subtype upper-cased. */
+/**
+ * The short display name of a known media type from the closed catalogue, or empty text when
+ * the type is not carried. Wire MIME strings and raw subtypes are never echoed.
+ */
 export function friendlyMediaType(mime: string): string {
-  const common: Readonly<Record<string, string>> = {
-    'image/jpeg': 'JPEG',
-    'image/jpg': 'JPEG',
-    'image/png': 'PNG',
-    'image/gif': 'GIF',
-    'image/webp': 'WEBP',
-    'image/svg+xml': 'SVG',
-    'application/pdf': 'PDF',
-    'application/zip': 'ZIP',
-    'text/plain': 'TXT',
-    'text/csv': 'CSV',
-  };
-  const known = common[mime.toLowerCase()];
-  if (known !== undefined) return known;
-  // A less common type keeps the subtype, which is the part a person recognises; the media
-  // type's `image/` or `application/` namespace is engineering vocabulary, not a file name.
-  const slash = mime.indexOf('/');
-  return (slash === -1 ? mime : mime.slice(slash + 1)).toUpperCase();
+  return mediaTypeShortName(mime);
 }
 
 /** Whether a reference names an image this adapter can preview. */

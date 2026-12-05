@@ -370,13 +370,13 @@ function mountRecords(): HTMLElement {
       idFactory={seededIdFactory('records')}
     >
       <RenderedForm fields={schema.fields} translate={(key) => key} />
-      <RecordsProbe />
+      <RecordsValueReader />
     </FormProvider>,
   );
   return container;
 }
 
-function RecordsProbe(): ReactElement {
+function RecordsValueReader(): ReactElement {
   useField('f_cars');
   return <span />;
 }

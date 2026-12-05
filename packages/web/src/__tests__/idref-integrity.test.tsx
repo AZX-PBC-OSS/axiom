@@ -50,13 +50,13 @@ describe('every control keeps every IDREF it states', () => {
     const schema = schemaFor(control, fixture, {
       rules: [
         {
-          ruleId: 'r_idref_probe',
+          ruleId: 'r_idref_check',
           kind: 'validate',
           scope: 'field',
           fieldId: 'f_value',
           severity: 'block',
           evaluateOn: 'client',
-          messageKey: 'validate.probe',
+          messageKey: 'validate.idref_check',
           expr: {
             kind: 'compare',
             op: '!=',

@@ -137,7 +137,7 @@ const ACCESS = [
 ];
 
 /** The stored value, so a test reads the record rather than the markup that agrees with it. */
-function RankProbe({ fieldId }: { readonly fieldId: string }): ReactElement {
+function RankValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
   return <output data-testid={`value:${fieldId}`}>{JSON.stringify(field.value)}</output>;
 }
@@ -159,9 +159,9 @@ function surface(): ReactElement {
       idFactory={seededIdFactory('lists')}
     >
       <RenderedForm fields={DOCUMENT.fields} translate={translate} />
-      <RankProbe fieldId="f_rank" />
-      <RankProbe fieldId="f_rank_async" />
-      <RankProbe fieldId="f_rank_duration" />
+      <RankValueReader fieldId="f_rank" />
+      <RankValueReader fieldId="f_rank_async" />
+      <RankValueReader fieldId="f_rank_duration" />
     </FormProvider>
   );
 }

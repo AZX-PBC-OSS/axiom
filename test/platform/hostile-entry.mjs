@@ -106,7 +106,7 @@ function armAmbient() {
 }
 
 const MINIMAL_SCHEMA = {
-  schemaId: 'platform_probe',
+  schemaId: 'platform_floor',
   schemaVersion: 1,
   exprVersion: 1,
   fields: [{ fieldId: 'f_a', primitive: 'decimal', control: 'decimal' }],

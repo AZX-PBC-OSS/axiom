@@ -121,7 +121,7 @@ const ACCESS = [
 ];
 
 /** The record the session holds, read through the binding rather than through the markup. */
-function StoreProbe(): ReactElement {
+function RecordValueReader(): ReactElement {
   const field = useField('f_amount');
   return <output data-testid="stored">{JSON.stringify(field.value)}</output>;
 }
@@ -141,7 +141,7 @@ function mountForm(locale: string): HTMLElement {
       <FormCopyContext.Provider value={formCopy(locale)}>
         <RenderedForm fields={SCHEMA.fields} translate={(key) => key} locale={locale} />
       </FormCopyContext.Provider>
-      <StoreProbe />
+      <RecordValueReader />
     </FormProvider>,
   );
   return container;

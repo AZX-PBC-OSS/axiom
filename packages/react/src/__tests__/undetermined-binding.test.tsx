@@ -61,14 +61,14 @@ function renderForm(
   onSummary: (summary: FormSummary) => void,
   onField: (field: FieldProps) => void,
 ): void {
-  function Probe(): ReactElement {
+  function BindingReader(): ReactElement {
     onSummary(useFormState());
     onField(useField('f_open'));
     return <span />;
   }
   render(
-    <FormProvider compiled={schema} initialValues={{}} showErrors="submit" idPrefix="probe">
-      <Probe />
+    <FormProvider compiled={schema} initialValues={{}} showErrors="submit" idPrefix="form">
+      <BindingReader />
     </FormProvider>,
   );
 }

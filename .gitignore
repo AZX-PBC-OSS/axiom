@@ -205,6 +205,7 @@ storybook-static
 # root for the same resolution reason.
 .packed-consumer-*
 .integration-docs-*
+.guide-example-*
 .adopter-*
 /.ladder-*
 

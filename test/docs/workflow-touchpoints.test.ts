@@ -26,7 +26,7 @@ import { extractFromGuide } from '../../tools/extract-doc-snippets.js';
  * and the page is required to answer every key exactly once.
  *
  * The citations are the other half. A named test, corpus fixture or corpus vector that has been
- * renamed is a proof a reader cannot follow, and a `?probe=` value the Web example no longer
+ * renamed is a proof a reader cannot follow, and a `?fixture=` value the Web example no longer
  * registers is a journey a reader cannot run, so both are resolved here rather than trusted.
  */
 
@@ -131,22 +131,22 @@ function unresolvedPaths(
   return paths.filter((cited) => !exists(cited));
 }
 
-/** Every `?probe=` value the page names, deduplicated. */
-function citedProbes(markdown: string): readonly string[] {
+/** Every `?fixture=` view value the page names, deduplicated. */
+function citedExampleViews(markdown: string): readonly string[] {
   const found = new Set<string>();
-  for (const match of markdown.matchAll(/\?probe=([a-z][a-z0-9-]*)/gu)) {
-    const probe = match[1];
-    if (probe !== undefined) found.add(probe);
+  for (const match of markdown.matchAll(/\?fixture=([a-z][a-z0-9-]*)/gu)) {
+    const view = match[1];
+    if (view !== undefined) found.add(view);
   }
   return [...found].sort();
 }
 
-/** The probes the Web example's entry registers under `?probe=`. */
-function registeredProbes(entry: string): readonly string[] {
+/** The views the Web example's entry registers under `?fixture=`. */
+function registeredExampleViews(entry: string): readonly string[] {
   const found = new Set<string>();
-  for (const match of entry.matchAll(/probe === '([a-z][a-z0-9-]*)'/gu)) {
-    const probe = match[1];
-    if (probe !== undefined) found.add(probe);
+  for (const match of entry.matchAll(/fixture === '([a-z][a-z0-9-]*)'/gu)) {
+    const view = match[1];
+    if (view !== undefined) found.add(view);
   }
   return [...found].sort();
 }
@@ -212,11 +212,11 @@ describe('the host-workflow page', () => {
     expect(cited.filter((path) => path.startsWith('examples/web/e2e/')).length).toBeGreaterThan(0);
   });
 
-  it('names only probes the Web example registers', () => {
-    const probes = citedProbes(text);
-    expect(probes.length).toBeGreaterThan(0);
-    const registered = registeredProbes(readFileSync(join(ROOT, WEB_ENTRY), 'utf8'));
-    expect(probes.filter((probe) => !registered.includes(probe))).toEqual([]);
+  it('names only views the Web example registers', () => {
+    const views = citedExampleViews(text);
+    expect(views.length).toBeGreaterThan(0);
+    const registered = registeredExampleViews(readFileSync(join(ROOT, WEB_ENTRY), 'utf8'));
+    expect(views.filter((view) => !registered.includes(view))).toEqual([]);
   });
 
   it('fails a page that drops a requirement row', () => {
@@ -251,16 +251,18 @@ describe('the host-workflow page', () => {
     expect(missingRequirements([])).toEqual([...REQUIREMENTS]);
   });
 
-  it('fails a citation that names no file, and a probe the example dropped', () => {
+  it('fails a citation that names no file, and a view the example dropped', () => {
     expect(unresolvedPaths(['docs/integration/no-such-page.md'], repoExists)).toEqual([
       'docs/integration/no-such-page.md',
     ]);
-    // `?probe=catalog` is registered, so the resolver is reading the entry rather than agreeing.
-    const registered = registeredProbes(readFileSync(join(ROOT, WEB_ENTRY), 'utf8'));
+    // `?fixture=catalog` is registered, so the resolver is reading the entry rather than agreeing.
+    const registered = registeredExampleViews(readFileSync(join(ROOT, WEB_ENTRY), 'utf8'));
     expect(registered).toContain('catalog');
-    expect(citedProbes('Open `?probe=layout` and `?probe=layout` once.')).toEqual(['layout']);
-    const planted = citedProbes('Open `?probe=dropped`.');
-    expect(planted.filter((probe) => !registered.includes(probe))).toEqual(['dropped']);
+    expect(citedExampleViews('Open `?fixture=layout` and `?fixture=layout` once.')).toEqual([
+      'layout',
+    ]);
+    const planted = citedExampleViews('Open `?fixture=dropped`.');
+    expect(planted.filter((view) => !registered.includes(view))).toEqual(['dropped']);
   });
 
   it('compiles multi-file rows with a document type and a per-file note', () => {
@@ -479,7 +481,7 @@ describe('the host-workflow page', () => {
       ) => EngineOutcome | SessionRefusal;
     }>('export function applyAlternative(', 'checklist.ts');
     const artifact = {
-      schemaId: 's_workflow_checklist_probe',
+      schemaId: 's_workflow_checklist',
       schemaVersion: 1,
       exprVersion: 1,
       fields: [
@@ -537,7 +539,7 @@ describe('the host-workflow page', () => {
       ) => EngineOutcome | SessionRefusal;
     }>('export function seedRow(', 'checklist.ts');
     const artifact = {
-      schemaId: 's_workflow_assigned_checklist_probe',
+      schemaId: 's_workflow_assigned_checklist',
       schemaVersion: 1,
       exprVersion: 1,
       fields: [

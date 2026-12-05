@@ -426,7 +426,7 @@ describe('the guide snippets', () => {
       // when React Native's globals are in the same program.
       writeFileSync(
         join(packed.dir, 'planted.react-native.tsx'),
-        "import { View } from 'react-native';\nimport { useNoSuchHook } from '@azx-pbc/axiom-react';\n\nexport const probe = <View />;\nuseNoSuchHook('f_note');\n",
+        "import { View } from 'react-native';\nimport { useNoSuchHook } from '@azx-pbc/axiom-react';\n\nexport const view = <View />;\nuseNoSuchHook('f_note');\n",
         'utf8',
       );
       expect(typecheck({ name: 'planted', config: TSCONFIG, files: ['planted.tsx'] })).toContain(

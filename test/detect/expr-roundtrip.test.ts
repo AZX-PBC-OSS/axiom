@@ -1136,10 +1136,10 @@ describe('budgets', () => {
 });
 
 /* -------------------------------------------------------------------------------------------- */
-/* Red team.                                                                                      */
+/* Canonical budget boundary.                                                                    */
 /* -------------------------------------------------------------------------------------------- */
 
-describe('red team: a source the parser accepts whose canonical spelling is over budget', () => {
+describe('canonical budget boundary: a source the parser accepts whose canonical spelling is over budget', () => {
   /**
    * A list of `items` decimals written in the one-token untyped form `1.5`.
    *

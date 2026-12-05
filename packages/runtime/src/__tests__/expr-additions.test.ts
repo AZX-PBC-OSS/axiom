@@ -296,7 +296,7 @@ describe('concat and join agree on the same parts', () => {
 });
 
 describe('runtime value propagation across the new operators', () => {
-  const probes: readonly (readonly [Parameters<typeof applyBuiltin>[0], RuntimeValue[]])[] = [
+  const cases: readonly (readonly [Parameters<typeof applyBuiltin>[0], RuntimeValue[]])[] = [
     ['ceil', [UNKNOWN]],
     ['floor', [DEFERRED]],
     ['replace', [UNKNOWN, 'a', 'b']],
@@ -313,7 +313,7 @@ describe('runtime value propagation across the new operators', () => {
     ['last', [UNKNOWN]],
     ['concat', [UNKNOWN, 'a']],
   ];
-  it.each(probes)('%s propagates its undetermined operand', (op, args) => {
+  it.each(cases)('%s propagates its undetermined operand', (op, args) => {
     const answer = applyBuiltin(op, args);
     expect(answer === UNKNOWN || answer === DEFERRED).toBe(true);
   });

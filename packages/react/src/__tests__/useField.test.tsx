@@ -13,7 +13,7 @@ import { ACCESS, INITIAL_VALUES, SCHEMA } from './form-fixture.js';
 // not registered and each test releases its tree itself.
 afterEach(cleanup);
 
-/** What the probes saw, kept outside React: renders, last snapshot and write callbacks. */
+/** What the field readers saw, kept outside React: renders, last snapshot and write callbacks. */
 interface RenderLog {
   readonly renders: Map<string, number>;
   readonly snapshots: Map<string, FieldProps>;
@@ -41,7 +41,7 @@ function write(log: RenderLog, fieldId: string, value: WireValue): void {
   setValue(value);
 }
 
-function FieldProbe({
+function FieldReader({
   fieldId,
   log,
 }: {
@@ -71,7 +71,7 @@ function Harness({ log, strict, tick }: HarnessProps): ReactElement {
     <>
       <FormProvider compiled={SCHEMA} initialValues={INITIAL_VALUES} access={ACCESS}>
         {SCHEMA.fields.map((field) => (
-          <FieldProbe key={field.fieldId} fieldId={field.fieldId} log={log} />
+          <FieldReader key={field.fieldId} fieldId={field.fieldId} log={log} />
         ))}
       </FormProvider>
       <span data-testid="tick">{tick}</span>
@@ -230,7 +230,7 @@ describe('provider contract', () => {
     expect(() =>
       render(
         <FormProvider compiled={SCHEMA} initialValues={INITIAL_VALUES} access={ACCESS}>
-          <FieldProbe fieldId="f_missing" log={log} />
+          <FieldReader fieldId="f_missing" log={log} />
         </FormProvider>,
       ),
     ).toThrow(/is not a field of schema react_binding_fixture/);
@@ -242,7 +242,7 @@ describe('provider inputs', () => {
     const log = createLog();
     const view = render(
       <FormProvider compiled={SCHEMA} initialValues={INITIAL_VALUES} access={ACCESS}>
-        <FieldProbe fieldId="f_a" log={log} />
+        <FieldReader fieldId="f_a" log={log} />
       </FormProvider>,
     );
     act(() => {
@@ -255,7 +255,7 @@ describe('provider inputs', () => {
         initialValues={INITIAL_VALUES}
         access={[{ fieldId: 'f_a', access: 'read_only' }]}
       >
-        <FieldProbe fieldId="f_a" log={log} />
+        <FieldReader fieldId="f_a" log={log} />
       </FormProvider>,
     );
 
@@ -269,7 +269,7 @@ describe('provider inputs', () => {
     const log = createLog();
     const view = render(
       <FormProvider compiled={SCHEMA} initialValues={INITIAL_VALUES} access={ACCESS}>
-        <FieldProbe fieldId="f_a" log={log} />
+        <FieldReader fieldId="f_a" log={log} />
       </FormProvider>,
     );
     expect(snapshotOf(log, 'f_a').value).toBe('2');
@@ -280,7 +280,7 @@ describe('provider inputs', () => {
         initialValues={INITIAL_VALUES}
         access={[{ fieldId: 'f_a', access: 'hidden' }]}
       >
-        <FieldProbe fieldId="f_a" log={log} />
+        <FieldReader fieldId="f_a" log={log} />
       </FormProvider>,
     );
 
@@ -299,7 +299,7 @@ describe('provider inputs', () => {
         initialValues={INITIAL_VALUES}
         access={[...ACCESS, { fieldId: 'f_rows', rowKey: 'row_1', access: 'hidden' }]}
       >
-        <FieldProbe fieldId="f_rows" log={log} />
+        <FieldReader fieldId="f_rows" log={log} />
       </FormProvider>,
     );
 
@@ -315,14 +315,14 @@ describe('provider inputs', () => {
     const other: CompiledSchema = { ...SCHEMA, schemaId: 'react_binding_fixture_v2' };
     const view = render(
       <FormProvider compiled={SCHEMA} initialValues={INITIAL_VALUES} access={ACCESS}>
-        <FieldProbe fieldId="f_a" log={log} />
+        <FieldReader fieldId="f_a" log={log} />
       </FormProvider>,
     );
 
     expect(() =>
       view.rerender(
         <FormProvider compiled={other} initialValues={INITIAL_VALUES} access={ACCESS}>
-          <FieldProbe fieldId="f_a" log={log} />
+          <FieldReader fieldId="f_a" log={log} />
         </FormProvider>,
       ),
     ).toThrow(/different compiled artifact/);
@@ -338,8 +338,8 @@ describe('a host that builds its inputs inline', () => {
         initialValues={INITIAL_VALUES}
         access={ACCESS.map((entry) => ({ ...entry }))}
       >
-        <FieldProbe fieldId="f_a" log={log} />
-        <FieldProbe fieldId="f_b" log={log} />
+        <FieldReader fieldId="f_a" log={log} />
+        <FieldReader fieldId="f_b" log={log} />
       </FormProvider>,
     );
     const beforeA = rendersOf(log, 'f_a');
@@ -355,8 +355,8 @@ describe('a host that builds its inputs inline', () => {
         initialValues={INITIAL_VALUES}
         access={ACCESS.map((entry) => ({ ...entry }))}
       >
-        <FieldProbe fieldId="f_a" log={log} />
-        <FieldProbe fieldId="f_b" log={log} />
+        <FieldReader fieldId="f_a" log={log} />
+        <FieldReader fieldId="f_b" log={log} />
       </FormProvider>,
     );
 
@@ -372,7 +372,7 @@ describe('session lifetime', () => {
     const log = createLog();
     const view = render(
       <FormProvider compiled={SCHEMA} initialValues={INITIAL_VALUES} access={ACCESS}>
-        <FieldProbe fieldId="f_a" log={log} />
+        <FieldReader fieldId="f_a" log={log} />
       </FormProvider>,
     );
     act(() => {
@@ -381,7 +381,7 @@ describe('session lifetime', () => {
 
     view.rerender(
       <FormProvider compiled={SCHEMA} initialValues={INITIAL_VALUES} access={ACCESS}>
-        <FieldProbe fieldId="f_a" log={log} />
+        <FieldReader fieldId="f_a" log={log} />
       </FormProvider>,
     );
 
@@ -392,7 +392,7 @@ describe('session lifetime', () => {
     const log = createLog();
     const view = render(
       <FormProvider compiled={SCHEMA} initialValues={INITIAL_VALUES} access={ACCESS}>
-        <FieldProbe fieldId="f_a" log={log} />
+        <FieldReader fieldId="f_a" log={log} />
       </FormProvider>,
     );
     act(() => {
@@ -405,7 +405,7 @@ describe('session lifetime', () => {
         initialValues={{ ...INITIAL_VALUES, f_a: '9' }}
         access={ACCESS}
       >
-        <FieldProbe fieldId="f_a" log={log} />
+        <FieldReader fieldId="f_a" log={log} />
       </FormProvider>,
     );
 
@@ -420,7 +420,7 @@ describe('session lifetime', () => {
     const log = createLog();
     const view = render(
       <FormProvider key="first" compiled={SCHEMA} initialValues={INITIAL_VALUES} access={ACCESS}>
-        <FieldProbe fieldId="f_a" log={log} />
+        <FieldReader fieldId="f_a" log={log} />
       </FormProvider>,
     );
     act(() => {
@@ -429,7 +429,7 @@ describe('session lifetime', () => {
 
     view.rerender(
       <FormProvider key="second" compiled={SCHEMA} initialValues={{ f_a: '7' }} access={ACCESS}>
-        <FieldProbe fieldId="f_a" log={log} />
+        <FieldReader fieldId="f_a" log={log} />
       </FormProvider>,
     );
 
@@ -468,7 +468,7 @@ describe('a row binding the declaration cannot address', () => {
 
   it('keeps a legal row binding working', () => {
     const log = createLog();
-    function RowProbe(): ReactElement {
+    function RowReader(): ReactElement {
       const field = useField('f_row_value', 'r1');
       log.snapshots.set('f_row_value', field);
       return <span>{String(field.bindingKey)}</span>;
@@ -482,7 +482,7 @@ describe('a row binding the declaration cannot address', () => {
         }}
         access={ACCESS}
       >
-        <RowProbe />
+        <RowReader />
       </FormProvider>,
     );
     expect(snapshotOf(log, 'f_row_value').bindingKey).toBe('f_row_value@string:r1');

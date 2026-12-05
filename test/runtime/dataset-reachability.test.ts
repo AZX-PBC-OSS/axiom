@@ -12,7 +12,7 @@ import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
 import type { LookupPort, LookupTableDocument } from '@azx-pbc/axiom-runtime/lookup';
 
 /**
- * The dataset reachability this language adds, end to end: a multi-key decision table probed
+ * The dataset reachability this language adds, end to end: a multi-key decision table queried
  * by key vector, a set test that names its own date, the version an artifact pins, and the
  * per-pass memo that makes one table read resolve once.
  *
@@ -69,7 +69,7 @@ const codesFirstHalf: LookupTableDocument = {
   values: ['alpha'],
 };
 
-/** A decision table keyed by two columns: the multi-key probe this language adds. */
+/** A decision table keyed by two columns: the multi-key lookup this language adds. */
 const bandDocument: LookupTableDocument = {
   tableId: 't_band',
   tableVersion: 1,
@@ -245,7 +245,7 @@ describe('decide_keys', () => {
     ]),
   );
 
-  it('probes a multi-key decision table by the key vector', () => {
+  it('queries a multi-key decision table by the key vector', () => {
     const report = evaluate(schema, input, { lookup: store });
     expect(report.rules.find((rule) => rule.ruleId === 'r_points')?.status).toBe('PASS');
     // The query is the key vector, not an input record whose other members nobody named.
@@ -276,7 +276,7 @@ describe('decide_keys', () => {
     });
   });
 
-  it('probes a two-key decision table by the whole key vector in declaration order', () => {
+  it('queries a two-key decision table by the whole key vector in declaration order', () => {
     const schema = compiled(
       document([
         validateRule(

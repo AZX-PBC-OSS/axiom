@@ -5,7 +5,7 @@ import { assertNever, isDurationUnit, isRecord } from '@azx-pbc/axiom-runtime';
 import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { PluralCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { BufferRefusalReason, ValueDisplay } from '@azx-pbc/axiom-react';
-import type { DurationUnit, FieldAccess } from '@azx-pbc/axiom-runtime';
+import type { DurationUnit, FieldAccess, Primitive } from '@azx-pbc/axiom-runtime';
 import { COUNTRY_NAMES } from './format/country-names.js';
 import type { CountryLocale } from './format/country-names.js';
 import { formatBytes } from './format/bytes.js';
@@ -18,7 +18,12 @@ import {
 import { DEFAULT_DIGIT_POLICY } from './format/digits.js';
 import { LOCALES, resolveLocale } from './format/locale.js';
 import type { Locale } from './format/locale.js';
-import { mediaTypeNameIn, mediaTypePluralIn, mediaTypeSeparatorIn } from './format/media-type.js';
+import {
+  mediaTypeNameIn,
+  mediaTypePluralIn,
+  mediaTypeSeparatorIn,
+  mediaTypeShortName,
+} from './format/media-type.js';
 import { isCanonicalMoneyText } from './format/money.js';
 import { formatDecimal, groupCanonicalNumericText, isDecimalString } from './format/number.js';
 
@@ -1156,17 +1161,37 @@ function isTimeslotRecord(value: Readonly<Record<string, unknown>>): boolean {
   );
 }
 
-/** Formats one structured wire record (money, address, coordinate, quantity, or duration). */
+/** A captured `media_ref` as a person reads it: display name, friendly type and localized size, never storage id. */
+function mediaRefTextFor(
+  value: Readonly<Record<string, unknown>>,
+  locale: CountryLocale,
+  primitive?: Primitive,
+): string | undefined {
+  if (primitive !== 'media_ref' && !isMediaRefRecord(value)) return undefined;
+  const rawName = value['name'];
+  const rawFilename = value['filename'];
+  const name =
+    typeof rawName === 'string' ? rawName : typeof rawFilename === 'string' ? rawFilename : '';
+  const mime = typeof value['mime'] === 'string' ? value['mime'] : '';
+  const bytes = value['byteSize'];
+  const size =
+    typeof bytes === 'number' && Number.isFinite(bytes) ? formatBytes(bytes, locale) : '';
+  return [name, mediaTypeShortName(mime), size].filter((part) => part !== '').join(' · ');
+}
+
+/** Formats one structured wire record (money, address, coordinate, quantity, duration, or media_ref). */
 function structuredRecordText(
   value: Readonly<Record<string, unknown>>,
   locale: CountryLocale,
+  primitive?: Primitive,
 ): string | undefined {
   return (
     moneyText(value, locale) ??
     addressTextFor(locale, value) ??
     coordinateTextFor(value, locale) ??
     quantityTextFor(value, locale) ??
-    durationTextFor(value, locale)
+    durationTextFor(value, locale) ??
+    mediaRefTextFor(value, locale, primitive)
   );
 }
 
@@ -1175,7 +1200,7 @@ function displayFor(locale: CountryLocale): ValueDisplay {
   const nouns = ROW_NOUNS[locale];
   const display: ValueDisplay = (value, primitive, itemPrimitive) => {
     if (isRecord(value) && primitive !== 'record') {
-      const structured = structuredRecordText(value, locale);
+      const structured = structuredRecordText(value, locale, primitive);
       if (structured !== undefined) return structured;
     }
     if (typeof value === 'string') {

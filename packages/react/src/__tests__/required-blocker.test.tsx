@@ -74,12 +74,12 @@ function createLog(): Log {
   return { summaries: new Map(), fields: new Map() };
 }
 
-function SummaryProbe({ log }: { readonly log: Log }): ReactElement {
+function SummaryReader({ log }: { readonly log: Log }): ReactElement {
   log.summaries.set('current', useFormState());
   return <span data-testid="summary" />;
 }
 
-function FieldProbe({
+function FieldReader({
   fieldId,
   rowKey,
   log,
@@ -104,8 +104,8 @@ describe('a summary of a missing required member', () => {
     const log = createLog();
     render(
       <FormProvider compiled={ROW_SCHEMA} initialValues={ROW_VALUES} access={ROW_ACCESS}>
-        <SummaryProbe log={log} />
-        <FieldProbe fieldId="f_amount" rowKey="r2" log={log} />
+        <SummaryReader log={log} />
+        <FieldReader fieldId="f_amount" rowKey="r2" log={log} />
       </FormProvider>,
     );
 
@@ -164,8 +164,8 @@ describe('a summary of a missing required member', () => {
         initialValues={{}}
         access={[{ fieldId: 'f_note', access: 'read_write' }]}
       >
-        <SummaryProbe log={log} />
-        <FieldProbe fieldId="f_note" log={log} />
+        <SummaryReader log={log} />
+        <FieldReader fieldId="f_note" log={log} />
       </FormProvider>,
     );
 

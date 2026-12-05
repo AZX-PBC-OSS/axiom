@@ -103,7 +103,7 @@ afterEach(async () => {
 });
 
 describe('the IndexedDB queue store', () => {
-  it('persists structured refusal detail on the terminal row', async () => {
+  it('persists the refusal sentence on the terminal row without quarantining it', async () => {
     const backend = await openQueueBackend();
     if (backend === undefined) throw new Error('this environment refused IndexedDB');
     await backend.enqueue(entry('refused'));
@@ -114,14 +114,42 @@ describe('the IndexedDB queue store', () => {
     });
     expect(claimed?.clientId).toBe('refused');
 
-    const detail = { status: 422, reason: 'write_forbidden', fieldId: 'f_email' } as const;
-    expect(await backend.fail('refused', 'claim-1', 'The server refused it.', detail)).toBe(true);
+    expect(await backend.fail('refused', 'claim-1', 'The server refused it.')).toBe(true);
 
     const rows = await backend.list();
     expect(rows).toHaveLength(1);
     expect(rows[0]?.status).toBe('failed');
     expect(rows[0]?.failure).toBe('The server refused it.');
-    expect(rows[0]?.failureDetail).toEqual(detail);
+    expect(await count(QUARANTINE)).toBe(0);
+  });
+
+  it('reads legacy rows carrying structured or malformed failureDetail without quarantining them', async () => {
+    const backend = await openQueueBackend();
+    if (backend === undefined) throw new Error('this environment refused IndexedDB');
+
+    await seeded({
+      entry: {
+        ...entry('legacy-structured-detail'),
+        status: 'failed',
+        failure: 'The server refused it.',
+        failureDetail: { status: 422, reason: 'write_forbidden', fieldId: 'f_email' },
+      },
+    });
+    await seeded({
+      entry: {
+        ...entry('legacy-malformed-detail'),
+        failureDetail: { status: 'not-a-number', extra: true },
+      },
+    });
+
+    const rows = await backend.list();
+    expect(rows.map((row) => row.clientId).sort()).toEqual([
+      'legacy-malformed-detail',
+      'legacy-structured-detail',
+    ]);
+    for (const row of rows) {
+      expect(Object.hasOwn(row, 'failureDetail')).toBe(false);
+    }
     expect(await count(QUARANTINE)).toBe(0);
   });
 

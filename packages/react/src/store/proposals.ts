@@ -11,7 +11,8 @@ import type { SessionCandidate, SessionCandidateDelta } from '../session-engine.
  * can confirm a change set before anything is committed. It is built on first read, because the
  * two report digests it carries require sealing both reports; `addedBlockers` is the cheap
  * answer a host reads to decide whether the change set is worth showing at all. A preview
- * session derives the same shape with both digests absent, so they are optional on the delta.
+ * session derives the same shape with both digests withheld: the delta's type states them as
+ * `never` there, so a host narrows the arm once and never reads a digest a draft does not have.
  *
  * The delta closure retains the committed base state it is diffed against until the first read
  * of `delta`, because the digests must name the report that base decided; after that read the

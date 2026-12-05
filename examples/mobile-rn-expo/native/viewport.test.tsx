@@ -342,16 +342,16 @@ describe('adaptive multi-column sections', () => {
   });
 });
 
-function SizeClassProbe(): ReactElement {
+function SizeClassReader(): ReactElement {
   return <div data-testid="size-class">{useNativeSizeClass()}</div>;
 }
 
-function renderProbe(
+function renderSizeClass(
   props: { readonly width?: number; readonly sizeClass?: NativeSizeClass } = {},
 ): void {
   render(
     <NativeViewportProvider {...props}>
-      <SizeClassProbe />
+      <SizeClassReader />
     </NativeViewportProvider>,
   );
 }
@@ -362,7 +362,7 @@ function paintedSizeClass(): string | null {
 
 describe('useNativeSizeClass', () => {
   it('measures the device window when no provider states a viewport', () => {
-    render(<SizeClassProbe />);
+    render(<SizeClassReader />);
     expect(paintedSizeClass()).toBe(sizeClassForWidth(Dimensions.get('window').width));
   });
 
@@ -373,27 +373,27 @@ describe('useNativeSizeClass', () => {
     [NATIVE_BREAKPOINTS.expanded, 'expanded'],
     [Number.NaN, 'compact'],
   ] as const)('measures a stated width of %s as %s', (width, sizeClass) => {
-    renderProbe({ width });
+    renderSizeClass({ width });
     expect(paintedSizeClass()).toBe(sizeClass);
   });
 
   it('prefers a stated size class over the stated width', () => {
-    renderProbe({ width: NATIVE_BREAKPOINTS.medium - 1, sizeClass: 'expanded' });
+    renderSizeClass({ width: NATIVE_BREAKPOINTS.medium - 1, sizeClass: 'expanded' });
     expect(paintedSizeClass()).toBe('expanded');
   });
 
   it('composes with an enclosing provider', () => {
     const { unmount } = render(
       <NativeViewportProvider width={NATIVE_BREAKPOINTS.medium - 1}>
-        <SizeClassProbe />
+        <SizeClassReader />
         <NativeViewportProvider sizeClass="expanded">
-          <SizeClassProbe />
+          <SizeClassReader />
         </NativeViewportProvider>
         <NativeViewportProvider width={NATIVE_BREAKPOINTS.expanded}>
-          <SizeClassProbe />
+          <SizeClassReader />
         </NativeViewportProvider>
         <NativeViewportProvider>
-          <SizeClassProbe />
+          <SizeClassReader />
         </NativeViewportProvider>
       </NativeViewportProvider>,
     );
@@ -406,7 +406,7 @@ describe('useNativeSizeClass', () => {
     render(
       <NativeViewportProvider sizeClass="expanded">
         <NativeViewportProvider width={NATIVE_BREAKPOINTS.medium - 1}>
-          <SizeClassProbe />
+          <SizeClassReader />
         </NativeViewportProvider>
       </NativeViewportProvider>,
     );

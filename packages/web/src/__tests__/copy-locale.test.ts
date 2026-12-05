@@ -9,7 +9,7 @@ import { humanSize } from '../media.js';
  * a count's CLDR category.
  *
  * These are not sentences a translator writes, so the parity gate cannot see them by comparing a
- * probe against English. German and Russian read a grouped amount and a date differently from an
+ * sample against English. German and Russian read a grouped amount and a date differently from an
  * English-shaped formatter, and Russian selects a third row noun at five. The cases pin each
  * locale's answer against the vendored tables rather than against the host's ICU.
  */
@@ -152,7 +152,7 @@ describe('a count in a new locale', () => {
  *
  * Arabic and Russian are asserted as whole sentences, because their category changes the verb and
  * the adjective as well as the noun, and an arm that repeats another would still pass a noun-only
- * probe. The other seven are asserted by count and noun, which is where a `count === 1` branch
+ * check. The other seven are asserted by count and noun, which is where a `count === 1` branch
  * shows itself: Portuguese and French put zero in `one`, so a literal `1` in that arm prints the
  * wrong number before any other count is reached.
  */

@@ -31,7 +31,7 @@ import type {
   RuleTemplateDraft,
   RuleTemplateId,
 } from './templates.js';
-import type { RuleContext, RuleField } from './types.js';
+import type { RuleContext, RuleField, RuleSeverity } from './types.js';
 import { ValidationEditor } from './ValidationEditor.js';
 import type { ValidationEditorLabels } from './ValidationEditor.js';
 
@@ -80,6 +80,12 @@ export interface RuleBuilderLabels {
   readonly chooseTable: string;
   readonly noField: string;
   readonly noColumn: string;
+  readonly severity?: string | undefined;
+  readonly severityBlock?: string | undefined;
+  readonly severityWarn?: string | undefined;
+  readonly severityInfo?: string | undefined;
+  readonly overrideField?: string | undefined;
+  readonly noOverrideField?: string | undefined;
   readonly templateLabel: (template: RuleTemplateDefinition) => string;
   /** The sentence under the template select, describing what the chosen template does. */
   readonly templateDescription: (template: RuleTemplateDefinition) => string;
@@ -132,6 +138,12 @@ export const DEFAULT_RULE_BUILDER_LABELS: RuleBuilderLabels = {
   chooseTable: 'Choose a table',
   noField: 'There is no question to choose.',
   noColumn: 'This table has no columns.',
+  severity: 'Severity',
+  severityBlock: 'Block submission',
+  severityWarn: 'Warn',
+  severityInfo: 'Info',
+  overrideField: 'Override question (optional)',
+  noOverrideField: 'None (always calculated)',
   templateLabel: (template: RuleTemplateDefinition) => template.label,
   templateDescription: (template: RuleTemplateDefinition) => template.description,
   conditionHelp: {
@@ -801,7 +813,10 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
         </div>
       );
     }
-    case 'calculate-formula':
+    case 'calculate-formula': {
+      const overrideCandidates = props.context.fields.filter(
+        (field) => field.primitive !== 'array' && field.fieldId !== draft.fieldId,
+      );
       return (
         <div className="axb-template-fields">
           <FieldSelect
@@ -811,8 +826,48 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
             fields={props.context.fields.filter((field) => field.primitive !== 'array')}
             value={draft.fieldId}
             disabled={props.disabled}
-            onChange={(fieldId) => props.onChange({ ...draft, fieldId })}
+            onChange={(fieldId) => {
+              if (draft.overrideFieldId === fieldId) {
+                const { overrideFieldId: _cleared, ...rest } = draft;
+                props.onChange({ ...rest, fieldId });
+              } else {
+                props.onChange({ ...draft, fieldId });
+              }
+            }}
           />
+          <div className="axb-field">
+            <label className="axb-field__label" htmlFor={`${props.baseId}-formula-override`}>
+              {props.labels.overrideField ??
+                DEFAULT_RULE_BUILDER_LABELS.overrideField ??
+                'Override question (optional)'}
+            </label>
+            <select
+              id={`${props.baseId}-formula-override`}
+              className="axb-select"
+              value={draft.overrideFieldId ?? ''}
+              disabled={props.disabled}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                if (value.length === 0) {
+                  const { overrideFieldId: _cleared, ...rest } = draft;
+                  props.onChange(rest);
+                } else {
+                  props.onChange({ ...draft, overrideFieldId: value });
+                }
+              }}
+            >
+              <option value="">
+                {props.labels.noOverrideField ??
+                  DEFAULT_RULE_BUILDER_LABELS.noOverrideField ??
+                  'None (always calculated)'}
+              </option>
+              {overrideCandidates.map((field) => (
+                <option key={field.fieldId} value={field.fieldId}>
+                  {field.label}
+                </option>
+              ))}
+            </select>
+          </div>
           <FormulaField
             id={`${props.baseId}-formula`}
             draft={draft}
@@ -825,19 +880,29 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
           />
         </div>
       );
+    }
     case 'check':
       return (
-        <ValidationEditor
-          value={draft.validation}
-          context={props.context}
-          labels={props.validationLabels}
-          referencePickerLabels={props.referencePickerLabels}
-          disabled={props.disabled}
-          // The builder's own preview already states the expression, so the embedded editor keeps
-          // its controls and does not mount a second live region beside the builder's.
-          showExpression={false}
-          onChange={(validation) => props.onChange({ ...draft, validation })}
-        />
+        <div className="axb-template-fields">
+          <ValidationEditor
+            value={draft.validation}
+            context={props.context}
+            labels={props.validationLabels}
+            referencePickerLabels={props.referencePickerLabels}
+            disabled={props.disabled}
+            // The builder's own preview already states the expression, so the embedded editor keeps
+            // its controls and does not mount a second live region beside the builder's.
+            showExpression={false}
+            onChange={(validation) => props.onChange({ ...draft, validation })}
+          />
+          <SeveritySelect
+            id={`${props.baseId}-check-severity`}
+            value={draft.severity ?? 'block'}
+            disabled={props.disabled}
+            labels={props.labels}
+            onChange={(severity) => props.onChange({ ...draft, severity })}
+          />
+        </div>
       );
     case 'no-duplicate':
       return (
@@ -866,6 +931,13 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
             value={draft.columnFieldId}
             disabled={props.disabled}
             onChange={(columnFieldId) => props.onChange({ ...draft, columnFieldId })}
+          />
+          <SeveritySelect
+            id={`${props.baseId}-unique-severity`}
+            value={draft.severity ?? 'block'}
+            disabled={props.disabled}
+            labels={props.labels}
+            onChange={(severity) => props.onChange({ ...draft, severity })}
           />
         </div>
       );
@@ -988,10 +1060,57 @@ function TemplateFields(props: TemplateFieldsProps): ReactElement {
                 ))}
             </select>
           </div>
+          <SeveritySelect
+            id={`${props.baseId}-choose-severity`}
+            value={draft.severity ?? 'block'}
+            disabled={props.disabled}
+            labels={props.labels}
+            onChange={(severity) => props.onChange({ ...draft, severity })}
+          />
         </div>
       );
     }
   }
+}
+
+function SeveritySelect(props: {
+  readonly id: string;
+  readonly value: RuleSeverity;
+  readonly disabled: boolean;
+  readonly labels: RuleBuilderLabels;
+  readonly onChange: (severity: RuleSeverity) => void;
+}): ReactElement {
+  return (
+    <div className="axb-field">
+      <label className="axb-field__label" htmlFor={props.id}>
+        {props.labels.severity ?? DEFAULT_RULE_BUILDER_LABELS.severity ?? 'Severity'}
+      </label>
+      <select
+        id={props.id}
+        className="axb-select"
+        value={props.value}
+        disabled={props.disabled}
+        onChange={(event) => {
+          const severity = event.currentTarget.value;
+          if (severity === 'block' || severity === 'warn' || severity === 'info') {
+            props.onChange(severity);
+          }
+        }}
+      >
+        <option value="block">
+          {props.labels.severityBlock ??
+            DEFAULT_RULE_BUILDER_LABELS.severityBlock ??
+            'Block submission'}
+        </option>
+        <option value="warn">
+          {props.labels.severityWarn ?? DEFAULT_RULE_BUILDER_LABELS.severityWarn ?? 'Warn'}
+        </option>
+        <option value="info">
+          {props.labels.severityInfo ?? DEFAULT_RULE_BUILDER_LABELS.severityInfo ?? 'Info'}
+        </option>
+      </select>
+    </div>
+  );
 }
 
 function FormulaField(props: {

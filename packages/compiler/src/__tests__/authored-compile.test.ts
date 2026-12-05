@@ -10,11 +10,11 @@ import type { CompileResult } from '@azx-pbc/axiom-compiler';
  * MF1 messages in three locales, a gate that folds its siblings, a screen with a refer
  * condition, a server tier and an embedded vector on every kind that needs one.
  *
- * The document is built as a value so a probe can mutate one member and serialise it, and a
+ * The document is built as a value so a test case can mutate one member and serialise it, and a
  * mutation can never pass by failing to find the text it meant to change.
  */
 
-interface ProbeRule {
+interface RuleSpec {
   ruleId: string;
   kind: string;
   scope: string;
@@ -34,7 +34,7 @@ interface ProbeRule {
   testCases?: unknown[];
 }
 
-interface ProbeDocument {
+interface AuthoredDocument {
   schemaId: string;
   schemaVersion: number;
   exprVersion: number;
@@ -44,10 +44,10 @@ interface ProbeDocument {
   primaryGateId?: string;
   primaryScreenId?: string;
   datasets?: { tableId: string; tableVersion: number }[];
-  rules: ProbeRule[];
+  rules: RuleSpec[];
 }
 
-function authoredDocument(): ProbeDocument {
+function authoredDocument(): AuthoredDocument {
   return {
     schemaId: 'demo_authored',
     schemaVersion: 4,
@@ -253,7 +253,7 @@ function authoredDocument(): ProbeDocument {
   };
 }
 
-function source(document: ProbeDocument): string {
+function source(document: AuthoredDocument): string {
   return `${JSON.stringify(document, null, 2)}\n`;
 }
 
@@ -263,7 +263,7 @@ function diagnosticsOf(result: CompileResult): readonly string[] {
     : result.diagnostics.map((diagnostic) => `${diagnostic.code} ${diagnostic.path}`);
 }
 
-function compiledOrThrow(document: ProbeDocument): {
+function compiledOrThrow(document: AuthoredDocument): {
   readonly schema: CompiledSchema;
   readonly deps: unknown;
 } {
@@ -275,7 +275,7 @@ function compiledOrThrow(document: ProbeDocument): {
 }
 
 describe('authored compilation', () => {
-  it('accepts the authored document before any probe', () => {
+  it('accepts the authored document before any mutation', () => {
     expect(diagnosticsOf(compile(source(authoredDocument())))).toEqual(['ACCEPTED']);
   });
 
@@ -483,7 +483,7 @@ describe('compilation refusals', () => {
     const document = authoredDocument();
     const total = document.rules.find((rule) => rule.ruleId === 'r_total');
     const note = document.rules.find((rule) => rule.ruleId === 'r_note_default');
-    if (total === undefined || note === undefined) throw new Error('the probe rules are gone');
+    if (total === undefined || note === undefined) throw new Error('the fixture rules are gone');
     total.expr = 'f_reading';
     note.expr = 'to_string(f_total)';
     document.rules.push({
@@ -507,7 +507,7 @@ describe('compilation refusals', () => {
   it('refuses a rule reference outside a gate rule', () => {
     const document = authoredDocument();
     const amount = document.rules[0];
-    if (amount === undefined) throw new Error('the probe rule is gone');
+    if (amount === undefined) throw new Error('the fixture rule is gone');
     amount.expr = 'rule_ok("r_amount")';
     const result = compile(source(document));
     expect(result.ok ? [] : result.diagnostics.map((entry) => entry.detail).join('\n')).toContain(
@@ -519,7 +519,7 @@ describe('compilation refusals', () => {
   it('refuses a rule_ok that names no declared rule', () => {
     const document = authoredDocument();
     const gate = document.rules[7];
-    if (gate?.gate === undefined) throw new Error('the probe gate is gone');
+    if (gate?.gate === undefined) throw new Error('the fixture gate is gone');
     gate.gate.items[0] = {
       itemId: 'g_amount',
       messageKey: 'gate.item.amount',
@@ -533,7 +533,7 @@ describe('compilation refusals', () => {
   it('refuses a no_blocking kind that is not a rule kind', () => {
     const document = authoredDocument();
     const gate = document.rules[7];
-    if (gate === undefined) throw new Error('the probe rule is gone');
+    if (gate === undefined) throw new Error('the fixture rule is gone');
     gate.expr = 'no_blocking("validates")';
     expect(diagnosticsOf(compile(source(document)))).toContain(
       'UNKNOWN_IDENTIFIER $.rules[7].expr',
@@ -546,7 +546,7 @@ describe('compilation refusals', () => {
     for (const kind of RULE_KINDS) {
       const document = authoredDocument();
       const gate = document.rules[7];
-      if (gate === undefined) throw new Error('the probe rule is gone');
+      if (gate === undefined) throw new Error('the fixture rule is gone');
       gate.expr = `no_blocking("${kind}")`;
       expect(compile(source(document)).ok, kind).toBe(true);
     }
@@ -555,7 +555,7 @@ describe('compilation refusals', () => {
   it('refuses a message argument the rule does not bind', () => {
     const document = authoredDocument();
     const amount = document.rules[0];
-    if (amount === undefined) throw new Error('the probe rule is gone');
+    if (amount === undefined) throw new Error('the fixture rule is gone');
     delete amount.params;
     // Exactly one refusal, and it names the rule: the params-less slot check must not restate
     // the same unbound argument at the same path.
@@ -567,7 +567,7 @@ describe('compilation refusals', () => {
   it('refuses a select branch that is not an option code of the bound field', () => {
     const document = authoredDocument();
     const category = document.rules[1];
-    if (category === undefined) throw new Error('the probe rule is gone');
+    if (category === undefined) throw new Error('the fixture rule is gone');
     document.messages['validate.category'] = {
       en: '{category, select, ROUTINE {Routine} ARCHIVED {Archived} other {Other}}.',
     };
@@ -613,7 +613,7 @@ describe('compilation refusals', () => {
     const document = authoredDocument();
     document.datasets = [{ tableId: 't_codes', tableVersion: 1 }];
     const amount = document.rules[0];
-    if (amount === undefined) throw new Error('the probe rule is gone');
+    if (amount === undefined) throw new Error('the fixture rule is gone');
     amount.expr = 'in_set(t_codes, f_category)';
     expect(diagnosticsOf(compile(source(document)))).toContain(
       'DATASET_DECLARATION_MISSING $.rules[0].expr',
@@ -624,7 +624,7 @@ describe('compilation refusals', () => {
     const document = authoredDocument();
     document.datasets = [{ tableId: 't_codes', tableVersion: 1 }];
     const amount = document.rules[0];
-    if (amount === undefined) throw new Error('the probe rule is gone');
+    if (amount === undefined) throw new Error('the fixture rule is gone');
     amount.expr = 'in_set(t_codes, f_category)';
     const result = compile(source(document), {
       datasets: [

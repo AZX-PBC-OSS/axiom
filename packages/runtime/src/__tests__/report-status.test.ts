@@ -27,7 +27,7 @@ import { assertNever } from '../model/errors.js';
 const TRUE: ExprNode = { kind: 'literal', domain: 'boolean', value: true };
 const FALSE: ExprNode = { kind: 'literal', domain: 'boolean', value: false };
 /** A declared field the artifact holds no value for, so reading it decides nothing. */
-const UNDECIDED: ExprNode = { kind: 'path', path: 'f_probe' };
+const UNDECIDED: ExprNode = { kind: 'path', path: 'f_undecided' };
 
 const KINDS = ['validate', 'visible', 'required', 'enabled'] as const;
 const STATUSES = ['PASS', 'FAIL', 'UNKNOWN', 'DEFERRED'] as const;
@@ -62,7 +62,7 @@ function ruleOf(kind: FoldingKind, status: Outcome, severity: Severity): Compile
   };
   switch (kind) {
     case 'validate':
-      return { ...base, kind, messageKey: 'validate.probe' };
+      return { ...base, kind, messageKey: 'validate.status' };
     case 'visible':
     case 'required':
     case 'enabled':
@@ -72,7 +72,7 @@ function ruleOf(kind: FoldingKind, status: Outcome, severity: Severity): Compile
   }
 }
 
-/** The two probes a gate folds about a rule: its own outcome, and its kind's decidedness. */
+/** The two checks a gate folds about a rule: its own outcome, and its kind's decidedness. */
 function foldingGate(rule: CompiledRule): CompiledRule {
   return {
     ruleId: 'r_gate',
@@ -80,7 +80,7 @@ function foldingGate(rule: CompiledRule): CompiledRule {
     scope: 'record',
     evaluateOn: 'client',
     severity: 'block',
-    messageKey: 'gate.probe',
+    messageKey: 'gate.status',
     expr: TRUE,
     gate: {
       hard: true,
@@ -115,13 +115,13 @@ function schemaOf(rules: readonly CompiledRule[]): CompiledSchema {
     exprVersion: 1,
     fields: [
       { fieldId: 'f_amount', primitive: 'decimal', control: 'decimal' },
-      { fieldId: 'f_probe', primitive: 'decimal', control: 'decimal' },
+      { fieldId: 'f_undecided', primitive: 'decimal', control: 'decimal' },
     ],
     rules,
   };
 }
 
-/** The statuses the reported gate states for its two probes, in declared order. */
+/** The statuses the reported gate states for its two checks, in declared order. */
 function gateItemStatuses(rule: CompiledRule): readonly [Outcome, Outcome] {
   const report = evaluate(schemaOf([rule, foldingGate(rule)]), { values: {} }, {});
   const gate = report.gates?.['r_gate'];

@@ -12,7 +12,7 @@ import { compile } from '@azx-pbc/axiom-compiler';
  */
 
 const DOCUMENT = {
-  schemaId: 's_nested_array_probe',
+  schemaId: 's_nested_array_declaration',
   schemaVersion: 1,
   exprVersion: 1,
   fields: [

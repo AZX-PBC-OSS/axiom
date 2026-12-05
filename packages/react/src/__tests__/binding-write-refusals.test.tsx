@@ -32,14 +32,14 @@ const ROW_ACCESS = accessWith(
   { fieldId: 'f_row_value', access: 'read_write' },
 );
 
-interface ProbeLog {
+interface CaptureLog {
   readonly fields: Map<string, FieldProps>;
   readonly dirtyFields: Map<string, readonly string[]>;
   readonly handles: Map<string, ReturnType<typeof useForm>>;
   readonly outcomes: Map<string, unknown>;
 }
 
-function createLog(): ProbeLog {
+function createLog(): CaptureLog {
   return {
     fields: new Map(),
     dirtyFields: new Map(),
@@ -65,12 +65,12 @@ function bindingKeyOf(binding: Binding): string {
  * `disabled` and `readOnly` are separate on purpose: a `read_only` value stays focusable and
  * copyable, so a control must paint `readOnly` there rather than `disabled`.
  */
-function FieldProbe({
+function FieldReader({
   binding,
   log,
 }: {
   readonly binding: Binding;
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
 }): ReactElement {
   const field = useField(binding.fieldId, binding.rowKey);
   useLayoutEffect(() => {
@@ -87,7 +87,7 @@ function FieldProbe({
   );
 }
 
-function SummaryProbe({ log }: { readonly log: ProbeLog }): null {
+function SummaryReader({ log }: { readonly log: CaptureLog }): null {
   const summary = useFormState();
   useLayoutEffect(() => {
     log.dirtyFields.set('form', summary.dirtyFields);
@@ -95,7 +95,7 @@ function SummaryProbe({ log }: { readonly log: ProbeLog }): null {
   return null;
 }
 
-function HandleProbe({ log }: { readonly log: ProbeLog }): null {
+function HandleReader({ log }: { readonly log: CaptureLog }): null {
   const handle = useForm();
   useLayoutEffect(() => {
     log.handles.set('form', handle);
@@ -106,36 +106,36 @@ function HandleProbe({ log }: { readonly log: ProbeLog }): null {
 interface HarnessProps {
   readonly access: readonly AccessEntry[];
   readonly bindings: readonly Binding[];
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
   readonly children?: ReactNode;
 }
 
 function Harness({ access, bindings, log, children }: HarnessProps): ReactElement {
   return (
     <FormProvider compiled={SCHEMA} initialValues={INITIAL_VALUES} access={access}>
-      <SummaryProbe log={log} />
-      <HandleProbe log={log} />
+      <SummaryReader log={log} />
+      <HandleReader log={log} />
       {bindings.map((binding) => (
-        <FieldProbe key={bindingKeyOf(binding)} binding={binding} log={log} />
+        <FieldReader key={bindingKeyOf(binding)} binding={binding} log={log} />
       ))}
       {children}
     </FormProvider>
   );
 }
 
-function fieldOf(log: ProbeLog, key: string): FieldProps {
+function fieldOf(log: CaptureLog, key: string): FieldProps {
   const field = log.fields.get(key);
   if (field === undefined) throw new Error(`${key} never committed`);
   return field;
 }
 
-function handleOf(log: ProbeLog): ReturnType<typeof useForm> {
+function handleOf(log: CaptureLog): ReturnType<typeof useForm> {
   const handle = log.handles.get('form');
   if (handle === undefined) throw new Error('the handle never committed');
   return handle;
 }
 
-function dirtyFieldsOf(log: ProbeLog): readonly string[] {
+function dirtyFieldsOf(log: CaptureLog): readonly string[] {
   const dirty = log.dirtyFields.get('form');
   if (dirty === undefined) throw new Error('the summary never committed');
   return dirty;
@@ -408,7 +408,7 @@ function RenderPathWrite({
 }: {
   readonly fieldId: string;
   readonly value: string;
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
 }): ReactElement {
   const handle = useForm();
   // The handle is the documented tagged-outcome entry point; `field.setValue` throws by

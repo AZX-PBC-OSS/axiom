@@ -148,7 +148,7 @@ describe('published entry graph', () => {
     }
 
     // Reverse direction: every budgeted door in `.size-limit.ts` exists in a published export map
-    // (or is one of the explicit single-name probes), and every budgeted JS entry is measured.
+    // (or is one of the explicit single-name entries), and every budgeted JS entry is measured.
     for (const budgetedPath of BUDGETED_PATHS) {
       const isPublished = allPublishedPaths.has(budgetedPath);
       const isSingleName = singleNamePaths.has(budgetedPath);
@@ -164,7 +164,7 @@ describe('published entry graph', () => {
       }
     }
 
-    // Every measured entry in ENTRY_BUDGETS is either a published code door or a single-name probe.
+    // Every measured entry in ENTRY_BUDGETS is either a published code door or a single-name entry.
     const publishedCodePaths = new Set(
       codeDoors.map((door) => path.posix.join('packages', door.package, door.module)),
     );

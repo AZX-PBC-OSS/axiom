@@ -26,6 +26,7 @@ import type {
   RuleField,
   RuleKind,
   RuleScope,
+  RuleSeverity,
   RuleTable,
   RuleTableColumn,
   ValidationDraft,
@@ -154,17 +155,23 @@ interface CalculateFormulaRuleDraft extends BaseRuleDraft {
   readonly template: 'calculate-formula';
   readonly fieldId: string;
   readonly source: string;
+  /** Companion override field; when set, emits a `defaultCompute` rule instead of `compute`. */
+  readonly overrideFieldId?: string;
 }
 
 interface CheckRuleDraft extends BaseRuleDraft {
   readonly template: 'check';
   readonly validation: ValidationDraft;
+  /** Verdict severity when the check fails; defaults to `'block'`. */
+  readonly severity?: RuleSeverity;
 }
 
 interface NoDuplicateRuleDraft extends BaseRuleDraft {
   readonly template: 'no-duplicate';
   readonly tableFieldId: string;
   readonly columnFieldId: string;
+  /** Verdict severity when a duplicate is found; defaults to `'block'`. */
+  readonly severity?: RuleSeverity;
 }
 
 interface BlockSubmissionRuleDraft extends BaseRuleDraft {
@@ -179,6 +186,8 @@ interface ChooseFromTableRuleDraft extends BaseRuleDraft {
   readonly tableId: string;
   readonly keyFieldIds: readonly string[];
   readonly outputColumnId?: string;
+  /** Verdict severity when no row matches; defaults to `'block'`. */
+  readonly severity?: RuleSeverity;
 }
 
 /** Every draft the rule builder edits. */
@@ -217,8 +226,9 @@ export interface EmittedRule {
   readonly exprNode?: ExprNode;
   readonly fieldId?: string;
   readonly fieldIds?: readonly string[];
+  readonly overrideFieldId?: string;
   readonly messageKey?: string;
-  readonly severity?: 'block' | 'warn' | 'info';
+  readonly severity?: RuleSeverity;
   readonly gate?: EmittedGate;
 }
 
@@ -248,7 +258,8 @@ interface RuleShape {
   readonly scope: RuleScope;
   readonly fieldId?: string;
   readonly fieldIds?: readonly string[];
-  readonly severity?: 'block' | 'warn' | 'info';
+  readonly overrideFieldId?: string;
+  readonly severity?: RuleSeverity;
   readonly gate?: EmittedGate;
 }
 
@@ -407,6 +418,13 @@ function buildFormula(draft: CalculateFormulaRuleDraft, context: RuleContext): R
   if (fieldById(context.fields, draft.fieldId) === undefined) {
     problems.push({ code: 'missing-field', fieldId: draft.fieldId });
   }
+  const overrideFieldId =
+    draft.overrideFieldId !== undefined && draft.overrideFieldId.length > 0
+      ? draft.overrideFieldId
+      : undefined;
+  if (overrideFieldId !== undefined && fieldById(context.fields, overrideFieldId) === undefined) {
+    problems.push({ code: 'missing-field', fieldId: overrideFieldId });
+  }
   if (draft.source.trim().length === 0) {
     problems.push({ code: 'missing-source' });
     return notBuilt(problems);
@@ -417,7 +435,9 @@ function buildFormula(draft: CalculateFormulaRuleDraft, context: RuleContext): R
     return { ...notBuilt(problems), source: draft.source };
   }
   return finish(
-    { kind: 'compute', scope: 'field', fieldId: draft.fieldId },
+    overrideFieldId === undefined
+      ? { kind: 'compute', scope: 'field', fieldId: draft.fieldId }
+      : { kind: 'defaultCompute', scope: 'field', fieldId: draft.fieldId, overrideFieldId },
     parsed.node,
     context,
     problems,
@@ -440,7 +460,7 @@ function buildCheck(draft: CheckRuleDraft, context: RuleContext): RuleBuild {
       kind: 'validate',
       scope: 'field',
       fieldId: draft.validation.fieldId,
-      severity: 'block',
+      severity: draft.severity ?? 'block',
       ...(draft.messageKey === undefined ? {} : { messageKey: draft.messageKey }),
     },
     built.node,
@@ -471,7 +491,7 @@ function buildNoDuplicate(draft: NoDuplicateRuleDraft, context: RuleContext): Ru
       kind: 'validate',
       scope: 'field',
       fieldId: table.fieldId,
-      severity: 'block',
+      severity: draft.severity ?? 'block',
       ...(draft.messageKey === undefined ? {} : { messageKey: draft.messageKey }),
     },
     node,
@@ -588,7 +608,7 @@ function buildChoose(draft: ChooseFromTableRuleDraft, context: RuleContext): Rul
       kind: 'validate',
       scope: 'field',
       fieldId: draft.fieldId,
-      severity: 'block',
+      severity: draft.severity ?? 'block',
       ...(draft.messageKey === undefined ? {} : { messageKey: draft.messageKey }),
     },
     node,
@@ -668,6 +688,7 @@ function finish(
     exprNode: node,
     ...(shape.fieldId === undefined ? {} : { fieldId: shape.fieldId }),
     ...(shape.fieldIds === undefined ? {} : { fieldIds: shape.fieldIds }),
+    ...(shape.overrideFieldId === undefined ? {} : { overrideFieldId: shape.overrideFieldId }),
     ...(shape.messageKey === undefined ? {} : { messageKey: shape.messageKey }),
     ...(shape.severity === undefined ? {} : { severity: shape.severity }),
     ...(shape.gate === undefined ? {} : { gate: shape.gate }),

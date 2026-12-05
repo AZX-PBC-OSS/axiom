@@ -38,7 +38,7 @@ function handleOf(log: Log): FormHandle | undefined {
   return log.handles.get('current');
 }
 
-function FieldProbe({
+function FieldReader({
   fieldId,
   rowKey,
   log,
@@ -54,12 +54,12 @@ function FieldProbe({
   return <span data-testid={key} />;
 }
 
-function SummaryProbe({ log }: { readonly log: Log }): ReactElement {
+function SummaryReader({ log }: { readonly log: Log }): ReactElement {
   log.summaries.set('current', useFormState());
   return <span data-testid="summary" />;
 }
 
-function HandleProbe({ log }: { readonly log: Log }): ReactElement {
+function HandleReader({ log }: { readonly log: Log }): ReactElement {
   log.handles.set('current', useForm());
   return <span data-testid="handle" />;
 }
@@ -79,10 +79,10 @@ function Harness({ log, policy, fields, values }: HarnessProps): ReactElement {
       access={HOOKS_ACCESS}
       showErrors={policy}
     >
-      <HandleProbe log={log} />
-      <SummaryProbe log={log} />
+      <HandleReader log={log} />
+      <SummaryReader log={log} />
       {fields.map(({ fieldId, rowKey }) => (
-        <FieldProbe
+        <FieldReader
           key={`${fieldId}@${String(rowKey)}`}
           fieldId={fieldId}
           {...(rowKey === undefined ? {} : { rowKey })}

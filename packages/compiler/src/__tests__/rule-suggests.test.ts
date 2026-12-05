@@ -24,7 +24,7 @@ import type { Compilation } from '../compile/compilation.js';
  * reaches the artifact in the shape the runtime evaluates.
  */
 
-interface ProbeDocument {
+interface SuggestsDocument {
   schemaId: string;
   schemaVersion: number;
   exprVersion: number;
@@ -50,9 +50,9 @@ const MESSAGES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 };
 
 /** A document with one declared value of each shape a suggestion can write. */
-function probeDocument(): ProbeDocument {
+function baseSuggestsDocument(): SuggestsDocument {
   return {
-    schemaId: 'probe_alternatives',
+    schemaId: 'rule_alternatives',
     schemaVersion: 1,
     exprVersion: 1,
     fields: [
@@ -216,9 +216,9 @@ function probeDocument(): ProbeDocument {
 }
 
 /** A document whose only declared option sits on a member of a nested array. */
-function nestedOptionDocument(option: Record<string, unknown>): ProbeDocument {
+function nestedOptionDocument(option: Record<string, unknown>): SuggestsDocument {
   return {
-    schemaId: 'probe_nested_option',
+    schemaId: 'nested_option_alternatives',
     schemaVersion: 1,
     exprVersion: 1,
     fields: [
@@ -267,13 +267,13 @@ function checkRule(overrides: Record<string, unknown> = {}): Record<string, unkn
 }
 
 /** A document whose last rule is `rule`. */
-function documentOf(rule: Record<string, unknown>): ProbeDocument {
-  const document = probeDocument();
+function documentOf(rule: Record<string, unknown>): SuggestsDocument {
+  const document = baseSuggestsDocument();
   document.rules.push(rule);
   return document;
 }
 
-/** One alternative the probe writes, with its operations. */
+/** One alternative a test case writes, with its operations. */
 function alternative(labelKey: string, operations: readonly unknown[]): Record<string, unknown> {
   return { labelKey, operations };
 }
@@ -310,23 +310,23 @@ function emptyCompilation(): Compilation {
 }
 
 /** The rules one document compiles to, or the failure a case is looking for. */
-function compiled(document: ProbeDocument, target?: 'client'): CompiledSchema {
+function compiled(document: SuggestsDocument, target?: 'client'): CompiledSchema {
   const result = compile(JSON.stringify(document), target === undefined ? {} : { target });
   if (!result.ok) throw new Error(JSON.stringify(result.diagnostics, null, 2));
   return result.schema;
 }
 
-function diagnosticsOf(document: ProbeDocument): readonly SchemaDiagnostic[] {
+function diagnosticsOf(document: SuggestsDocument): readonly SchemaDiagnostic[] {
   const result = compile(JSON.stringify(document));
   return result.ok ? [] : result.diagnostics;
 }
 
-/** The one diagnostic a probe expects, so a case cannot pass on a different refusal. */
-function refusal(document: ProbeDocument): SchemaDiagnostic {
+/** The one diagnostic a test expects, so a case cannot pass on a different refusal. */
+function refusal(document: SuggestsDocument): SchemaDiagnostic {
   const diagnostics = diagnosticsOf(document);
   expect(diagnostics).toHaveLength(1);
   const [diagnostic] = diagnostics;
-  if (diagnostic === undefined) throw new Error('the probe compiled');
+  if (diagnostic === undefined) throw new Error('the document compiled unexpectedly');
   return diagnostic;
 }
 
@@ -380,7 +380,7 @@ function operationAt(
  * The document rewritten so every compiled suggestion expression is written as its canonical
  * source, the way an editor saves what the printer produced.
  */
-function printedDocument(document: ProbeDocument): ProbeDocument {
+function printedDocument(document: SuggestsDocument): SuggestsDocument {
   const schema = compiled(document);
   const rewritten = structuredClone(document);
   for (const rule of rewritten.rules) {
@@ -420,7 +420,7 @@ function ruleHashOf(schema: CompiledSchema, ruleId: string): string {
 }
 
 /** One rule whose alternatives cover every operation a host can apply. */
-function suggestedDocument(): ProbeDocument {
+function suggestedDocument(): SuggestsDocument {
   return documentOf(
     checkRule({
       suggests: [
@@ -654,7 +654,7 @@ describe('a valid rule suggestion set', () => {
     const relabelledRule = relabelled.rules[1];
     const relabelledSuggests = relabelledRule?.['suggests'];
     if (!Array.isArray(relabelledSuggests) || !isRecord(relabelledSuggests[0])) {
-      throw new Error('the probe lost its first alternative');
+      throw new Error('the fixture lost its first alternative');
     }
     relabelledSuggests[0]['labelKey'] = 'msg.alt_clear';
     expect(ruleHashOf(compiled(relabelled), 'r_check')).toBe(suggestedHash);
@@ -663,11 +663,11 @@ describe('a valid rule suggestion set', () => {
     const rewrittenRule = rewritten.rules[1];
     const rewrittenSuggests = rewrittenRule?.['suggests'];
     if (!Array.isArray(rewrittenSuggests) || !isRecord(rewrittenSuggests[0])) {
-      throw new Error('the probe lost its first alternative');
+      throw new Error('the fixture lost its first alternative');
     }
     const operations = rewrittenSuggests[0]['operations'];
     if (!Array.isArray(operations) || !isRecord(operations[0])) {
-      throw new Error('the probe lost its first operation');
+      throw new Error('the fixture lost its first operation');
     }
     operations[0]['value'] = 'f_amount + 2';
     expect(ruleHashOf(compiled(rewritten), 'r_check')).not.toBe(suggestedHash);
@@ -689,7 +689,7 @@ describe('a valid rule suggestion set', () => {
     expect(warns(withoutAlternative.warnings)).toBe(true);
 
     const rule = document.rules[1];
-    if (rule === undefined) throw new Error('the probe lost its rule');
+    if (rule === undefined) throw new Error('the fixture lost its rule');
     rule['suggests'] = [
       alternative('msg.alt_clear', [{ kind: 'null', ref: { fieldId: 'f_spare' } }]),
     ];
@@ -701,7 +701,7 @@ describe('a valid rule suggestion set', () => {
   it('drops a server rule’s alternatives from a client stub', () => {
     const document = suggestedDocument();
     const rule = document.rules[1];
-    if (rule === undefined) throw new Error('the probe lost its rule');
+    if (rule === undefined) throw new Error('the fixture lost its rule');
     rule['evaluateOn'] = 'server';
     const client = compiled(document, 'client');
     const stubbed = ruleOf(client, 'r_check');
@@ -752,9 +752,9 @@ describe('a suggestion the artifact cannot state', () => {
   });
 
   it('refuses `suggests` on a rule kind that states no verdict', () => {
-    const document = probeDocument();
+    const document = baseSuggestsDocument();
     const rule = document.rules[0];
-    if (rule === undefined) throw new Error('the probe lost its writer');
+    if (rule === undefined) throw new Error('the fixture lost its writer');
     rule['suggests'] = [alternative('msg.alt_cap', [{ kind: 'null', ref: { fieldId: 'f_note' } }])];
     const diagnostic = refusal(document);
     expect(diagnostic.code).toBe('SCHEMA_INVALID');
@@ -960,7 +960,7 @@ describe('a suggestion the artifact cannot state', () => {
   });
 
   it('distinguishes comprehension binders from the rule’s stable `$row`', () => {
-    const suggested = (comprehension: string): ProbeDocument =>
+    const suggested = (comprehension: string): SuggestsDocument =>
       documentOf(
         checkRule({
           ruleId: 'r_choice',
@@ -1014,7 +1014,7 @@ describe('a suggestion the artifact cannot state', () => {
     ['a `compute` writer', 'r_total', 'f_total', '`compute`', 1],
     ['a `defaultCompute` writer', 'r_default', 'f_defaulted', '`defaultCompute`', 2],
   ])('refuses a target that %s owns', (_label, ruleId, target, kind, index) => {
-    const document = probeDocument();
+    const document = baseSuggestsDocument();
     if (ruleId === 'r_default') {
       document.fields.push({ fieldId: 'f_defaulted', primitive: 'decimal', control: 'decimal' });
       document.rules.push({
@@ -1415,7 +1415,7 @@ describe('a suggestion the artifact cannot state', () => {
       '$.rules[2].suggests[0].operations[0].fieldId',
     ],
   ])('refuses %s into an array a compute writer owns', (_label, operation, path) => {
-    const document = probeDocument();
+    const document = baseSuggestsDocument();
     document.fields.push({
       fieldId: 'f_generated',
       primitive: 'array',
@@ -1445,7 +1445,7 @@ describe('a suggestion the artifact cannot state', () => {
   it('refuses an item writer’s member the array’s other writer does not own', () => {
     // Two item-scoped writers of one array own one member each, so the check that refuses a write
     // to a computed value has to answer who owns *that* member, not who owns the first one.
-    const document = probeDocument();
+    const document = baseSuggestsDocument();
     document.rules.push(
       {
         ruleId: 'r_entry_code',
@@ -1832,7 +1832,7 @@ describe('a suggestion the artifact cannot state', () => {
   });
 
   it('refuses an `append` row member a computed writer owns', () => {
-    const document = probeDocument();
+    const document = baseSuggestsDocument();
     document.rules.push({
       ruleId: 'r_entry_qty',
       kind: 'compute',

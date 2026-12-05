@@ -701,11 +701,90 @@ describe('renderValueText', () => {
     [{ amount: 2, unit: 'hours' }, '2 hours'],
     [{ id: 'photo_1', name: 'Photo one' }, 'Photo one'],
     [{ id: 'photo_2', name: undefined }, 'photo_2'],
+    // A `media_ref` never discloses its internal storage `id`: display a host-supplied filename
+    // or the closed friendly media-type label instead.
+    [
+      {
+        id: 'm_photo_1',
+        sha256: 'a'.repeat(64),
+        mime: 'image/jpeg',
+        byteSize: 4100,
+        tags: [],
+        status: 'CAPTURED',
+      },
+      'JPEG',
+    ],
+    [
+      {
+        id: 'm_photo_2',
+        sha256: 'a'.repeat(64),
+        mime: 'image/jpeg',
+        byteSize: 4100,
+        name: 'roof.jpg',
+        tags: [],
+        status: 'CAPTURED',
+      },
+      'roof.jpg',
+    ],
+    [
+      {
+        id: 'm_photo_3',
+        sha256: 'a'.repeat(64),
+        mime: 'image/webp',
+        byteSize: 4100,
+        filename: 'site-plan.webp',
+        tags: [],
+        status: 'CAPTURED',
+      },
+      'site-plan.webp',
+    ],
+    [
+      {
+        id: 'm_audio_1',
+        sha256: 'b'.repeat(64),
+        mime: 'audio/mpeg',
+        byteSize: 8200,
+        tags: [],
+        status: 'CAPTURED',
+      },
+      'MP3',
+    ],
+    [
+      {
+        id: 'm_custom_1',
+        sha256: 'c'.repeat(64),
+        mime: 'application/x-proprietary',
+        byteSize: 1200,
+        tags: [],
+        status: 'CAPTURED',
+      },
+      '',
+    ],
     // A list separator is a locale fact, so the layer does not join with an English comma.
     [['one', 'two'], ''],
     ['one', 'one'],
   ])('renders %j as %j', (value, expected) => {
     expect(renderValueText(value as WireValue | undefined)).toBe(expected);
+  });
+
+  it('never falls back to the storage id when primitive is media_ref', () => {
+    const partial = { id: 'm_secret_handle', mime: 'application/x-unknown' } as WireValue;
+    expect(renderValueText(partial, undefined, 'media_ref')).toBe('');
+    expect(
+      renderFieldText({
+        value: {
+          id: 'm_secret_handle',
+          sha256: 'a'.repeat(64),
+          mime: 'image/webp',
+          byteSize: 2048,
+          tags: [],
+          status: 'READY',
+        },
+        maskedText: undefined,
+        computation: { kind: 'none' },
+        descriptor: { primitive: 'media_ref' },
+      }),
+    ).toBe('WebP');
   });
 
   it('asks the host’s display port first, and never invents a word', () => {

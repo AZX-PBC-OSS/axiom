@@ -1,4 +1,5 @@
 import {
+  fieldDomId,
   freeNaturalKey,
   renderDisplayText,
   renderErrorDetail,
@@ -9,6 +10,7 @@ import {
   renderValueText,
   useField,
   useFieldArray,
+  useFormFields,
   useFormState,
   useIdPrefix,
   useLayout,
@@ -16,6 +18,7 @@ import {
   useWizard,
 } from '@azx-pbc/axiom-react';
 import type {
+  RenderErrorInput,
   RenderHeadingLevel,
   RenderNode,
   RenderRecordNode,
@@ -23,6 +26,7 @@ import type {
   RenderTranslate,
   WizardStep,
 } from '@azx-pbc/axiom-react';
+import { assertNever } from '@azx-pbc/axiom-runtime';
 import type { CompiledField, FormBlocker, WireRecord } from '@azx-pbc/axiom-runtime';
 import type { ReactElement, ReactNode, RefObject } from 'react';
 import {
@@ -148,21 +152,27 @@ function emptyFocusableBindings(): ReadonlySet<string> {
 }
 
 /**
- * The registered key each summary reason addresses.
+ * The registered binding key each summary `targetId` addresses.
  *
- * Most reasons use the control's own key. A composite control such as an address registers its
- * member inputs as `<field>:<member>` instead, so its field-level reason leads to the first mounted
- * member. Only rowless members gain that alias: a row-scoped reason still has no row to address.
+ * Most reasons use the control's own `fieldDomId(idPrefix, bindingKey)`. A composite control such
+ * as an address registers its member inputs as `<field>:<member>` (with any `@<rowToken>` suffix
+ * preserved when bound inside a repeating row), so its parent field-level or row-level reason
+ * resolves to the first mounted member of that same field/row.
  */
-function summaryTargetsOf(focusable: ReadonlySet<string>): ReadonlyMap<string, string> {
+function summaryTargetsOf(
+  focusable: ReadonlySet<string>,
+  idPrefix: string,
+): ReadonlyMap<string, string> {
   const targets = new Map<string, string>();
   for (const key of focusable) {
-    targets.set(key, key);
-    const memberSeparator = key.indexOf(':');
-    const rowSeparator = key.indexOf('\u0000');
-    if (memberSeparator <= 0 || rowSeparator !== key.length - 1) continue;
-    const parent = bindingKeyOf(key.slice(0, memberSeparator));
-    if (!targets.has(parent)) targets.set(parent, key);
+    targets.set(fieldDomId(idPrefix, key), key);
+    const rowAt = key.indexOf('@');
+    const head = rowAt === -1 ? key : key.slice(0, rowAt);
+    const rowSuffix = rowAt === -1 ? '' : key.slice(rowAt);
+    const memberSeparator = head.indexOf(':');
+    if (memberSeparator <= 0) continue;
+    const parentTarget = fieldDomId(idPrefix, `${head.slice(0, memberSeparator)}${rowSuffix}`);
+    if (!targets.has(parentTarget)) targets.set(parentTarget, key);
   }
   return targets;
 }
@@ -1196,6 +1206,7 @@ function ErrorSummaryView({
   const styles = treeStylesFor(activeTheme);
   const props = toNativeProps(node);
   const form = useFormState();
+  const idPrefix = useIdPrefix();
   const chain = useContext(InputChainContext);
   // A host that painted this summary outside the form's own tree shares its registry through
   // `FormFocusProvider`; without one, no reason offers a control that cannot act.
@@ -1204,7 +1215,10 @@ function ErrorSummaryView({
     chain?.focusableBindings ?? emptyFocusableBindings,
     chain?.focusableBindings ?? emptyFocusableBindings,
   );
-  const summaryTargets = useMemo(() => summaryTargetsOf(focusable), [focusable]);
+  const summaryTargets = useMemo(
+    () => summaryTargetsOf(focusable, idPrefix),
+    [focusable, idPrefix],
+  );
   const summaryRef = useRef<ViewInstance | null>(null);
   const firstReasonRef = useRef<PressableInstance | null>(null);
   const handledSubmitRef = useContext(HandledSubmitContext);
@@ -1239,7 +1253,10 @@ function ErrorSummaryView({
           const sentence =
             item.label === undefined ? item.message : `${item.label}: ${item.message}`;
           const binding =
-            item.fieldId === undefined ? undefined : summaryTargets.get(bindingKeyOf(item.fieldId));
+            summaryTargets.get(item.targetId) ??
+            (item.fieldId !== undefined && item.targetId === item.fieldId
+              ? summaryTargets.get(fieldDomId(idPrefix, bindingKeyOf(item.fieldId)))
+              : undefined);
           if (binding === undefined || !focusable.has(binding)) {
             return (
               <Text key={key} ref={index === 0 ? firstReasonRef : undefined} style={styles.danger}>
@@ -1268,7 +1285,12 @@ function ErrorSummaryView({
 
 /** Props for `RenderedForm`. */
 export interface RenderedFormProps {
-  readonly fields: readonly CompiledField[];
+  /**
+   * The declarations the tree resolves labels and controls from.
+   *
+   * Omit it and the form reads the declarations the enclosing `FormProvider` was opened with.
+   */
+  readonly fields?: readonly CompiledField[] | undefined;
   readonly translate: RenderTranslate;
   /** Host controls that replace default control entries; composes over outer context when supplied. */
   readonly components?: ControlComponents | undefined;
@@ -1303,9 +1325,11 @@ export function RenderedForm({
   sizeClass,
 }: RenderedFormProps): ReactElement {
   const layout = useLayout();
+  const sessionFields = useFormFields();
+  const declarations = fields ?? sessionFields;
   const nodes = useMemo(
-    () => renderLayout({ layout, fields, translate }),
-    [layout, fields, translate],
+    () => renderLayout({ layout, fields: declarations, translate }),
+    [layout, declarations, translate],
   );
   return (
     <LayoutTree
@@ -1320,22 +1344,30 @@ export function RenderedForm({
   );
 }
 
-/** The announced failures, painted wherever the host places the summary. */
-export function ErrorSummary({
-  fields,
-  translate,
-}: {
-  readonly fields: readonly CompiledField[];
+/** Props for `ErrorSummary`. */
+export interface ErrorSummaryProps {
+  /**
+   * The declarations the labels and targets are resolved from.
+   *
+   * Omit it and the summary reads the declarations the enclosing `FormProvider` was opened with.
+   */
+  readonly fields?: readonly CompiledField[] | undefined;
   readonly translate: RenderTranslate;
-}): ReactElement | null {
+}
+
+/** The announced failures, painted wherever the host places the summary. */
+export function ErrorSummary({ fields, translate }: ErrorSummaryProps): ReactElement | null {
   const summary = useFormState();
+  const sessionFields = useFormFields();
+  const declarations = fields ?? sessionFields;
+  const labels = useMemo(() => labelKeysOf(declarations), [declarations]);
   const copy = useHostCopy();
   // The session's own prefix, so the announcement names this form's controls rather than the
   // first provider's on a page that renders two.
   const idPrefix = useIdPrefix();
   const node = renderErrorSummary({
-    errors: blockingOf(summary.blockers, fields, translate, copy),
-    fields,
+    errors: blockingOf(summary.blockers, labels, translate, copy, idPrefix),
+    fields: declarations,
     translate,
     idPrefix,
   });
@@ -1397,124 +1429,157 @@ function NativeFormError({ error }: { readonly error: unknown }): ReactElement {
   );
 }
 
+/** The session-scoped element id for one field or repeating-row control. */
+function targetOf(idPrefix: string, fieldId: string, rowKey: string | number | undefined): string {
+  return fieldDomId(idPrefix, bindingKeyOf(fieldId, rowKey));
+}
+
 /**
- * Every blocking reason as the summary states it, resolved to text.
+ * Every blocking reason as the summary states it, resolved to text and its target control.
  *
  * A rule or gate blocker carries a message key and no field name, so the tree is told which field
  * it belongs to and prepends that field's label. A missing required value is a `required` blocker
  * whose binding is named; the host writes the whole sentence in the selected locale when the
- * artifact declared no message of its own, and the artifact's sentence wins when it did.
+ * artifact declared no message of its own, and the artifact's sentence wins when it did. Repeating
+ * row blockers carry their `rowKey` into `targetId` so each summary shortcut jumps to its exact
+ * row control rather than collapsing onto an unkeyed field target.
  */
 function blockingOf(
   blockers: readonly FormBlocker[],
-  fields: readonly CompiledField[],
+  labels: ReadonlyMap<string, string>,
   translate: RenderTranslate,
   copy: HostCopy,
-): readonly { fieldId?: string; message: string }[] {
-  const labels = labelKeysOf(fields);
+  idPrefix: string,
+): readonly RenderErrorInput[] {
   const labelOf = (fieldId: string): string => {
     const labelKey = labels.get(fieldId);
     return labelKey === undefined ? fieldId : translate(labelKey);
   };
-  const items: { fieldId?: string; message: string }[] = [];
-  const required: { fieldId?: string; message: string }[] = [];
+  const items: RenderErrorInput[] = [];
+  const required: RenderErrorInput[] = [];
   for (const blocker of blockers) {
-    // A required blocker states the artifact's own sentence when it declared one, and the host's
-    // generic sentence with the row name the runtime resolved otherwise.
-    if (blocker.kind === 'required') {
-      required.push({
-        fieldId: blocker.fieldId,
-        message:
-          blocker.messageKey === undefined
-            ? copy.required(labelOf(blocker.fieldId), blocker.rowName)
-            : translate(blocker.messageKey, blocker.params),
-      });
-      continue;
-    }
-    const fieldId = 'fieldId' in blocker ? blocker.fieldId : undefined;
-    if (blocker.kind === 'cardinality') {
-      const message = copy.cardinality(
-        labelOf(blocker.fieldId),
-        blocker.bound,
-        blocker.count,
-        blocker.limit,
-      );
-      if (message === undefined) continue;
-      items.push({ fieldId: blocker.fieldId, message });
-      continue;
-    }
-    if (blocker.kind === 'media') {
-      // The artifact states no message for a capture constraint, so the host writes the sentence
-      // and names the field, the limit and the offending value (`MODEL-2.1.20`).
-      const named = mediaLabel(labelOf(blocker.fieldId), blocker);
-      items.push({
-        fieldId: blocker.fieldId,
-        message: copy.mediaConstraint(named, blocker.member, blocker.limit, blocker.value),
-      });
-      continue;
-    }
-    if (blocker.kind === 'rowCount') {
-      // A `rowsFrom` count is host copy for the same reason: the declaration states an
-      // expectation, not a message (`MODEL-2.1.22`).
-      items.push({
-        fieldId: blocker.fieldId,
-        message: copy.rowCount(
-          labelOf(blocker.fieldId),
-          blocker.expected,
-          blocker.actual,
-          blocker.source,
-          blocker.reason,
-          blocker.ceiling,
-        ),
-      });
-      continue;
-    }
-    if (blocker.kind === 'invalidOption') {
-      // A held value the offered domain no longer lists carries no artifact message, so the
-      // host writes the sentence and names the control (`[DATA-5.1.3]`).
-      items.push({
-        fieldId: blocker.fieldId,
-        message: copy.invalidValue(labelOf(blocker.fieldId)),
-      });
-      continue;
-    }
-    if (blocker.kind === 'unavailableOption') {
-      // The domain offers the held code and this record may not choose it, which is a different
-      // cause from an unoffered value (`RULES-7.1.6`). A declaration or page that states its
-      // reason speaks it; otherwise the host writes the sentence.
-      items.push({
-        fieldId: blocker.fieldId,
-        message:
-          blocker.messageKey === undefined
-            ? copy.unavailableOption(labelOf(blocker.fieldId))
-            : translate(blocker.messageKey, blocker.params),
-      });
-      continue;
-    }
-    if (blocker.kind === 'scale') {
-      // The declaration requires `maxScaleMessageKey`, so the artifact states the sentence; a
-      // hand-built artifact that omitted it names the field rather than inventing host copy.
-      items.push({
-        fieldId: blocker.fieldId,
-        message:
-          blocker.messageKey === undefined
-            ? labelOf(blocker.fieldId)
-            : translate(blocker.messageKey),
-      });
-      continue;
-    }
-    if (blocker.kind === 'screen') {
-      // A screen's decision is form-level; its declared sentence and reasons are the words.
-      items.push({ message: translate(blocker.messageKey ?? blocker.screenId) });
-      for (const reason of blocker.reasons) {
-        items.push({ message: translate(reason.messageKey, reason.params) });
+    switch (blocker.kind) {
+      case 'required': {
+        // A required blocker states the artifact's own sentence when it declared one, and the
+        // host's generic sentence with the row name the runtime resolved otherwise.
+        required.push({
+          fieldId: blocker.fieldId,
+          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+          message:
+            blocker.messageKey === undefined
+              ? copy.required(labelOf(blocker.fieldId), blocker.rowName)
+              : translate(blocker.messageKey, blocker.params),
+        });
+        break;
       }
-      continue;
+      case 'cardinality': {
+        const message = copy.cardinality(
+          labelOf(blocker.fieldId),
+          blocker.bound,
+          blocker.count,
+          blocker.limit,
+        );
+        if (message !== undefined) {
+          items.push({
+            fieldId: blocker.fieldId,
+            targetId: targetOf(idPrefix, blocker.fieldId, undefined),
+            message,
+          });
+        }
+        break;
+      }
+      case 'media': {
+        // The artifact states no message for a capture constraint, so the host writes the sentence
+        // and names the field, the limit and the offending value (`MODEL-2.1.20`).
+        const named = mediaLabel(labelOf(blocker.fieldId), blocker);
+        items.push({
+          fieldId: blocker.fieldId,
+          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+          message: copy.mediaConstraint(named, blocker.member, blocker.limit, blocker.value),
+        });
+        break;
+      }
+      case 'rowCount': {
+        // A `rowsFrom` count is host copy for the same reason: the declaration states an
+        // expectation, not a message (`MODEL-2.1.22`).
+        items.push({
+          fieldId: blocker.fieldId,
+          targetId: targetOf(idPrefix, blocker.fieldId, undefined),
+          message: copy.rowCount(
+            labelOf(blocker.fieldId),
+            blocker.expected,
+            blocker.actual,
+            blocker.source,
+            blocker.reason,
+            blocker.ceiling,
+          ),
+        });
+        break;
+      }
+      case 'invalidOption': {
+        // A held value the offered domain no longer lists carries no artifact message, so the
+        // host writes the sentence and names the control (`[DATA-5.1.3]`).
+        items.push({
+          fieldId: blocker.fieldId,
+          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+          message: copy.invalidValue(labelOf(blocker.fieldId)),
+        });
+        break;
+      }
+      case 'unavailableOption': {
+        // The domain offers the held code and this record may not choose it, which is a different
+        // cause from an unoffered value (`RULES-7.1.6`). A declaration or page that states its
+        // reason speaks it; otherwise the host writes the sentence.
+        items.push({
+          fieldId: blocker.fieldId,
+          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+          message:
+            blocker.messageKey === undefined
+              ? copy.unavailableOption(labelOf(blocker.fieldId))
+              : translate(blocker.messageKey, blocker.params),
+        });
+        break;
+      }
+      case 'scale': {
+        // The declaration requires `maxScaleMessageKey`, so the artifact states the sentence; a
+        // hand-built artifact that omitted it names the field rather than inventing host copy.
+        items.push({
+          fieldId: blocker.fieldId,
+          targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+          message:
+            blocker.messageKey === undefined
+              ? labelOf(blocker.fieldId)
+              : translate(blocker.messageKey),
+        });
+        break;
+      }
+      case 'screen': {
+        // A screen's decision is form-level; its declared sentence and reasons are the words.
+        items.push({ message: translate(blocker.messageKey ?? blocker.screenId) });
+        for (const reason of blocker.reasons) {
+          items.push({ message: translate(reason.messageKey, reason.params) });
+        }
+        break;
+      }
+      case 'gate': {
+        items.push({ message: translate(blocker.messageKey, blocker.params) });
+        break;
+      }
+      case 'rule': {
+        items.push({
+          ...(blocker.fieldId === undefined
+            ? {}
+            : {
+                fieldId: blocker.fieldId,
+                targetId: targetOf(idPrefix, blocker.fieldId, blocker.rowKey),
+              }),
+          message: translate(blocker.messageKey, blocker.params),
+        });
+        break;
+      }
+      default:
+        assertNever(blocker);
     }
-    items.push({
-      ...(fieldId === undefined ? {} : { fieldId }),
-      message: translate(blocker.messageKey, blocker.params),
-    });
   }
   items.push(...required);
   return items;

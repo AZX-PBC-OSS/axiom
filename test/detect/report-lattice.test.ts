@@ -36,7 +36,7 @@ import type {
  * is refused by the compiler (`RULES-1.1.10`), and `compute`/`defaultCompute` never report a
  * decided `FAIL` because they report a produced value or an undetermined one (`RULES-2.1.7`).
  *
- * Red-team finding, decided. The cell `gate` + `UNKNOWN` + `warn`/`info` had disagreed with the
+ * Severity alignment: the cell `gate` + `UNKNOWN` + `warn`/`info` previously disagreed with the
  * clause: `no_blocking('gate')` answered `PASS` (the rule's severity is `warn`, so
  * `noBlockingFor` skips it) while `report.status` answered `UNKNOWN`, because the same rule's
  * undecidedness was also recorded as a `block`-severity `UNDETERMINED` diagnostic and
@@ -50,7 +50,7 @@ import type {
  */
 
 const RULE_ID = 'r_cell';
-const PROBE_ID = 'r_probe';
+const OBSERVER_GATE_ID = 'r_observer_gate';
 
 const TRUE: ExprNode = { kind: 'literal', domain: 'boolean', value: true };
 const FALSE: ExprNode = { kind: 'literal', domain: 'boolean', value: false };
@@ -343,38 +343,38 @@ function resultStatuses(cell: Cell): readonly Outcome[] {
 }
 
 /** The gate that asks both queries about the cell's rule. */
-function probeGate(kind: RuleKind): CompiledRule {
+function observerGate(kind: RuleKind): CompiledRule {
   return {
-    ruleId: PROBE_ID,
+    ruleId: OBSERVER_GATE_ID,
     kind: 'gate',
     scope: 'record',
     severity: 'block',
     evaluateOn: 'client',
     expr: TRUE,
-    messageKey: 'gate.probe',
+    messageKey: 'gate.observer',
     gate: {
-      // Not hard: the probe only reads, and a hard gate would refuse overrides pointlessly.
+      // Not hard: the observer gate only reads, and a hard gate would refuse overrides pointlessly.
       hard: false,
       items: [
         {
           itemId: 'i_rule_ok',
           expr: ruleRef('rule_ok', RULE_ID),
-          messageKey: 'gate.probe',
+          messageKey: 'gate.observer',
         },
         {
           itemId: 'i_no_blocking',
           expr: ruleRef('no_blocking', kind),
-          messageKey: 'gate.probe',
+          messageKey: 'gate.observer',
         },
       ],
     },
   };
 }
 
-function probeItemStatuses(report: EvaluationReport): readonly Outcome[] {
-  const items = gateItemsOf(report.gates?.[PROBE_ID]);
+function observerItemStatuses(report: EvaluationReport): readonly Outcome[] {
+  const items = gateItemsOf(report.gates?.[OBSERVER_GATE_ID]);
   const statuses = items.map((item) => item.status);
-  if (statuses.length !== 2) throw new Error('the probe gate states no items');
+  if (statuses.length !== 2) throw new Error('the observer gate states no items');
   return statuses;
 }
 
@@ -405,12 +405,12 @@ describe('the report lattice, cell by cell', () => {
           expect.objectContaining({ code: 'UNDETERMINED', severity: cell.severity }),
         );
       }
-      const probed = evaluate(
-        schema([rule, probeGate(cell.kind)]),
+      const observed = evaluate(
+        schema([rule, observerGate(cell.kind)]),
         { values: valuesFor(cell) },
         { tier: 'client' },
       );
-      const [ruleOk, noBlocking] = probeItemStatuses(probed);
+      const [ruleOk, noBlocking] = observerItemStatuses(observed);
       expect(ruleOk).toBe(cell.status);
       expect(noBlocking).toBe(blocking ? 'FAIL' : 'PASS');
 
@@ -437,8 +437,12 @@ describe('the report lattice, cell by cell', () => {
     // No row ran, so the rule produced no result and neither query sees one.
     expect(report.rules).toEqual([]);
     expect(report.status).toBe('PASS');
-    const probed = evaluate(schema([rule, probeGate('validate')]), { values: { f_rows: [] } }, {});
-    expect(probeItemStatuses(probed)).toEqual(['PASS', 'PASS']);
+    const observed = evaluate(
+      schema([rule, observerGate('validate')]),
+      { values: { f_rows: [] } },
+      {},
+    );
+    expect(observerItemStatuses(observed)).toEqual(['PASS', 'PASS']);
   });
 
   it('reports an absent list once, undetermined, against the array (RULES-2.1.15)', () => {
@@ -505,8 +509,8 @@ describe('a screen referral reports FAIL, so report folds it (RULES-2.1.3)', () 
     expect(report.screens?.[RULE_ID]).toMatchObject({ outcome: 'SCREEN_REFER' });
     expect(report.rules[0]?.status).toBe('FAIL');
     expect(report.status).toBe('FAIL');
-    const probed = evaluate(schema([screen, probeGate('screen')]), { values: {} }, {});
-    expect(probeItemStatuses(probed)).toEqual(['FAIL', 'FAIL']);
+    const observed = evaluate(schema([screen, observerGate('screen')]), { values: {} }, {});
+    expect(observerItemStatuses(observed)).toEqual(['FAIL', 'FAIL']);
   });
 });
 
@@ -571,8 +575,8 @@ describe('an item rule over an array this device may not read', () => {
     expect(report.rules[0]).toMatchObject({ status: 'UNKNOWN' });
     expect(report.rules[0]?.rowKey).toBeUndefined();
     expect(report.status).toBe('UNKNOWN');
-    const probed = evaluate(
-      schema([rule, probeGate('validate')]),
+    const observed = evaluate(
+      schema([rule, observerGate('validate')]),
       {
         values: {
           f_rows: [
@@ -584,7 +588,7 @@ describe('an item rule over an array this device may not read', () => {
       },
       {},
     );
-    expect(probeItemStatuses(probed)).toEqual(['UNKNOWN', 'FAIL']);
+    expect(observerItemStatuses(observed)).toEqual(['UNKNOWN', 'FAIL']);
   });
 
   it('defers an array the server withheld rather than reading absence', () => {

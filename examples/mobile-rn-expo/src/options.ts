@@ -27,9 +27,9 @@ import type { OptionLoader, OptionRequest } from '@azx-pbc/axiom-react';
  * the window with the day it falls on and a display name cannot orphan a held slot.
  */
 const BOOKABLE_WINDOWS = [
-  { id: '1', name: 'Morning', start: '09:00', end: '11:00' },
-  { id: '2', name: 'Midday', start: '11:00', end: '13:00' },
-  { id: '3', name: 'Afternoon', start: '14:00', end: '16:00' },
+  { id: '1', start: '09:00', end: '11:00' },
+  { id: '2', start: '11:00', end: '13:00' },
+  { id: '3', start: '14:00', end: '16:00' },
 ] as const;
 
 /** One dependency's wire value as the civil date the source reads, or `undefined`. */
@@ -64,11 +64,10 @@ function bookableDays(start: string, end: string): readonly string[] {
  * The slots a requested window offers; a window without a readable bound offers none rather than
  * a guessed date.
  *
- * A visit can fall on any day of the window the form states, so the offer states every day of it,
- * states the day in each label, and states it in each slot id: two Morning callouts on two days are
- * two different bookings, and the id a consumer books by has to tell them apart. The day is the
- * wire's own civil date, because this device has no locale date words to render one with; the value
- * the reader picks is displayed back in their own language by the renderer's `display` port.
+ * A visit can fall on any day of the window the form states, so the offer states every day of it
+ * and pairs each window id with the civil day in `slotId`. `labelKey` is left empty so the active
+ * locale's native display port formats the date and UTC clock range instead of hard-coding English
+ * prose or raw ISO dates.
  */
 export function availabilityItems(start: string, end: string): readonly OptionItem[] {
   return bookableDays(start, end).flatMap((day) =>
@@ -79,10 +78,7 @@ export function availabilityItems(start: string, end: string): readonly OptionIt
         start: `${day}T${window.start}:00.000Z`,
         end: `${day}T${window.end}:00.000Z`,
       },
-      // The service that books the window names it, so the label can state the hours the crew
-      // keeps instead of leaving the reader the renderer's UTC-only fallback for an unlabelled
-      // slot.
-      labelKey: `${window.name} callout, ${day}, ${window.start} to ${window.end} UTC`,
+      labelKey: '',
     })),
   );
 }

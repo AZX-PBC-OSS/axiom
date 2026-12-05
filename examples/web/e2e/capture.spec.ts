@@ -11,7 +11,7 @@ import { openFixture, openSettings } from './journeys.js';
  * otherwise turn a denial into a grant. Both assert the visible guidance and the file picker,
  * which is the alternative the panel keeps in every refusal.
  *
- * The capture probe (`/?probe=capture`) is the page whose host ports answer `scanBarcode` and
+ * The capture fixture (`/?fixture=capture`) is the page whose host ports answer `scanBarcode` and
  * `captureMedia`, so the barcode dialog and the audio panel are driven through the same code the
  * application uses. The recording journey has the fake microphone for the same reason the photo
  * journey has the fake camera, and it proves bytes crossed the boundary: the stored reference the
@@ -186,9 +186,9 @@ test('a drawn signature is stored and the signer binds its reference', async ({ 
   await expect(page.locator('[data-readonly="f_signature"]')).toContainText('Signed');
 });
 
-/** The capture probe's form, once the demo session has opened and the renderer has painted. */
-async function openCaptureProbe(page: Page): Promise<void> {
-  await page.goto('/?probe=capture');
+/** The capture fixture's form, once the demo session has opened and the renderer has painted. */
+async function openCaptureFixture(page: Page): Promise<void> {
+  await page.goto('/?fixture=capture');
   await expect(page.locator('[data-render-tree]')).toBeVisible();
 }
 
@@ -211,7 +211,7 @@ test('the capture panel speaks the page’s language', async ({ page }) => {
 });
 
 test('a barcode is scanned through the host dialog and written to the field', async ({ page }) => {
-  await openCaptureProbe(page);
+  await openCaptureFixture(page);
   const control = page.locator('[data-binding="f_asset_code"]');
   await control.getByRole('button', { name: 'Scan barcode for Asset barcode' }).click();
 
@@ -228,7 +228,7 @@ test('a barcode is scanned through the host dialog and written to the field', as
 });
 
 test('a custom code typed into the host dialog is written to the field', async ({ page }) => {
-  await openCaptureProbe(page);
+  await openCaptureFixture(page);
   const control = page.locator('[data-binding="f_asset_code"]');
   await control.getByRole('button', { name: 'Scan barcode for Asset barcode' }).click();
 
@@ -241,7 +241,7 @@ test('a custom code typed into the host dialog is written to the field', async (
 });
 
 test('a cancelled scan keeps the code the reader already has', async ({ page }) => {
-  await openCaptureProbe(page);
+  await openCaptureFixture(page);
   const control = page.locator('[data-binding="f_asset_code"]');
   await control.locator('input').fill('TYPED-1234');
 
@@ -257,7 +257,7 @@ test('a cancelled scan keeps the code the reader already has', async ({ page }) 
 });
 
 test('a deferred focus return does not steal the reader’s next destination', async ({ page }) => {
-  await openCaptureProbe(page);
+  await openCaptureFixture(page);
   const control = page.locator('[data-binding="f_asset_code"]');
   await control.getByRole('button', { name: 'Scan barcode for Asset barcode' }).click();
   const dialog = page.locator('dialog[data-capture-dialog="barcode"]');
@@ -272,7 +272,7 @@ test('a deferred focus return does not steal the reader’s next destination', a
     );
     const destination = document.querySelector('[data-binding="f_site_note"] textarea');
     if (!(cancel instanceof HTMLButtonElement) || !(destination instanceof HTMLTextAreaElement)) {
-      throw new Error('the capture probe did not paint the close and destination controls');
+      throw new Error('the capture fixture did not paint the close and destination controls');
     }
     cancel.click();
     destination.focus();
@@ -282,7 +282,7 @@ test('a deferred focus return does not steal the reader’s next destination', a
 });
 
 test('Escape answers the scan too, so the trigger is offered again', async ({ page }) => {
-  await openCaptureProbe(page);
+  await openCaptureFixture(page);
   const control = page.locator('[data-binding="f_asset_code"]');
   await control.getByRole('button', { name: 'Scan barcode for Asset barcode' }).click();
   const dialog = page.locator('dialog[data-capture-dialog="barcode"]');
@@ -302,7 +302,7 @@ test.describe('a granted microphone', () => {
   test.use({ permissions: ['microphone'] });
 
   test('records an audio note, stores it, and plays it back inline', async ({ page }) => {
-    await openCaptureProbe(page);
+    await openCaptureFixture(page);
     const control = page.locator('[data-binding="f_voice_note"]');
     await control.getByRole('button', { name: 'Attach file' }).click();
     const dialog = page.locator('dialog[data-capture-dialog="media"]');

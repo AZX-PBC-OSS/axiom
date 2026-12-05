@@ -324,6 +324,7 @@ export function commandsForRule(
       ...(rule.severity === undefined ? {} : { severity: rule.severity }),
       ...(rule.fieldId === undefined ? {} : { fieldId: rule.fieldId }),
       ...(rule.fieldIds === undefined ? {} : { fieldIds: rule.fieldIds }),
+      ...(rule.overrideFieldId === undefined ? {} : { overrideFieldId: rule.overrideFieldId }),
       ...(rule.gate === undefined || gateItems === undefined
         ? {}
         : {

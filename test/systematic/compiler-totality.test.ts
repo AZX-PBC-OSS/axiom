@@ -30,7 +30,7 @@ import type { DoorOutcome } from '../support/systematic.js';
  */
 
 const MESSAGES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  'm.probe': { en: 'probe' },
+  'm.rule': { en: 'rule violation' },
 };
 
 const FIELD_POOL: readonly Readonly<Record<string, unknown>>[] = [
@@ -63,7 +63,7 @@ const RULE_POOL: readonly Readonly<Record<string, unknown>>[] = [
     fieldId: 'f_int',
     severity: 'block',
     evaluateOn: 'client',
-    messageKey: 'm.probe',
+    messageKey: 'm.rule',
     expr: 'f_int >= 0',
   },
   {
@@ -73,7 +73,7 @@ const RULE_POOL: readonly Readonly<Record<string, unknown>>[] = [
     fieldId: 'f_text',
     severity: 'block',
     evaluateOn: 'client',
-    messageKey: 'm.probe',
+    messageKey: 'm.rule',
     expr: "f_text != 'bad'",
   },
   {
@@ -100,7 +100,7 @@ const RULE_POOL: readonly Readonly<Record<string, unknown>>[] = [
     targetFieldId: 'f_qty',
     severity: 'block',
     evaluateOn: 'client',
-    messageKey: 'm.probe',
+    messageKey: 'm.rule',
     expr: '$it.f_qty >= 0',
   },
 ];

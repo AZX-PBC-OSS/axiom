@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import type { ChangeEvent, ReactElement, ReactNode } from 'react';
+import { useBindingAttempt } from '@azx-pbc/axiom-react';
 import {
   AxiomDecimal,
   DECIMAL_TEXT_PATTERN,
@@ -10,7 +11,6 @@ import {
   sameWireValue,
 } from '@azx-pbc/axiom-runtime';
 import type { WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
-import { useBindingAttempt } from './async-binding.js';
 import { useHostCopy } from './copy.js';
 import { resolveLocale } from './format/locale.js';
 import { formatDecimal, isDecimalString } from './format/number.js';
@@ -40,6 +40,8 @@ export interface CoordinateEditorProps {
   readonly controlId: string;
   /** The binding the host action acts on. */
   readonly fieldId: string;
+  /** The repeating-row key when this coordinate sits inside a repeating record. */
+  readonly rowKey?: string | number;
   /** The field's label and required marker, already translated for this page. */
   readonly legend: ReactNode;
   readonly label: string;
@@ -201,6 +203,7 @@ function ManualMember({
 export function CoordinateEditor({
   controlId,
   fieldId,
+  rowKey,
   legend,
   label,
   value,
@@ -363,7 +366,10 @@ export function CoordinateEditor({
     // The action is host code on the other side of a boundary: a synchronous throw and a
     // rejected promise are the same failure, and neither may escape an event handler unhandled.
     try {
-      void capturePosition(fieldId).then(
+      void capturePosition(fieldId, {
+        label,
+        ...(rowKey === undefined ? {} : { rowKey }),
+      }).then(
         (result) => settle(result, editVersion, attempt),
         (error: unknown) => failure(error, editVersion, attempt),
       );

@@ -4,6 +4,7 @@ import {
   renderFieldText,
   renderValueText,
   useAsyncOptions,
+  useBindingAttempt,
   useBufferedInput,
   useField,
   useFieldArray,
@@ -41,7 +42,6 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, Context, KeyboardEvent, ReactElement } from 'react';
-import { useBindingAttempt } from './async-binding.js';
 import { formCopy, useHostCopy } from './copy.js';
 import type { FormCopy, HostCopy, WebBufferReason } from './copy.js';
 import { valueDirection } from './direction.js';
@@ -584,7 +584,7 @@ function ControlBinding({
       {...(field.withheld === true ? { 'data-deferred': node.fieldId } : {})}
     >
       {(labelBeside && !customPaint) ||
-      (labelInGroup && (!customPaint || node.control === 'address')) ? null : (
+      (labelInGroup && (!customPaint || (node.control === 'address' && field.mayWrite))) ? null : (
         <label className="ax-label" htmlFor={id} id={`${id}-label`}>
           <ControlLabel node={node} field={field} copy={copy} />
         </label>
@@ -1212,7 +1212,15 @@ function Entry({
         />
       );
     case 'signature':
-      return <SignatureEntry field={field} id={id} control={node.control} translate={translate} />;
+      return (
+        <SignatureEntry
+          key={field.bindingKey}
+          field={field}
+          id={id}
+          control={node.control}
+          translate={translate}
+        />
+      );
     case 'quantity':
       return (
         <QuantityEntry
@@ -1258,6 +1266,7 @@ function Entry({
         <CoordinateEditor
           controlId={id}
           fieldId={node.fieldId}
+          {...(field.rowKey === undefined ? {} : { rowKey: field.rowKey })}
           legend={<ControlLabel node={node} field={field} copy={copy} />}
           label={node.label}
           value={field.value}
@@ -1372,6 +1381,13 @@ function SignatureEntry({
   const { captureSignature } = useHostActions();
   const copy = useHostCopy();
   const [failure, setFailure] = useState<string | undefined>(undefined);
+  const [pending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlight.current = false;
+    setPending(false);
+    setFailure(undefined);
+  });
   // A read-only viewer must not be offered the signer: `enabled` is the access answer plus every
   // `enabled` rule, and a signature is only ever signed over a record the page may write.
   if (!field.enabled || field.access !== 'read_write')
@@ -1388,24 +1404,51 @@ function SignatureEntry({
       </>
     );
   }
-  const paintFailure = (detail: string | undefined): void => setFailure(detail);
+  const settle = (detail: string | undefined, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
+    inFlight.current = false;
+    setPending(false);
+    setFailure(detail);
+  };
+  const fail = (error: unknown, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
+    inFlight.current = false;
+    setPending(false);
+    setFailure(
+      error instanceof Error && error.message !== '' ? error.message : copy.signerFailed(),
+    );
+  };
   const capture = (): void => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
     setFailure(undefined);
+    const attempt = asyncBinding.begin();
     // The action is host code on the other side of a boundary: a synchronous throw and a
     // rejected promise are the same failure, and neither may escape an event handler unhandled.
     try {
-      void captureSignature(field.fieldId, { label }).then(paintFailure, (error: unknown) => {
-        paintFailure(error instanceof Error ? error.message : copy.signerFailed());
-      });
+      void captureSignature(field.fieldId, {
+        label,
+        ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+      }).then(
+        (detail) => settle(detail, attempt),
+        (error: unknown) => fail(error, attempt),
+      );
     } catch (error) {
-      paintFailure(error instanceof Error ? error.message : copy.signerFailed());
+      fail(error, attempt);
     }
   };
   return (
     <>
       <SignatureValue field={field} id={id} control={control} />
       <div className="ax-actions">
-        <button type="button" className="ax-button ax-button--secondary" onClick={capture}>
+        <button
+          type="button"
+          className="ax-button ax-button--secondary"
+          onClick={capture}
+          disabled={pending}
+          aria-busy={pending ? true : undefined}
+        >
           {copy.captureSignature(label)}
         </button>
       </div>
@@ -2317,7 +2360,7 @@ function MediaPreview({
             ▧
           </span>
           <a className="ax-media-type ax-media-link" href={src} rel="noreferrer" target="_blank">
-            {description}
+            {description === '' ? name : description}
           </a>
         </span>
       );
@@ -2328,17 +2371,18 @@ function MediaPreview({
         src={src}
         controls
         preload="metadata"
-        aria-label={`${name}: ${description}`}
+        aria-label={description === '' ? name : `${name}: ${description}`}
         onError={() => setFailedSrc(src)}
       />
     );
   }
+  const typeLabel = friendlyMediaType(mime);
   return (
     <span className="ax-media-thumb ax-media-thumb--glyph" data-media-glyph="">
       <span className="ax-media-glyph" aria-hidden="true">
         ▧
       </span>
-      {mime === '' ? null : <span className="ax-media-type">{friendlyMediaType(mime)}</span>}
+      {typeLabel === '' ? null : <span className="ax-media-type">{typeLabel}</span>}
     </span>
   );
 }
@@ -2542,6 +2586,7 @@ function MediaEntry({
         ...(accept === undefined ? {} : { accept }),
         ...(minBytes === undefined ? {} : { minBytes }),
         ...(maxBytes === undefined ? {} : { maxBytes }),
+        ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
       }).then(
         (reference) => {
           // A picker can outlive the control or record that opened it. Its answer belongs to
@@ -2830,6 +2875,7 @@ function MediaListEntryCore({
         ...(accept === undefined ? {} : { accept }),
         ...(minBytes === undefined ? {} : { minBytes }),
         ...(maxBytes === undefined ? {} : { maxBytes }),
+        ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
       }).then(
         (reference) => {
           if (!asyncBinding.owns(attempt)) return;
@@ -3495,7 +3541,10 @@ function BarcodeEntry({
     const editVersion = manualEditVersion.current;
     const attempt = asyncBinding.begin();
     try {
-      void scanBarcode(field.fieldId, { label }).then(
+      void scanBarcode(field.fieldId, {
+        label,
+        ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
+      }).then(
         (scanned) => settle(scanned, editVersion, attempt),
         (error: unknown) => fail(error, editVersion, attempt),
       );

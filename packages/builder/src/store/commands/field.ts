@@ -590,7 +590,7 @@ export function readEditFieldSpec(
   onlyMembers(
     draftIn,
     spec,
-    ['control', 'descriptionKey', 'placeholderKey', 'onHide', 'annotations'],
+    ['control', 'descriptionKey', 'placeholderKey', 'onHide', 'annotations', 'optionSource'],
     path,
   );
   const control = readEditable(spec, 'control', () =>
@@ -606,18 +606,22 @@ export function readEditFieldSpec(
     readChoice(draftIn, spec, 'onHide', path, ON_HIDE_POLICIES),
   );
   const annotations = readEditable(spec, 'annotations', () => readAnnotations(draftIn, spec, path));
+  const optionSource = readEditable(spec, 'optionSource', () =>
+    readOptionSource(draftIn, spec, path),
+  );
   if (draftIn.refusal !== undefined) return undefined;
   if (
     control === undefined &&
     descriptionKey === undefined &&
     placeholderKey === undefined &&
     onHide === undefined &&
-    annotations === undefined
+    annotations === undefined &&
+    optionSource === undefined
   ) {
     return fail(
       draftIn,
       path,
-      'a field edit states at least one member to change: `control`, `descriptionKey`, `placeholderKey`, `onHide` or `annotations`',
+      'a field edit states at least one member to change: `control`, `descriptionKey`, `placeholderKey`, `onHide`, `annotations` or `optionSource`',
     );
   }
   return {
@@ -626,6 +630,7 @@ export function readEditFieldSpec(
     ...(placeholderKey === undefined ? {} : { placeholderKey }),
     ...(onHide === undefined ? {} : { onHide }),
     ...(annotations === undefined ? {} : { annotations }),
+    ...(optionSource === undefined ? {} : { optionSource }),
   };
 }
 

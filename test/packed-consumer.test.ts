@@ -1021,7 +1021,7 @@ export function consume(): readonly string[] {
   const messageOwners: ReadonlyMap<string, string> = messageCardFieldIds(state.document);
   const placed: string | undefined = diagnosticCardField(
     state.document,
-    { code: 'SCHEMA_INVALID', path: '$.fields[0]', detail: 'probe' },
+    { code: 'SCHEMA_INVALID', path: '$.fields[0]', detail: 'invalid field' },
   );
   const unattached = unattachedDiagnostics(state.document, state.diagnostics);
 
@@ -1038,7 +1038,7 @@ export function consume(): readonly string[] {
 
   const palette: readonly FieldPaletteEntry[] = FIELD_PALETTE;
   const published: PublishedBaseline = { schemaVersion: 1, fields: [field.fieldId] };
-  const error = new AuthoringError('probe');
+  const error = new AuthoringError('invalid authoring command');
 
   // A host that files its own rule message declares the slot with no text, then writes it: the
   // key constructors are this package's, so the host never restates the grammar the store mints.

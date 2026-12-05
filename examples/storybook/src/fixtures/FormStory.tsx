@@ -85,10 +85,10 @@ function emptyRecord(): WireRecord {
 }
 
 /** One line of the session's own verdict, so a deferred check is visible rather than implied. */
-export function SessionProbe(): ReactElement {
+export function SessionInspector(): ReactElement {
   const state = useFormState();
   return (
-    <dl className="sb-note" data-session-probe="" style={{ marginTop: '1.25rem' }}>
+    <dl className="sb-note" data-session-inspector="" style={{ marginTop: '1.25rem' }}>
       <dt>Verdict</dt>
       <dd data-verdict="">{state.verdict}</dd>
       <dt>Deferred checks</dt>

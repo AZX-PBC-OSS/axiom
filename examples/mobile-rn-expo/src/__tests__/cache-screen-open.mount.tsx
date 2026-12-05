@@ -40,8 +40,11 @@ describe('the cached screen opens the bundled form', () => {
     );
 
     const offered = bookedWindow();
-    expect(offered.labelKey).toBe('Morning callout, 2026-09-02, 09:00 to 11:00 UTC');
-    expect(await screen.findByText(offered.labelKey)).toBeDefined();
+    expect(offered.labelKey).toBe('');
+    const formatted =
+      offered.value === null ? '' : (hostCopy('en').display(offered.value, 'timeslot') ?? '');
+    expect(formatted).toBe('2 September 2026, 09:00–11:00 UTC');
+    expect(await screen.findByText(formatted)).toBeDefined();
     expect(screen.queryByText(/no option loader is registered for source/u)).toBeNull();
   });
 

@@ -83,9 +83,9 @@ test.describe('the theme panel', () => {
 
 test.describe('the token a component state paints with', () => {
   test('outlines the active candidate with --ax-focus-ring, not the accent', async ({ page }) => {
-    // The catalog probe is the page that paints a searched listbox; the arrow key is what puts a
+    // The catalog fixture is the page that paints a searched listbox; the arrow key is what puts a
     // candidate under the active marker.
-    await page.goto('/?probe=catalog');
+    await page.goto('/?fixture=catalog');
     await expect(page.locator('[data-render-tree]')).toBeVisible();
     const field = page.locator('[data-binding="f_measure"]');
     await field.getByRole('combobox').click();
@@ -93,7 +93,7 @@ test.describe('the token a component state paints with', () => {
 
     const active = field.locator('[role="option"][data-active]');
     await expect(active).toBeVisible();
-    // The two roles share a value in the shipped sheet, so the probe restates the ring alone and
+    // The two roles share a value in the shipped sheet, so the test restates the ring alone and
     // reads it back: a rule painted from `--ax-accent` would not move.
     await page.evaluate(() => {
       document.documentElement.style.setProperty('--ax-focus-ring', '#b42318');

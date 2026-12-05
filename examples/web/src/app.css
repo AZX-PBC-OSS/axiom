@@ -1137,8 +1137,8 @@ dd bdi,
   padding: 0;
 }
 
-/* One record row: a row of controls that follows the writing direction. The probe's measured
- * mirror test depends on this 2px inline-start border. */
+/* One record row: a row of controls that follows the writing direction. RTL mirroring
+ * verification depends on this 2px inline-start border. */
 [data-records] [data-row] {
   display: flex;
   flex-direction: row;

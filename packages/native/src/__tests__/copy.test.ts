@@ -324,18 +324,46 @@ describe('a timeslot in the display port', () => {
     expect(text).not.toContain('slot_1');
   });
 
-  it("states the service's day rather than the instant's UTC day", () => {
-    // A service two hours ahead of UTC sells the local morning of the tenth, which is still the
-    // ninth in UTC. The fallback names the day the service sells, which is the day the reader
-    // booked, and states the window as the UTC hours the wire carries.
+  it('derives the date label from the UTC start instant across midnight in both directions', () => {
+    // A service ahead of UTC sells the local morning of the 10th, which starts on the 9th in UTC.
+    // Pairing `localDate` with UTC clock digits would shift the start by a full day, so both the
+    // date words and the clock range come from the UTC instants.
     expect(
       hostCopy('en').display({
-        slotId: 'slot_2',
+        slotId: 'slot_east',
         localDate: '2026-09-10',
         start: '2026-09-09T23:00:00.000Z',
         end: '2026-09-10T01:00:00.000Z',
       }),
-    ).toBe('10 September 2026, 23:00–01:00 UTC');
+    ).toBe('9 September 2026, 23:00–01:00 UTC');
+
+    // A service behind UTC sells the local evening of the 9th, which starts on the 10th in UTC.
+    expect(
+      hostCopy('en').display({
+        slotId: 'slot_west',
+        localDate: '2026-09-09',
+        start: '2026-09-10T01:00:00.000Z',
+        end: '2026-09-10T03:00:00.000Z',
+      }),
+    ).toBe('10 September 2026, 01:00–03:00 UTC');
+
+    expect(
+      hostCopy('fr').display({
+        slotId: 'slot_east_fr',
+        localDate: '2026-09-10',
+        start: '2026-09-09T23:00:00.000Z',
+        end: '2026-09-10T01:00:00.000Z',
+      }),
+    ).toBe('9 septembre 2026, 23:00–01:00 UTC');
+
+    expect(
+      hostCopy('zh').display({
+        slotId: 'slot_west_zh',
+        localDate: '2026-09-09',
+        start: '2026-09-10T01:00:00.000Z',
+        end: '2026-09-10T03:00:00.000Z',
+      }),
+    ).toBe('2026年9月10日 01:00–03:00 UTC');
   });
 
   it('states the seconds a window start carries', () => {
@@ -416,6 +444,42 @@ describe('an address in the display port', () => {
   it('leaves a postal code that is not text to the generic renderer', () => {
     expect(hostCopy('en').display({ ...WITHOUT_POSTAL_CODE, postalCode: 78704 })).toBeUndefined();
   });
+});
+
+describe('a media_ref in the display port', () => {
+  const UNNAMED = {
+    id: 'm_storage_secret_99',
+    mime: 'image/jpeg',
+    byteSize: 4100,
+    sha256: 'a'.repeat(64),
+    tags: [],
+    status: 'CAPTURED',
+  } as const;
+
+  const NAMED = {
+    ...UNNAMED,
+    id: 'm_storage_secret_100',
+    name: 'site-photo.jpg',
+  } as const;
+
+  it.each(HOST_COPY_LOCALES)(
+    '%s states type and localized size without leaking the storage id',
+    (locale) => {
+      const unnamedText = hostCopy(locale).display(UNNAMED, 'media_ref') ?? '';
+      expect(unnamedText).toContain('JPEG');
+      expect(unnamedText).not.toContain('m_storage_secret_99');
+
+      const namedText = hostCopy(locale).display(NAMED, 'media_ref') ?? '';
+      expect(namedText).toContain('site-photo.jpg');
+      expect(namedText).toContain('JPEG');
+      expect(namedText).not.toContain('m_storage_secret_100');
+
+      const listText = hostCopy(locale).display([UNNAMED, NAMED], 'array', 'media_ref') ?? '';
+      expect(listText).toContain('site-photo.jpg');
+      expect(listText).not.toContain('m_storage_secret_99');
+      expect(listText).not.toContain('m_storage_secret_100');
+    },
+  );
 });
 
 /**

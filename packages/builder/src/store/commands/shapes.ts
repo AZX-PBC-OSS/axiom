@@ -270,10 +270,11 @@ export interface AddRecordArraySpec {
  * One declared field's editable metadata.
  *
  * An absent member is left as it is and a `null` removes it, so one command expresses "change the
- * control", "give the field help text" and "drop its placeholder" without three shapes. Nothing an
- * edit can state is part of a field's value domain: its `primitive`, `items`, `rowKey` and `options`
- * are what a device reads a value against, so they are declaration decisions rather than edits
- * (`setFieldPrimitive` is the one that changes a domain, and it keeps the field's identity).
+ * control", "give the field help text", "update its option source" and "drop its placeholder"
+ * without separate shapes. Value-domain identity members (`primitive`, `items`, `rowKey` and
+ * declared `options`) remain declaration decisions (`setFieldPrimitive` is the one that changes a
+ * domain while keeping the field's identity); an unpublished field's `optionSource` is editable
+ * here so its loader or `dependsOn` list can move without removing and re-adding the declaration.
  */
 export interface EditFieldSpec {
   /** The semantic hint the field offers; the control matrix is the authority on the pairing. */
@@ -286,6 +287,8 @@ export interface EditFieldSpec {
   readonly onHide?: OnHidePolicy | null;
   /** The governed per-field annotations, replaced as one value. */
   readonly annotations?: AuthoringAnnotations | null;
+  /** Where the option domain comes from when the field declares no `options`; `null` removes it. */
+  readonly optionSource?: OptionSource | null;
 }
 
 /**

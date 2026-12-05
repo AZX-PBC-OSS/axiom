@@ -20,6 +20,7 @@ import {
 } from '@azx-pbc/axiom-react';
 import type { FieldProps, FormHandle, FormSummary, WriteProposal } from '@azx-pbc/axiom-react';
 import { previewSource } from '../../../../test/support/preview-source.js';
+import { describePreviewContract } from '../../../../test/support/preview-contract.js';
 import { ADVANCED_ACCESS, ADVANCED_SCHEMA, ADVANCED_VALUES } from './advanced-fixture.js';
 
 afterEach(cleanup);
@@ -104,7 +105,7 @@ function createRecorder(): Recorder {
   };
 }
 
-function Probe({
+function FieldObserver({
   record,
   fieldId,
 }: {
@@ -118,12 +119,12 @@ function Probe({
   return <span data-testid={fieldId} />;
 }
 
-function SchemaProbe(): ReactElement {
+function SchemaObserver(): ReactElement {
   useSchema();
   return <span />;
 }
 
-function TypedProbe(): ReactElement {
+function TypedObserver(): ReactElement {
   const definition: TypedArtifact<ArtifactShape> = ADVANCED_SCHEMA;
   useField(definition, 'f_line');
   return <span />;
@@ -166,7 +167,7 @@ function Mount({ record, sourceHash, onWriteProposed, staged = false }: MountPro
       idPrefix="draft"
       {...(onWriteProposed === undefined ? {} : { onWriteProposed })}
     >
-      <Probe record={record} fieldId={staged ? 'f_plan' : 'f_line'} />
+      <FieldObserver record={record} fieldId={staged ? 'f_plan' : 'f_line'} />
     </PreviewFormProvider>
   );
 }
@@ -181,7 +182,7 @@ describe('a preview session withholds the deployment', () => {
           access={ADVANCED_ACCESS}
           idPrefix="draft"
         >
-          <SchemaProbe />
+          <SchemaObserver />
         </PreviewFormProvider>,
       ),
     ).toThrow(/useSchema needs a compiled artifact, which a preview session withholds/);
@@ -196,7 +197,7 @@ describe('a preview session withholds the deployment', () => {
           access={ADVANCED_ACCESS}
           idPrefix="draft"
         >
-          <TypedProbe />
+          <TypedObserver />
         </PreviewFormProvider>,
       ),
     ).toThrow(/useField needs a compiled artifact, which a preview session withholds/);
@@ -289,7 +290,7 @@ describe('a preview session withholds the deployment', () => {
     const record = createRecorder();
     const { rerender } = render(<Mount record={record} sourceHash="draft:a" />);
 
-    // A new handle over the same draft is the same session: only the draft identity decides.
+    // A new handle over the same draft and datasets is the same session.
     rerender(<Mount record={record} sourceHash="draft:a" />);
     expect(handleOf(record).getValues()['f_line']).toBe('4');
 
@@ -308,4 +309,22 @@ describe('a preview session withholds the deployment', () => {
     const explanation = handle.inspectFieldDeps('f_line');
     expect(explanation.fieldId).toBe('f_line');
   });
+});
+
+// The one executable contract every preview producer states, run here against the runtime
+// stand-in this package's own suites mount. The builder runs the same suite over the handle its
+// `compilePreview` opens, so the two narrowing implementations cannot drift apart silently.
+describePreviewContract('the runtime stand-in', () => {
+  const source = previewSource(STAGED_SCHEMA);
+  return {
+    openEngine: () =>
+      source.createPreviewEngine({
+        input: {
+          values: { f_cores: 2, f_plan: 'bronze' },
+          access: STAGED_ACCESS,
+        },
+      }),
+    fieldId: 'f_plan',
+    operations: [{ kind: 'value', ref: { fieldId: 'f_plan' }, value: 'gold', origin: 'user' }],
+  };
 });

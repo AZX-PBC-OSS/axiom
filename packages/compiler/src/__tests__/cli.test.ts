@@ -32,7 +32,7 @@ vi.setConfig({ testTimeout: HANG_GUARD_MS });
 afterEach(removeScratchDirs);
 
 /**
- * A scratch document built from the corpus schema, so a probe states the declaration it
+ * A scratch document built from the corpus schema, so a test states the declaration it
  * means to add rather than depending on the corpus's exact whitespace.
  */
 async function scratchSchema(

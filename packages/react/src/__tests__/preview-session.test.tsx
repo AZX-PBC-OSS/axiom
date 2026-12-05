@@ -71,7 +71,7 @@ function createLog(): Log {
   };
 }
 
-function FieldProbe({
+function FieldReader({
   fieldId,
   log,
 }: {
@@ -84,7 +84,7 @@ function FieldProbe({
   return <span data-testid={fieldId} data-access={field.access} />;
 }
 
-function Probes({
+function SessionReaders({
   log,
   fieldIds,
   gates = false,
@@ -98,16 +98,16 @@ function Probes({
   log.summaries.set('current', useFormState());
   return (
     <>
-      {gates ? <GateProbes log={log} /> : null}
+      {gates ? <GateReaders log={log} /> : null}
       {fieldIds.map((fieldId) => (
-        <FieldProbe key={fieldId} fieldId={fieldId} log={log} />
+        <FieldReader key={fieldId} fieldId={fieldId} log={log} />
       ))}
     </>
   );
 }
 
 /** The two gates the advanced draft declares: the designated one and a soft one. */
-function GateProbes({ log }: { readonly log: Log }): ReactElement {
+function GateReaders({ log }: { readonly log: Log }): ReactElement {
   log.gates.set('primary', useGate());
   log.gates.set('other', useGate('g_other'));
   return <span />;
@@ -163,13 +163,13 @@ function Mount({
             },
           })}
     >
-      <Probes log={log} fieldIds={fieldIds} gates={gates} />
-      {requests === undefined ? null : <OptionsProbe log={log} />}
+      <SessionReaders log={log} fieldIds={fieldIds} gates={gates} />
+      {requests === undefined ? null : <OptionsReader log={log} />}
     </PreviewFormProvider>
   );
 }
 
-function OptionsProbe({ log }: { readonly log: Log }): ReactElement {
+function OptionsReader({ log }: { readonly log: Log }): ReactElement {
   log.lists.set('f_choice', useAsyncOptions('f_choice'));
   return <span />;
 }
@@ -415,7 +415,7 @@ describe('a preview session follows the inputs a host replaces', () => {
         initialValues={ADVANCED_VALUES}
         idPrefix="draft"
       >
-        <Probes log={imperative} fieldIds={['f_other']} gates={false} />
+        <SessionReaders log={imperative} fieldIds={['f_other']} gates={false} />
       </PreviewFormProvider>,
     );
     // A provider stating no access source keeps the fail-closed default.
@@ -498,7 +498,7 @@ describe('a preview session follows the inputs a host replaces', () => {
         idFactory={seededIdFactory('scores')}
         idPrefix="draft"
       >
-        <Probes log={log} fieldIds={['f_scores']} gates={false} />
+        <SessionReaders log={log} fieldIds={['f_scores']} gates={false} />
       </PreviewFormProvider>,
     );
     const minted = (handleOf(log).getField('f_scores').addressableRows ?? []).map(String);
@@ -522,7 +522,7 @@ describe('a preview session follows the inputs a host replaces', () => {
         rowManifest={{ f_scores: [...minted] }}
         idPrefix="draft"
       >
-        <Probes log={resumed} fieldIds={['f_scores']} gates={false} />
+        <SessionReaders log={resumed} fieldIds={['f_scores']} gates={false} />
       </PreviewFormProvider>,
     );
     expect(handleOf(resumed).getField('f_scores').addressableRows).toEqual(minted);

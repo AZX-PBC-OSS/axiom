@@ -110,22 +110,22 @@ function failingDocument(fields: readonly CompiledField[], fieldId: string): Com
 }
 
 /** One binding's committed value as canonical text, so a write can be asserted. */
-function Probe({ fieldId }: { readonly fieldId: string }): ReactElement {
+function FieldValueReader({ fieldId }: { readonly fieldId: string }): ReactElement {
   const field = useField(fieldId);
-  return <span data-testid={`probe:${fieldId}`}>{JSON.stringify(field.value ?? null)}</span>;
+  return <span data-testid={`value:${fieldId}`}>{JSON.stringify(field.value ?? null)}</span>;
 }
 
 function mount(
   fields: readonly CompiledField[],
   initialValues: Readonly<Record<string, WireValue>>,
-  probeFieldId: string,
+  observedFieldId: string,
   optionSources?: Readonly<Record<string, OptionLoader>>,
   actions: HostActions = {},
 ): void {
   mountCompiled({
     compiled: schemaOf(fields),
     initialValues,
-    probeFieldId,
+    observedFieldId,
     actions,
     ...(optionSources === undefined ? {} : { optionSources }),
   });
@@ -135,7 +135,7 @@ function mount(
 interface SessionToMount {
   readonly compiled: CompiledSchema;
   readonly initialValues: Readonly<Record<string, WireValue>>;
-  readonly probeFieldId: string;
+  readonly observedFieldId: string;
   readonly access?: readonly AccessEntry[];
   readonly optionSources?: Readonly<Record<string, OptionLoader>>;
   readonly actions?: HostActions;
@@ -155,7 +155,7 @@ interface SessionToMount {
 function mountCompiled({
   compiled,
   initialValues,
-  probeFieldId,
+  observedFieldId,
   access: requestedAccess,
   optionSources,
   actions = {},
@@ -179,7 +179,7 @@ function mountCompiled({
         {...(optionSources === undefined ? {} : { optionSources })}
       >
         <RenderedForm fields={compiled.fields} translate={translate} />
-        <Probe fieldId={probeFieldId} />
+        <FieldValueReader fieldId={observedFieldId} />
         {accessory}
       </FormProvider>
     </HostActionsContext.Provider>,
@@ -197,7 +197,7 @@ function inputOf(fieldId: string): HTMLInputElement {
 }
 
 function valueOf(fieldId: string): string {
-  return screen.getByTestId(`probe:${fieldId}`).textContent ?? '';
+  return screen.getByTestId(`value:${fieldId}`).textContent ?? '';
 }
 
 describe('a control hint on a foreign primitive', () => {
@@ -477,11 +477,11 @@ describe('the scalar domains the adapter used to print', () => {
       labelKey: 'l.site',
     };
     const compiled = schemaOf([field]);
-    function DirtyProbe(): ReactElement {
+    function DirtyStateReader(): ReactElement {
       const bound = useField('f_site');
       return (
         <>
-          <span data-testid="probe:f_site">{JSON.stringify(bound.value ?? null)}</span>
+          <span data-testid="value:f_site">{JSON.stringify(bound.value ?? null)}</span>
           <span data-testid="dirty:f_site">{String(bound.dirty)}</span>
         </>
       );
@@ -494,7 +494,7 @@ describe('the scalar domains the adapter used to print', () => {
         idFactory={seededIdFactory('addr-six')}
       >
         <RenderedForm fields={compiled.fields} translate={translate} />
-        <DirtyProbe />
+        <DirtyStateReader />
       </FormProvider>,
     );
 
@@ -549,7 +549,7 @@ describe('a duration entry', () => {
         >
           <RenderedForm fields={compiled.fields} translate={translate} />
           {actions}
-          <Probe fieldId="f_wait" />
+          <FieldValueReader fieldId="f_wait" />
         </FormProvider>
       </HostCopyContext.Provider>,
     );
@@ -962,7 +962,7 @@ describe('an option group names its question and its error', () => {
       mountCompiled({
         compiled: failingDocument(fields, fieldId),
         initialValues,
-        probeFieldId: fieldId,
+        observedFieldId: fieldId,
         ...(asksHost ? { optionSources: { s_choices: optionPage } } : {}),
         showErrors: 'always',
       });
@@ -1016,7 +1016,7 @@ describe('a required option group', () => {
     mountCompiled({
       compiled,
       initialValues: { f_required_choice: 'a' },
-      probeFieldId: field.fieldId,
+      observedFieldId: field.fieldId,
     });
 
     const options = screen.getAllByRole('radio');
@@ -1233,7 +1233,7 @@ describe('a host-offered slot', () => {
           {...(valueDisplay === undefined ? {} : { valueDisplay })}
         >
           <RenderedForm fields={compiled.fields} translate={translate} />
-          <Probe fieldId="f_slot" />
+          <FieldValueReader fieldId="f_slot" />
         </FormProvider>
       </HostCopyContext.Provider>,
     );
@@ -1290,7 +1290,7 @@ describe('a host-offered slot', () => {
     expect(screen.queryByText('9 September 2026, 09:00–11:00 UTC')).toBeNull();
   });
 
-  it('offers the demo service windows by the names it books them under', async () => {
+  it('offers the demo service windows formatted through the active locale display port', async () => {
     // The field ids are the scheduling artifact's, because the demo source answers that
     // artifact's `s_availability` contract and reads its two date dependencies.
     mount(
@@ -1314,11 +1314,11 @@ describe('a host-offered slot', () => {
       { s_availability: availabilitySource },
     );
 
-    expect(
-      await screen.findByText('Morning callout, 2026-09-01, 09:00 to 11:00 UTC'),
-    ).toBeDefined();
-    expect(screen.getByText('Midday callout, 2026-09-01, 11:00 to 13:00 UTC')).toBeDefined();
-    fireEvent.click(screen.getByText('Morning callout, 2026-09-01, 09:00 to 11:00 UTC'));
+    expect(await screen.findByText('1 September 2026, 09:00–11:00 UTC')).toBeDefined();
+    expect(screen.getByText('1 September 2026, 11:00–13:00 UTC')).toBeDefined();
+    expect(controlOf('f_slot').textContent).not.toContain('Morning callout');
+    expect(controlOf('f_slot').textContent).not.toContain('2026-09-01');
+    fireEvent.click(screen.getByText('1 September 2026, 09:00–11:00 UTC'));
     // The hours the service keeps are stamped as the UTC instants the wire carries, so the
     // window a reader picked is the one the record states.
     expect(JSON.parse(valueOf('f_slot'))).toEqual({
@@ -1327,6 +1327,46 @@ describe('a host-offered slot', () => {
       start: '2026-09-01T09:00:00.000Z',
       end: '2026-09-01T11:00:00.000Z',
     });
+  });
+
+  it('localizes demo service availability windows in non-English locales without ISO dates or English labels', async () => {
+    const compiled = schemaOf([
+      { fieldId: 'f_start_date', primitive: 'date', control: 'date', labelKey: 'l.start' },
+      { fieldId: 'f_end_date', primitive: 'date', control: 'date', labelKey: 'l.end' },
+      {
+        fieldId: 'f_slot',
+        primitive: 'timeslot',
+        control: 'timeslot',
+        optionSource: {
+          kind: 'host',
+          sourceId: 's_availability',
+          dependsOn: ['f_start_date', 'f_end_date'],
+        },
+        labelKey: 'l.slot',
+      },
+    ]);
+    render(
+      <HostCopyContext.Provider value={hostCopy('es')}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{ f_start_date: '2026-09-01', f_end_date: '2026-09-01' }}
+          access={compiled.fields.map((field) => ({
+            fieldId: field.fieldId,
+            access: 'read_write' as const,
+          }))}
+          idFactory={seededIdFactory(`${compiled.schemaId}-es`)}
+          optionSources={{ s_availability: availabilitySource }}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    expect(await screen.findByText('1 de septiembre de 2026, 09:00–11:00 UTC')).toBeDefined();
+    expect(screen.getByText('1 de septiembre de 2026, 14:00–16:00 UTC')).toBeDefined();
+    const slotText = controlOf('f_slot').textContent ?? '';
+    expect(slotText).not.toContain('Morning');
+    expect(slotText).not.toContain('2026-09-01');
   });
 
   it('gives every offered day and window a distinct backend slot identity', () => {
@@ -1339,9 +1379,12 @@ describe('a host-offered slot', () => {
     // never present one id twice.
     expect(items).toHaveLength(6);
     expect(new Set(identities).size).toBe(items.length);
+    for (const item of items) {
+      expect(item.labelKey).toBe('');
+    }
   });
 
-  it('keeps a slot booked before the service labels were added selected', async () => {
+  it('keeps a previously booked slot selected when availability resolves', async () => {
     mount(
       [
         { fieldId: 'f_start_date', primitive: 'date', control: 'date', labelKey: 'l.start' },
@@ -1364,9 +1407,69 @@ describe('a host-offered slot', () => {
     );
 
     const offered = await screen.findByRole('radio', {
-      name: `Visit window: Morning callout, ${SLOT.localDate}, 09:00 to 11:00 UTC`,
+      name: 'Visit window: 9 September 2026, 09:00–11:00 UTC',
     });
     expect(offered.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('retains and displays an unloaded held booking across paged availability results without duplicating it on loadMore', async () => {
+    const page1Slot = {
+      slotId: 'slot_p1',
+      localDate: '2026-09-09',
+      start: '2026-09-09T09:00:00.000Z',
+      end: '2026-09-09T11:00:00.000Z',
+    } as const;
+    const page2Slot = {
+      slotId: 'slot_p2',
+      localDate: '2026-09-10',
+      start: '2026-09-10T14:00:00.000Z',
+      end: '2026-09-10T16:00:00.000Z',
+    } as const;
+    const pagedSource: OptionLoader = async (request) => {
+      if (request.cursor === null) {
+        return {
+          items: [{ value: page1Slot, labelKey: '' }],
+          nextCursor: 'page_2',
+        };
+      }
+      return {
+        items: [{ value: page2Slot, labelKey: '' }],
+        nextCursor: null,
+      };
+    };
+
+    mount(
+      [
+        {
+          fieldId: 'f_slot',
+          primitive: 'timeslot',
+          control: 'timeslot',
+          optionSource: { kind: 'host', sourceId: 's_paged_slots' },
+          labelKey: 'l.slot',
+        },
+      ],
+      { f_slot: page2Slot },
+      'f_slot',
+      { s_paged_slots: pagedSource },
+    );
+
+    // Page 1 has loaded with `hasMore: true`; the held booking on page 2 remains visible and checked.
+    expect(await screen.findByText('9 September 2026, 09:00–11:00 UTC')).toBeDefined();
+    const heldBeforeLoadMore = screen.getByRole('radio', {
+      name: 'Visit window: 10 September 2026, 14:00–16:00 UTC',
+    });
+    expect(heldBeforeLoadMore.getAttribute('aria-checked')).toBe('true');
+
+    // Loading page 2 folds the held booking into the loaded page without rendering a duplicate.
+    fireEvent.click(screen.getByRole('button', { name: hostCopy('en').loadMoreOptions() }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: hostCopy('en').loadMoreOptions() })).toBeNull();
+    });
+    const heldAfterLoadMore = screen.getAllByRole('radio', {
+      name: 'Visit window: 10 September 2026, 14:00–16:00 UTC',
+    });
+    expect(heldAfterLoadMore).toHaveLength(1);
+    expect(heldAfterLoadMore[0]?.getAttribute('aria-checked')).toBe('true');
   });
 });
 
@@ -1594,7 +1697,7 @@ describe('a quantity entry', () => {
     mountCompiled({
       compiled,
       initialValues,
-      probeFieldId: 'f_qty',
+      observedFieldId: 'f_qty',
       ...(accessory === undefined ? {} : { accessory }),
     });
   }
@@ -1903,7 +2006,7 @@ describe('typed host capture action ports', () => {
     fireEvent.click(screen.getByLabelText('Attach file'));
     await waitFor(() => expect(JSON.parse(valueOf('f_pet_document'))).toEqual([first, second]));
 
-    fireEvent.click(screen.getByLabelText('Remove m_doc_1'));
+    fireEvent.click(screen.getByLabelText('Remove PDF · 1 KB'));
     expect(JSON.parse(valueOf('f_pet_document'))).toEqual([second]);
   });
 
@@ -2017,7 +2120,7 @@ describe('typed host capture action ports', () => {
             idFactory={seededIdFactory(compiled.schemaId)}
           >
             <RenderedForm fields={compiled.fields} translate={translate} />
-            <Probe fieldId="f_voice" />
+            <FieldValueReader fieldId="f_voice" />
           </FormProvider>
         </HostCopyContext.Provider>
       </HostActionsContext.Provider>,
@@ -2433,7 +2536,7 @@ describe('typed host capture action ports', () => {
         >
           <RenderedForm fields={compiled.fields} translate={translate} />
           <ExternalWriter />
-          <Probe fieldId="f_docs" />
+          <FieldValueReader fieldId="f_docs" />
         </FormProvider>
       </HostActionsContext.Provider>,
     );
@@ -2621,7 +2724,7 @@ describe('typed host capture action ports', () => {
       >
         <RenderedForm fields={compiled.fields} translate={translate} />
         <ExternalAddressControls />
-        <Probe fieldId="f_site" />
+        <FieldValueReader fieldId="f_site" />
       </FormProvider>,
     );
 
@@ -2852,7 +2955,7 @@ describe('typed host capture action ports', () => {
           idFactory={seededIdFactory('nested-media')}
         >
           <RenderedForm fields={compiled.fields} translate={translate} />
-          <Probe fieldId="f_photos" />
+          <FieldValueReader fieldId="f_photos" />
         </FormProvider>
       </HostActionsContext.Provider>,
     );
@@ -3021,7 +3124,7 @@ describe('typed host capture action ports', () => {
       >
         <RenderedForm fields={compiled.fields} translate={translate} />
         <ResetButton />
-        <Probe fieldId="f_site" />
+        <FieldValueReader fieldId="f_site" />
       </FormProvider>,
     );
 
@@ -3100,7 +3203,7 @@ describe('typed host capture action ports', () => {
       >
         <RenderedForm fields={compiled.fields} translate={translate} />
         <AddressDriver />
-        <Probe fieldId="f_site" />
+        <FieldValueReader fieldId="f_site" />
       </FormProvider>,
     );
 
@@ -3134,7 +3237,7 @@ describe('typed host capture action ports', () => {
       >
         <RenderedForm fields={compiled.fields} translate={translate} />
         <AddressDriver />
-        <Probe fieldId="f_site" />
+        <FieldValueReader fieldId="f_site" />
       </FormProvider>,
     );
 
@@ -3203,8 +3306,8 @@ describe('typed host capture action ports', () => {
       { captureMedia },
     );
 
-    const remove1 = screen.getByLabelText('Remove m_1');
-    const remove2 = screen.getByLabelText('Remove m_2');
+    const remove1 = screen.getByLabelText('Remove PDF · 1 KB');
+    const remove2 = screen.getByLabelText('Remove PDF · 2 KB');
 
     // Dispatch both remove clicks synchronously inside one act batch before React re-renders.
     act(() => {
@@ -3236,7 +3339,7 @@ describe('typed host capture action ports', () => {
       { captureMedia },
     );
 
-    const dupRemoves = screen.getAllByLabelText('Remove m_1');
+    const dupRemoves = screen.getAllByLabelText('Remove PDF · 1 KB');
     expect(dupRemoves).toHaveLength(2);
     const firstDup = dupRemoves[0];
     const secondDup = dupRemoves[1];
@@ -3283,7 +3386,7 @@ describe('typed host capture action ports', () => {
 
     // On [m1, m2, m1], clicking Remove on the second m1 (index 2) leaves [m1, m2].
     mount([docsField], { f_docs: [m1, m2, m1] }, 'f_docs', undefined, { captureMedia });
-    const removeM1Buttons = screen.getAllByLabelText('Remove m_1');
+    const removeM1Buttons = screen.getAllByLabelText('Remove PDF · 1 KB');
     expect(removeM1Buttons).toHaveLength(2);
     const secondM1Button = removeM1Buttons[1];
     if (secondM1Button === undefined) throw new Error('missing second m1 remove button');
@@ -3294,7 +3397,7 @@ describe('typed host capture action ports', () => {
 
     // On [m1, m1, m2], double-tapping the first Remove button synchronously in one tick removes only ONE copy.
     mount([docsField], { f_docs: [m1, m1, m2] }, 'f_docs', undefined, { captureMedia });
-    const dupM1Buttons = screen.getAllByLabelText('Remove m_1');
+    const dupM1Buttons = screen.getAllByLabelText('Remove PDF · 1 KB');
     expect(dupM1Buttons).toHaveLength(2);
     const firstM1Button = dupM1Buttons[0];
     if (firstM1Button === undefined) throw new Error('missing first m1 remove button');
@@ -3489,7 +3592,7 @@ describe('a position capture', () => {
     mountCompiled({
       compiled: schemaOf([POSITION_FIELD]),
       initialValues: { f_location: { latitude: '51.5072', longitude: '-0.1276' } },
-      probeFieldId: 'f_location',
+      observedFieldId: 'f_location',
       access: [{ fieldId: 'f_location', access: 'write_only' }],
       actions: { capturePosition },
     });
@@ -3567,7 +3670,7 @@ describe('a position capture', () => {
           idFactory={seededIdFactory('position-unmount')}
         >
           <Screen />
-          <Probe fieldId="f_location" />
+          <FieldValueReader fieldId="f_location" />
         </FormProvider>
       </HostActionsContext.Provider>,
     );
@@ -3611,8 +3714,8 @@ describe('a position capture', () => {
           idFactory={seededIdFactory('position-rebind')}
         >
           <CaptureSwitch compiled={compiled} nextLabel="Next location" />
-          <Probe fieldId="f_location" />
-          <Probe fieldId="f_other_location" />
+          <FieldValueReader fieldId="f_location" />
+          <FieldValueReader fieldId="f_other_location" />
         </FormProvider>
       </HostActionsContext.Provider>,
     );
@@ -3655,7 +3758,7 @@ describe('a media preview', () => {
     labelKey: 'l.photo',
   };
 
-  it('paints an image row whose accessible name is the file it shows', () => {
+  it('paints an image row with its friendly type and size without exposing the storage id', () => {
     const captureMedia = vi.fn<NonNullable<HostActions['captureMedia']>>(async () => undefined);
     const mediaSrc = vi.fn<NonNullable<HostActions['mediaSrc']>>(
       (reference) => `file:///preview/${String(reference['id'])}`,
@@ -3667,11 +3770,13 @@ describe('a media preview', () => {
       mediaSrc,
     });
 
-    expect(screen.getByLabelText('m_photo_1')).toBeDefined();
+    expect(screen.getByLabelText('JPEG · 2 KB')).toBeDefined();
     expect(mediaSrc).toHaveBeenCalledWith(photo);
-    // A document has no thumbnail; its row still names it, with the remove action beside it.
-    expect(screen.queryByLabelText('m_doc_1')).toBeNull();
-    expect(screen.getByText('m_doc_1')).toBeDefined();
+    // A document has no thumbnail; its row still states its type and size, never its storage id.
+    expect(screen.queryByLabelText('PDF · 2 KB')).toBeNull();
+    expect(screen.getByText('PDF · 2 KB')).toBeDefined();
+    expect(controlOf('f_docs').textContent).not.toContain('m_photo_1');
+    expect(controlOf('f_docs').textContent).not.toContain('m_doc_1');
   });
 
   it('previews list rows when capture is unavailable without offering a write', () => {
@@ -3681,10 +3786,10 @@ describe('a media preview', () => {
     const photo = mediaReference('m_photo_1', 'image/jpeg');
     mount([MEDIA_LIST], { f_docs: [photo] }, 'f_docs', undefined, { mediaSrc });
 
-    expect(screen.getByRole('img', { name: 'm_photo_1' })).toBeDefined();
+    expect(screen.getByRole('img', { name: 'JPEG · 2 KB' })).toBeDefined();
     expect(mediaSrc).toHaveBeenCalledWith(photo);
     expect(screen.queryByLabelText('Attach file')).toBeNull();
-    expect(screen.queryByLabelText('Remove m_photo_1')).toBeNull();
+    expect(screen.queryByLabelText('Remove JPEG · 2 KB')).toBeNull();
   });
 
   it('keeps the text-only row when the host answers no preview URI', () => {
@@ -3694,11 +3799,12 @@ describe('a media preview', () => {
     mount([MEDIA_LIST], { f_docs: [photo] }, 'f_docs', undefined, { captureMedia, mediaSrc });
 
     expect(mediaSrc).toHaveBeenCalledWith(photo);
-    expect(screen.queryByLabelText('m_photo_1')).toBeNull();
-    expect(screen.getByText('m_photo_1')).toBeDefined();
+    expect(screen.queryByLabelText('JPEG · 2 KB')).toBeNull();
+    expect(screen.getByText('JPEG · 2 KB')).toBeDefined();
+    expect(controlOf('f_docs').textContent).not.toContain('m_photo_1');
   });
 
-  it('previews a single reference under its file name on a device that cannot capture', () => {
+  it('previews a single reference under its friendly type and size on a device that cannot capture', () => {
     const mediaSrc = vi.fn<NonNullable<HostActions['mediaSrc']>>(() => 'file:///preview/single');
     mount(
       [
@@ -3717,9 +3823,9 @@ describe('a media preview', () => {
 
     expect(screen.queryByLabelText('Attach file')).toBeNull();
     expect(screen.queryByLabelText('Site photo')).toBeNull();
-    // The stored value and its preview are both named by the reference's id, the file name the
-    // closed media wire record carries.
-    expect(screen.getAllByLabelText('m_photo_1')).toHaveLength(2);
+    // Both the stored value and its preview state the friendly type and size, never the storage id.
+    expect(screen.getAllByLabelText('JPEG · 2 KB')).toHaveLength(2);
+    expect(controlOf('f_photo').textContent).not.toContain('m_photo_1');
   });
 
   it('writes nothing when the committed list stops being readable while a capture is in flight', async () => {
@@ -3747,7 +3853,7 @@ describe('a media preview', () => {
             Toggle access
           </button>
           <RenderedForm fields={compiled.fields} translate={translate} />
-          <Probe fieldId="f_docs" />
+          <FieldValueReader fieldId="f_docs" />
         </FormProvider>
       );
     }
@@ -3793,7 +3899,7 @@ describe('a media preview', () => {
             Make read-only
           </button>
           <RenderedForm fields={compiled.fields} translate={translate} />
-          <Probe fieldId="f_docs" />
+          <FieldValueReader fieldId="f_docs" />
         </FormProvider>
       );
     }

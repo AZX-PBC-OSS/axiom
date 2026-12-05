@@ -11,7 +11,7 @@ import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
  * metaschema clause stays as the backstop for anything the curated pass does not cover.
  */
 
-interface ProbeDocument {
+interface AdmissibilityDocument {
   schemaId: string;
   schemaVersion: number;
   exprVersion: number;
@@ -21,9 +21,9 @@ interface ProbeDocument {
   primaryGateId?: string;
 }
 
-function probeDocument(): ProbeDocument {
+function baseDocument(): AdmissibilityDocument {
   return {
-    schemaId: 'probe_member_admissibility',
+    schemaId: 'member_admissibility',
     schemaVersion: 1,
     exprVersion: 1,
     fields: [
@@ -48,12 +48,12 @@ function probeDocument(): ProbeDocument {
   };
 }
 
-function diagnosticsOf(document: ProbeDocument): readonly SchemaDiagnostic[] {
+function diagnosticsOf(document: AdmissibilityDocument): readonly SchemaDiagnostic[] {
   const result = checkSchema(JSON.stringify(document));
   return result.ok ? [] : result.diagnostics;
 }
 
-function validateRule(document: ProbeDocument): Record<string, unknown> {
+function validateRule(document: AdmissibilityDocument): Record<string, unknown> {
   const rule = {
     ruleId: 'r_check',
     kind: 'validate',
@@ -68,8 +68,8 @@ function validateRule(document: ProbeDocument): Record<string, unknown> {
   return rule;
 }
 
-/** A gate rule a probe can adjust, designated primary so the section states no other gap. */
-function gateRule(document: ProbeDocument): Record<string, unknown> {
+/** A gate rule a test case can adjust, designated primary so the section states no other gap. */
+function gateRule(document: AdmissibilityDocument): Record<string, unknown> {
   document.primaryGateId = 'r_gate';
   const rule = {
     ruleId: 'r_gate',
@@ -88,12 +88,12 @@ function gateRule(document: ProbeDocument): Record<string, unknown> {
 }
 
 describe('member admissibility', () => {
-  it('accepts the probe document before any member is added', () => {
-    expect(diagnosticsOf(probeDocument())).toEqual([]);
+  it('accepts the base document before any member is added', () => {
+    expect(diagnosticsOf(baseDocument())).toEqual([]);
   });
 
   it('names `fieldIds` and the kinds that admit it', () => {
-    const document = probeDocument();
+    const document = baseDocument();
     const rule = validateRule(document);
     rule['fieldIds'] = ['f_note'];
     const diagnostics = diagnosticsOf(document);
@@ -107,7 +107,7 @@ describe('member admissibility', () => {
   });
 
   it('refuses `reasons` on a rule that is not a screen', () => {
-    const document = probeDocument();
+    const document = baseDocument();
     const rule = validateRule(document);
     rule['reasons'] = [{ code: 'REASON', messageKey: 'msg.check', when: 'true' }];
     const diagnostics = diagnosticsOf(document);
@@ -118,7 +118,7 @@ describe('member admissibility', () => {
   });
 
   it('refuses `gate` on a rule that is not a gate', () => {
-    const document = probeDocument();
+    const document = baseDocument();
     const rule = validateRule(document);
     rule['gate'] = {
       hard: true,
@@ -132,9 +132,9 @@ describe('member admissibility', () => {
   });
 
   it('refuses a field stating both option authorities', () => {
-    const document = probeDocument();
+    const document = baseDocument();
     const field = document.fields[2];
-    if (field === undefined) throw new Error('the probe lost its option field');
+    if (field === undefined) throw new Error('the fixture lost its option field');
     field['optionSource'] = { kind: 'host', sourceId: 's_status' };
     const diagnostics = diagnosticsOf(document);
     expect(diagnostics).toHaveLength(1);
@@ -145,9 +145,9 @@ describe('member admissibility', () => {
   });
 
   it('refuses `covers` on a control that is not a signature capture', () => {
-    const document = probeDocument();
+    const document = baseDocument();
     const field = document.fields[0];
-    if (field === undefined) throw new Error('the probe lost its first field');
+    if (field === undefined) throw new Error('the fixture lost its first field');
     field['covers'] = ['f_note'];
     const diagnostics = diagnosticsOf(document);
     expect(diagnostics).toHaveLength(1);
@@ -161,7 +161,7 @@ describe('member admissibility', () => {
     // `covers` is mandatory, not merely admitted: a capture that names no target binds
     // nothing, so the refusal states the missing member and the repair rather than leaving
     // the author with the metaschema's `required` keyword.
-    const document = probeDocument();
+    const document = baseDocument();
     document.fields.push({
       fieldId: 'f_signature',
       primitive: 'signature_ref',
@@ -182,7 +182,7 @@ describe('member admissibility', () => {
     // `ACCESS-6.1.2`: a hard gate always blocks, so it "declares no policy". Left admitted, the
     // policy has no effect on the verdict while still taking part in the rule's hash, and the
     // author who wrote `warn` believes the gate can let a refusal through.
-    const document = probeDocument();
+    const document = baseDocument();
     const rule = gateRule(document);
     const gate = rule['gate'] as Record<string, unknown>;
     gate['hard'] = true;
@@ -197,7 +197,7 @@ describe('member admissibility', () => {
   });
 
   it('admits the policy on a non-hard gate', () => {
-    const document = probeDocument();
+    const document = baseDocument();
     const rule = gateRule(document);
     const gate = rule['gate'] as Record<string, unknown>;
     gate['onReadOnlyError'] = 'defer';
@@ -205,9 +205,9 @@ describe('member admissibility', () => {
   });
 
   it('carries the superseded clause as the closed-shape stage’s own answer', () => {
-    const document = probeDocument();
+    const document = baseDocument();
     const field = document.fields[2];
-    if (field === undefined) throw new Error('the probe lost its option field');
+    if (field === undefined) throw new Error('the fixture lost its option field');
     field['optionSource'] = { kind: 'host', sourceId: 's_status' };
 
     const inspection = inspectSchemaDocument(JSON.stringify(document));
@@ -233,7 +233,7 @@ describe('member admissibility', () => {
   });
 
   it('keeps every other metaschema reason when a curated refusal replaces one clause', () => {
-    const document = probeDocument();
+    const document = baseDocument();
     document.fields[0] = {
       ...document.fields[0],
       fieldId: 'fBadId',

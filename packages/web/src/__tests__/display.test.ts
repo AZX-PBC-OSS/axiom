@@ -120,4 +120,42 @@ describe('the host display port', () => {
     expect(formCopy('zh').display('2026-03-04T09:30:00.000Z')).toBe('2026年3月4日 09:30 UTC');
     expect(formCopy('en').display('2026-02-30T09:30:00.000Z')).toBeUndefined();
   });
+
+  it('formats media_ref scalars and lists with friendly type and size, never the storage id', () => {
+    const photo: WireValue = {
+      id: 'm_storage_secret_1',
+      sha256: 'a'.repeat(64),
+      mime: 'image/jpeg',
+      byteSize: 4100,
+      tags: [],
+      status: 'CAPTURED',
+    };
+    const named: WireValue = {
+      ...photo,
+      id: 'm_storage_secret_2',
+      mime: 'image/webp',
+      name: 'facade.webp',
+    };
+    const unknownMime: WireValue = {
+      ...photo,
+      id: 'm_storage_secret_3',
+      mime: 'application/x-proprietary',
+    };
+
+    expect(formCopy('en').display(photo)).toBe('JPEG · 4.1 KB');
+    expect(formCopy('en').display(photo, 'media_ref')).toBe('JPEG · 4.1 KB');
+    expect(formCopy('de').display(photo, 'media_ref')).toBe('JPEG · 4,1 KB');
+    expect(formCopy('en').display(named, 'media_ref')).toBe('facade.webp · WebP · 4.1 KB');
+    expect(formCopy('en').display(unknownMime, 'media_ref')).toBe('4.1 KB');
+    expect(formCopy('en').display([photo, named], 'array', 'media_ref')).toBe(
+      'JPEG · 4.1 KB, facade.webp · WebP · 4.1 KB',
+    );
+    expect(
+      renderValueText(
+        { id: 'm_storage_secret_4', mime: 'application/x-unknown' },
+        formCopy('en').display,
+        'media_ref',
+      ),
+    ).toBe('');
+  });
 });

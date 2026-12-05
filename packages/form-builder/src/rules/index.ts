@@ -24,6 +24,7 @@ export {
   ruleTemplateMessageRequirement,
   ruleTemplateNeedsMessage,
 } from './templates.js';
+export { conditionExpression, defaultConditionDraft } from './condition.js';
 export {
   defaultOperatorFor,
   defaultRuleTemplateDraft,
@@ -54,6 +55,7 @@ export type {
   RuleContext,
   RuleField,
   RuleSection,
+  RuleSeverity,
   RuleStatus,
   RuleTable,
   RuleTableColumn,

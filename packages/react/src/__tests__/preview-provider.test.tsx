@@ -41,6 +41,7 @@ import type {
   FormHandle,
   LayoutSlice,
   OptionRequest,
+  PreviewFormSource,
   ValueDisplay,
   Wizard,
 } from '@azx-pbc/axiom-react';
@@ -60,7 +61,7 @@ afterEach(cleanup);
  *
  * The draft handle is built from runtime primitives by `previewSource`, so nothing here imports
  * a compiler or the builder: these cases prove the bindings read the handle exactly as they read
- * a compiled artifact. Each case mounts the same probes a renderer would and asserts what a
+ * a compiled artifact. Each case mounts the same observers a renderer would and asserts what a
  * control paints.
  */
 
@@ -98,7 +99,7 @@ interface Log {
   readonly wizards: Map<string, Wizard>;
   readonly lists: Map<string, AsyncOptionList>;
   readonly rows: Map<string, readonly string[]>;
-  /** One entry per render of the declarations probe: the display port it read. */
+  /** One entry per render of the declarations observer: the display port it read. */
   readonly displays: unknown[];
 }
 
@@ -118,7 +119,7 @@ function createLog(): Log {
   };
 }
 
-function FieldProbe({
+function FieldObserver({
   fieldId,
   rowKey,
   log,
@@ -137,7 +138,7 @@ function FieldProbe({
   return <span />;
 }
 
-function BufferedProbe({
+function BufferedObserver({
   fieldId,
   log,
 }: {
@@ -150,24 +151,24 @@ function BufferedProbe({
 }
 
 /** The list and one of its row controls, the way a renderer binds them. */
-function ListProbe({ log }: { readonly log: Log }): ReactElement {
+function ListObserver({ log }: { readonly log: Log }): ReactElement {
   const list = useFieldArray('f_rows');
   log.arrays.set('f_rows', list);
   const first = list.rows[0];
   return first === undefined ? (
     <span />
   ) : (
-    <FieldProbe fieldId="f_row_value" rowKey={String(first.rowKey)} log={log} />
+    <FieldObserver fieldId="f_row_value" rowKey={String(first.rowKey)} log={log} />
   );
 }
 
-function UnaddressedProbe({ log }: { readonly log: Log }): ReactElement {
+function UnaddressedObserver({ log }: { readonly log: Log }): ReactElement {
   const keys = useUnaddressedRowKeys(['same', 'same']);
   log.rows.set('unaddressed', keys.keys);
   return <span />;
 }
 
-function ChromeProbe({ log }: { readonly log: Log }): ReactElement {
+function ChromeObserver({ log }: { readonly log: Log }): ReactElement {
   const layout = useLayout();
   const main = useLayoutNode('layout[0]');
   const collapsed = useSection('sec_collapsed');
@@ -180,7 +181,7 @@ function ChromeProbe({ log }: { readonly log: Log }): ReactElement {
   return <span data-testid="chrome-text">{main.text}</span>;
 }
 
-function WizardProbe({ log }: { readonly log: Log }): ReactElement {
+function WizardObserver({ log }: { readonly log: Log }): ReactElement {
   const wizard = useWizard();
   const step = useStep('w_one');
   log.wizards.set('wizard', wizard);
@@ -191,7 +192,7 @@ function WizardProbe({ log }: { readonly log: Log }): ReactElement {
   return <span data-testid="wizard-step">{String(wizard.stepId)}</span>;
 }
 
-function DeclarationsProbe({ log }: { readonly log: Log }): ReactElement {
+function DeclarationsObserver({ log }: { readonly log: Log }): ReactElement {
   const fields = useFields();
   const formFields = useFormFields();
   const prefix = useIdPrefix();
@@ -216,7 +217,7 @@ function DeclarationsProbe({ log }: { readonly log: Log }): ReactElement {
   return <span />;
 }
 
-function LocaleProbe({ log }: { readonly log: Log }): ReactElement {
+function LocaleObserver({ log }: { readonly log: Log }): ReactElement {
   const french = useFormatMessage('fr');
   const section = useSection('sec_main', french);
   log.rows.set('formatted', [french('title.main'), useMessage('title.main'), section.text]);
@@ -227,7 +228,20 @@ function LocaleProbe({ log }: { readonly log: Log }): ReactElement {
   return <span />;
 }
 
-function InferredLocaleProbe({ log }: { readonly log: Log }): ReactElement {
+/**
+ * What the form paints when a host requests no locale: the catalogue's default.
+ *
+ * This is the half a draft recompiled for another language changes while the session keeps
+ * its record, so an observer that names a locale explicitly could not see the switch.
+ */
+function DefaultLocaleObserver({ log }: { readonly log: Log }): ReactElement {
+  const format = useFormatMessage();
+  const attributes = useLocaleAttributes();
+  log.rows.set('default-locale', [format('title.main'), attributes.lang, attributes.dir]);
+  return <span />;
+}
+
+function InferredLocaleObserver({ log }: { readonly log: Log }): ReactElement {
   const requested = useLocaleAttributes('fr');
   const fallback = useLocaleAttributes();
   log.rows.set('inferred-locale', [
@@ -249,7 +263,7 @@ function page(items: readonly OptionItem[]): OptionPage {
   return { items, nextCursor: null, meta: { eventZone: 'Europe/Paris' } };
 }
 
-function OptionsProbe({ log }: { readonly log: Log }): ReactElement {
+function OptionsObserver({ log }: { readonly log: Log }): ReactElement {
   const list = useAsyncOptions('f_choice');
   log.lists.set('f_choice', list);
   return (
@@ -265,6 +279,8 @@ async function settle(): Promise<void> {
 
 interface MountProps {
   readonly log: Log;
+  /** The handle to mount, when a case states its own; otherwise the fixture's own draft. */
+  readonly source?: PreviewFormSource;
   readonly schema?: CompiledSchema;
   readonly values?: Readonly<Record<string, WireValue>>;
   readonly initialStepId?: string;
@@ -275,6 +291,7 @@ interface MountProps {
 
 function Mount({
   log,
+  source,
   schema = ADVANCED_SCHEMA,
   values = ADVANCED_VALUES,
   initialStepId,
@@ -284,7 +301,7 @@ function Mount({
 }: MountProps): ReactElement {
   return (
     <PreviewFormProvider
-      preview={previewSource(schema)}
+      preview={source ?? previewSource(schema)}
       initialValues={values}
       access={ADVANCED_ACCESS}
       idPrefix="draft"
@@ -301,16 +318,17 @@ function Mount({
             },
           })}
     >
-      <DeclarationsProbe log={log} />
-      <FieldProbe fieldId="f_line" log={log} />
-      <FieldProbe fieldId="f_price" log={log} />
-      <BufferedProbe fieldId="f_amount" log={log} />
-      <ListProbe log={log} />
-      <UnaddressedProbe log={log} />
-      <ChromeProbe log={log} />
-      <WizardProbe log={log} />
-      {locale ? <LocaleProbe log={log} /> : null}
-      {requests === undefined ? null : <OptionsProbe log={log} />}
+      <DeclarationsObserver log={log} />
+      <FieldObserver fieldId="f_line" log={log} />
+      <FieldObserver fieldId="f_price" log={log} />
+      <BufferedObserver fieldId="f_amount" log={log} />
+      <ListObserver log={log} />
+      <UnaddressedObserver log={log} />
+      <ChromeObserver log={log} />
+      <WizardObserver log={log} />
+      {locale ? <LocaleObserver log={log} /> : null}
+      {locale ? <DefaultLocaleObserver log={log} /> : null}
+      {requests === undefined ? null : <OptionsObserver log={log} />}
     </PreviewFormProvider>
   );
 }
@@ -360,7 +378,7 @@ describe('a preview session binds the draft', () => {
         idPrefix="draft"
         renderError={() => 'the host could not paint this'}
       >
-        <DeclarationsProbe log={log} />
+        <DeclarationsObserver log={log} />
       </PreviewFormProvider>,
     );
     expect(log.rows.get('host-fallback')).toEqual(['true']);
@@ -423,8 +441,8 @@ describe('a preview session binds the draft', () => {
         access={[...RECORD_ACCESS, { fieldId: 'f_member', access: 'read_write' }]}
         idPrefix="draft"
       >
-        <DeclarationsProbe log={log} />
-        <FieldProbe fieldId="f_member" log={log} />
+        <DeclarationsObserver log={log} />
+        <FieldObserver fieldId="f_member" log={log} />
       </PreviewFormProvider>,
     );
     expect(fieldOf(log, 'f_member').value).toBe('member-one');
@@ -449,8 +467,8 @@ describe('a preview session binds the draft', () => {
         access={ADVANCED_ACCESS}
         idPrefix="draft"
       >
-        <DeclarationsProbe log={log} />
-        <FieldProbe fieldId="f_line" log={log} />
+        <DeclarationsObserver log={log} />
+        <FieldObserver fieldId="f_line" log={log} />
       </PreviewFormProvider>,
     );
 
@@ -625,8 +643,8 @@ describe('a preview session binds the draft', () => {
         initialValues={ADVANCED_VALUES}
         access={ADVANCED_ACCESS}
       >
-        <ChromeProbe log={log} />
-        <WizardProbe log={log} />
+        <ChromeObserver log={log} />
+        <WizardObserver log={log} />
       </PreviewFormProvider>,
     );
 
@@ -644,7 +662,7 @@ describe('a preview session binds the draft', () => {
     const preview = createLog();
     render(
       <PreviewFormProvider preview={previewSource(schema)} initialValues={{}}>
-        <InferredLocaleProbe log={preview} />
+        <InferredLocaleObserver log={preview} />
       </PreviewFormProvider>,
     );
     expect(preview.rows.get('inferred-locale')).toEqual(['rtl', 'ar', 'rtl', 'ar', 'rtl']);
@@ -653,7 +671,7 @@ describe('a preview session binds the draft', () => {
     const compiled = createLog();
     render(
       <FormProvider compiled={schema} initialValues={{}}>
-        <InferredLocaleProbe log={compiled} />
+        <InferredLocaleObserver log={compiled} />
       </FormProvider>,
     );
     expect(compiled.rows.get('inferred-locale')).toEqual(preview.rows.get('inferred-locale'));
@@ -671,5 +689,115 @@ describe('a preview session binds the draft', () => {
       'a-first,a-second',
     );
     expect(log.lists.get('f_choice')?.meta).toEqual({ eventZone: 'Europe/Paris' });
+  });
+});
+
+describe('a preview session follows a recompiled draft', () => {
+  /**
+   * The fixture with every catalogue entry filed in French too.
+   *
+   * A draft recompiled for another language paints that language in every slot, so a French
+   * default must resolve for the layout's own chrome and not only for the titles a reader sees.
+   */
+  function messagesPaintedIn(locale: string): NonNullable<CompiledSchema['messages']> {
+    return Object.fromEntries(
+      Object.entries(LOCALE_SCHEMA.messages ?? {}).flatMap(([key, entry]) => {
+        const painted = entry[locale] ?? entry['en'];
+        if (painted === undefined || typeof painted === 'string') return [];
+        return [[key, { ...entry, [locale]: { ...painted, locale } }] as const];
+      }),
+    );
+  }
+
+  const FRENCH_MESSAGES = messagesPaintedIn('fr');
+
+  /** The fixture recompiled as a French draft, as a producer does for another locale. */
+  const FRENCH: CompiledSchema = {
+    ...LOCALE_SCHEMA,
+    defaultLocale: 'fr',
+    messages: FRENCH_MESSAGES,
+  };
+
+  /** The same draft painted in its right-to-left catalogue locale. */
+  const ARABIC: CompiledSchema = {
+    ...LOCALE_SCHEMA,
+    defaultLocale: 'ar',
+    messages: messagesPaintedIn('ar'),
+  };
+
+  it('repaints new words and direction immediately and keeps the record, the step and the rows', () => {
+    const log = createLog();
+    const english = previewSource(LOCALE_SCHEMA, {
+      sourceHash: 'draft:locale',
+      datasetHash: 'datasets:locale',
+    });
+    const french = previewSource(FRENCH, {
+      sourceHash: 'draft:locale',
+      datasetHash: 'datasets:locale',
+    });
+    const arabic = previewSource(ARABIC, {
+      sourceHash: 'draft:locale',
+      datasetHash: 'datasets:locale',
+    });
+
+    const mounted = render(<Mount log={log} source={english} locale />);
+    expect(log.rows.get('default-locale')).toEqual(['Main', 'en', 'ltr']);
+    expect(document.querySelector('[data-testid="chrome-text"]')?.textContent).toBe('Main');
+
+    act(() => {
+      fieldOf(log, 'f_line').setValue('11');
+    });
+    const wizard = log.wizards.get('wizard');
+    if (wizard === undefined) throw new Error('the wizard never rendered');
+    act(() => {
+      wizard.next();
+    });
+    const stepBefore = log.wizards.get('wizard')?.stepId;
+    const rowsBefore = log.arrays.get('f_rows')?.rows.map((row) => row.rowKey);
+
+    mounted.rerender(<Mount log={log} source={french} locale />);
+
+    // The words, the default locale and the chrome's own text are the recompiled draft's.
+    expect(log.rows.get('default-locale')).toEqual(['Principal', 'fr', 'ltr']);
+    expect(document.querySelector('[data-testid="chrome-text"]')?.textContent).toBe('Principal');
+    // Nothing the session owns moved: the values typed, the wizard step, the addressed rows.
+    expect(fieldOf(log, 'f_line').value).toBe('11');
+    expect(handleOf(log).getValues()['f_line']).toBe('11');
+    expect(log.wizards.get('wizard')?.stepId).toBe(stepBefore);
+    expect(log.arrays.get('f_rows')?.rows.map((row) => row.rowKey)).toEqual(rowsBefore);
+
+    // A second presentation switch crosses the direction boundary. The default-locale reader and
+    // the layout's own text must both leave the French presentation rather than retaining its
+    // catalogue or its left-to-right direction.
+    mounted.rerender(<Mount log={log} source={arabic} locale />);
+    expect(log.rows.get('default-locale')).toEqual(['الرئيسية', 'ar', 'rtl']);
+    expect(document.querySelector('[data-testid="chrome-text"]')?.textContent).toBe('الرئيسية');
+    expect(handleOf(log).getValues()['f_line']).toBe('11');
+    expect(log.wizards.get('wizard')?.stepId).toBe(stepBefore);
+    expect(log.arrays.get('f_rows')?.rows.map((row) => row.rowKey)).toEqual(rowsBefore);
+  });
+
+  it('refuses a draft recompiled against different datasets rather than keeping stale rules', () => {
+    const mounted = render(
+      <Mount
+        log={createLog()}
+        source={previewSource(ADVANCED_SCHEMA, {
+          sourceHash: 'draft:datasets',
+          datasetHash: 'datasets:one',
+        })}
+      />,
+    );
+
+    expect(() => {
+      mounted.rerender(
+        <Mount
+          log={createLog()}
+          source={previewSource(ADVANCED_SCHEMA, {
+            sourceHash: 'draft:datasets',
+            datasetHash: 'datasets:two',
+          })}
+        />,
+      );
+    }).toThrow(/compiled against different datasets; mount a new provider \(a new key\)/);
   });
 });

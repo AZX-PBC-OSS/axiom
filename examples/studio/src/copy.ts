@@ -13,7 +13,7 @@ import type { EditorWords } from './editor/editor-copy.js';
 import { TRAY_COPY } from './editor/tray-copy.js';
 import type { TrayWords } from './editor/tray-copy.js';
 import type { TrayItemId } from './editor/tray-items.js';
-import { STUDIO_CHROME_LOCALES } from './studio/chrome-locales.js';
+import { resolveChromeLocale, STUDIO_CHROME_LOCALES } from './studio/chrome-locales.js';
 import type { StudioChromeLocale } from './studio/chrome-locales.js';
 import { counted } from './studio/count.js';
 import { documentLocales } from './studio/translations.js';
@@ -164,6 +164,9 @@ export interface StudioCopy {
     conflictBody: string;
     conflictLoad: string;
     conflictKeep: string;
+    /** The conflicting entry another tab saved is no longer present in this browser. */
+    foreignGoneTitle: string;
+    foreignGoneBody: string;
     leaveTitle: string;
     leaveBody: string;
     stay: string;
@@ -943,6 +946,9 @@ const EN: LocaleWords = {
       'This form was saved from another tab after you opened it. Your changes are still here, but they are not saved to this browser until you choose.',
     conflictLoad: 'Load the other draft',
     conflictKeep: 'Keep my changes',
+    foreignGoneTitle: 'The other tab’s saved work is gone',
+    foreignGoneBody:
+      'Nothing from the other tab is left in this browser. Your changes are still here, and you can save them again.',
     leaveTitle: 'Leave for the templates',
     leaveBody:
       'Your unsaved work stays in this browser, and reloading opens this form with those changes.',
@@ -1675,6 +1681,9 @@ const ES: LocaleWords = {
       'Este formulario se ha guardado desde otra pestaña después de abrirlo. Tus cambios siguen aquí, pero no se guardan en este navegador hasta que elijas.',
     conflictLoad: 'Cargar el otro borrador',
     conflictKeep: 'Mantener mis cambios',
+    foreignGoneTitle: 'El trabajo guardado en la otra pestaña ya no está',
+    foreignGoneBody:
+      'No queda nada guardado de la otra pestaña en este navegador. Tus cambios siguen aquí y puedes volver a guardarlos.',
     leaveTitle: '¿Salir de este formulario?',
     leaveBody:
       'Tu trabajo sin guardar se queda en este navegador. Si sales se conserva, pero al recargar se abrirá este formulario otra vez.',
@@ -2406,6 +2415,9 @@ const PT: LocaleWords = {
       'Este formulário foi guardado a partir de outro separador depois de o teres aberto. As tuas alterações continuam aqui, mas não ficam guardadas neste navegador até escolheres.',
     conflictLoad: 'Carregar o outro rascunho',
     conflictKeep: 'Manter as minhas alterações',
+    foreignGoneTitle: 'O trabalho guardado no outro separador desapareceu',
+    foreignGoneBody:
+      'Não resta nada guardado do outro separador neste navegador. As tuas alterações continuam aqui e podes voltar a guardá-las.',
     leaveTitle: 'Sair deste formulário?',
     leaveBody:
       'O teu trabalho não guardado fica neste navegador. Se saíres, mantém-se, mas ao recarregar este formulário abre outra vez.',
@@ -3147,6 +3159,9 @@ const FR: LocaleWords = {
       'Ce formulaire a été enregistré depuis un autre onglet après son ouverture. Vos modifications sont toujours là, mais elles ne seront pas enregistrées dans ce navigateur tant que vous n’aurez pas choisi.',
     conflictLoad: 'Charger l’autre brouillon',
     conflictKeep: 'Conserver mes modifications',
+    foreignGoneTitle: 'Le travail enregistré dans l’autre onglet n’existe plus',
+    foreignGoneBody:
+      'Il ne reste rien d’enregistré de l’autre onglet dans ce navigateur. Vos modifications sont toujours là et vous pouvez les enregistrer à nouveau.',
     leaveTitle: 'Quitter ce formulaire ?',
     leaveBody:
       'Votre travail non enregistré reste dans ce navigateur. Quitter le conserve, mais un rechargement rouvrira ce formulaire.',
@@ -3719,18 +3734,9 @@ const CATALOGUE: Readonly<Record<StudioChromeLocale, LocaleWords>> = {
   fr: FR,
 };
 
-/** The studio catalogue's own spelling of a locale tag, or `undefined` when it is not carried. */
-function chromeLocale(tag: string): StudioChromeLocale | undefined {
-  for (const locale of STUDIO_CHROME_LOCALES) {
-    if (locale === tag) return locale;
-  }
-  return undefined;
-}
-
 /** The language a tag resolves to, falling back to English for one this host does not carry. */
 function carried(locale: string | undefined): StudioChromeLocale {
-  const base = locale === undefined ? 'en' : (locale.split('-')[0] ?? locale);
-  return chromeLocale(base) ?? 'en';
+  return resolveChromeLocale(locale);
 }
 
 /** The nouns one language writes into a document, built once so a render allocates nothing. */

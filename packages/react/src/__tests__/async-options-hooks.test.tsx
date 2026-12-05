@@ -79,7 +79,7 @@ function createLog(): ChoiceLog {
   return { lists: new Map(), writes: new Map(), moves: new Map() };
 }
 
-function ChoiceProbe({
+function ChoiceReader({
   fieldId,
   rowKey,
   log,
@@ -124,7 +124,7 @@ function RowOptions({ log }: { readonly log: ChoiceLog }): ReactElement {
   return (
     <>
       {array.rows.map((row) => (
-        <ChoiceProbe key={row.bindingKey} fieldId="f_row_choice" rowKey={row.rowKey} log={log} />
+        <ChoiceReader key={row.bindingKey} fieldId="f_row_choice" rowKey={row.rowKey} log={log} />
       ))}
     </>
   );
@@ -169,10 +169,10 @@ function Harness({
     >
       <Driver log={log} />
       {fieldIds.map((fieldId) => (
-        <ChoiceProbe key={fieldId} fieldId={fieldId} log={log} />
+        <ChoiceReader key={fieldId} fieldId={fieldId} log={log} />
       ))}
       {row === undefined ? null : (
-        <ChoiceProbe fieldId={row.fieldId} rowKey={row.rowKey} log={createLog()} />
+        <ChoiceReader fieldId={row.fieldId} rowKey={row.rowKey} log={createLog()} />
       )}
     </FormProvider>
   );
@@ -450,7 +450,7 @@ describe('the option controls’ lifecycle', () => {
   it('hands every render one stable controls identity that stays live', async () => {
     const source = loaders();
     const seen: AsyncOptionList[] = [];
-    function Probe(): ReactElement {
+    function OptionReader(): ReactElement {
       const list = useAsyncOptions('f_choice');
       seen.push(list);
       return <span />;
@@ -462,7 +462,7 @@ describe('the option controls’ lifecycle', () => {
         access={ADVANCED_ACCESS}
         optionSources={source.sources}
       >
-        <Probe />
+        <OptionReader />
       </FormProvider>,
     );
     await settle();

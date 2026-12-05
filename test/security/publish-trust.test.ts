@@ -30,14 +30,14 @@ function validateDocument(
   kind = 'validate',
 ): Record<string, unknown> {
   return {
-    schemaId: 'publish_probe',
+    schemaId: 'publish_contract',
     schemaVersion: 1,
     exprVersion: 1,
     fields: [{ fieldId: 'f_a', primitive: 'integer', control: 'integer' }],
     messages: { m: { en: 'bad' }, g: { en: 'blocked' }, gi: { en: 'item' } },
     rules: [
       {
-        ruleId: 'r_probe',
+        ruleId: 'r_contract',
         kind,
         scope: 'field',
         fieldId: 'f_a',
@@ -77,7 +77,7 @@ describe('a stored report is never publish evidence', () => {
       behaviorHash: artifactBehaviour(artifact).behaviorHash,
       datasetHashes: [],
       coverage: [
-        { ruleId: 'r_probe', kind: 'validate', attempts: 2, firing: true, nonFiring: true },
+        { ruleId: 'r_contract', kind: 'validate', attempts: 2, firing: true, nonFiring: true },
       ],
       observedOnly: [],
       gaps: [],
@@ -94,7 +94,7 @@ describe('a stored report is never publish evidence', () => {
     const first = compiled(validateDocument('f_a < 0'));
     const second = compiled(validateDocument('f_a < 1000000'));
     // The suite happens to hold against the first artifact and not the second.
-    const captured = ruleSuite('r_probe', 'FAIL');
+    const captured = ruleSuite('r_contract', 'FAIL');
     const verdict = verifyPublishReadiness(second, { suites: [captured] });
     expect(verdict.behaviorHash).toBe(artifactBehaviour(second).behaviorHash);
     expect(verdict.behaviorHash).not.toBe(artifactBehaviour(first).behaviorHash);
@@ -107,7 +107,7 @@ describe('a publish verdict needs each reachable branch executed', () => {
   it('does not publish a rule with only one of its two branches', () => {
     const artifact = compiled(validateDocument('f_a < 1000000'));
     const verdict = verifyPublishReadiness(artifact, {
-      suites: [ruleSuite('r_probe', 'PASS')],
+      suites: [ruleSuite('r_contract', 'PASS')],
     });
     expect(verdict.ready).toBe(false);
     expect((verdict.ready ? [] : verdict.gaps).map((gap) => gap.kind)).toContain('no_firing');
@@ -153,7 +153,7 @@ describe('a publish verdict needs each reachable branch executed', () => {
     // shares its name.
     expect(verdict.vectors.map((vector) => vector.position)).toEqual([1, 2]);
     expect(verdict.coverage).toEqual([
-      { ruleId: 'r_probe', kind: 'validate', attempts: 2, firing: false, nonFiring: true },
+      { ruleId: 'r_contract', kind: 'validate', attempts: 2, firing: false, nonFiring: true },
     ]);
     expect((verdict.ready ? [] : verdict.gaps).map((gap) => gap.kind)).toContain('failed_vector');
   });
@@ -177,7 +177,7 @@ describe('a client artifact cannot publish a server rule it never executed', () 
     const client = compile(text, { target: 'client' });
     expect(server.ok && client.ok).toBe(true);
     if (!server.ok || !client.ok) return;
-    const run = ruleSuite('r_probe', 'PASS');
+    const run = ruleSuite('r_contract', 'PASS');
 
     // The server artifact needs the firing case its real expression can reach.
     const serverVerdict = verifyPublishReadiness(server.schema, { suites: [run] });
@@ -240,7 +240,7 @@ describe('a client artifact cannot publish a server rule it never executed', () 
     if (!client.ok) return;
     const { target: _stripped, ...stubArtifact } = client.schema;
     const verdict = verifyPublishReadiness(stubArtifact, {
-      suites: [ruleSuite('r_probe', 'PASS')],
+      suites: [ruleSuite('r_contract', 'PASS')],
     });
     expect(verdict.ready).toBe(false);
     const kinds = (verdict.ready ? [] : verdict.gaps).map((gap) => gap.kind);
@@ -249,7 +249,7 @@ describe('a client artifact cannot publish a server rule it never executed', () 
     // that observed it, so the authored check's missing branch is stated and nothing is ready.
     expect(kinds).toContain('no_non_firing');
     expect(verdict.observedOnly).toEqual([
-      { target: { kind: 'rule', ruleId: 'r_probe' }, refusal: 'undecided' },
+      { target: { kind: 'rule', ruleId: 'r_contract' }, refusal: 'undecided' },
     ]);
   });
 });

@@ -12,7 +12,7 @@ import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
  *
  * `spec/corpus/tools/compute_golden_hash.py` is the second implementation the golden claim
  * rests on, so an entry the manifest records as `hand` rather than `python` is a report no
- * clause was independently held against. The original probe found five vectors recorded with
+ * clause was independently held against. An earlier audit found five vectors recorded with
  * the reason "the oracle computes a different report for this vector", which was not a
  * modelling limit but a disagreement: the oracle derived a report, and it was not the committed
  * one.
@@ -526,8 +526,8 @@ function ruleStatuses(report: unknown): ReadonlyMap<string, string> {
 /**
  * One authored document and input, evaluated by the engine and derived by the oracle.
  *
- * The probe vector is written into a copy of `spec/` and never into this tree: the manifest gate
- * and the parity suite both discover every vector file under `spec/corpus`, so a probe written
+ * The test vector is written into a copy of `spec/` and never into this tree: the manifest gate
+ * and the parity suite both discover every vector file under `spec/corpus`, so a vector written
  * here would fail another lane's case while it existed.
  */
 function engineAndOracle(
@@ -538,23 +538,23 @@ function engineAndOracle(
   const scratchRoot = mkdtempSync(path.join(tmpdir(), 'axiom-oracle-shapes-'));
   try {
     cpSync(path.join(repoRoot, 'spec'), path.join(scratchRoot, 'spec'), { recursive: true });
-    const probe = path.join(scratchRoot, 'spec', 'corpus', `probe-${vectorId}`);
-    mkdirSync(probe, { recursive: true });
+    const vectorDir = path.join(scratchRoot, 'spec', 'corpus', `case-${vectorId}`);
+    mkdirSync(vectorDir, { recursive: true });
     const compiled = compile(JSON.stringify(document), { producerVersion: null });
     if (!compiled.ok) {
       throw new Error(
-        `the probe document does not compile: ${JSON.stringify(compiled.diagnostics)}`,
+        `the test document does not compile: ${JSON.stringify(compiled.diagnostics)}`,
       );
     }
     const input = { values };
     const report = evaluate(compiled.schema, input, {});
     writeFileSync(
-      path.join(probe, 'artifact.json'),
+      path.join(vectorDir, 'artifact.json'),
       `${JSON.stringify(compiled.schema, null, 2)}\n`,
       'utf8',
     );
     writeFileSync(
-      path.join(probe, 'vector.json'),
+      path.join(vectorDir, 'vector.json'),
       `${JSON.stringify(
         { vectorId, schema: 'artifact.json', input, env: {}, expectedReport: report },
         null,
@@ -567,7 +567,7 @@ function engineAndOracle(
       [
         path.join(scratchRoot, 'spec', 'corpus', 'tools', 'compute_golden_hash.py'),
         '--emit',
-        path.join(probe, 'vector.json'),
+        path.join(vectorDir, 'vector.json'),
       ],
       { encoding: 'utf8', cwd: scratchRoot, timeout: HANG_GUARD_MS },
     );
@@ -1255,7 +1255,7 @@ describe('the arithmetic shapes two clauses define', () => {
     const derived = engineAndOracle(ARITHMETIC_DOCUMENT, { f_count: 7 }, 'arithmetic');
     const engine = ruleStatuses(derived.engine);
     const oracle = ruleStatuses(derived.oracle);
-    expect(engine.get('r_control'), 'the probe harness agrees on the shape both model').toBe(
+    expect(engine.get('r_control'), 'the oracle harness agrees on the shape both model').toBe(
       'PASS',
     );
     const ruleIds = [

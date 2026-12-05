@@ -44,9 +44,9 @@ export type ThemeDensity = (typeof THEME_DENSITIES)[number];
  */
 export interface ThemeOptions {
   /** Colour scheme; defaults to `auto`. */
-  readonly scheme?: ThemeScheme;
+  readonly scheme?: ThemeScheme | undefined;
   /** Density; defaults to `comfortable`. */
-  readonly density?: ThemeDensity;
+  readonly density?: ThemeDensity | undefined;
   /** The tokens to restate on this target; omit to leave every inline token untouched. */
   readonly tokens?: ThemeTokens | undefined;
 }
@@ -239,6 +239,12 @@ const BRAND_HUE_TOLERANCE = 45;
 const BRAND_NEUTRAL_CHROMA = 0.1;
 
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const HEX_ALPHA_PATTERN = /^#(?:[0-9a-f]{4}|[0-9a-f]{8})$/i;
+const RGB_FUNCTION_PATTERN = /^rgba?\(\s*([^)]+?)\s*\)$/i;
+const COLOR_SRGB_PATTERN = /^color\(\s*srgb\s+([^/)]+?)(?:\s*\/\s*([^)]+?))?\s*\)$/i;
+const OKLCH_PATTERN = /^oklch\(\s*([^/)]+?)(?:\s*\/\s*([^)]+?))?\s*\)$/i;
+const ANGLE_PATTERN = /^(-?(?:\d+(?:\.\d+)?|\.\d+))(deg|rad|grad|turn)?$/i;
+
 function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && HEX_COLOR_PATTERN.test(value);
 }
@@ -253,6 +259,214 @@ function normalizeHex(hex: string): string {
           .join('')
       : digits;
   return `#${full}`;
+}
+
+function clampUnit(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+function toHexByte(channel: number): string {
+  return Math.round(Math.min(255, Math.max(0, channel)))
+    .toString(16)
+    .padStart(2, '0');
+}
+
+function rgbBytesToHex(red: number, green: number, blue: number): string {
+  return `#${toHexByte(red)}${toHexByte(green)}${toHexByte(blue)}`;
+}
+
+/**
+ * Whether an optional alpha channel is fully opaque (`1` or `100%`).
+ *
+ * A translucent surface or ink blends with whatever sits behind it, so a single contrast ratio
+ * against that token alone would overstate readability. Any alpha below `1` fails closed.
+ */
+function isOpaqueAlpha(raw: string | undefined): boolean {
+  if (raw === undefined) return true;
+  const text = raw.trim();
+  if (text === '') return false;
+  if (text.endsWith('%')) {
+    const amount = Number(text.slice(0, -1));
+    return Number.isFinite(amount) && amount >= 100;
+  }
+  const amount = Number(text);
+  return Number.isFinite(amount) && amount >= 1;
+}
+
+function parseHexWithOptionalAlpha(value: string): string | undefined {
+  if (HEX_COLOR_PATTERN.test(value)) return normalizeHex(value);
+  if (!HEX_ALPHA_PATTERN.test(value)) return undefined;
+  const digits = value.slice(1).toLowerCase();
+  if (digits.length === 4) {
+    return digits[3] === 'f' ? normalizeHex(`#${digits.slice(0, 3)}`) : undefined;
+  }
+  return digits.slice(6) === 'ff' ? `#${digits.slice(0, 6)}` : undefined;
+}
+
+function parseRgbChannel(token: string, expectPercent: boolean | undefined): number | undefined {
+  if (token.endsWith('%')) {
+    if (expectPercent === false) return undefined;
+    const amount = Number(token.slice(0, -1));
+    return Number.isFinite(amount) ? (amount / 100) * 255 : undefined;
+  }
+  if (expectPercent === true) return undefined;
+  const amount = Number(token);
+  return Number.isFinite(amount) ? amount : undefined;
+}
+
+function parseCssRgb(value: string): string | undefined {
+  const match = RGB_FUNCTION_PATTERN.exec(value);
+  const inner = match?.[1];
+  if (inner === undefined) return undefined;
+  if (inner.includes(',')) {
+    if (inner.includes('/')) return undefined;
+    const parts = inner.split(',').map((part) => part.trim());
+    if (parts.length !== 3 && parts.length !== 4) return undefined;
+    const [rawRed, rawGreen, rawBlue, rawAlpha] = parts;
+    if (rawRed === undefined || rawGreen === undefined || rawBlue === undefined) return undefined;
+    const expectPercent = rawRed.endsWith('%');
+    const red = parseRgbChannel(rawRed, expectPercent);
+    const green = parseRgbChannel(rawGreen, expectPercent);
+    const blue = parseRgbChannel(rawBlue, expectPercent);
+    if (red === undefined || green === undefined || blue === undefined) return undefined;
+    return isOpaqueAlpha(rawAlpha) ? rgbBytesToHex(red, green, blue) : undefined;
+  }
+  const slashParts = inner.split('/');
+  if (slashParts.length > 2) return undefined;
+  const channels = (slashParts[0] ?? '').trim().split(/\s+/u);
+  if (channels.length !== 3) return undefined;
+  const [rawRed, rawGreen, rawBlue] = channels;
+  if (rawRed === undefined || rawGreen === undefined || rawBlue === undefined) return undefined;
+  const red = parseRgbChannel(rawRed, undefined);
+  const green = parseRgbChannel(rawGreen, undefined);
+  const blue = parseRgbChannel(rawBlue, undefined);
+  if (red === undefined || green === undefined || blue === undefined) return undefined;
+  return isOpaqueAlpha(slashParts[1]) ? rgbBytesToHex(red, green, blue) : undefined;
+}
+
+function parseUnitChannel(token: string): number | undefined {
+  if (token.endsWith('%')) {
+    const amount = Number(token.slice(0, -1));
+    return Number.isFinite(amount) ? amount / 100 : undefined;
+  }
+  const amount = Number(token);
+  return Number.isFinite(amount) ? amount : undefined;
+}
+
+function parseColorSrgb(value: string): string | undefined {
+  const match = COLOR_SRGB_PATTERN.exec(value);
+  const rawChannels = match?.[1];
+  if (rawChannels === undefined) return undefined;
+  const channels = rawChannels.trim().split(/\s+/u);
+  if (channels.length !== 3) return undefined;
+  const [rawRed, rawGreen, rawBlue] = channels;
+  if (rawRed === undefined || rawGreen === undefined || rawBlue === undefined) return undefined;
+  const red = parseUnitChannel(rawRed);
+  const green = parseUnitChannel(rawGreen);
+  const blue = parseUnitChannel(rawBlue);
+  if (red === undefined || green === undefined || blue === undefined) return undefined;
+  if (!isOpaqueAlpha(match?.[2])) return undefined;
+  return rgbBytesToHex(clampUnit(red) * 255, clampUnit(green) * 255, clampUnit(blue) * 255);
+}
+
+function parseHueRadians(token: string): number | undefined {
+  if (token.toLowerCase() === 'none') return 0;
+  const match = ANGLE_PATTERN.exec(token);
+  if (match === null) return undefined;
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount)) return undefined;
+  const unit = (match[2] ?? 'deg').toLowerCase();
+  if (unit === 'rad') return amount;
+  if (unit === 'grad') return (amount * Math.PI) / 200;
+  if (unit === 'turn') return amount * 2 * Math.PI;
+  return (amount * Math.PI) / 180;
+}
+
+function linearSrgbToEncoded(channel: number): number {
+  const clamped = clampUnit(channel);
+  return clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055;
+}
+
+/** Converts an opaque CSS Color 4 `oklch()` spelling to its sRGB `#rrggbb` representation. */
+function parseOklch(value: string): string | undefined {
+  const match = OKLCH_PATTERN.exec(value);
+  const rawChannels = match?.[1];
+  if (rawChannels === undefined) return undefined;
+  const channels = rawChannels.trim().split(/\s+/u);
+  if (channels.length !== 3) return undefined;
+  const [rawL, rawC, rawH] = channels;
+  if (rawL === undefined || rawC === undefined || rawH === undefined) return undefined;
+  const lightness = parseUnitChannel(rawL);
+  const chroma = rawC.endsWith('%')
+    ? (() => {
+        const amount = Number(rawC.slice(0, -1));
+        return Number.isFinite(amount) ? (amount / 100) * 0.4 : undefined;
+      })()
+    : Number(rawC);
+  const hue = parseHueRadians(rawH);
+  if (
+    lightness === undefined ||
+    chroma === undefined ||
+    !Number.isFinite(chroma) ||
+    chroma < 0 ||
+    hue === undefined
+  ) {
+    return undefined;
+  }
+  if (!isOpaqueAlpha(match?.[2])) return undefined;
+  const a = chroma * Math.cos(hue);
+  const b = chroma * Math.sin(hue);
+  const lPrime = lightness + 0.3963377774 * a + 0.2158037573 * b;
+  const mPrime = lightness - 0.1055613458 * a - 0.0638541728 * b;
+  const sPrime = lightness - 0.0894841775 * a - 1.291485548 * b;
+  const l = lPrime * lPrime * lPrime;
+  const m = mPrime * mPrime * mPrime;
+  const s = sPrime * sPrime * sPrime;
+  const rLinear = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  const gLinear = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  const bLinear = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
+  return rgbBytesToHex(
+    linearSrgbToEncoded(rLinear) * 255,
+    linearSrgbToEncoded(gLinear) * 255,
+    linearSrgbToEncoded(bLinear) * 255,
+  );
+}
+
+/** Parses an opaque hex, `rgb()`/`rgba()`, `color(srgb ...)`, or `oklch()` colour to `#rrggbb`. */
+function parseColorToHex(value: string): string | undefined {
+  return (
+    parseHexWithOptionalAlpha(value) ??
+    parseCssRgb(value) ??
+    parseColorSrgb(value) ??
+    parseOklch(value)
+  );
+}
+
+/**
+ * Resolves a browser-known CSS colour spelling (named colours, `hsl()`, `color-mix()`, etc.) by
+ * letting the target's own CSS engine compute `color` on a temporary hidden swatch inside `target`.
+ */
+function resolveWithSample(target: HTMLElement, value: string): string | undefined {
+  const doc = target.ownerDocument;
+  if (doc === null || typeof getComputedStyle !== 'function') return undefined;
+  const sample = doc.createElement('span');
+  sample.style.setProperty('color', value);
+  if (sample.style.getPropertyValue('color').trim() === '') return undefined;
+  sample.style.setProperty('display', 'none');
+  sample.setAttribute('aria-hidden', 'true');
+  target.append(sample);
+  try {
+    const style = getComputedStyle(sample);
+    const resolved = (
+      typeof style.color === 'string' && style.color !== ''
+        ? style.color
+        : style.getPropertyValue('color')
+    ).trim();
+    if (resolved === '') return undefined;
+    return parseColorToHex(resolved);
+  } finally {
+    sample.remove();
+  }
 }
 
 function brandChannel(value: number): number {
@@ -328,31 +542,58 @@ function systemPrefersDark(): boolean {
   return matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
+/** Outcome of reading a custom property for brand contrast or collision measurement. */
+type ResolvedBrandColour =
+  | { readonly kind: 'resolved'; readonly hex: string }
+  | { readonly kind: 'unreadable'; readonly property: string; readonly value: string };
+
 /**
- * One colour a brand is measured with: the live custom property, or its scheme fallback.
+ * One colour a brand is measured with: the live custom property, or its scheme fallback when the
+ * custom property is genuinely absent/empty.
  *
- * `auto` is the scheme that made this wrong: it paints the dark palette when the system asks for
- * dark, and a fallback that read only the attribute reported the light surface and refused a
- * perfectly readable accent. A host without `matchMedia` (SSR, a snapshot) is told the light
- * answer, which is the scheme the sheet defaults to in the same situation.
+ * A non-empty computed value spelled outside hex (`rgb()`, `oklch()`, `color-mix()`, named
+ * colours) is resolved through CSS colour parsing and the browser's own computed style; if it
+ * still cannot be read as an opaque sRGB colour, this returns `unreadable` rather than silently
+ * falling back to the light/dark default and approving an unmeasured surface.
  */
-function brandColour(target: HTMLElement, property: string, light: string, dark: string): string {
+function brandColour(
+  target: HTMLElement,
+  property: string,
+  light: string,
+  dark: string,
+): ResolvedBrandColour {
   if (typeof getComputedStyle === 'function') {
-    const computed = getComputedStyle(target).getPropertyValue(property).trim().toLowerCase();
-    if (isHexColor(computed)) return normalizeHex(computed);
+    const computed = getComputedStyle(target).getPropertyValue(property).trim();
+    if (computed !== '') {
+      const resolved = parseColorToHex(computed) ?? resolveWithSample(target, computed);
+      if (resolved !== undefined) return { kind: 'resolved', hex: resolved };
+      return { kind: 'unreadable', property, value: computed };
+    }
   }
   const scheme = activeScheme(target);
-  return scheme === 'dark' || (scheme === 'auto' && systemPrefersDark()) ? dark : light;
+  return {
+    kind: 'resolved',
+    hex: scheme === 'dark' || (scheme === 'auto' && systemPrefersDark()) ? dark : light,
+  };
 }
 
 /** The surface the brand is measured against, from the live sheet or its scheme fallback. */
-function brandSurface(target: HTMLElement): string {
+function brandSurface(target: HTMLElement): ResolvedBrandColour {
   return brandColour(
     target,
     '--ax-surface',
     BRAND_SURFACE_FALLBACK.light,
     BRAND_SURFACE_FALLBACK.dark,
   );
+}
+
+function unreadableColourRefusal(
+  result: Extract<ResolvedBrandColour, { readonly kind: 'unreadable' }>,
+): ApplyBrandResult {
+  return {
+    kind: 'refused',
+    reason: `Brand accent refused: ${result.property} resolved to ${JSON.stringify(result.value)}, which cannot be resolved to an opaque sRGB colour, so no ratio can be measured.`,
+  };
 }
 
 /** One text-carrying pair the brand must keep readable, and the use the refusal names. */
@@ -480,15 +721,37 @@ export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBr
   }
   const accent = normalizeHex(brand.accent);
   const soft = normalizeHex(brand.accentSoft);
-  const informationFollowsAccent = !brandCollidesWithSuccess(
-    accent,
-    brandColour(root, '--ax-ok', BRAND_SUCCESS_FALLBACK.light, BRAND_SUCCESS_FALLBACK.dark),
+  const surface = brandSurface(root);
+  if (surface.kind === 'unreadable') return unreadableColourRefusal(surface);
+  const success = brandColour(
+    root,
+    '--ax-ok',
+    BRAND_SUCCESS_FALLBACK.light,
+    BRAND_SUCCESS_FALLBACK.dark,
   );
+  // If `--ax-ok` resolved to an unreadable non-empty colour, leave `--ax-info` to the sheet
+  // rather than risking a collision with an unmeasured success colour.
+  const informationFollowsAccent =
+    success.kind === 'resolved' && !brandCollidesWithSuccess(accent, success.hex);
+  const textRolePairs: BrandPair[] = [];
+  for (const [property, light, dark] of [
+    ['--ax-fg', '#111113', '#f4f4f5'],
+    ['--ax-fg-muted', '#6c6c74', '#a1a1aa'],
+    ['--ax-fg-subtle', '#6c6c74', '#a1a1aa'],
+  ] as const) {
+    const ink = brandColour(root, property, light, dark);
+    if (ink.kind === 'unreadable') return unreadableColourRefusal(ink);
+    textRolePairs.push({
+      foreground: ink.hex,
+      background: soft,
+      use: `${property} on the soft fill`,
+    });
+  }
   const pairs: readonly BrandPair[] = [
-    { foreground: accent, background: brandSurface(root), use: 'accent text on the surface' },
+    { foreground: accent, background: surface.hex, use: 'accent text on the surface' },
     {
       foreground: normalizeHex(brand.accentHover),
-      background: brandSurface(root),
+      background: surface.hex,
       use: 'accent hover on the surface',
     },
     {
@@ -509,17 +772,7 @@ export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBr
     // Selected options, callouts and schedule slots keep their page ink on the soft fill. The
     // brand changes that fill, so all three existing text roles are part of the same pre-write
     // contract rather than being stranded by a check that measures only accent-contrast ink.
-    ...(
-      [
-        ['--ax-fg', '#111113', '#f4f4f5'],
-        ['--ax-fg-muted', '#6c6c74', '#a1a1aa'],
-        ['--ax-fg-subtle', '#6c6c74', '#a1a1aa'],
-      ] as const
-    ).map(([property, light, dark]) => ({
-      foreground: brandColour(root, property, light, dark),
-      background: soft,
-      use: `${property} on the soft fill`,
-    })),
+    ...textRolePairs,
     // Information ink is the accent under another name, so its own soft fill is a text pair too.
     // A colliding brand leaves both properties to the sheet, whose own pairing is the contract.
     ...(informationFollowsAccent

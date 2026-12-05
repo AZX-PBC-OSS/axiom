@@ -19,9 +19,9 @@ async function readText(file: string): Promise<string> {
  */
 function replaceOnce(source: string, from: string, to: string): string {
   const index = source.indexOf(from);
-  if (index === -1) throw new Error(`the probe anchor is not in the document: ${from}`);
+  if (index === -1) throw new Error(`the replacement anchor is not in the document: ${from}`);
   if (source.indexOf(from, index + from.length) !== -1) {
-    throw new Error(`the probe anchor is not unique: ${from}`);
+    throw new Error(`the replacement anchor is not unique: ${from}`);
   }
   return `${source.slice(0, index)}${to}${source.slice(index + from.length)}`;
 }
@@ -35,7 +35,7 @@ function messageKeys(diagnostics: readonly { code: string; path: string }[]): re
   return diagnostics.map((diagnostic) => `${diagnostic.code} ${diagnostic.path}`);
 }
 
-/** The expression the minimal document's one rule carries unless a probe replaces it. */
+/** The expression the minimal document's one rule carries unless a test replaces it. */
 const MINIMAL_EXPR = {
   kind: 'compare',
   op: '>=',
@@ -47,7 +47,7 @@ const MINIMAL_EXPR = {
 
 /**
  * A minimal compiled-form document: one field per scalar primitive a vector can spell, a
- * record member, and one validate rule. Probes replace only the member they are about, so
+ * record member, and one validate rule. Cases replace only the member they are about, so
  * a failure names that member rather than an incidental mismatch elsewhere.
  */
 function documentSource(
@@ -91,15 +91,15 @@ function documentSource(
 /** Two vector cases, so the metaschema's minimum is met and only the value under test varies. */
 function casesWith(values: Readonly<Record<string, unknown>>): readonly unknown[] {
   return [
-    { caseId: 'c_probe', values, expected: 'PASS' },
+    { caseId: 'c_target', values, expected: 'PASS' },
     { caseId: 'c_empty', values: {}, expected: 'PASS' },
   ];
 }
 
-/** Two vector cases whose context, rather than their values, carries the probe. */
+/** Two vector cases whose context, rather than their values, carries the value under test. */
 function casesWithContext(context: Readonly<Record<string, unknown>>): readonly unknown[] {
   return [
-    { caseId: 'c_probe', values: {}, context, expected: 'PASS' },
+    { caseId: 'c_target', values: {}, context, expected: 'PASS' },
     { caseId: 'c_empty', values: {}, expected: 'PASS' },
   ];
 }

@@ -48,18 +48,20 @@ Published field status is derived on each dispatch from `PublishedBaseline` and 
 cannot drift; published fields only allow `deprecateField`.
 
 **`compilePreview` returns an opaque handle.** It constructs a locale fallback copy of the
-draft, compiles it inside a closure, and returns `{ ok, previewOnly, sourceHash, state,
+draft, compiles it inside a closure, and returns `{ ok, previewOnly, sourceHash, datasetHash, state,
 translationGaps, evaluatePreview, createPreviewEngine }` plus the binding facts a form session
 needs: `schemaId`, `fields`, `locales`, `defaultLocale`, `primaryGateId`, `contextRoots`,
-`ruleReads`, `formatMessage`, `hasMessage`, `resolveLocale` and `evaluateLayout`. Those binding
-facts are draft facts, not artifact facts, which is why the handle states them while still exposing
-no `schema`, `artifact`, `reportHash` or `behaviorHash`. A React host can therefore mount the handle
-as a `<PreviewFormProvider>` source without the builder depending on React. `report()`, `preview()`,
-and `explainField()` return digest-free preview views. Locale selection uses
+`ruleReads`, `ruleTargets`, `formatMessage`, `hasMessage`, `resolveLocale` and `evaluateLayout`.
+Those binding facts are draft facts, not artifact facts, which is why the handle states them while
+still exposing no `schema`, `artifact`, `reportHash` or `behaviorHash`. A React host can therefore
+mount the handle as a `<PreviewFormProvider>` source without the builder depending on React.
+`report()`, `preview()` and `explainField()` return digest-free preview views. Locale selection uses
 `resolveSchemaLocale` from the runtime so previews match shipped artifacts, and the catalogue those
 requests resolve against is the set of languages the fallback actually paints: a request for a
 language the draft holds no text in is answered with the one the form is written in, so `lang` and
-`dir` describe the words on screen.
+`dir` describe the words on screen. `sourceHash` and `datasetHash` are what a mounted session
+compares: a recompile for another locale is the same draft against the same tables and repaints the
+open session, while a moved identity is a different behaviour and is refused in place.
 
 Currently, handle opacity narrows the runtime `Engine` interface with an `Omit` list and a denylist
 test (`schema`, `artifact`, `compiled`, `toJSON`, `reportHash`). A planned follow-up replaces this

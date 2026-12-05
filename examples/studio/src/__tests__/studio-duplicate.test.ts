@@ -865,4 +865,101 @@ describe('duplicating a question', () => {
     // A source with no text states no text; its key is not a sentence the copy may inherit.
     expect(document.messages[`${copyId}.required`]).toBeUndefined();
   });
+
+  it('keeps a conditional requirement’s sentence on the copy without disturbing unrelated keys', () => {
+    const authoring = blank();
+    dispatchAll(authoring, [
+      {
+        kind: 'addField',
+        field: { fieldId: 'f_gate', label: 'Gate', primitive: 'boolean', control: 'checkbox' },
+      },
+      {
+        kind: 'addField',
+        field: { fieldId: 'f_q', label: 'Licence', primitive: 'string', control: 'text' },
+      },
+      { kind: 'setLocales', locales: ['en', 'es'], defaultLocale: 'en' },
+      { kind: 'setMessageText', messageKey: 'field.f_gate', locale: 'es', text: 'Puerta' },
+      { kind: 'setMessageText', messageKey: 'field.f_q', locale: 'es', text: 'Licencia' },
+      {
+        kind: 'setFieldDeclaration',
+        fieldId: 'f_q',
+        declaration: { requiredWhen: 'f_gate == true', requiredMessageKey: 'q.conditional' },
+      },
+      {
+        kind: 'setMessageText',
+        messageKey: 'q.conditional',
+        locale: 'en',
+        text: 'Licence needed.',
+      },
+      {
+        kind: 'setMessageText',
+        messageKey: 'q.conditional',
+        locale: 'es',
+        text: 'Se necesita licencia.',
+      },
+    ]);
+
+    const copyId = dispatchDuplicate(authoring, 'f_q');
+    const document = authoring.getState().document;
+    const copy = document.fields.find((field) => field.fieldId === copyId);
+
+    expect(copy?.required).toBeUndefined();
+    expect(copy?.requiredWhen).toBe('f_gate == true');
+    expect(copy?.requiredMessageKey).toBe(`${copyId}.required`);
+    expect(document.messages[`${copyId}.required`]).toEqual({
+      en: 'Licence needed.',
+      es: 'Se necesita licencia.',
+    });
+    // Source and unrelated message keys stay intact and are not duplicated.
+    expect(document.messages['q.conditional']).toEqual({
+      en: 'Licence needed.',
+      es: 'Se necesita licencia.',
+    });
+    expect(document.messages['field.f_gate']).toEqual({ en: 'Gate', es: 'Puerta' });
+    expect(Object.keys(document.messages).sort()).toEqual(
+      [
+        'field.f_gate',
+        'field.f_q',
+        `field.${copyId}`,
+        'q.conditional',
+        `${copyId}.required`,
+      ].sort(),
+    );
+    // Only the newly minted copy label begins as a translation gap in `es`; the inherited
+    // conditional-required message already carries both locales.
+    expect(authoring.getState().diagnostics).toEqual([
+      expect.objectContaining({ code: 'MESSAGE_LOCALE', messageKey: `field.${copyId}` }),
+    ]);
+    dispatchAll(authoring, [
+      { kind: 'setMessageText', messageKey: `field.${copyId}`, locale: 'es', text: 'Licencia 2' },
+    ]);
+    expect(authoring.getState().diagnostics).toEqual([]);
+    expect(buildDocument(authoring.getState().document).ok).toBe(true);
+  });
+
+  it('keeps a conditional requirement without a message key free of an invented key', () => {
+    const authoring = blank();
+    dispatchAll(authoring, [
+      {
+        kind: 'addField',
+        field: { fieldId: 'f_gate', label: 'Gate', primitive: 'boolean', control: 'checkbox' },
+      },
+      {
+        kind: 'addField',
+        field: { fieldId: 'f_q', label: 'Licence', primitive: 'string', control: 'text' },
+      },
+      {
+        kind: 'setFieldDeclaration',
+        fieldId: 'f_q',
+        declaration: { requiredWhen: 'f_gate == true' },
+      },
+    ]);
+
+    const copyId = dispatchDuplicate(authoring, 'f_q');
+    const copy = authoring.getState().document.fields.find((field) => field.fieldId === copyId);
+    expect(copy?.required).toBeUndefined();
+    expect(copy?.requiredWhen).toBe('f_gate == true');
+    expect(copy?.requiredMessageKey).toBeUndefined();
+    expect(buildDocument(authoring.getState().document).ok).toBe(true);
+  });
 });

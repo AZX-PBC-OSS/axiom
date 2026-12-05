@@ -11,7 +11,7 @@ import { clearHostState } from './open-fixture';
 const REPORT_HASH = 'a'.repeat(64);
 
 afterEach(() => {
-  // Keep a failed assertion in this probe from becoming input to the next shared-worker file.
+  // Keep a failed assertion in this test from becoming input to the next shared-worker file.
   for (const fixture of FIXTURES) forgetOfflineSubmission(fixture.name);
   window.localStorage.clear();
   window.sessionStorage.clear();

@@ -44,7 +44,7 @@ const PACKAGE_DIRECTORIES = [
 ] as const;
 
 /**
- * A hang guard for the child `tsc` probes, never a latency budget.
+ * A hang guard for the child `tsc` checks, never a latency budget.
  *
  * Every assertion in this file reads what the compiler printed or the exit code it returned;
  * none compares elapsed time. The value is set far above any observed run so a loaded machine
@@ -90,7 +90,7 @@ function textAt(value: unknown, at: string): string {
 /**
  * The TypeScript 5.x compiler that the lockfile already installs as a transitive dependency of
  * the packaging tooling. The suite must exercise a 5.x compiler without adding a dependency: the
- * declaration consumer probe is about the files this repository emits, and adding a compiler to
+ * declaration consumer check is about the files this repository emits, and adding a compiler to
  * the root manifest would not make another 5.x patch a gated version.
  */
 function typescriptFive(): string {
@@ -103,7 +103,7 @@ function typescriptFive(): string {
   const found = candidates[candidates.length - 1];
   if (found === undefined) {
     throw new Error(
-      'the lockfile installs no TypeScript 5.x binary; run `pnpm install --frozen-lockfile` before the adoption probe',
+      'the lockfile installs no TypeScript 5.x binary; run `pnpm install --frozen-lockfile` before running the adoption check',
     );
   }
   return found;
@@ -151,7 +151,7 @@ interface ProjectOptions {
 function project(options: ProjectOptions): string {
   const directory = temporary('axiom-adoption-');
   // Without this, TypeScript 5.x reads `.ts` as CommonJS under `nodenext` and every import of an
-  // ESM package is TS1479 — a different failure from the declaration one this probe measures.
+  // ESM package is TS1479 — a different failure from the declaration one this check measures.
   writeFileSync(join(directory, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
   writeFileSync(
     join(directory, 'tsconfig.json'),

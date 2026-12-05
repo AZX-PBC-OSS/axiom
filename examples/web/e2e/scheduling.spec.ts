@@ -25,17 +25,25 @@ test.describe('scheduling', () => {
     const slots = picker.getByRole('listbox');
     const moreTimes = picker.getByRole('button', { name: 'Show more times' });
     await expect(picker.locator('.ax-schedule-day-title')).toContainText('September 2');
-    await expect(slots.getByRole('option')).toHaveCount(4);
 
     // A card states the window on the service's clock and its length. The wire states UTC
     // instants, so a card that painted those digits would read 9:00 AM for this window.
-    const firstCard = slots.getByRole('option').first();
-    await expect(firstCard).toContainText('2 September 2026, 8:00 AM–10:00 AM');
-    await expect(firstCard).toContainText('2 hours');
-    await expect(firstCard).toHaveAttribute('aria-selected', 'true');
+    const heldCard = slots.getByRole('option').first();
+    await expect(heldCard).toContainText('2 September 2026, 8:00 AM–10:00 AM');
+    await expect(heldCard).toContainText('2 hours');
+    await expect(heldCard).toHaveAttribute('aria-selected', 'true');
+
+    // The held booking on September 2 does not displace September 1 from the requested window:
+    // the first page offers September 1's morning and afternoon windows.
+    await picker.getByRole('button', { name: /^1, .*September 1st, 2026/ }).click();
+    await expect(picker.locator('.ax-schedule-day-title')).toContainText('September 1');
+    await expect(slots.getByRole('option')).toHaveCount(4);
+    await expect(slots.getByRole('option').first()).toContainText(
+      '1 September 2026, 8:00 AM–10:00 AM',
+    );
 
     // The window the service has booked is offered, states why, and cannot be chosen: the press
-    // leaves the record's own window selected.
+    // leaves the booked card unselected.
     const booked = slots.getByRole('option').nth(2);
     await expect(booked).toContainText('12:00 PM–2:00 PM');
     await expect(booked).toContainText('is not available for this answer');
@@ -44,7 +52,6 @@ test.describe('scheduling', () => {
     // Dispatching the activation itself proves the control refuses it before writing.
     await booked.dispatchEvent('click');
     await expect(booked).toHaveAttribute('aria-selected', 'false');
-    await expect(firstCard).toHaveAttribute('aria-selected', 'true');
 
     // An unrelated field changes no basis, so the select commits and the offered windows stay as
     // they were. The count below is what proves no request started: the next load is counted one
@@ -62,6 +69,10 @@ test.describe('scheduling', () => {
     await expect
       .poll(async () => (await optionCounts(page))['s_availability'] ?? 0)
       .toBe(loaded + 1);
+    await expect(picker.locator('.ax-schedule-day-title')).toContainText('September 2');
+    const firstCard = slots.getByRole('option').first();
+    await expect(firstCard).toContainText('2 September 2026, 8:00 AM–10:00 AM');
+    await expect(firstCard).toHaveAttribute('aria-selected', 'true');
 
     // The page the picker kept back is one press away, and the windows it adds join the rest.
     await expect(moreTimes).toBeVisible();
@@ -116,11 +127,11 @@ test.describe('scheduling', () => {
     // The instants behind the cards. The window the last card calls 9:00 PM ends exactly at UTC
     // midnight, and the next service day's evening runs across it, so neither card's clock is
     // the wire's and neither could be read from its UTC digits.
-    const servedWindow = async (cursor?: string) => {
+    const servedWindowPage = async (cursor?: string) => {
       const query = new URLSearchParams({
         field: 'f_slot',
         fixture: 'scheduling',
-        start: '2026-09-01',
+        start: '2026-09-02',
         end: '2026-09-05',
       });
       if (cursor !== undefined) query.set('cursor', cursor);
@@ -134,10 +145,18 @@ test.describe('scheduling', () => {
             readonly end: string;
           };
         }[];
+        readonly nextCursor: string | null;
       };
-      return body.items.map((item) => item.value);
+      return {
+        items: body.items.map((item) => item.value),
+        nextCursor: body.nextCursor,
+      };
     };
-    const windows = [...(await servedWindow()), ...(await servedWindow('1'))];
+    const firstPage = await servedWindowPage();
+    expect(firstPage.nextCursor).not.toBeNull();
+    const secondPage = await servedWindowPage(firstPage.nextCursor ?? undefined);
+    expect(secondPage.nextCursor).toBeNull();
+    const windows = [...firstPage.items, ...secondPage.items];
     expect(windows[6]).toMatchObject({
       start: '2026-09-02T22:00:00.000Z',
       end: '2026-09-03T00:00:00.000Z',
@@ -188,7 +207,9 @@ test.describe('scheduling', () => {
 
   test('submits the record to the server and states its report', async ({ page }) => {
     await openFixture(page, 'scheduling');
-    const chosen = control(page, 'f_slot').locator('[data-slot-picker] [role="option"]').nth(1);
+    const picker = control(page, 'f_slot').locator('[data-slot-picker]');
+    await picker.getByRole('button', { name: /^1, .*September 1st, 2026/ }).click();
+    const chosen = picker.locator('[role="option"]').nth(1);
     await chosen.click();
     await expect(chosen).toHaveAttribute('aria-selected', 'true');
     // The server accepts only a signature it captured. The seed's blob is a placeholder, so the

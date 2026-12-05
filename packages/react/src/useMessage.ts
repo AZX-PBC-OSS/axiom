@@ -20,8 +20,8 @@ export function useMessage(
   key: string,
   params?: Readonly<Record<string, MessageArgument>>,
 ): string {
-  const { store } = useFormSession('useMessage');
-  return messageFormatter(store.source, undefined)(key, params);
+  const { store, candidate } = useFormSession('useMessage');
+  return messageFormatter(store.presentationFor(candidate), undefined)(key, params);
 }
 
 /**
@@ -38,10 +38,13 @@ export function useMessage(
  * key the artifact itself declared.
  */
 export function useFormatMessage(locale?: string, formatValue?: FormatValue): MessageFormatter {
-  const { store } = useFormSession('useFormatMessage');
+  const { store, candidate } = useFormSession('useFormatMessage');
+  // The catalogue is the one this render paints with, so a mount recompiled for another locale
+  // hands back a formatter bound to the new words rather than the previous mount's.
+  const presentation = store.presentationFor(candidate);
   return useMemo(
-    () => hostMessageFormatter(store.source, locale, formatValue),
-    [store, locale, formatValue],
+    () => hostMessageFormatter(presentation, locale, formatValue),
+    [presentation, locale, formatValue],
   );
 }
 
@@ -59,9 +62,10 @@ export function useFormatMessage(locale?: string, formatValue?: FormatValue): Me
  * its values in place. Prefer `useLocaleAttributes` when the host also needs the resolved tag.
  */
 export function useDirection(locale?: string): Direction {
-  const { store } = useFormSession('useDirection');
-  const requested = locale ?? store.source.defaultLocale ?? store.source.locales?.[0];
-  const resolution = store.source.resolveLocale(requested);
+  const { store, candidate } = useFormSession('useDirection');
+  const presentation = store.presentationFor(candidate);
+  const requested = locale ?? presentation.defaultLocale ?? presentation.locales?.[0];
+  const resolution = presentation.resolveLocale(requested);
   return directionOf(resolution.ok ? resolution.locale : (requested ?? ''));
 }
 
@@ -82,9 +86,10 @@ export interface LocaleAttributes {
 }
 
 export function useLocaleAttributes(locale?: string): LocaleAttributes {
-  const { store } = useFormSession('useLocaleAttributes');
-  const requested = locale ?? store.source.defaultLocale ?? store.source.locales?.[0] ?? 'en';
-  const resolution = store.source.resolveLocale(requested);
+  const { store, candidate } = useFormSession('useLocaleAttributes');
+  const presentation = store.presentationFor(candidate);
+  const requested = locale ?? presentation.defaultLocale ?? presentation.locales?.[0] ?? 'en';
+  const resolution = presentation.resolveLocale(requested);
   const resolved = resolution.ok ? resolution.locale : requested.replaceAll('_', '-');
   return { lang: resolved, dir: directionOf(resolved) };
 }

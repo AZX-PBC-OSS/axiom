@@ -249,14 +249,11 @@ export function SessionProvider(props: SessionProviderProps): ReactElement {
       new WizardCursor(store.declaresStep(props.initialStepId) ? props.initialStepId : undefined),
   );
   if (!sameMount(store, props.config)) {
-    // A different artifact, or a different preview draft, has different fields and rules, so
-    // the values entered against the old one are not a record of the new one. Failing here names
-    // the fix instead of silently evaluating the host's new props against what the session holds.
-    throw new Error(
-      'preview' in props.config
-        ? '@azx-pbc/axiom-react: PreviewFormProvider received a different preview draft; mount a new provider (a new key) so the session starts from the new draft'
-        : '@azx-pbc/axiom-react: FormProvider received a different compiled artifact; mount a new provider (a new key) so the session starts from the new artifact',
-    );
+    // A different artifact, or a preview draft whose document or datasets moved, has different
+    // fields and rules, so the values entered against the old one are not a record of the new
+    // one. Failing here names the fix instead of silently evaluating the host's new props against
+    // what the session holds.
+    throw new Error(mountMismatchMessage(store, props.config));
   }
   const display: DisplayOptions = useMemo(
     () => ({
@@ -280,6 +277,7 @@ export function SessionProvider(props: SessionProviderProps): ReactElement {
       ...(props.env === undefined ? {} : { env: props.env }),
     },
     display,
+    props.config,
   );
   // Insertion effects run before child layout effects. Adopting the candidate and installing the
   // interceptor here is what makes a child that writes from its own layout effect answer to this
@@ -341,13 +339,28 @@ export function SessionProvider(props: SessionProviderProps): ReactElement {
  *
  * A compiled provider is compared by artifact identity, because a recompiled artifact has
  * different declarations and a different behaviour commitment even when its id is unchanged; a
- * preview provider is compared by draft identity, because the hash names the draft its engine was
- * built from.
+ * preview provider is compared by the two identities a live session is a session of: the draft it
+ * was compiled from, and the datasets it compiled. Either moving changes the rules and options the
+ * entered values were evaluated against.
  */
 function sameMount(store: FormStore, mount: FormStoreConfig): boolean {
-  return 'preview' in mount
-    ? store.source.sourceHash === mount.preview.sourceHash
-    : store.source.compiledArtifact === mount.compiled;
+  if ('preview' in mount) {
+    return (
+      store.source.sourceHash === mount.preview.sourceHash &&
+      store.source.datasetHash === mount.preview.datasetHash
+    );
+  }
+  return store.source.compiledArtifact === mount.compiled;
+}
+
+/** Why the mount this render names is not the one the session holds, naming the fix. */
+function mountMismatchMessage(store: FormStore, mount: FormStoreConfig): string {
+  if (!('preview' in mount)) {
+    return '@azx-pbc/axiom-react: FormProvider received a different compiled artifact; mount a new provider (a new key) so the session starts from the new artifact';
+  }
+  return store.source.sourceHash === mount.preview.sourceHash
+    ? '@azx-pbc/axiom-react: PreviewFormProvider received a draft compiled against different datasets; mount a new provider (a new key) so the session starts from the new datasets'
+    : '@azx-pbc/axiom-react: PreviewFormProvider received a different preview draft; mount a new provider (a new key) so the session starts from the new draft';
 }
 
 /**

@@ -22,7 +22,7 @@ export interface CliRun {
   readonly stderr: string;
 }
 
-/** How a probe supplies standard input, or the directory a relative document is resolved in. */
+/** How a test supplies standard input, or the directory a relative document is resolved in. */
 export interface RunOptions {
   readonly input?: string | NodeJS.ArrayBufferView;
   readonly cwd?: string;

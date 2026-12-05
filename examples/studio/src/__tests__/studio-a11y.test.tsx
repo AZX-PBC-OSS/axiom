@@ -242,7 +242,7 @@ describe('the language of the page and of the preview', () => {
     expect(preview?.getAttribute('dir')).toBe('ltr');
   });
 
-  it('mirrors an Arabic preview the draft really carries', () => {
+  it('states the resolved chrome language on the page while keeping an Arabic preview RTL', () => {
     openFixture('Feedback survey (4 languages)');
     openTab('Translations');
     fireEvent.change(screen.getByLabelText('Add a language'), { target: { value: 'ar' } });
@@ -252,13 +252,23 @@ describe('the language of the page and of the preview', () => {
     fireEvent.click(document.querySelector('[data-copy-english]') as Element);
 
     openTab('Preview');
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText('ar'));
+    // Switch to Spanish first so the test also proves switching to an unsupported chrome language
+    // restores the root chrome attributes to English rather than keeping the previous chrome locale.
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText('es'));
+    expect(document.documentElement.getAttribute('lang')).toBe('es');
+    expect(document.documentElement.getAttribute('dir')).toBe('ltr');
 
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Idioma' })).getByText('ar'));
+
+    // The preview subtree really is Arabic and right-to-left.
     const preview = document.querySelector('[data-studio-preview="live"]');
     expect(preview).not.toBeNull();
     expect(preview?.getAttribute('lang')).toBe('ar');
     expect(preview?.getAttribute('dir')).toBe('rtl');
-    expect(document.documentElement.getAttribute('lang')).toBe('ar');
-    expect(document.documentElement.getAttribute('dir')).toBe('rtl');
+    // The Studio chrome around it falls back to English: the tab carries the English word, so the
+    // page root must state English and left-to-right for the chrome it wraps.
+    expect(screen.getByRole('tab', { name: 'Questions' })).not.toBeNull();
+    expect(document.documentElement.getAttribute('lang')).toBe('en');
+    expect(document.documentElement.getAttribute('dir')).toBe('ltr');
   });
 });

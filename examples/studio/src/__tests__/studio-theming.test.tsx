@@ -34,7 +34,7 @@ function withoutComments(css: string): string {
 
 afterEach(() => {
   cleanup();
-  document.querySelector('style[data-theme-probe]')?.remove();
+  document.querySelector('style[data-theme-override]')?.remove();
   document.documentElement.removeAttribute('data-ax-scheme');
   document.documentElement.removeAttribute('data-ax-density');
   document.documentElement.removeAttribute('data-density');
@@ -157,7 +157,7 @@ describe('the kit radius and focus aliases', () => {
   /** The stylesheets the page loads, so a computed value resolves the way the browser resolves it. */
   function loadStyles(): void {
     const style = document.createElement('style');
-    style.setAttribute('data-theme-probe', 'true');
+    style.setAttribute('data-theme-override', 'true');
     style.textContent = [SHARED_TOKENS_CSS, UI_TOKENS_CSS, UI_COMPONENTS_CSS, STUDIO_CSS].join(
       '\n',
     );
@@ -178,10 +178,10 @@ describe('the kit radius and focus aliases', () => {
     loadStyles();
     render(
       <div className="studio-app">
-        <div data-probe="" />
+        <div data-theme-sample="" />
       </div>,
     );
-    const computed = computedOf(document.querySelector('[data-probe]') as Element);
+    const computed = computedOf(document.querySelector('[data-theme-sample]') as Element);
     // The expected value is the contract's own declaration, not a pixel this test chose: the
     // invariant is the alias chain, so a host that re-seeds its scale does not fail it.
     for (const [alias, token] of [
@@ -268,7 +268,7 @@ describe('the kit radius and focus aliases', () => {
         }}
       >
         <div className="studio-app">
-          <div data-probe="" />
+          <div data-theme-sample="" />
         </div>
       </ThemeScope>,
     );
@@ -279,7 +279,7 @@ describe('the kit radius and focus aliases', () => {
     expect(scope.style.getPropertyValue('--ax-focus-ring-width')).toBe('4px');
     expect(scope.style.getPropertyValue('--ax-focus-ring-offset')).toBe('3px');
 
-    const computed = computedOf(document.querySelector('[data-probe]') as Element);
+    const computed = computedOf(document.querySelector('[data-theme-sample]') as Element);
     expect(computed.getPropertyValue('--ui-radius').trim()).toBe('12px');
     const ring = computed.getPropertyValue('--ax-focus-ring').trim();
     expect(computed.getPropertyValue('--ui-focus').trim()).toBe(`4px solid ${ring}`);

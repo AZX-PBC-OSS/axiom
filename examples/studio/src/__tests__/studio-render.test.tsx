@@ -285,7 +285,7 @@ describe('the studio preview', () => {
     expect(described).toContain('Quantity');
   });
 
-  it('changes the locale of a mounted preview', () => {
+  it('changes locale without remounting the preview session', () => {
     const { rerender } = render(
       <StudioPreview
         document={multiLocaleFeedback}
@@ -295,7 +295,9 @@ describe('the studio preview', () => {
         preview={previewOf(multiLocaleFeedback)}
       />,
     );
-    expect(screen.getByLabelText('How was your experience?')).toBeDefined();
+    const control = screen.getByLabelText('How was your experience?');
+    control.focus();
+    expect(globalThis.document.activeElement).toBe(control);
 
     rerender(
       <StudioPreview
@@ -309,8 +311,9 @@ describe('the studio preview', () => {
 
     // The same control, reading the survey's own Spanish catalogue: the preview carries the one
     // language it was asked for, so the switch is the renderer choosing a locale, not a
-    // translation step.
-    expect(screen.getByLabelText('¿Cómo fue su experiencia?')).toBeDefined();
+    // translation step. Keeping focus proves the locale did not remount the session.
+    expect(screen.getByLabelText('¿Cómo fue su experiencia?')).toBe(control);
+    expect(globalThis.document.activeElement).toBe(control);
   });
 
   it('names a stale preview as the last one that compiled, not the current draft', () => {
@@ -413,7 +416,7 @@ describe('the studio page', () => {
 });
 
 describe('fixture previews', () => {
-  it('keeps the current record when a locale change remounts the preview', () => {
+  it('keeps the current record when the preview locale changes', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Feedback survey (4 languages)' }));
     fireEvent.change(screen.getByLabelText('How was your experience?'), {
@@ -427,7 +430,7 @@ describe('fixture previews', () => {
     fireEvent.click(within(languages).getByRole('button', { name: 'es' }));
 
     // The survey's own Spanish catalogue supplies the label, and the record the author typed
-    // survives the remount the locale change makes.
+    // survives the in-place locale change.
     expect(screen.getByLabelText('¿Qué salió mal?')).toHaveProperty(
       'value',
       'The follow-up was slow.',

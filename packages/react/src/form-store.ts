@@ -12,6 +12,7 @@ import {
 import type {
   AccessOverlay,
   CompiledField,
+  CompiledSchema,
   EngineFieldDeps,
   EngineFieldState,
   EngineOperation,
@@ -86,8 +87,8 @@ import {
   itemDeclarationFor,
   writeRefusalError,
 } from './store/writes.js';
-import { sessionSourceOf } from './session-source.js';
-import type { SessionSource } from './session-source.js';
+import { compiledPresentation, previewPresentation, sessionSourceOf } from './session-source.js';
+import type { SessionMount, SessionPresentation, SessionSource } from './session-source.js';
 import type {
   SessionCandidate,
   SessionCandidateDelta,
@@ -96,6 +97,7 @@ import type {
   SessionFormState,
   SessionReport,
 } from './session-engine.js';
+import type { PreviewFormSource } from './preview.js';
 import type { ValueDisplay } from './render/value-text.js';
 
 export type { FieldProps, PublishedFieldProps } from './field-props.js';
@@ -118,6 +120,8 @@ export interface FormCandidate {
   readonly inputs: SessionInputs;
   readonly overrides: FormStoreOverrides;
   readonly display: DisplayOptions;
+  /** The catalogue and chrome this render paints with, which a recompiled mount may replace. */
+  readonly presentation: SessionPresentation;
   readonly revision: number;
 }
 
@@ -134,7 +138,7 @@ export interface SubmitOptions {
    * throw or rejection from `onValid` or `onInvalid` still rejects, and an error thrown here
    * propagates.
    */
-  readonly onExportRefused?: (error: AxiomError) => void;
+  readonly onExportRefused?: ((error: AxiomError) => void) | undefined;
 }
 
 /** The imperative surface a form handle exposes, one stable object per session. */
@@ -269,6 +273,7 @@ interface Session {
   readonly engine: SessionEngine;
   readonly inputs: SessionInputs;
   readonly display: DisplayOptions;
+  readonly presentation: SessionPresentation;
   readonly candidate: FormCandidate;
 }
 
@@ -362,19 +367,35 @@ export class FormStore {
   private readonly arrayWriters = new ArrayWriters();
   private readonly optionPages: OptionPages;
   private optionDomains: OptionDomains | undefined;
+  /**
+   * The last chrome pass one committed state and one presentation evaluated.
+   *
+   * Two identities, not one: a locale switch keeps the engine and its derived state while it
+   * replaces the words and the layout apology, so a cache keyed by the form alone would repaint
+   * the chrome in the language the session just stopped showing.
+   */
   private layoutCache:
-    | { readonly form: SessionFormState; readonly views: readonly LayoutNodeView[] }
+    | {
+        readonly form: SessionFormState;
+        readonly presentation: SessionPresentation;
+        readonly views: readonly LayoutNodeView[];
+      }
     | undefined;
   /** The declaration index every slice one publish reads shares, keyed by committed form. */
   private fieldIndex:
     | { readonly form: SessionFormState; readonly byId: ReadonlyMap<string, FormFieldState> }
     | undefined;
   /**
-   * One slice per layout node and section id. The keys are artifact identifiers, so the map is
-   * bounded by the artifact's chrome and never by a session: a provider mounted for a shift sees
-   * the same node ids on its last render as on its first.
+   * One slice per layout node and section id, per presentation the session has painted with.
+   *
+   * The keys are artifact identifiers, so the map is bounded by the artifact's chrome rather than
+   * by a session; the group is the one presentation whose words those slices state, so a locale
+   * switch starts a fresh group instead of reusing text the session no longer shows.
    */
-  private readonly sliceMemo = new Map<string, LayoutSlice>();
+  private sliceMemo: {
+    readonly presentation: SessionPresentation;
+    readonly slices: Map<string, LayoutSlice>;
+  };
   /** One view per declared gate id: bounded by the artifact, like `sliceMemo`. */
   private readonly gateMemo = new Map<string, GateView>();
   private readonly layoutSubscriptions = new Set<() => void>();
@@ -399,6 +420,13 @@ export class FormStore {
   /** The last paint list each binding stated, reused while the same failures hold. */
   private readonly announceMemo = new Map<string, readonly FieldError[]>();
   private session: Session;
+  /** The presentation derived for one mount object, so a repeated render reuses its identity. */
+  private presentationMemo:
+    | {
+        readonly mount: CompiledSchema | PreviewFormSource;
+        readonly presentation: SessionPresentation;
+      }
+    | undefined;
   private previewed: FormCandidate | undefined;
   private hostOverrides: FormStoreOverrides;
   private imperativeOverlay: AccessOverlay | undefined;
@@ -487,6 +515,11 @@ export class FormStore {
   constructor(config: FormStoreConfig, idPrefix: string) {
     this.idPrefix = idPrefix;
     this.source = sessionSourceOf(config);
+    // One derivation for the opening, memoised for the mount it names: the first render hands
+    // back this same presentation, so the session adopts nothing and publishes nothing until the
+    // host actually recompiles its draft.
+    const presentation = this.presentationOf(config);
+    this.sliceMemo = { presentation, slices: new Map() };
     this.facts = fieldFacts(this.source.fields);
     this.ruleReads = this.source.ruleReads;
     this.hostOverrides = config;
@@ -506,8 +539,20 @@ export class FormStore {
     this.initialValues = validateInitialValues(this.facts, config.initialValues);
     this.idFactory = config.idFactory;
     const engine = this.open(inputs, this.initialValues, inputs.sessionWrites, config.rowManifest);
-    this.session = this.newSession(engine, inputs, this.defaultDisplay(), config);
+    this.session = this.newSession(engine, inputs, this.defaultDisplay(), presentation, config);
     this.captureBaseline(engine);
+  }
+
+  /**
+   * The catalogue, chrome and rule targets the session one candidate states.
+   *
+   * A render passes the candidate it derived, so the words it paints are the ones that render
+   * committed to: the candidate's before the commit adopts it, and committed state's once it has.
+   * Anchoring the read on the candidate, the way `layoutViews` and the field readers already do,
+   * keeps a render React discarded from lending its presentation to a later commit.
+   */
+  presentationFor(candidate: FormCandidate | undefined): SessionPresentation {
+    return this.sessionFor(candidate).presentation;
   }
 
   /** The published per-binding props of committed state. */
@@ -634,26 +679,41 @@ export class FormStore {
 
   /**
    * Derives the session state a render with these inputs would read, without assigning any
-   * committed state. The same inputs, raw overrides and display return the same candidate, so an
-   * unchanged render neither re-evaluates nor replaces a snapshot.
+   * committed state. The same inputs, raw overrides, display and presentation return the same
+   * candidate, so an unchanged render neither re-evaluates nor replaces a snapshot.
+   *
+   * `mount` names the artifact or draft handle this render is under. `SessionProvider` refuses it
+   * before calling here unless its behaviour is the session's, so the only thing a different mount
+   * contributes is its presentation: a draft recompiled for another locale repaints the session
+   * without replacing the engine, which keeps the values, the wizard step and the assigned row
+   * keys. Adopting the candidate at commit is what makes the new words reach the next render.
    */
-  preview(overrides: FormStoreOverrides, display?: DisplayOptions): FormCandidate {
+  preview(
+    overrides: FormStoreOverrides,
+    display?: DisplayOptions,
+    mount?: SessionMount,
+  ): FormCandidate {
     const inputs = this.effective(overrides);
     const shown = display ?? this.session.display;
-    if (this.previewed !== undefined && this.sameView(this.previewed, inputs, shown, overrides)) {
+    const painted = mount === undefined ? this.session.presentation : this.presentationOf(mount);
+    if (
+      this.previewed !== undefined &&
+      this.sameView(this.previewed, inputs, shown, painted, overrides)
+    ) {
       return this.previewed;
     }
     if (
       sameInputs(inputs, this.session.inputs) &&
       sameDisplay(shown, this.session.display) &&
+      painted === this.session.presentation &&
       sameOverrides(this.session.candidate.overrides, overrides)
     ) {
       this.previewed = this.session.candidate;
       return this.session.candidate;
     }
-    // A display-only change reuses the session the store already holds: how a failure is
-    // revealed is not a record change, so re-opening the engine for it would evaluate the whole
-    // record again and replay every assigned row id for nothing.
+    // A display-only or presentation-only change reuses the session the store already holds:
+    // neither moves the record, so re-opening the engine would evaluate the whole record again
+    // and replay every assigned row id for nothing.
     const engine = sameInputs(inputs, this.session.inputs)
       ? this.session.engine
       : this.open(
@@ -662,7 +722,7 @@ export class FormStore {
           this.writesFor(inputs),
           this.session.engine.rowManifest(),
         );
-    const candidate = this.newCandidate(engine, inputs, shown, overrides);
+    const candidate = this.newCandidate(engine, inputs, shown, painted, overrides);
     this.previewed = candidate;
     return candidate;
   }
@@ -698,11 +758,16 @@ export class FormStore {
     }
     const changed =
       !sameInputs(candidate.inputs, this.session.inputs) ||
-      !sameDisplay(candidate.display, this.session.display);
+      !sameDisplay(candidate.display, this.session.display) ||
+      candidate.presentation !== this.session.presentation;
+    // Both chrome caches are keyed by the presentation they state, so a locale switch is a miss
+    // rather than a stale hit: the render that derived this candidate already painted through
+    // its own presentation, and the next reader finds that entry or rebuilds it.
     this.session = {
       engine: candidate.engine,
       inputs: candidate.inputs,
       display: candidate.display,
+      presentation: candidate.presentation,
       candidate,
     };
     if (changed) this.markChanged();
@@ -831,7 +896,13 @@ export class FormStore {
     const next = validateInitialValues(this.facts, values ?? this.initialValues);
     const inputs: SessionInputs = { ...this.session.inputs, sessionWrites: [] };
     const engine = this.open(inputs, next, [], undefined);
-    this.session = this.newSession(engine, inputs, this.session.display, this.hostOverrides);
+    this.session = this.newSession(
+      engine,
+      inputs,
+      this.session.display,
+      this.session.presentation,
+      this.hostOverrides,
+    );
     this.captureBaseline(engine);
     // A reset is the one retirement path for a session write: the facts that said the user
     // typed a `write_only` value belong to the session that opened before this one.
@@ -865,7 +936,7 @@ export class FormStore {
     this.announceMemo.clear();
     this.arrays.clear();
     this.visibilityMemo.clear();
-    this.sliceMemo.clear();
+    this.sliceMemo.slices.clear();
     this.gateMemo.clear();
     this.layoutCache = undefined;
     this.fieldIndex = undefined;
@@ -1034,17 +1105,18 @@ export class FormStore {
   layoutViews(candidate: FormCandidate | undefined): readonly LayoutNodeView[] {
     const session = this.sessionFor(candidate);
     const form = session.engine.getFormState();
-    if (this.layoutCache?.form === form) return this.layoutCache.views;
+    if (this.layoutCache?.form === form && this.layoutCache.presentation === session.presentation)
+      return this.layoutCache.views;
     const input = evaluationInputOf(
       session.inputs,
       session.engine.values(),
       session.engine.sessionWrites(),
     );
-    const views = this.source.evaluateLayout(input, session.inputs.env);
+    const views = session.presentation.evaluateLayout(input, session.inputs.env);
     const previous = this.layoutCache?.views;
     // An edit that moves no chrome keeps the array a `useLayout` consumer already rendered.
     const chosen = previous !== undefined && sameLayoutViews(previous, views) ? previous : views;
-    this.layoutCache = { form, views: chosen };
+    this.layoutCache = { form, presentation: session.presentation, views: chosen };
     return chosen;
   }
 
@@ -1186,6 +1258,32 @@ export class FormStore {
     this.snapshotChanged();
   }
 
+  /**
+   * The presentation one mount states, derived once per mount object.
+   *
+   * A host recompiles its draft for another request and hands over a new handle: the words and
+   * the layout apology are that handle's, while the behaviour `sameMount` checked is unchanged.
+   * Deriving per handle rather than per render keeps the answer identity-stable, so a render that
+   * names the same handle again adopts nothing and publishes nothing.
+   */
+  private presentationOf(mount: SessionMount): SessionPresentation {
+    const key = 'preview' in mount ? mount.preview : mount.compiled;
+    if (this.presentationMemo?.mount === key) return this.presentationMemo.presentation;
+    const presentation =
+      'preview' in mount
+        ? previewPresentation(mount.preview)
+        : compiledPresentation(mount.compiled);
+    this.presentationMemo = { mount: key, presentation };
+    return presentation;
+  }
+
+  /** The slice map one presentation paints into, replaced when the session starts painting anew. */
+  private slicesFor(presentation: SessionPresentation): Map<string, LayoutSlice> {
+    if (this.sliceMemo.presentation === presentation) return this.sliceMemo.slices;
+    this.sliceMemo = { presentation, slices: new Map() };
+    return this.sliceMemo.slices;
+  }
+
   /** One node's slice, reusing the previous object while every fact it states holds. */
   private layoutSliceOf(
     candidate: FormCandidate | undefined,
@@ -1196,15 +1294,16 @@ export class FormStore {
     const form = session.engine.getFormState();
     const next = layoutSliceOf(
       node,
-      this.source,
+      session.presentation,
       session.engine,
       form,
       this.facts,
       this.fieldsById(form),
     );
-    const previous = this.sliceMemo.get(key);
+    const slices = this.slicesFor(session.presentation);
+    const previous = slices.get(key);
     if (previous !== undefined && sameLayoutSlice(previous, next)) return previous;
-    this.sliceMemo.set(key, next);
+    slices.set(key, next);
     return next;
   }
 
@@ -2603,21 +2702,30 @@ export class FormStore {
     engine: SessionEngine,
     inputs: SessionInputs,
     display: DisplayOptions,
+    presentation: SessionPresentation,
     overrides: FormStoreOverrides,
   ): FormCandidate {
     this.nextRevision += 1;
-    return Object.freeze({ engine, inputs, overrides, display, revision: this.nextRevision });
+    return Object.freeze({
+      engine,
+      inputs,
+      overrides,
+      display,
+      presentation,
+      revision: this.nextRevision,
+    });
   }
 
   private newSession(
     engine: SessionEngine,
     inputs: SessionInputs,
     display: DisplayOptions,
+    presentation: SessionPresentation,
     overrides: FormStoreOverrides,
   ): Session {
-    const candidate = this.newCandidate(engine, inputs, display, overrides);
+    const candidate = this.newCandidate(engine, inputs, display, presentation, overrides);
     this.previewed = candidate;
-    return { engine, inputs, display, candidate };
+    return { engine, inputs, display, presentation, candidate };
   }
 
   private sessionOf(candidate: FormCandidate): Session {
@@ -2626,6 +2734,7 @@ export class FormStore {
       engine: candidate.engine,
       inputs: candidate.inputs,
       display: candidate.display,
+      presentation: candidate.presentation,
       candidate,
     };
   }
@@ -2634,11 +2743,13 @@ export class FormStore {
     candidate: FormCandidate,
     inputs: SessionInputs,
     display: DisplayOptions,
+    presentation: SessionPresentation,
     overrides: FormStoreOverrides,
   ): boolean {
     return (
       sameInputs(candidate.inputs, inputs) &&
       sameDisplay(candidate.display, display) &&
+      candidate.presentation === presentation &&
       sameOverrides(candidate.overrides, overrides)
     );
   }

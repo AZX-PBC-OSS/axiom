@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { CompiledMessage, CompiledSchema } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
-import { FormStory, SessionProbe } from '../fixtures/FormStory.js';
+import { FormStory, SessionInspector } from '../fixtures/FormStory.js';
 import {
   artifactNamed,
   editableAccess,
@@ -196,7 +196,7 @@ export const AccessReadWrite: Story = {
 export const DeferredCheck: Story = {
   args: {
     title: 'A server check the device defers instead of guessing',
-    note: 'The home-inspection artifact carries `evaluateOn: "server"` rules. This session runs at the client tier, so `hasDeferredChecks` is true and the verdict is not claimed as final. The probe below the form reads the session\'s own answer.',
+    note: 'The home-inspection artifact carries `evaluateOn: "server"` rules. This session runs at the client tier, so `hasDeferredChecks` is true and the verdict is not claimed as final. The inspector below the form reads the session\'s own answer.',
     children: (
       <FormStory
         schema={HOME_INSPECTION}
@@ -205,7 +205,7 @@ export const DeferredCheck: Story = {
         maskedDisplay={maskedDisplayOf(HOME_INSPECTION)}
         env={{ tier: 'client' }}
       >
-        <SessionProbe />
+        <SessionInspector />
       </FormStory>
     ),
   },

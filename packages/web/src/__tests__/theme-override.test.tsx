@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, render, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { THEME_ATTRIBUTES, ThemeScope, applyBrandAccent, applyTheme } from '@azx-pbc/axiom-web';
-import type { ThemeTokens, TokenOverrideRefusal } from '@azx-pbc/axiom-web';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import {
+  THEME_ATTRIBUTES,
+  THEME_TOKEN_NAMES,
+  ThemeScope,
+  applyBrandAccent,
+  applyTheme,
+} from '@azx-pbc/axiom-web';
+import type { ThemeTokenName, ThemeTokens, TokenOverrideRefusal } from '@azx-pbc/axiom-web';
 
 /**
  * The controlled override surface, exercised through the two calls a host has. A refused map
@@ -52,9 +58,9 @@ describe('the token override allow-list', () => {
     ['--ax-ease', 'cubic-bezier(2, 0, 0, 1)', 'a timing keyword'],
     ['--ax-font-sans', 'url(https://example.test/x.woff2)', 'a comma-separated font stack'],
     ['--ax-font-sans', 'Arial, "Helvetica', 'a comma-separated font stack'],
-    ['--ax-font-sans', 'var(--ax-font-sans)', 'a comma-separated font stack'],
-    ['--ax-font-sans', 'var(--ax-font-mono)', 'a comma-separated font stack'],
-    ['--ax-font-mono', 'var(--ax-font-mono)', 'a comma-separated font stack'],
+    ['--ax-font-sans', 'var(--ax-font-sans)', 'not a usable comma-separated font stack'],
+    ['--ax-font-sans', 'var(--ax-font-mono)', 'not a usable comma-separated font stack'],
+    ['--ax-font-mono', 'var(--ax-font-mono)', 'not a usable comma-separated font stack'],
   ])('refuses %s = %s as %s', (token, value, expectation) => {
     const element = root();
     const result = applyTheme(element, { tokens: hostTokens({ [token]: value }) });
@@ -62,6 +68,7 @@ describe('the token override allow-list', () => {
     if (result.kind !== 'refused') throw new Error('the override was expected to be refused');
     expect(result.token).toBe(token);
     expect(result.reason).toContain(expectation);
+    expect(result.reason).not.toContain('not a usable a ');
   });
 
   it('writes nothing at all when one entry in the map is refused', () => {
@@ -87,6 +94,8 @@ describe('host CSS custom property references', () => {
     ['--ax-radius-md', 'var(--ui-radius, 0.5rem)'],
     ['--ax-overlay-scrim', 'var(--ui-scrim, rgb(0 0 0 / 0.5))'],
     ['--ax-font-sans', 'var(--ui-font, Arial, sans-serif)'],
+    ['--ax-font-sans', '"Inter",\n  system-ui,\n  sans-serif'],
+    ['--ax-font-sans', 'var(--ui-font, "Inter",\n  system-ui,\n  sans-serif)'],
     ['--ax-font-mono', 'var(--ax-font-sans)'],
   ])('accepts %s = %s and writes it verbatim', (token, value) => {
     const element = root();
@@ -94,9 +103,27 @@ describe('host CSS custom property references', () => {
     expect(element.style.getPropertyValue(token)).toBe(value);
   });
 
+  it('publishes THEME_TOKEN_NAMES typed as readonly ThemeTokenName[]', () => {
+    expectTypeOf(THEME_TOKEN_NAMES).toEqualTypeOf<readonly ThemeTokenName[]>();
+    expect(THEME_TOKEN_NAMES.length).toBeGreaterThan(0);
+  });
+
   it.each([
     ['--ax-surface', 'var(--ui-primary); color: red', 'declaration delimiter'],
     ['--ax-surface', 'var(--ui-primary) }', 'declaration delimiter'],
+    ['--ax-surface', 'var(--ui-primary) { color: red }', 'declaration delimiter'],
+    ['--ax-surface', 'var(--ui-primary /* comment */)', 'declaration delimiter'],
+    [
+      '--ax-font-sans',
+      'var(--ui-font, "Inter",\n  sans-serif; color: red)',
+      'declaration delimiter',
+    ],
+    [
+      '--ax-font-sans',
+      'var(--ui-font, "Inter",\n  /* injected */ sans-serif)',
+      'declaration delimiter',
+    ],
+    ['--ax-font-sans', 'var(--ui-font, "Inter\nBold", sans-serif)', 'a comma-separated font stack'],
     ['--ax-surface', 'var(--ui primary)', 'custom property'],
     ['--ax-surface', 'var(--ui-primary,)', 'empty fallback'],
     ['--ax-surface', 'var(--ui-primary, notacolour)', 'a #rgb or #rrggbb colour'],

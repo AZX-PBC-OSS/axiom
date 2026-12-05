@@ -153,7 +153,7 @@ describe('a lone surrogate has no canonical form', () => {
 describe('a submission member named __proto__ is refused, not carried', () => {
   it('refuses a values member the artifact does not declare and never touches a prototype', () => {
     const schema: CompiledSchema = {
-      schemaId: 'submission_probe',
+      schemaId: 'submission_ingestion',
       schemaVersion: 1,
       exprVersion: 1,
       fields: [{ fieldId: 'f_a', primitive: 'string' as const, control: 'text' as const }],
@@ -169,7 +169,7 @@ describe('a submission member named __proto__ is refused, not carried', () => {
 
   it('refuses a record member named __proto__ that the declaration does not carry', () => {
     const schema: CompiledSchema = {
-      schemaId: 'submission_probe',
+      schemaId: 'submission_ingestion',
       schemaVersion: 1,
       exprVersion: 1,
       fields: [

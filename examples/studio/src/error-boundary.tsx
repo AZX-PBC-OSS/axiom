@@ -7,7 +7,7 @@ import { studioCopy } from './copy.js';
 import { copyText } from './studio/clipboard.js';
 import { clearDraft } from './studio/draft-storage.js';
 import type { DraftSurface } from './studio/draft-storage.js';
-import { localeAttributesOf } from './studio/locale-attributes.js';
+import { chromeLocaleAttributesOf } from './studio/locale-attributes.js';
 import { MAIN_CONTENT_ID } from './studio/skip-link.js';
 import { Button } from './ui/Button.js';
 import { Icon } from './ui/Icon.js';
@@ -108,7 +108,7 @@ function StudioRecovery(props: {
   // Read from the catalogue rather than the context: the provider that supplied it is part of the
   // tree that just failed, and this page renders above it.
   const copy: StudioCopy = studioCopy(props.locale);
-  const attributes = localeAttributesOf(props.locale);
+  const attributes = chromeLocaleAttributesOf(props.locale);
   const [copyState, setCopyState] = useState<CopyState>('idle');
   const region = useRef<HTMLDivElement>(null);
   const copyRevision = useRef(0);

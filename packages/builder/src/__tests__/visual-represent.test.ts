@@ -13,7 +13,7 @@ import type { AuthoringDocument, VisualExpr } from '@azx-pbc/axiom-builder';
  */
 
 const DOCUMENT: AuthoringDocument = {
-  schemaId: 'probe_form',
+  schemaId: 'visual_represent_form',
   schemaVersion: 1,
   exprVersion: 1,
   locales: ['en'],

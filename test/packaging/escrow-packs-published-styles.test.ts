@@ -74,6 +74,7 @@ describe('the escrow proof packs what the release publishes', () => {
 
     expect(outputs).toEqual([
       'packages/form-builder/dist/styles.css',
+      'packages/form-builder/dist/rules.css',
       'packages/web/dist/tokens.css',
       'packages/web/dist/styles.css',
     ]);
@@ -83,6 +84,9 @@ describe('the escrow proof packs what the release publishes', () => {
     expect(readText('packages/web/package.json')).toContain('"./tokens.css": "./dist/tokens.css"');
     expect(readText('packages/form-builder/package.json')).toContain(
       '"./styles.css": "./dist/styles.css"',
+    );
+    expect(readText('packages/form-builder/package.json')).toContain(
+      '"./rules.css": "./dist/rules.css"',
     );
   });
 });

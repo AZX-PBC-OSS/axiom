@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
  * The device's door, proved through the public entries only.
  *
  * `admitOfflineArtifact` and `checkReadiness` are what an offline client calls before a session
- * opens, so this probe states the promises a device relies on rather than the internals that make
+ * opens, so this suite states the promises a device relies on rather than the internals that make
  * them: the artifact must be the digest the host pinned, each pinned table must be the exact
  * canonical bytes the artifact names, a table no client rule can reach is not a device
  * requirement, readiness names what is absent, and a server-tier rule reports `DEFERRED` without
@@ -119,7 +119,7 @@ const DOCUMENT = {
 /** The table declarations the document's pins are bound to, compiled by the public door. */
 const DECLARATIONS = [PRICE, SERVER_ONLY].map((table) => {
   const compiled = compileDataset({ format: 'json', text: JSON.stringify(table) });
-  if (!compiled.ok) throw new Error(`the probe table did not compile: ${table.tableId}`);
+  if (!compiled.ok) throw new Error(`the fixture table did not compile: ${table.tableId}`);
   return compiled.dataset.declaration;
 });
 

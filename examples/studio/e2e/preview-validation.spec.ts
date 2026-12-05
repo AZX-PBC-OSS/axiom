@@ -30,11 +30,11 @@ async function addTile(page: Page, item: string): Promise<void> {
 /** The colour one `--ax-*` token resolves to in this browser. */
 async function tokenColour(page: Page, token: string): Promise<string> {
   return page.evaluate((name) => {
-    const probe = document.createElement('span');
-    probe.style.color = `var(${name})`;
-    document.body.append(probe);
-    const colour = getComputedStyle(probe).color;
-    probe.remove();
+    const swatch = document.createElement('span');
+    swatch.style.color = `var(${name})`;
+    document.body.append(swatch);
+    const colour = getComputedStyle(swatch).color;
+    swatch.remove();
     return colour;
   }, token);
 }

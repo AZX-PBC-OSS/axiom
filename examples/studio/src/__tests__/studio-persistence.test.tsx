@@ -1105,4 +1105,206 @@ describe('a draft another session wrote', () => {
     }
     expect([...registered].filter((handler) => !released.has(handler))).toEqual([]);
   });
+
+  it('transitions explicitly when the conflicting foreign draft disappears before adoption', async () => {
+    render(<App />);
+    openTemplate();
+    await editSourceText('My version');
+    await waitFor(() => {
+      expect(storedText(draftKeys()[0] ?? '')).toContain('My version');
+    });
+
+    const key = draftKeys()[0];
+    if (key === undefined) throw new Error('expected a stored draft key');
+    foreignWrite(foreignEntryText('Written from the other tab'));
+    expect(document.querySelector('[data-adopt-foreign]')).not.toBeNull();
+    expect(document.querySelector('[data-keep-mine]')).not.toBeNull();
+
+    // The other tab discards the entry before the author clicks "Load the other draft".
+    globalThis.localStorage.removeItem(key);
+    fireEvent.click(document.querySelector('[data-adopt-foreign]') as Element);
+
+    // The dead "Load the other draft" button disappears and an explicit notice takes its place.
+    expect(document.querySelector('[data-adopt-foreign]')).toBeNull();
+    expect(document.querySelector('[data-foreign-gone]')).not.toBeNull();
+    expect(document.querySelector('[data-keep-mine]')).not.toBeNull();
+
+    // Subsequent edits do not revive the dead load button while storage stays empty.
+    await editSourceText('My version, edited while foreign is gone');
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect(document.querySelector('[data-adopt-foreign]')).toBeNull();
+    expect(document.querySelector('[data-foreign-gone]')).not.toBeNull();
+    expect(storedText(key)).toBeNull();
+
+    // Choosing "Keep my changes" saves this session's draft and clears the banner.
+    fireEvent.click(document.querySelector('[data-keep-mine]') as Element);
+    await waitFor(() => {
+      expect(storedText(key)).toContain('My version, edited while foreign is gone');
+    });
+    expect(document.querySelector('[data-foreign-gone]')).toBeNull();
+    expect(document.querySelector('[data-keep-mine]')).toBeNull();
+  }, 20_000);
+
+  it('quarantines unreadable bytes before overwriting when the author chooses to keep changes', async () => {
+    render(<App />);
+    openTemplate();
+    await editSourceText('My readable version');
+    await waitFor(() => {
+      expect(storedText(draftKeys()[0] ?? '')).toContain('My readable version');
+    });
+
+    const key = draftKeys()[0];
+    if (key === undefined) throw new Error('expected a stored draft key');
+    const unreadable = '{"version":99,"document":"future-format"}';
+    foreignWrite(unreadable);
+
+    expect(document.querySelector('[data-adopt-foreign]')).not.toBeNull();
+    expect(document.querySelector('[data-keep-mine]')).not.toBeNull();
+
+    fireEvent.click(document.querySelector('[data-keep-mine]') as Element);
+
+    await waitFor(() => {
+      expect(storedText(key)).toContain('My readable version');
+    });
+    // The unreadable bytes were preserved in quarantine before the slot was overwritten.
+    expect(storedText(`${DRAFT_QUARANTINE_PREFIX}${key}`)).toBe(unreadable);
+    expect(document.querySelector('[data-adopt-foreign]')).toBeNull();
+    expect(document.querySelector('[data-keep-mine]')).toBeNull();
+  }, 20_000);
+});
+
+describe('durable draft identity across baseline upgrades', () => {
+  it('hashes only durable publish facts and ignores derived baseline shape changes', () => {
+    const document_ = blankDocument('upgrade_identity');
+    const docHash = canonicalHash(document_);
+    const oldBaselinePublished = {
+      document: document_,
+      baseline: { schemaVersion: 1, fields: ['f_note'] },
+      state: { draftHash: docHash, edition: 1, behaviorHash: 'behaviour-v1' },
+    };
+    const upgradedBaselinePublished = {
+      document: document_,
+      baseline: { schemaVersion: 1, fields: ['f_note', 'f_derived'], rules: ['r_compiled'] },
+      state: { draftHash: docHash, edition: 1, behaviorHash: 'behaviour-v1' },
+    };
+
+    expect(draftIdentity(docHash, [], oldBaselinePublished)).toBe(
+      draftIdentity(docHash, [], upgradedBaselinePublished),
+    );
+    // Changing any durable publish fact (document, edition or behaviorHash) still changes identity.
+    expect(draftIdentity(docHash, [], oldBaselinePublished)).not.toBe(
+      draftIdentity(docHash, [], {
+        ...oldBaselinePublished,
+        state: { ...oldBaselinePublished.state, edition: 2 },
+      }),
+    );
+    expect(draftIdentity(docHash, [], oldBaselinePublished)).not.toBe(
+      draftIdentity(docHash, [], {
+        ...oldBaselinePublished,
+        state: { ...oldBaselinePublished.state, behaviorHash: 'behaviour-v2' },
+      }),
+    );
+    expect(draftIdentity(docHash, [], oldBaselinePublished)).not.toBe(
+      draftIdentity(docHash, [], {
+        ...oldBaselinePublished,
+        document: blankDocument('other_published_doc'),
+      }),
+    );
+    expect(draftIdentity(docHash, [], oldBaselinePublished)).not.toBe(
+      draftIdentity(docHash, [], undefined),
+    );
+  });
+
+  it('restores a published draft across a baseline-format upgrade without self-conflicting', async () => {
+    const first = render(<App />);
+    openTemplate('feedback_survey');
+    openTab('Publish');
+    for (let guard = 0; guard < 20; guard += 1) {
+      const add = document.querySelector('[data-add-cases]');
+      if (add === null) break;
+      fireEvent.click(add);
+    }
+    await waitFor(() => {
+      expect(document.querySelector('[data-publish-action]')).toHaveProperty('disabled', false);
+    });
+    fireEvent.click(document.querySelector('[data-publish-action]') as Element);
+    await waitFor(() => {
+      const stored = storedDraft();
+      expect(stored?.['dirty']).toBe(false);
+      expect(stored?.['published']).toBeDefined();
+    });
+    const key = draftKeys()[0];
+    if (key === undefined) throw new Error('expected a persisted published draft');
+    const raw = storedText(key);
+    if (raw === null) throw new Error('expected raw persisted bytes');
+    first.unmount();
+    cleanup();
+
+    // Simulate an older release whose derived `baseline` lacked `rules` and carried a different
+    // derived field list, while the durable document, edition and behaviorHash stayed the same.
+    const parsed = JSON.parse(raw) as {
+      savedAt: string;
+      published: {
+        document: AuthoringDocument;
+        baseline: { schemaVersion: number; fields: string[]; rules?: string[] };
+        state: { draftHash: string; edition: number; behaviorHash: string };
+      };
+    };
+    const originalSavedAt = '2025-01-01T00:00:00.000Z';
+    parsed.savedAt = originalSavedAt;
+    parsed.published.baseline = {
+      schemaVersion: parsed.published.baseline.schemaVersion,
+      fields: ['f_score'],
+    };
+    globalThis.localStorage.setItem(key, JSON.stringify(parsed));
+
+    render(<App />);
+    expect(document.querySelector('[data-published-edition]')).not.toBeNull();
+    expect(document.querySelector('[data-dirty]')?.getAttribute('data-dirty')).toBe('false');
+
+    // Autosave lands cleanly on the restored draft without raising a self-conflict banner.
+    await waitFor(() => {
+      const upgraded = JSON.parse(storedText(key) ?? '{}') as {
+        readonly savedAt?: string;
+        readonly published?: { readonly baseline?: { readonly rules?: readonly string[] } };
+      };
+      expect(upgraded.savedAt).not.toBe(originalSavedAt);
+      expect(Array.isArray(upgraded.published?.baseline?.rules)).toBe(true);
+    });
+    expect(document.querySelector('[data-adopt-foreign]')).toBeNull();
+    expect(document.querySelector('[data-foreign-gone]')).toBeNull();
+  }, 20_000);
+});
+
+describe('replaceDraft quarantines unreadable bytes', () => {
+  const blankKey = draftKeyFor({ kind: 'blank' });
+  const quarantineKey = `${DRAFT_QUARANTINE_PREFIX}${blankKey}`;
+
+  it.each([
+    ['malformed JSON', '{not json'],
+    [
+      'unknown payload version',
+      storedEntry({ schemaId: 'future_work', savedAt: '2026-01-01T00:00:00.000Z', version: 99 }),
+    ],
+  ] as const)('copies %s to quarantine before overwriting', (_label, unreadable) => {
+    globalThis.localStorage.setItem(blankKey, unreadable);
+
+    expect(replaceDraft(draftWrite('kept_work'))).toEqual({ ok: true });
+    expect(storedText(quarantineKey)).toBe(unreadable);
+    expect(loadedSchemaId(loadDraftFor({ kind: 'blank' }))).toBe('kept_work');
+  });
+
+  it('refuses to overwrite unreadable bytes if quarantining fails on quota', () => {
+    const unreadable = '{not json';
+    globalThis.localStorage.setItem(blankKey, unreadable);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('the quota is full', 'QuotaExceededError');
+    });
+
+    expect(replaceDraft(draftWrite('kept_work'))).toEqual({ ok: false, reason: 'quota' });
+    expect(storedText(blankKey)).toBe(unreadable);
+    expect(storedText(quarantineKey)).toBeNull();
+  });
 });

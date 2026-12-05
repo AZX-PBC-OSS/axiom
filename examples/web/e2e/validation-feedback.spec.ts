@@ -25,15 +25,15 @@ async function inks(page: Page): Promise<{ readonly danger: string; readonly inf
   return page.evaluate(() => {
     // A throwaway element is how a custom property becomes the computed colour the browser
     // paints: `getPropertyValue` on the root returns the authored token, not its used value.
-    const probe = document.createElement('span');
-    document.body.append(probe);
+    const swatch = document.createElement('span');
+    document.body.append(swatch);
     const resolve = (name: string): string => {
-      probe.style.color = `var(${name})`;
-      return getComputedStyle(probe).color;
+      swatch.style.color = `var(${name})`;
+      return getComputedStyle(swatch).color;
     };
     const danger = resolve('--ax-danger');
     const info = resolve('--ax-info');
-    probe.remove();
+    swatch.remove();
     return { danger, info };
   });
 }

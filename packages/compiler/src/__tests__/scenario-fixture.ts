@@ -9,7 +9,7 @@ import { parseScenarioSuite, runScenarioSuite } from '@azx-pbc/axiom-compiler';
  * The document is one small form with a rule of every kind: a field check, a conditional
  * visibility, a requirement, a conditional enablement, a writer, a row-scoped requirement and
  * check, a gate with two items, a screen with a refer condition, a default writer that can be
- * overridden, a server-tier check, and a data-bound set. It is built as a value so a probe can
+ * overridden, a server-tier check, and a data-bound set. It is built as a value so a test can
  * replace one member and a mutation can never pass by failing to find the text it meant.
  */
 
@@ -35,7 +35,7 @@ export const TABLES_V2: readonly LookupTableDocument[] = [
   },
 ];
 
-/** The schema document a scenario suite is judged against, with one member replaced per probe. */
+/** The schema document a scenario suite is judged against, with one member replaced per case. */
 function scenarioDocument(): Record<string, unknown> {
   return {
     schemaId: 'demo_scenarios',

@@ -676,8 +676,44 @@ const SERVICE_ROTA: readonly (readonly AvailabilityWindow[])[] = [
 /** How many windows one page carries, so a reader asks for the rest rather than waiting. */
 const AVAILABILITY_PAGE_SIZE = 4;
 
-/** The spelling a page cursor takes: the index of the page it asks for. */
-const AVAILABILITY_CURSOR = /^[1-9]\d{0,5}$/u;
+/** Maximum number of active pagination cursors retained in memory by this demo server. */
+const MAX_OPTION_CURSORS = 256;
+
+/** Stable chronological ordering key for an offered timeslot window. */
+interface SlotCursorKey {
+  readonly start: string;
+  readonly slotId: string;
+}
+
+/**
+ * One immutable availability projection bound to the request scope that opened it.
+ *
+ * A page cursor names a specific position (`after`) inside this frozen list rather than a live
+ * index into regenerated windows. A concurrent record write that adds, removes or moves a held
+ * slot changes future fresh loads without shifting or duplicating pages for an in-flight cursor.
+ */
+interface OptionCursorEntry {
+  readonly scope: string;
+  readonly windows: readonly OptionItem<TimeslotValue>[];
+  readonly after: SlotCursorKey;
+}
+
+function compareSlotKey(left: SlotCursorKey, right: SlotCursorKey): number {
+  return compareCodePoints(left.start, right.start) || compareCodePoints(left.slotId, right.slotId);
+}
+
+function rememberOptionCursor(
+  cursors: Map<string, OptionCursorEntry>,
+  entry: OptionCursorEntry,
+): string {
+  const token = randomBytes(16).toString('base64url');
+  if (cursors.size >= MAX_OPTION_CURSORS) {
+    const oldest = cursors.keys().next().value;
+    if (oldest !== undefined) cursors.delete(oldest);
+  }
+  cursors.set(token, entry);
+  return token;
+}
 
 /** What one option request is answered with: the page the caller asked for, or its refusal. */
 type OptionsAnswer =
@@ -689,30 +725,38 @@ type OptionsAnswer =
   | { readonly kind: 'refused'; readonly reason: string; readonly detail: string };
 
 /**
- * The service days the demonstration offers, in order.
+ * The service days the demonstration offers, in chronological order.
  *
- * A record that already holds a window on a date inside the requested range keeps that date
- * offered, so the value it holds is answered by the same domain that answers everything else;
- * otherwise the host offers the range's first day. The day after comes second, and only while
- * the requested range still covers it. A held window outside the range is deliberately not
- * offered: the record then correctly reports it as no longer available.
+ * The requested window always starts at `start`, followed by the next service day while `end`
+ * still covers it. A record holding a window on another date inside `[start, end]` joins those
+ * days rather than displacing earlier legal days from the requested window. A held window outside
+ * `[start, end]` is deliberately not offered: the record then correctly reports it as no longer
+ * available.
  */
 function availabilityDays(
   start: string,
   end: string,
   held: Readonly<Record<string, WireValue>>,
 ): readonly string[] {
+  const days: string[] = [start];
+  const second = nextServiceDay(start);
+  if (second <= end) days.push(second);
   const heldSlot = held['f_slot'];
   const heldDate =
     isRecord(heldSlot) && typeof heldSlot['localDate'] === 'string'
       ? heldSlot['localDate']
       : undefined;
-  const first =
-    heldDate !== undefined && isServiceDay(heldDate) && heldDate >= start && heldDate <= end
-      ? heldDate
-      : start;
-  const second = nextServiceDay(first);
-  return second <= end ? [first, second] : [first];
+  if (
+    heldDate !== undefined &&
+    isServiceDay(heldDate) &&
+    heldDate >= start &&
+    heldDate <= end &&
+    !days.includes(heldDate)
+  ) {
+    days.push(heldDate);
+    days.sort(compareCodePoints);
+  }
+  return days;
 }
 
 /**
@@ -783,18 +827,49 @@ function heldTimeslotOf(held: Readonly<Record<string, WireValue>>): TimeslotValu
 }
 
 /**
+ * The complete, chronologically ordered availability projection for one requested window.
+ *
+ * A held booking inside the requested days stays offered with its admitted rota (or joins the
+ * domain directly when regeneration did not already include it), without displacing earlier legal
+ * days in `[start, end]`.
+ */
+function windowProjection(
+  start: string,
+  end: string,
+  held: Readonly<Record<string, WireValue>>,
+): readonly OptionItem<TimeslotValue>[] {
+  const days = availabilityDays(start, end, held);
+  const heldWindow = heldTimeslotOf(held);
+  const offered = offeredWindows(days, heldWindow);
+  const heldIsOffered =
+    heldWindow !== undefined && offered.some((item) => sameWireValue(item.value, heldWindow));
+  const windows =
+    heldWindow !== undefined && days.includes(heldWindow.localDate) && !heldIsOffered
+      ? offered.filter((item) => item.value.slotId !== heldWindow.slotId)
+      : [...offered];
+  if (heldWindow !== undefined && days.includes(heldWindow.localDate) && !heldIsOffered) {
+    windows.push({ value: heldWindow, labelKey: '' });
+  }
+  windows.sort((left, right) => compareSlotKey(left.value, right.value));
+  return windows;
+}
+
+/**
  * The options the host offers for one source, one page at a time.
  *
  * A `timeslot` source is answered from the window the caller states, which is what makes the
  * request count meaningful: a journey can assert one load for a changed field and none for an
- * unrelated one. The cursor is the page the request asks for; a cursor this process never
- * issued is refused rather than answered with the first page, so a caller cannot believe it has
- * seen a domain it never asked for.
+ * unrelated one. Cursors advance over an immutable projection of the requested window using
+ * stable `(start, slotId)` keys rather than live array indices, so a concurrent record write
+ * never skips or duplicates options. A cursor this process never issued for the same scope is
+ * refused rather than answered with the first page.
  */
 function optionsFor(
   sourceId: string,
   query: URLSearchParams,
-  held: Readonly<Record<string, WireValue>> = {},
+  held: Readonly<Record<string, WireValue>>,
+  cursors: Map<string, OptionCursorEntry>,
+  scopeKey: string,
 ): OptionsAnswer {
   if (sourceId !== 's_availability') {
     return { kind: 'refused', reason: 'unknown_source', detail: `${sourceId} has no host source` };
@@ -813,39 +888,32 @@ function optionsFor(
       detail: 'the requested window is not an ordered pair of civil dates',
     };
   }
-  const days = availabilityDays(start, end, held);
-  const heldWindow = heldTimeslotOf(held);
-  const offered = offeredWindows(days, heldWindow);
-  const heldIsOffered =
-    heldWindow !== undefined && offered.some((item) => sameWireValue(item.value, heldWindow));
-  // Reordering the served days to keep a booking offered must not move that booking into another
-  // rota. The exact held value replaces a conflicting projection of its id, and joins the domain
-  // whenever regeneration did not already include it.
-  const windows =
-    heldWindow !== undefined && days.includes(heldWindow.localDate) && !heldIsOffered
-      ? offered.filter((item) => item.value.slotId !== heldWindow.slotId)
-      : [...offered];
-  if (heldWindow !== undefined && days.includes(heldWindow.localDate) && !heldIsOffered) {
-    windows.push({ value: heldWindow, labelKey: '' });
-    windows.sort(
-      (left, right) =>
-        compareCodePoints(left.value.start, right.value.start) ||
-        compareCodePoints(left.value.slotId, right.value.slotId),
-    );
-  }
-  const pages = Math.ceil(windows.length / AVAILABILITY_PAGE_SIZE);
+  const scope = `${sourceId}\u0000${scopeKey}\u0000${start}\u0000${end}`;
   const cursor = query.get('cursor');
-  const index = cursor === null ? 0 : AVAILABILITY_CURSOR.test(cursor) ? Number(cursor) : -1;
-  if (index < 0 || index >= pages) {
-    return { kind: 'refused', reason: 'unknown_cursor', detail: 'this page was never issued' };
+  let windows: readonly OptionItem<TimeslotValue>[];
+  let remaining: readonly OptionItem<TimeslotValue>[];
+  if (cursor === null) {
+    windows = windowProjection(start, end, held);
+    remaining = windows;
+  } else {
+    const entry = cursors.get(cursor);
+    if (entry === undefined || entry.scope !== scope) {
+      return { kind: 'refused', reason: 'unknown_cursor', detail: 'this page was never issued' };
+    }
+    windows = entry.windows;
+    remaining = windows.filter((item) => compareSlotKey(item.value, entry.after) > 0);
   }
-  const from = index * AVAILABILITY_PAGE_SIZE;
-  const items = windows.slice(from, from + AVAILABILITY_PAGE_SIZE);
-  return {
-    kind: 'page',
-    items,
-    nextCursor: from + AVAILABILITY_PAGE_SIZE < windows.length ? String(index + 1) : null,
-  };
+  const items = remaining.slice(0, AVAILABILITY_PAGE_SIZE);
+  const last = items[items.length - 1];
+  const nextCursor =
+    remaining.length > AVAILABILITY_PAGE_SIZE && last !== undefined
+      ? rememberOptionCursor(cursors, {
+          scope,
+          windows,
+          after: { start: last.value.start, slotId: last.value.slotId },
+        })
+      : null;
+  return { kind: 'page', items, nextCursor };
 }
 
 /** One field in the agent's answer: what it is, whether it may be filled, and its value. */
@@ -1418,6 +1486,9 @@ export async function createServedServer(options: {
   /** Requests one option source received, per source: the journey's counting instrument. */
   const optionRequests = new Map<string, number>();
 
+  /** Active option pagination cursors, each pinned to the window projection that issued it. */
+  const optionCursors = new Map<string, OptionCursorEntry>();
+
   /**
    * Values written by an agent, which the browser then reads back.
    *
@@ -1618,12 +1689,14 @@ export async function createServedServer(options: {
     if (segments[0] === 'api' && segments[1] === 'options' && request.method === 'GET') {
       const sourceId = segments[2] ?? '';
       optionRequests.set(sourceId, (optionRequests.get(sourceId) ?? 0) + 1);
+      const principal = principalOf(request);
       const fixtureName = url.searchParams.get('fixture');
       const held =
         fixtureName !== null && fixtures.has(fixtureName)
-          ? currentValues(fixtureOf(fixtureName), principalOf(request))
+          ? currentValues(fixtureOf(fixtureName), principal)
           : {};
-      const answer = optionsFor(sourceId, url.searchParams, held);
+      const scopeKey = `${fixtureName ?? ''}\u0000${principal.name}`;
+      const answer = optionsFor(sourceId, url.searchParams, held, optionCursors, scopeKey);
       if (answer.kind === 'refused') {
         json(response, 400, {
           refused: { reason: answer.reason, detail: answer.detail, by: 'server' },

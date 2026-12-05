@@ -141,7 +141,7 @@ function dependentSchema(): CompiledSchema {
 }
 
 /** The record the session holds, read through the binding rather than through the markup. */
-function ValueProbe(): ReactElement {
+function FieldValueReader(): ReactElement {
   const field = useField('f_slot');
   return <output data-testid="value">{canonicalizeRestricted(field.value ?? null)}</output>;
 }
@@ -163,7 +163,7 @@ interface MountOptions {
   readonly handle?: { current: ReturnType<typeof useFormHandle> | undefined };
 }
 
-/** The scheduler mounted in a session, with one value probe for its field. */
+/** The scheduler mounted in a session, with one value reader for its field. */
 function mountSchedule(options: MountOptions = {}): HTMLElement {
   const schema = options.schema ?? timeslotSchema();
   const handle = options.handle;
@@ -197,7 +197,7 @@ function mountSchedule(options: MountOptions = {}): HTMLElement {
         translate={translateField}
         locale={options.locale ?? 'en'}
       />
-      <ValueProbe />
+      <FieldValueReader />
       {handle === undefined ? null : <CaptureHandle />}
     </FormProvider>
   );
@@ -240,9 +240,9 @@ async function listbox(container: HTMLElement): Promise<HTMLElement> {
 
 /** The committed record, read from the session's binding after a press. */
 function committed(container: HTMLElement): unknown {
-  const probe = container.querySelector('[data-testid="value"]');
-  if (probe === null) throw new Error('no value probe');
-  return JSON.parse(probe.textContent ?? 'null');
+  const output = container.querySelector('[data-testid="value"]');
+  if (output === null) throw new Error('no value output');
+  return JSON.parse(output.textContent ?? 'null');
 }
 
 /** The status line the scheduler states, or the empty string when it states none. */

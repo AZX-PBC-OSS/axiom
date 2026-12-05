@@ -262,7 +262,7 @@ function mountRedacted(): { log: Log; container: HTMLElement } {
       access={ACCESS}
       redacted={[{ fieldId: 'f_email' }]}
       showErrors="touched"
-      idPrefix="probe"
+      idPrefix="form"
     >
       <EmailField log={log} />
     </FormProvider>,
@@ -301,7 +301,7 @@ describe('a redacted but writable required field', () => {
         errors: summary.errors.map((error) => ({ message: textOf(error) })),
         fields: SCHEMA.fields,
         translate: (key) => key,
-        idPrefix: 'probe',
+        idPrefix: 'form',
       }),
     ).toBeUndefined();
 
@@ -327,7 +327,7 @@ describe('a redacted but writable required field', () => {
         initialValues={{}}
         access={ACCESS}
         showErrors="submit"
-        idPrefix="probe"
+        idPrefix="form"
       >
         <EmailField log={log} />
       </FormProvider>,
@@ -406,7 +406,7 @@ const WITHHELD_VALUES: Readonly<Record<string, WireValue>> = {
 };
 
 describe('the access error only names an access withholding', () => {
-  function Probe({
+  function FieldReader({
     fieldId,
     log,
   }: {
@@ -418,7 +418,7 @@ describe('the access error only names an access withholding', () => {
     return <span />;
   }
 
-  function SummaryProbe({ log }: { readonly log: FormSummary[] }): ReactElement {
+  function SummaryReader({ log }: { readonly log: FormSummary[] }): ReactElement {
     log.push(useFormState());
     return <span />;
   }
@@ -433,10 +433,10 @@ describe('the access error only names an access withholding', () => {
         access={WITHHELD_ACCESS}
         maskedDisplay={{ f_mask: '••••' }}
       >
-        <Probe fieldId="f_mask" log={log} />
-        <Probe fieldId="f_secret" log={log} />
-        <Probe fieldId="f_hidden" log={log} />
-        <SummaryProbe log={summaries} />
+        <FieldReader fieldId="f_mask" log={log} />
+        <FieldReader fieldId="f_secret" log={log} />
+        <FieldReader fieldId="f_hidden" log={log} />
+        <SummaryReader log={summaries} />
       </FormProvider>,
     );
     const accessOf = (fieldId: string): FieldProps['errors'][number] | undefined =>

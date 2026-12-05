@@ -1,5 +1,5 @@
 {
-  "schemaId": "s_catalog_probe",
+  "schemaId": "s_catalog_fixture",
   "schemaVersion": 1,
   "exprVersion": 1,
   "titleKey": "catalog.title",
@@ -24,7 +24,7 @@
     }
   ],
   "messages": {
-    "catalog.title": { "en": "Catalog probe" },
+    "catalog.title": { "en": "Catalog fixture" },
     "catalog.section": { "en": "The measure catalog" },
     "field.measure": { "en": "Measure" },
     "field.measure.help": {

@@ -295,7 +295,7 @@ describe('a malformed overlay is refused before it decides a read', () => {
 
 describe('a gate approval belongs to the record it judged', () => {
   const document = (hard: boolean): Record<string, unknown> => ({
-    schemaId: 'override_probe',
+    schemaId: 'override_contract',
     schemaVersion: 1,
     exprVersion: 1,
     fields: [{ fieldId: 'f_a', primitive: 'integer', control: 'integer' }],

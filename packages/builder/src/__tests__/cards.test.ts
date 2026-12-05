@@ -366,7 +366,7 @@ describe('the field cards', () => {
       diagnosticCardField(state.document, {
         code: 'MESSAGE_LOCALE',
         path: '$.messages["rule.r_code"]',
-        detail: 'probe',
+        detail: 'missing message',
         messageKey: 'rule.r_code',
       }),
     ).toBe('f_rows');

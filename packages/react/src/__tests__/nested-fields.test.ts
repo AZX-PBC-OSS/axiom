@@ -10,7 +10,7 @@ import { FormStore } from '../form-store.js';
  */
 
 const SCHEMA: CompiledSchema = {
-  schemaId: 'red_team_container_write_only',
+  schemaId: 'container_write_only',
   schemaVersion: 1,
   exprVersion: 1,
   fields: [

@@ -3,7 +3,7 @@ import type { EvaluationInput, FormState, LayoutNodeView } from '@azx-pbc/axiom-
 import { describe, expect, it } from 'vitest';
 import { fieldFacts } from '../store/fields.js';
 import { fieldsByIdOf, layoutSliceOf } from '../store/layout.js';
-import { compiledSessionSource } from '../session-source.js';
+import { compiledPresentation } from '../session-source.js';
 import { SCALE_ACCESS, SCALE_SCHEMA, SCALE_VALUES, SCALAR_COUNT } from './render-scale-fixture.js';
 
 /**
@@ -20,8 +20,8 @@ import { SCALE_ACCESS, SCALE_SCHEMA, SCALE_VALUES, SCALAR_COUNT } from './render
  */
 
 const INPUT: EvaluationInput = { values: SCALE_VALUES, access: SCALE_ACCESS };
-/** The session source and declaration index the slices under test read. */
-const SOURCE = compiledSessionSource(SCALE_SCHEMA);
+/** The presentation and declaration index the slices under test read. */
+const SOURCE = compiledPresentation(SCALE_SCHEMA);
 const FACTS = fieldFacts(SCALE_SCHEMA.fields);
 
 function open(): {

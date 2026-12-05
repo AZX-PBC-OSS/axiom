@@ -44,7 +44,7 @@ interface Log {
   readonly summaries: FormSummary[];
 }
 
-function Probe({ log }: { readonly log: Log }): ReactElement {
+function FieldReader({ log }: { readonly log: Log }): ReactElement {
   log.fields.set('f_masked', useField('f_masked'));
   log.summaries.push(useFormState());
   return <span data-testid="masked" />;
@@ -59,7 +59,7 @@ function Harness({
 }): ReactElement {
   return (
     <FormProvider compiled={SCHEMA} initialValues={VALUES} access={access}>
-      <Probe log={log} />
+      <FieldReader log={log} />
     </FormProvider>
   );
 }

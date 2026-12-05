@@ -1,10 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
-import { CaptureProbe } from './capture-probe';
-import { CatalogProbe } from './catalog-probe';
-import { CheckpointProbe } from './checkpoint-probe';
-import { LayoutProbe } from './layout-probe';
+import { CaptureFixture } from './capture-fixture';
+import { CatalogFixture } from './catalog-fixture';
+import { CheckpointFixture } from './checkpoint-fixture';
+import { LayoutFixture } from './layout-fixture';
 import { startOfflineSupport } from './offline/register';
 import { applyTheme, readTheme } from './theme';
 
@@ -23,20 +23,20 @@ if (container === null) throw new Error('index.html has no #root element');
 // chooses one itself — the credential is whatever the page was opened under.
 const principal = new URLSearchParams(window.location.search).get('principal') ?? undefined;
 
-// A layout probe is a fixture of the example, not a route of the product: it is the page the
-// measured overflow, RTL and touch-target cases open. It has no API, no draft and no record.
-const probe = new URLSearchParams(window.location.search).get('probe');
+// Standalone example fixtures, not product routes: they are the pages the measured overflow, RTL,
+// checkpoint, catalog, and capture cases open.
+const fixture = new URLSearchParams(window.location.search).get('fixture');
 
 createRoot(container).render(
   <StrictMode>
-    {probe === 'layout' ? (
-      <LayoutProbe />
-    ) : probe === 'checkpoints' ? (
-      <CheckpointProbe />
-    ) : probe === 'catalog' ? (
-      <CatalogProbe />
-    ) : probe === 'capture' ? (
-      <CaptureProbe {...(principal === undefined ? {} : { principal })} />
+    {fixture === 'layout' ? (
+      <LayoutFixture />
+    ) : fixture === 'checkpoints' ? (
+      <CheckpointFixture />
+    ) : fixture === 'catalog' ? (
+      <CatalogFixture />
+    ) : fixture === 'capture' ? (
+      <CaptureFixture {...(principal === undefined ? {} : { principal })} />
     ) : (
       <App {...(principal === undefined ? {} : { principal })} />
     )}

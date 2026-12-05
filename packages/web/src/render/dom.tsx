@@ -142,15 +142,15 @@ export function LayoutTree({
   readonly nodes: readonly RenderNode[];
   readonly translate: RenderTranslate;
   /** The language the form's words are written in. */
-  readonly lang?: string;
+  readonly lang?: string | undefined;
   /** The direction the form paints; a host outside `FormProvider` states it itself. */
-  readonly direction?: 'ltr' | 'rtl';
+  readonly direction?: 'ltr' | 'rtl' | undefined;
   /** The container width contract; `measure` when the host states none. */
-  readonly width?: FormWidth;
+  readonly width?: FormWidth | undefined;
   /** Host controls that replace a default entry; absent means every default. */
-  readonly components?: ControlComponents;
+  readonly components?: ControlComponents | undefined;
   /** Host containers that replace a rendered container; absent means every default. */
-  readonly layout?: LayoutComponents;
+  readonly layout?: LayoutComponents | undefined;
 }): ReactElement {
   const sizing = formWidthOf(width);
   return (
@@ -522,11 +522,13 @@ function SummaryField({
   const display = useValueDisplay();
   // A computed total the engine cannot decide (a row was just added with no quantity) has no
   // text. A blank readout reads as "this total does not exist"; the dash says the same thing
-  // without the empty cell, and the label above it still names the total. A timeslot is the one
-  // primitive the provider's value port states no words for, so it resolves through the same
-  // three-level priority a read-only binding uses; every other value keeps the provider's text.
+  // without the empty cell, and the label above it still names the total. Timeslots and media
+  // references resolve through the renderer's display port even when the provider was given no
+  // `valueDisplay`, so a stored media reference states its type and size and never its storage id.
   const text =
-    field.descriptor.primitive === 'timeslot'
+    field.descriptor.primitive === 'timeslot' ||
+    field.descriptor.primitive === 'media_ref' ||
+    field.descriptor.items?.primitive === 'media_ref'
       ? renderDisplayText(renderFieldText(field, display))
       : renderDisplayText(field.text);
   return (
@@ -913,12 +915,18 @@ function ErrorSummaryView({
   items,
   failed,
   summaryId,
+  announcementSequence = 0,
 }: {
   readonly items: readonly RenderErrorItem[];
   /** Whether any of them is a decided failure, so the region is an alert rather than a status. */
   readonly failed: boolean;
   /** The id this element carries; an item that would point at it is painted as text instead. */
   readonly summaryId: string;
+  /**
+   * Monotonic refusal sequence for the session. Keying the list inside the persistent live region
+   * ensures repeated refusals with unchanged errors replace the list node and re-announce.
+   */
+  readonly announcementSequence?: number;
 }): ReactElement {
   const copy = useHostCopy();
   return (
@@ -934,7 +942,7 @@ function ErrorSummaryView({
       aria-live={failed ? 'assertive' : 'polite'}
     >
       {failed ? <p className="ax-summary-title">{copy.summaryHeading()}</p> : null}
-      <ul>
+      <ul key={announcementSequence}>
         {withKeys(items, (item) => `${item.targetId ?? ''}\u0000${item.message}`).map(
           ({ item, key }) => {
             // A reason about the record has no control to reach; linking it at this element
@@ -1122,12 +1130,12 @@ export function RenderedForm({
    * `PreviewFormProvider` (which states no artifact) renders exactly as one over a compiled
    * schema does. Stating them stays supported and behaves as it always has.
    */
-  readonly fields?: readonly CompiledField[];
+  readonly fields?: readonly CompiledField[] | undefined;
   readonly translate: RenderTranslate;
   /** Host controls that replace a default entry; absent means every default. */
-  readonly components?: ControlComponents;
+  readonly components?: ControlComponents | undefined;
   /** Host containers that replace a rendered container; absent means every default. */
-  readonly layout?: LayoutComponents;
+  readonly layout?: LayoutComponents | undefined;
   /**
    * The locale whose decimal and grouping marks a buffered number reads.
    *
@@ -1135,13 +1143,13 @@ export function RenderedForm({
    * fact separately, because `125,50` and `125.50` are different amounts in different locales.
    * Omit it for the canonical pair.
    */
-  readonly locale?: string;
+  readonly locale?: string | undefined;
   /**
    * How wide the form's content may be: a 390 px device column, the readable measure, the
    * container, or a number of rem. The host chooses once; the form root carries the answer as
    * `data-width`, so the theme sizes it without the host inventing a class.
    */
-  readonly width?: FormWidth;
+  readonly width?: FormWidth | undefined;
 }): ReactElement {
   // A pure function of the locale, not a subscribing hook: a direction that re-rendered the
   // form on every value change would defeat the per-binding isolation the render tree exists for.
@@ -1262,7 +1270,7 @@ export function ErrorSummary({
    * Omit it and the summary reads the ones the session was opened with, exactly as its fields and
    * targets already do.
    */
-  readonly fields?: readonly CompiledField[];
+  readonly fields?: readonly CompiledField[] | undefined;
   readonly translate: RenderTranslate;
   /**
    * Host-owned issues the shared adapter cannot derive, stated as part of the same list.
@@ -1272,7 +1280,7 @@ export function ErrorSummary({
    * summary, the chip and the floating action then count and mark the same items, so an issue
    * the host states is announced and corroborated by the control it names.
    */
-  readonly extraItems?: readonly RenderErrorInput[];
+  readonly extraItems?: readonly RenderErrorInput[] | undefined;
 }): ReactElement | null {
   const summary = useFormState();
   const sessionFields = useFormFields();
@@ -1280,9 +1288,10 @@ export function ErrorSummary({
   // The extras are part of the one list, not a second list beside it: the summary paints, counts
   // and marks the items the host states exactly as it does the session's own.
   const issues = useIssueList(declarations, translate, extraItems);
-  // The submit this effect has already answered. A refusal is handled once; a later keystroke
-  // that changes `failed` or the verdict must not move focus out of the control being typed in.
-  const handledSubmit = useRef(0);
+  // The refusal sequence this effect has already answered. `verdictSequence` is monotonic across
+  // repeated refusals and `reset()` boundaries while `verdictStated` clears on edits and passing
+  // submits, so every fresh refusal moves focus once and a keystroke never steals focus back.
+  const handledSequence = useRef(0);
   const idPrefix = useIdPrefix();
   const rendered = renderErrorSummary({
     errors: issues.items,
@@ -1292,8 +1301,8 @@ export function ErrorSummary({
     summaryId: issues.summaryId,
   });
   useEffect(() => {
-    if (summary.submitCount === 0 || summary.submitCount === handledSubmit.current) return;
-    handledSubmit.current = summary.submitCount;
+    if (!summary.verdictStated || summary.verdictSequence === handledSequence.current) return;
+    handledSequence.current = summary.verdictSequence;
     // A submit that succeeded is not a refusal, even if a non-blocking failure remains. The
     // verdict is the summary's one answer to "may this be sent"; there is no second boolean.
     if (summary.verdict === 'SUBMIT') return;
@@ -1307,9 +1316,14 @@ export function ErrorSummary({
       return;
     }
     document.getElementById(issues.summaryId)?.focus();
-  }, [summary.submitCount, summary.verdict, issues.summaryId, idPrefix]);
+  }, [summary.verdictStated, summary.verdictSequence, summary.verdict, issues.summaryId, idPrefix]);
   return rendered === undefined ? null : (
-    <ErrorSummaryView items={rendered.items} failed={issues.failed} summaryId={issues.summaryId} />
+    <ErrorSummaryView
+      items={rendered.items}
+      failed={issues.failed}
+      summaryId={issues.summaryId}
+      announcementSequence={summary.verdictSequence}
+    />
   );
 }
 

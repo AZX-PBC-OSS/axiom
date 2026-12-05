@@ -30,7 +30,7 @@ import type {
   EvaluationReport,
   ExprNode,
 } from '@azx-pbc/axiom-runtime';
-import { openAllocationProbe } from './allocations.js';
+import { openAllocationMonitor } from './allocations.js';
 import { isEntryPoint } from './entry-point.js';
 
 /**
@@ -328,16 +328,16 @@ export async function runInteractiveBench(
  * The pass window is the product's keystroke path and nothing else. Each seal then follows its own
  * fresh value commit, made outside the profiler window, so the engine's per-state report cache cannot
  * substitute one old seal for the workload. The seal window is `engine.report()` itself — the
- * canonical text, its digest and the freeze — and the canonical text the freshness probe reads is
+ * canonical text, its digest and the freeze — and the canonical text the freshness check reads is
  * produced after the window closes. Both totals are divided by the number of operations.
  */
 async function measureAllocations(
   engine: Engine,
   keystrokes: number,
 ): Promise<{ readonly perPass: number; readonly perSeal: number }> {
-  const probe = await openAllocationProbe();
+  const monitor = await openAllocationMonitor();
   try {
-    const passes = await probe.measure(() => {
+    const passes = await monitor.measure(() => {
       for (let index = 0; index < keystrokes; index += 1) {
         const fieldId = fieldIdOf(index % INTERACTIVE_FIELDS);
         engine.setValue({ fieldId }, String((index % 9) + 2), 'user');
@@ -353,8 +353,8 @@ async function measureAllocations(
         'user',
       );
       // The window is the seal itself. The canonical text outside it is what the freshness
-      // probe reads, and it is deliberately not part of the bytes attributed to the seal.
-      const seal = await probe.measure(() => engine.report());
+      // check reads, and it is deliberately not part of the bytes attributed to the seal.
+      const seal = await monitor.measure(() => engine.report());
       sealBytes += seal.allocatedBytes;
       void canonicalizeRestricted(engine.report());
     }
@@ -364,7 +364,7 @@ async function measureAllocations(
       perSeal: Math.round(sealBytes / keystrokes),
     };
   } finally {
-    probe.close();
+    monitor.close();
   }
 }
 

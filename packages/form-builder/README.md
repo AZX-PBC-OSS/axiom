@@ -16,10 +16,12 @@ pnpm add @azx-pbc/axiom-form-builder react@^19
 
 This installs three lockstep workspace packages alongside it: `@azx-pbc/axiom-builder` (the authoring store and projection model), `@azx-pbc/axiom-compiler` (expression parsing and printing), and `@azx-pbc/axiom-runtime` (expression evaluation).
 
-The package publishes two entry points: `.` (components and helpers) and `./styles.css` (CSS design tokens and component rules). Import the stylesheet once near your application root:
+The package publishes three entry points: `.` (components and helpers), `./styles.css` (CSS design tokens and component rules), and `./rules.css` (component rules only, without the unlayered `:root { --ax-* }` token declarations). Import `styles.css` once near your application root, or import `rules.css` when your host already owns the `--ax-*` tokens:
 
 ```ts
 import '@azx-pbc/axiom-form-builder/styles.css';
+// or, when your host defines its own --ax-* design tokens:
+import '@azx-pbc/axiom-form-builder/rules.css';
 ```
 
 `sideEffects` is set to `["*.css"]`, so all JavaScript modules are tree-shakeable while bundlers preserve the stylesheet. You can replace `styles.css` or override its CSS variables in place; the `.ax-*` and `.axb-*` class hooks and state attributes remain stable.
@@ -39,7 +41,7 @@ The published `styles.css` is one cascade built in a fixed order: `@azx-pbc/axio
 
 Alongside the components, the package exports helper functions and types so you do not have to rebuild mapping logic:
 
-- **Rule templates and defaults**: `RULE_TEMPLATES`, `ruleTemplateMessageRequirement`, `ruleTemplateNeedsMessage`, `defaultRuleTemplateDraft`, `defaultValidationDraft`, `defaultOperatorFor`, `validationExpression`, `withValidationField`, `withValidationOperator`. `ruleTemplateMessageRequirement(template)` answers `'required'`, `'optional'`, or `'none'` for a template id, so a host can decide whether its own message slot applies before rendering; `ruleTemplateNeedsMessage` remains as `ruleTemplateMessageRequirement(template) === 'required'`.
+- **Rule templates and defaults**: `RULE_TEMPLATES`, `ruleTemplateMessageRequirement`, `ruleTemplateNeedsMessage`, `defaultRuleTemplateDraft`, `defaultConditionDraft`, `conditionExpression`, `defaultValidationDraft`, `defaultOperatorFor`, `validationExpression`, `withValidationField`, `withValidationOperator`, and `RuleSeverity`. `ruleTemplateMessageRequirement(template)` answers `'required'`, `'optional'`, or `'none'` for a template id, so a host can decide whether its own message slot applies before rendering; `ruleTemplateNeedsMessage` remains as `ruleTemplateMessageRequirement(template) === 'required'`. Validation templates (`check`, `no-duplicate`, `choose-from-table`) expose optional `severity` (`'block' | 'warn' | 'info'`, defaulting to `'block'`), and `calculate-formula` exposes an optional companion `overrideFieldId` that emits `defaultCompute` when set.
 - **List and message projections**: `ruleSentence`, `RuleSentenceLabels`, `DEFAULT_RULE_SENTENCE_LABELS`, `messageRows`, `missingMessageLocales`, `copyMessageFromDefault`, `renameMessageKey`.
 - **Decision-table descriptors**: `RuleTable` and `RuleTableColumn`.
 - **Expression reference tokens**: `referenceIndex`, `referenceTokenOf`, `resolveReferenceField`, `resolveReferenceToken`, `insertReferenceAtCaret`, `insertTokenAtCaret`, `resolveTokensInSource`.

@@ -1,6 +1,21 @@
-import { createContext } from 'react';
+import { fieldKey } from '@azx-pbc/axiom-runtime';
+import { createContext, useCallback, useContext } from 'react';
 import type { Context } from 'react';
 import type { TextInputInstance } from 'react-native';
+
+/**
+ * A focusable native control registered with `InputChainRegistry`.
+ *
+ * Built-in text controls pass their `TextInput` ref; custom host controls may pass any target
+ * implementing `focus` (and optionally `blur`) so the return-key chain and `ErrorSummary` jump
+ * targets can reach them.
+ */
+export type InputChainTarget =
+  | TextInputInstance
+  | {
+      readonly focus?: () => void;
+      readonly blur?: () => void;
+    };
 
 /**
  * Per-form focus registry.
@@ -17,7 +32,7 @@ import type { TextInputInstance } from 'react-native';
  * stay ahead of trailing fields instead of sorting by mount timestamp.
  */
 export interface InputChainRegistry {
-  readonly register: (key: string, target: TextInputInstance, order?: string) => void;
+  readonly register: (key: string, target: InputChainTarget, order?: string) => void;
   readonly unregister: (key: string) => void;
   readonly focusAfter: (key: string) => void;
   /**
@@ -34,18 +49,18 @@ export interface InputChainRegistry {
 }
 
 /**
- * The key one control registers under: the field it binds and the row it is bound to.
+ * The key one control registers under: the canonical runtime binding key for the field and row.
  *
- * Runtime row keys are non-empty, so the empty suffix belongs only to a rowless binding. The
- * separator belongs to neither half and cannot be confused with either field or row text.
+ * Delegating to `fieldKey` preserves row-key wire types (so `7` and `"7"` stay distinct) and
+ * matches `field.bindingKey`, which lets `ErrorSummary` resolve row-scoped targets directly.
  */
 export function bindingKeyOf(fieldId: string, rowKey?: string | number): string {
-  return `${fieldId}\u0000${String(rowKey ?? '')}`;
+  return rowKey === undefined ? fieldKey({ fieldId }) : fieldKey({ fieldId, rowKey });
 }
 
 interface ChainEntry {
   readonly key: string;
-  readonly target: TextInputInstance;
+  readonly target: InputChainTarget;
   readonly order: string | undefined;
   readonly seq: number;
 }
@@ -152,3 +167,47 @@ export const InputChainContext: Context<InputChainRegistry | undefined> = create
 export const InputOrderContext: Context<string | undefined> = createContext<string | undefined>(
   undefined,
 );
+
+/** The registration ref and advance callback returned by `useInputChain`. */
+export interface InputChainHandle {
+  readonly setInputRef: (target: InputChainTarget | null) => void;
+  readonly focusNext: () => void;
+}
+
+/**
+ * Registers one control in its enclosing form's focus and return-key chain.
+ *
+ * Built-in controls and custom host controls call this hook with `(field.fieldId, field.rowKey)`
+ * and attach `setInputRef` to their focusable ref so `ErrorSummary` items and return-key
+ * navigation can move focus directly to the control.
+ */
+export function useInputChain(
+  fieldId: string,
+  rowKey?: string | number,
+  subOrder?: number,
+): InputChainHandle {
+  const chain = useContext(InputChainContext);
+  const baseOrder = useContext(InputOrderContext);
+  const order =
+    baseOrder === undefined
+      ? undefined
+      : subOrder === undefined
+        ? baseOrder
+        : `${baseOrder}.${String(subOrder)}`;
+  const key = bindingKeyOf(fieldId, rowKey);
+  // A callback ref registers at commit time, never during render: React calls it with the
+  // mounted input and with null on unmount, and the stable identity below keeps a re-render
+  // from unregistering and re-registering the same link unless its structural order moved.
+  const setInputRef = useCallback(
+    (target: InputChainTarget | null): void => {
+      if (chain === undefined) return;
+      if (target === null) chain.unregister(key);
+      else chain.register(key, target, order);
+    },
+    [chain, key, order],
+  );
+  const focusNext = (): void => {
+    chain?.focusAfter(key);
+  };
+  return { setInputRef, focusNext };
+}

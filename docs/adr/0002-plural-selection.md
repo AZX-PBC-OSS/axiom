@@ -84,7 +84,7 @@ All licences are in the repository's allow-list (`MIT`, `Apache-2.0`, `ISC`, `Un
   (root) loads neither, `./messages` loads cardinal rules for renderers, and `./messages/categories`
   loads category lists for the compiler. Both resolve locales through one helper from the same
   `make-plural` release, keeping device bundles free of the 1,877 B `pluralCategories` table.
-- `tools/hermes-ci.sh` builds the pinned Hermes with Intl enabled (matching real devices) and probes
+- `tools/hermes-ci.sh` builds the pinned Hermes with Intl enabled (matching real devices) and checks
   its surface (`Intl` present, `Intl.PluralRules` absent, `NumberFormat`/`DateTimeFormat` present).
   The runtime reads no `Intl` member, and CI bundle scans reject any `Intl` reference.
 - `test/hermes-corpus.test.ts` runs the corpus bundle with `Intl` and `Intl.PluralRules` deleted;

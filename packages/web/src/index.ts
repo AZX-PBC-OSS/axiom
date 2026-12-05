@@ -64,6 +64,7 @@ export type {
   HostActions,
   HostPositionResult,
   MediaCaptureRequest,
+  PositionCaptureRequest,
   SignatureCaptureRequest,
 } from './host.js';
 

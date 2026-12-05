@@ -25,7 +25,7 @@ afterEach(cleanup);
  * The labels are the words an author would write; the test asserts those words reach the page.
  */
 const DOCUMENT = {
-  schemaId: 's_preview_probe',
+  schemaId: 's_preview_demo',
   schemaVersion: 1,
   exprVersion: 1,
   titleKey: 'form.title',
@@ -102,7 +102,7 @@ const DOCUMENT = {
     },
   ],
   messages: {
-    'form.title': { en: 'Preview probe' },
+    'form.title': { en: 'Preview demo' },
     'layout.section': { en: 'All the fields' },
     'field.name': { en: 'Full name' },
     'field.email': { en: 'Email address' },
@@ -139,7 +139,7 @@ describe('the embedded document', () => {
     const preview = documentOf(DOCUMENT);
     const parsed: unknown = JSON.parse(JSON.stringify(preview));
     const read = readPreviewDocument(parsed);
-    expect(read.artifact.schemaId).toBe('s_preview_probe');
+    expect(read.artifact.schemaId).toBe('s_preview_demo');
     expect(read.access).toHaveLength(preview.access.length);
     expect(read.access.every((entry) => entry.access === 'read_write')).toBe(true);
   });
@@ -265,7 +265,7 @@ describe('the submit decision', () => {
     // Restricted canonical JSON: no whitespace, keys in code-point order.
     expect(answer.report).toBe(answer.report.trim());
     expect(answer.report.startsWith('{')).toBe(true);
-    expect(answer.report).toContain('"schemaId":"s_preview_probe"');
+    expect(answer.report).toContain('"schemaId":"s_preview_demo"');
   });
 });
 

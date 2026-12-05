@@ -28,7 +28,7 @@ interface State {
 // through the universal object; these declarations are the values, read nothing at module scope,
 // and are `undefined` on every host that does not set them (a browser, a Node server render).
 // Each read is guarded by `typeof` because a bare read of an absent global throws, and the whole
-// probe is guarded by `try` because a host may install a throwing getter on any global.
+// check is guarded by `try` because a host may install a throwing getter on any global.
 declare const RN$Bridgeless: unknown;
 declare const nativeFabricUIManager: unknown;
 declare const __turboModuleProxy: unknown;

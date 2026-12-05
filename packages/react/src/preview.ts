@@ -1,10 +1,7 @@
 import type {
-  CandidateDelta,
   CompiledField,
   ContextRoot,
   Engine,
-  EngineCandidate,
-  EngineFieldExplanation,
   EngineOperation,
   EngineOutcome,
   EnginePorts,
@@ -12,39 +9,39 @@ import type {
   EvaluationInput,
   FieldRef,
   FormBlocker,
-  FormState,
   LayoutNodeView,
-  ReportFacts,
   SchemaLocaleResolution,
   SessionRefusal,
 } from '@azx-pbc/axiom-runtime';
 import type { MessageParam } from '@azx-pbc/axiom-runtime/messages';
+import type {
+  DraftSessionCandidate,
+  DraftSessionCandidateDelta,
+  DraftSessionExplanation,
+  DraftSessionFormState,
+  DraftSessionReport,
+} from './session-engine.js';
 
 /**
  * A preview's report body: the runtime's facts without either digest a build is read from.
  *
  * A draft has no build to name, so it states no `reportHash`; and because behaviour hashes strip
  * presentation, stating `behaviorHash` would answer "what will this ship" for a document that has
- * not been translated. Both are withheld, and the type is the contract, not a convention.
+ * not been shipped. Both are withheld by the type, not by a convention.
  */
-export type PreviewReportFacts = Omit<ReportFacts, 'behaviorHash'>;
+export type PreviewReportFacts = DraftSessionReport;
 
 /** The derived form state a preview states: the runtime's own, with its report narrowed. */
-export type PreviewFormState = Omit<FormState, 'report'> & {
-  readonly report: PreviewReportFacts;
-};
+export type PreviewFormState = DraftSessionFormState;
 
 /** A candidate a preview derived, with its report and form state narrowed. */
-export type PreviewCandidate = Omit<EngineCandidate, 'report' | 'form' | 'session'> & {
-  readonly report: PreviewReportFacts;
-  readonly form: PreviewFormState;
-};
+export type PreviewCandidate = DraftSessionCandidate;
 
 /** What applying a preview's change set would move, with the two report digests withheld. */
-export type PreviewCandidateDelta = Omit<CandidateDelta, 'baseReportHash' | 'candidateReportHash'>;
+export type PreviewCandidateDelta = DraftSessionCandidateDelta;
 
 /** One binding's audit trail behind a preview, without either deployment digest. */
-export type PreviewFieldExplanation = Omit<EngineFieldExplanation, 'reportHash' | 'behaviorHash'>;
+export type PreviewFieldExplanation = DraftSessionExplanation;
 
 /**
  * What a preview session opens an engine with; the artifact underneath is already fixed.
@@ -54,10 +51,10 @@ export type PreviewFieldExplanation = Omit<EngineFieldExplanation, 'reportHash' 
  */
 export interface PreviewEngineConfig {
   /** The record the session starts from; the empty record when the caller states none. */
-  readonly input?: EvaluationInput;
-  readonly env?: EvaluationEnv;
-  readonly identity?: Readonly<Record<string, readonly string[]>>;
-  readonly ports?: EnginePorts;
+  readonly input?: EvaluationInput | undefined;
+  readonly env?: EvaluationEnv | undefined;
+  readonly identity?: Readonly<Record<string, readonly string[]>> | undefined;
+  readonly ports?: EnginePorts | undefined;
 }
 
 /** A proposal a preview session derived, stated without a sealed report's digest. */
@@ -118,6 +115,15 @@ export interface PreviewFormSource {
    * the values a user entered against one draft are not a record of another.
    */
   readonly sourceHash: string;
+  /**
+   * The compilation identity of the datasets this handle compiled the draft against.
+   *
+   * A dataset is behaviour, not presentation: the tables a rule looks up decide its verdict and
+   * the options a control offers. It is therefore part of what a live session is a session
+   * *of*, alongside `sourceHash`, and a provider refuses a swap that moves it for the same
+   * reason: a record entered against one set of tables is not a record of another.
+   */
+  readonly datasetHash: string;
   readonly schemaId: string;
   /** The draft's field declarations, which a control binds and a renderer places. */
   readonly fields: readonly CompiledField[];
@@ -129,19 +135,27 @@ export interface PreviewFormSource {
    * `lang` and `dir` from `resolveLocale`, which answers out of this same set, so a reader is told
    * the language of the words it is reading.
    */
-  readonly locales?: readonly string[];
-  readonly defaultLocale?: string;
+  readonly locales?: readonly string[] | undefined;
+  readonly defaultLocale?: string | undefined;
   /** The gate a caller acts on when it names none, when the draft designates one. */
-  readonly primaryGateId?: string;
+  readonly primaryGateId?: string | undefined;
   /** The declared context roots a session may set, matching the runtime's own declarations. */
-  readonly contextRoots?: readonly ContextRoot[];
+  readonly contextRoots?: readonly ContextRoot[] | undefined;
   /**
    * Every rule's declared reads, so a failure waits for the operands it needs.
    *
    * A producer that can inspect its own draft states them; one that cannot omits them, and every
    * rule then reads as complete, which can only paint a failure the engine already decided.
    */
-  readonly ruleReads?: ReadonlyMap<string, readonly FieldRef[]>;
+  readonly ruleReads?: ReadonlyMap<string, readonly FieldRef[]> | undefined;
+  /**
+   * Every rule's declared target field, by rule id.
+   *
+   * A rule that targets one binding states it here so a host warning dialog can link a reported
+   * `ruleId` back to the control it is about without reading the draft document. A rule that
+   * targets several bindings, or none, states no entry: one rule id cannot name one control.
+   */
+  readonly ruleTargets?: ReadonlyMap<string, string> | undefined;
   /**
    * Renders one catalogue message the source holds words for.
    *
@@ -165,7 +179,7 @@ export interface PreviewFormSource {
    * `useFormatMessage` renders an undeclared key as the key; without this door every key is
    * treated as declared, so `formatMessage` is the one place that answers membership.
    */
-  readonly hasMessage?: (key: string) => boolean;
+  readonly hasMessage?: ((key: string) => boolean) | undefined;
   /**
    * Resolves a requested locale against the draft's painted catalogue.
    *

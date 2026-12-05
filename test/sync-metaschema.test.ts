@@ -330,7 +330,7 @@ describe('metaschema registration', () => {
     // The id is not the whole citation: the backticks that make it a code span go with it, or
     // the module ships visible punctuation where a reference used to be.
     const text = JSON.stringify({ description });
-    const module = renderModule([{ file: 'probe.v1.json', text, constant: 'PROBE_V1' }]);
+    const module = renderModule([{ file: 'sample.v1.json', text, constant: 'SAMPLE_V1' }]);
     expect(module).toContain(`"description": ${JSON.stringify(expected)}`);
     expect(module).not.toContain('``');
   });
@@ -380,7 +380,7 @@ describe('intrinsic member generation', () => {
     };
 
     expect([...declaredMembers(definition).keys()]).toEqual(['id', 'amount', 'label']);
-    expect(generatedMembers(definition, defs, 'probe')).toEqual([
+    expect(generatedMembers(definition, defs, 'sample')).toEqual([
       { fieldId: 'id', primitive: 'string' },
       {
         fieldId: 'amount',
@@ -409,7 +409,7 @@ describe('intrinsic member generation', () => {
 
 /** The authored document the projection is meant to admit, in its smallest complete form. */
 const AUTHORED_DOCUMENT = {
-  schemaId: 's_projection_probe',
+  schemaId: 's_projection_sample',
   schemaVersion: 1,
   exprVersion: 1,
   fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text' }],
@@ -428,8 +428,8 @@ const AUTHORED_DOCUMENT = {
   ],
 };
 
-/** One probe document and what the projection must say about it. */
-interface ProjectionProbe {
+/** One test document and what the projection must say about it. */
+interface ProjectionCase {
   readonly label: string;
   readonly document: unknown;
   /** Whether the authored-only projection admits the document. */
@@ -447,10 +447,10 @@ function compiledDocument(): unknown {
 
 /**
  * Documents that sit on each boundary between the authored and compiled states. The compiled
- * probe is the compiler's own artifact, so it cannot drift from the branch the projection
+ * case is the compiler's own artifact, so it cannot drift from the branch the projection
  * drops.
  */
-function probes(): readonly ProjectionProbe[] {
+function projectionCases(): readonly ProjectionCase[] {
   const compiled = compiledDocument();
   return [
     { label: 'authored', document: AUTHORED_DOCUMENT, authored: true },
@@ -550,18 +550,18 @@ describe('the authored-only projection', () => {
     expect(projectionText).toBe(renderAuthoringProjection(schemaText));
   });
 
-  it.each(probes().map((probe) => [probe.label, probe] as const))(
+  it.each(projectionCases().map((testCase) => [testCase.label, testCase] as const))(
     'takes the authored verdict for %s',
-    (_label, probe) => {
-      const result = validatorFor(projection).validate(probe.document);
-      expect(result.valid, JSON.stringify(result.errors)).toBe(probe.authored);
+    (_label, testCase) => {
+      const result = validatorFor(projection).validate(testCase.document);
+      expect(result.valid, JSON.stringify(result.errors)).toBe(testCase.authored);
     },
   );
 
   it('narrows only: the compiled document the full metaschema admits is refused here', () => {
     // The one-directional half of soundness: the projection is narrower than the published
     // contract, never sideways to it. The compiled artifact is the compiler's own output, so
-    // this probe cannot drift from the branch the projection drops.
+    // this case cannot drift from the branch the projection drops.
     expect(validatorFor(composed).validate(compiledDocument()).valid).toBe(true);
     expect(validatorFor(projection).validate(compiledDocument()).valid).toBe(false);
   });
@@ -586,7 +586,7 @@ describe('the authored-only projection', () => {
   });
 
   it('accepts only documents the full metaschema also accepts', () => {
-    const documents = probes().map((probe) => probe.document);
+    const documents = projectionCases().map((testCase) => testCase.document);
     expect(unsoundDocuments(projection, composed, documents)).toEqual([]);
   });
 
@@ -600,10 +600,10 @@ describe('the authored-only projection', () => {
     ],
   ])('reports a planted loosening (%s)', (_label, name, replacement) => {
     // A tightening the projection forgot would let an author write a document the compiler
-    // refuses; the soundness probe is what notices, so it is exercised against a loosening
+    // refuses; the soundness check is what notices, so it is exercised against a loosening
     // rather than only against the projection that ships.
     const loosened = withDefinition(projection, name, replacement);
-    const documents = probes().map((probe) => probe.document);
+    const documents = projectionCases().map((testCase) => testCase.document);
     expect(unsoundDocuments(loosened, composed, documents)).not.toEqual([]);
   });
 

@@ -35,7 +35,7 @@ const DOCUMENT: CompiledSchema = {
   },
 };
 
-function Probe(): ReactElement {
+function FieldValueReader(): ReactElement {
   const field = useField('f_at');
   return <output data-testid="value">{canonicalizeRestricted(field.value ?? null)}</output>;
 }
@@ -49,7 +49,7 @@ function surface(initial: WireValue = null): ReactElement {
       idPrefix="instant"
     >
       <RenderedForm fields={DOCUMENT.fields} translate={(key) => key} />
-      <Probe />
+      <FieldValueReader />
     </FormProvider>
   );
 }

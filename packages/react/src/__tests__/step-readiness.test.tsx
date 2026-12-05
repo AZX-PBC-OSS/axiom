@@ -190,35 +190,35 @@ const ACCESS: readonly AccessEntry[] = [
 const ROWS_OK: readonly WireValue[] = [{ f_row_id: 'r1', f_cell: 'one' }];
 const ROWS_MISSING: readonly WireValue[] = [{ f_row_id: 'r1', f_cell: null }];
 
-interface ProbeLog {
+interface CaptureLog {
   readonly steps: Map<string, StepState>;
   readonly writes: Map<string, (fieldId: string, value: WireValue) => void>;
   readonly summaries: Map<string, FormSummary>;
 }
 
-function createLog(): ProbeLog {
+function createLog(): CaptureLog {
   return { steps: new Map(), writes: new Map(), summaries: new Map() };
 }
 
-function stepOf(log: ProbeLog, stepId: string): StepState {
+function stepOf(log: CaptureLog, stepId: string): StepState {
   const step = log.steps.get(stepId);
   if (step === undefined) throw new Error(`${stepId} never rendered`);
   return step;
 }
 
-function summaryOf(log: ProbeLog): FormSummary {
+function summaryOf(log: CaptureLog): FormSummary {
   const summary = log.summaries.get('form');
   if (summary === undefined) throw new Error('the summary never rendered');
   return summary;
 }
 
-function write(log: ProbeLog, fieldId: string, value: WireValue): void {
+function write(log: CaptureLog, fieldId: string, value: WireValue): void {
   const setValue = log.writes.get('form');
   if (setValue === undefined) throw new Error('the form never rendered');
   setValue(fieldId, value);
 }
 
-function Probe({ log }: { readonly log: ProbeLog }): React.ReactElement {
+function StepReader({ log }: { readonly log: CaptureLog }): React.ReactElement {
   const intro = useStep('w_intro');
   const details = useStep('w_details');
   const final = useStep('w_final');
@@ -235,7 +235,7 @@ function Probe({ log }: { readonly log: ProbeLog }): React.ReactElement {
 }
 
 interface HarnessProps {
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
   readonly values: Readonly<Record<string, WireValue>>;
   readonly schema?: CompiledSchema;
 }
@@ -243,7 +243,7 @@ interface HarnessProps {
 function Harness({ log, values, schema = STEP_SCHEMA }: HarnessProps): React.ReactElement {
   return (
     <FormProvider compiled={schema} initialValues={values} access={ACCESS}>
-      <Probe log={log} />
+      <StepReader log={log} />
     </FormProvider>
   );
 }

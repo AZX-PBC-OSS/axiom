@@ -16,8 +16,15 @@ export type {
   HostActions,
   HostPositionResult,
   MediaCaptureRequest,
+  PositionCaptureRequest,
   SignatureCaptureRequest,
 } from './host.js';
+export { InputChainContext, useInputChain } from './input-chain.js';
+export type {
+  InputChainHandle,
+  InputChainRegistry,
+  InputChainTarget,
+} from './input-chain.js';
 export { LayoutComponentsContext, useLayoutComponents } from './render/layout.js';
 export type {
   ContainerKind,
@@ -53,7 +60,7 @@ export {
   RenderedForm,
   renderNativeFormError,
 } from './render/tree.js';
-export type { LayoutTreeProps, RenderedFormProps } from './render/tree.js';
+export type { ErrorSummaryProps, LayoutTreeProps, RenderedFormProps } from './render/tree.js';
 export {
   NativeThemeContext,
   NativeThemeProvider,

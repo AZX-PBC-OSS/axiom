@@ -481,7 +481,10 @@ describe('the cached screen files the rows the session holds', () => {
       throw new Error('the scheduling vector no longer holds one photo');
     }
     const draftId = await saveDraft(backing, {
-      values: { ...fixture.values, f_photos: [...photo, { ...photo[0], id: 'm2' }] },
+      values: {
+        ...fixture.values,
+        f_photos: [...photo, { ...photo[0], id: 'm2', byteSize: 4096 }],
+      },
       rowKeys: { f_photos: ['photo_a', 'photo_b'] },
     });
 
@@ -492,16 +495,19 @@ describe('the cached screen files the rows the session holds', () => {
         locale="en"
         actions={{
           ...DEMO_HOST_ACTIONS,
-          captureMedia: async () => ({ ...photo[0], id: 'm3' }),
+          captureMedia: async () => ({ ...photo[0], id: 'm3', byteSize: 6144 }),
         }}
       />,
     );
     fireEvent.click(await screen.findByRole('button', { name: hostCopy('en').cacheDraftResume() }));
     // The first attachment is removed; the one behind it keeps the identity it resumed with, so
     // the next visit addresses the surviving row rather than a position in a shorter list.
-    fireEvent.click(await screen.findByRole('button', { name: hostCopy('en').removeMedia('m1') }));
+    const firstPhotoLabel = hostCopy('en').display(photo[0], 'media_ref') ?? '';
+    fireEvent.click(
+      await screen.findByRole('button', { name: hostCopy('en').removeMedia(firstPhotoLabel) }),
+    );
     fireEvent.click(await screen.findByRole('button', { name: hostCopy('en').attachMedia() }));
-    expect(await screen.findByText('m3')).toBeDefined();
+    expect(await screen.findByText('JPEG · 6.1 KB')).toBeDefined();
     fireEvent.click(await screen.findByRole('button', { name: hostCopy('en').cacheSubmit() }));
     await waitFor(() => {
       expect(document.querySelector('[data-testid^="cache-status:"]')).not.toBeNull();

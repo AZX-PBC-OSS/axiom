@@ -91,7 +91,7 @@ Both components take `fields` optionally. Omit it and each reads `useFormFields(
 - `ControlComponents`: Replace individual controls by key from the `Control` union plus capture hints (`signature`, `media`) while keeping built-in labels, hints, error messages, and wrappers.
 - `LayoutComponents`: Wrap or replace layout containers (`section`, `group`, `wizard`, `step`, `records`, `record`, `summary_card`, `heading`, `callout`, `divider`, `sop_block`, `error_summary`).
 - `FormCopy` (also exported as `HostCopy`): Supply localized UI strings for engine-level errors and `display` formatters for booleans, lists, and currency placement.
-- `HostActions`: Provide device and backend callbacks for signature signing, media picking/upload, barcode scanning, and geolocation. An editable `barcode` binding renders a manual text entry; supplying the optional `scanBarcode` callback adds a scan button beside it that commits the decoded code, treats `undefined` or an empty string as a cancel, and shows localized failure copy if the scan throws.
+- `HostActions`: Provide device and backend callbacks for signature signing, media picking/upload, barcode scanning, and geolocation. Capture requests (`MediaCaptureRequest`, `SignatureCaptureRequest`, `BarcodeScanRequest`, `PositionCaptureRequest`) forward `label` and, inside repeating records, `rowKey`. An editable `barcode` binding renders a manual text entry; supplying the optional `scanBarcode` callback adds a scan button beside it that commits the decoded code, treats `undefined` or an empty string as a cancel, and shows localized failure copy if the scan throws.
 
 ## Copy and locales
 

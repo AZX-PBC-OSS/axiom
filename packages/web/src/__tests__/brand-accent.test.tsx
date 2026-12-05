@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { applyBrandAccent } from '../theme/presets.js';
+import { applyBrandAccent, applyTheme } from '../theme/presets.js';
 import type { AccentBrand } from '../theme/presets.js';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The accent brand, measured before it is written.
@@ -354,5 +354,88 @@ describe('the WCAG contrast oracle', () => {
     });
     expect(result).toEqual({ kind: 'applied' });
     expect(wcagContrast('#ffffff', '#161618')).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+function stubComputedSurface(value: string): void {
+  vi.stubGlobal('getComputedStyle', () => ({
+    getPropertyValue: (property: string) => (property === '--ax-surface' ? value : ''),
+  }));
+}
+
+describe('a brand measured on a host surface spelled outside hex', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['space-separated rgb()', 'rgb(75 85 99)'],
+    ['comma-separated rgb()', 'rgb(75, 85, 99)'],
+    ['color(srgb)', 'color(srgb 0.294 0.333 0.388)'],
+    ['oklch()', 'oklch(0.45 0.02 257)'],
+    ['hex equivalent', '#4b5563'],
+  ] as const)('refuses the brand on a dark %s surface (%s)', (_label, surface) => {
+    const element = root();
+    stubComputedSurface(surface);
+
+    const result = applyBrandAccent(element, PASSING);
+
+    expect(result.kind).toBe('refused');
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+  });
+
+  it.each([
+    ['space-separated rgb()', 'rgb(255 255 255)'],
+    ['comma-separated rgb()', 'rgb(255, 255, 255)'],
+    ['color(srgb)', 'color(srgb 1 1 1)'],
+    ['oklch()', 'oklch(0.99 0 0)'],
+  ] as const)('applies the brand on a light %s surface (%s)', (_label, surface) => {
+    const element = root();
+    stubComputedSurface(surface);
+
+    expect(applyBrandAccent(element, PASSING)).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('#1f46cc');
+  });
+
+  it('resolves named surfaces through the host CSS engine and refuses unreadable ones fail-closed', () => {
+    const darkNamed = root();
+    darkNamed.style.setProperty('--ax-surface', 'darkslategray');
+    expect(applyBrandAccent(darkNamed, PASSING).kind).toBe('refused');
+
+    const lightNamed = root();
+    lightNamed.style.setProperty('--ax-surface', 'white');
+    expect(applyBrandAccent(lightNamed, PASSING)).toEqual({ kind: 'applied' });
+
+    // Translucent or unresolvable non-empty surfaces must fail closed rather than falling back
+    // to the scheme default #ffffff and approving an unmeasured surface.
+    for (const unreadable of [
+      'rgba(75, 85, 99, 0.5)',
+      'rgb(75 85 99 / 50%)',
+      'color-mix(in srgb, #111113 70%, white)',
+      'not-a-real-colour',
+    ]) {
+      const element = root();
+      stubComputedSurface(unreadable);
+      const result = applyBrandAccent(element, PASSING);
+      expect(result.kind, unreadable).toBe('refused');
+      if (result.kind !== 'refused') throw new Error(`expected refusal for ${unreadable}`);
+      expect(result.ratio).toBeUndefined();
+      expect(result.reason).toContain('--ax-surface');
+      expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+    }
+  });
+
+  it('accepts explicit undefined for optional ThemeOptions members', () => {
+    const element = root();
+    expect(
+      applyTheme(element, {
+        scheme: undefined,
+        density: undefined,
+        tokens: undefined,
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.getAttribute('data-ax-scheme')).toBe('auto');
+    expect(element.getAttribute('data-ax-density')).toBe('comfortable');
   });
 });

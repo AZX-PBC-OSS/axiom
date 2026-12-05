@@ -186,7 +186,7 @@ export function authorTheRest(store: AuthoringStore): void {
 
 Studio workflows use two separate compilation paths:
 
-- **`compilePreview`** compiles a locale fallback of an in-progress draft inside a closure. It returns the derived form state and missing translation gaps together with the declarations, message catalogue, locale resolution and layout evaluation a form session binds, and it exposes no publishable artifact, report hash, or behavior hash. The handle's `locales` and `defaultLocale` name the languages its form actually paints, which is what a host's `lang` and `dir` come from. This lets authors edit a live interactive form while translations are still incomplete. The handle is structurally `@azx-pbc/axiom-react`'s `PreviewFormSource`, so a React host mounts it directly.
+- **`compilePreview`** compiles a locale fallback of an in-progress draft inside a closure. It returns the derived form state and missing translation gaps together with the declarations, message catalogue, locale resolution and layout evaluation a form session binds, and it exposes no publishable artifact, report hash, or behavior hash. The handle's `locales` and `defaultLocale` name the languages its form actually paints, which is what a host's `lang` and `dir` come from. `datasetHash` names the compiled tables the draft was checked against and `ruleTargets` maps each rule that decides one binding to its field, so a warning dialog links a reported rule to its control. This lets authors edit a live interactive form while translations are still incomplete. The handle is structurally `@azx-pbc/axiom-react`'s `PreviewFormSource`, so a React host mounts it directly.
 - **`compile`** runs the strict production build, requiring every declared locale, reference, and layout constraint to be valid. Its compiled artifact powers deployed React forms and the publish gate, and it is never required to render an interactive preview.
 
 ```tsx
@@ -218,7 +218,7 @@ export function DraftPreview(props: {
 }): ReactElement {
   return (
     <PreviewFormProvider
-      key={`${props.preview.sourceHash}:${props.locale}:${props.recordId}`}
+      key={`${props.preview.sourceHash}:${props.preview.datasetHash}:${props.recordId}`}
       preview={props.preview}
       initialValues={props.record}
       access={props.access}
@@ -230,7 +230,7 @@ export function DraftPreview(props: {
 }
 ```
 
-Pass the author session's access projection so the preview is interactive; omitting every access source intentionally paints it read-only. The key opens a fresh session when the draft, record, or preview locale changes, and the seeded factory supplies assigned-row ids. When reopening a saved record, pass its `rowManifest` too so existing assigned-row keys replay, and use a different `idFactory` seed from the one that minted those keys so an appended row cannot collide with them. A structural or expression error makes `compilePreview` fail, and the studio then keeps the last preview it compiled rather than falling back to a strict artifact.
+Pass the author session's access projection so the preview is interactive; omitting every access source intentionally paints it read-only. The key opens a fresh session when the draft, the tables it was compiled against, or the record changes, not when the preview locale does: recompiling the same draft and datasets for another language repaints the open session in place and keeps the values entered so far. The seeded factory supplies assigned-row ids. When reopening a saved record, pass its `rowManifest` too so existing assigned-row keys replay, and use a different `idFactory` seed from the one that minted those keys so an appended row cannot collide with them. A structural or expression error makes `compilePreview` fail, and the studio then keeps the last preview it compiled rather than falling back to a strict artifact.
 
 ```typescript
 import { compilePreview, serializeDocument } from '@azx-pbc/axiom-builder';

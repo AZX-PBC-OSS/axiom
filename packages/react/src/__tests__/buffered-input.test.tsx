@@ -152,7 +152,7 @@ describe('the parse contract', () => {
   });
 });
 
-interface ProbeLog {
+interface CaptureLog {
   readonly writes: Map<string, (value: WireValue) => void>;
   readonly resync: Map<string, () => void>;
   readonly commits: Map<string, () => void>;
@@ -161,34 +161,34 @@ interface ProbeLog {
   readonly publishes: PublishTrace[];
 }
 
-function writerOf(log: ProbeLog, fieldId: string): (value: WireValue) => void {
+function writerOf(log: CaptureLog, fieldId: string): (value: WireValue) => void {
   const write = log.writes.get(fieldId);
   if (write === undefined) throw new Error(`${fieldId} never rendered`);
   return write;
 }
 
 /** The flush and forget callbacks of one buffered control, as its last committed render held them. */
-function actionsOf(log: ProbeLog, fieldId: string): Pick<BufferedInput, 'commit' | 'reset'> {
+function actionsOf(log: CaptureLog, fieldId: string): Pick<BufferedInput, 'commit' | 'reset'> {
   const commit = log.commits.get(fieldId);
   const reset = log.resets.get(fieldId);
   if (commit === undefined || reset === undefined) throw new Error(`${fieldId} never rendered`);
   return { commit, reset };
 }
 
-function resyncOf(log: ProbeLog): () => void {
+function resyncOf(log: CaptureLog): () => void {
   const resync = log.resync.get('external');
   if (resync === undefined) throw new Error('the external writer never rendered');
   return resync;
 }
 
-function BufferedProbe({
+function BufferedReader({
   fieldId,
   format,
   log,
 }: {
   readonly fieldId: string;
   readonly format: BufferedFormat;
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
 }): ReactElement {
   const input = useBufferedInput(fieldId, format);
   const field = useField(fieldId);
@@ -215,7 +215,7 @@ function BufferedProbe({
 }
 
 /** Writes an external value, which is how a resync of an untouched buffer is exercised. */
-function ExternalProbe({ log }: { readonly log: ProbeLog }): ReactElement {
+function ExternalWriter({ log }: { readonly log: CaptureLog }): ReactElement {
   const form = useForm();
   log.resync.set('external', () => {
     form.setValue('f_line', '77');
@@ -231,7 +231,7 @@ function Harness({
 }: {
   readonly fieldId: string;
   readonly format: BufferedFormat;
-  readonly log: ProbeLog;
+  readonly log: CaptureLog;
   readonly policy?: 'touched' | 'always' | 'submit';
 }): ReactElement {
   return (
@@ -242,13 +242,13 @@ function Harness({
       showErrors={policy}
       onPublish={(trace) => log.publishes.push(trace)}
     >
-      <BufferedProbe fieldId={fieldId} format={format} log={log} />
-      <ExternalProbe log={log} />
+      <BufferedReader fieldId={fieldId} format={format} log={log} />
+      <ExternalWriter log={log} />
     </FormProvider>
   );
 }
 
-function createLog(): ProbeLog {
+function createLog(): CaptureLog {
   return {
     writes: new Map(),
     resync: new Map(),

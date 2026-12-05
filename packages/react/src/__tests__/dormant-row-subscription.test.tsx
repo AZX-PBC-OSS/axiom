@@ -52,18 +52,18 @@ const ROW = { f_row_key: 'r0', f_row_value: 'row-value' } as const;
 
 const TYPED = 'typed';
 
-interface Probe {
+interface SubscriptionRecorder {
   readonly writes: Map<string, (value: WireValue) => void>;
   readonly arrays: Map<string, FieldArray>;
 }
 
-function createProbe(): Probe {
+function createRecorder(): SubscriptionRecorder {
   return { writes: new Map(), arrays: new Map() };
 }
 
-function RowProbe({ probe }: { readonly probe: Probe }): ReactElement {
+function RowReader({ recorder }: { readonly recorder: SubscriptionRecorder }): ReactElement {
   const field = useField('f_row_value', 'r0');
-  probe.writes.set('row', field.setValue);
+  recorder.writes.set('row', field.setValue);
   return (
     <input
       data-testid="row"
@@ -73,16 +73,16 @@ function RowProbe({ probe }: { readonly probe: Probe }): ReactElement {
   );
 }
 
-function ListProbe({ probe }: { readonly probe: Probe }): ReactElement {
-  probe.arrays.set('rows', useFieldArray('f_rows'));
+function ListReader({ recorder }: { readonly recorder: SubscriptionRecorder }): ReactElement {
+  recorder.arrays.set('rows', useFieldArray('f_rows'));
   return <span data-testid="list" />;
 }
 
-function Harness({ probe }: { readonly probe: Probe }): ReactElement {
+function Harness({ recorder }: { readonly recorder: SubscriptionRecorder }): ReactElement {
   return (
     <FormProvider compiled={SCHEMA} initialValues={VALUES} access={ACCESS}>
-      <ListProbe probe={probe} />
-      <RowProbe probe={probe} />
+      <ListReader recorder={recorder} />
+      <RowReader recorder={recorder} />
     </FormProvider>
   );
 }
@@ -95,21 +95,21 @@ function rowInput(): HTMLInputElement {
 
 describe('a row subscription whose row leaves and returns', () => {
   it('shows the value written after the row came back under the same key', () => {
-    const probe = createProbe();
-    render(<Harness probe={probe} />);
+    const recorder = createRecorder();
+    render(<Harness recorder={recorder} />);
     expect(rowInput().value).toBe('row-value');
 
     // The list is cleared and the same key comes back before anything renders: the control
     // stays mounted through the whole cycle, so its registration is the one the store holds.
     act(() => {
-      const list = probe.arrays.get('rows');
+      const list = recorder.arrays.get('rows');
       if (list === undefined) throw new Error('the list never rendered');
       list.remove('r0');
       list.append({ ...ROW });
     });
 
     act(() => {
-      const write = probe.writes.get('row');
+      const write = recorder.writes.get('row');
       if (write === undefined) throw new Error('the row never rendered');
       write(TYPED);
     });
@@ -147,7 +147,7 @@ describe('a row subscription whose row leaves and returns', () => {
 
 describe('a control left mounted on a removed row', () => {
   it('keeps the form mounted and states an empty value instead of throwing', () => {
-    const probe = createProbe();
+    const recorder = createRecorder();
 
     function Host(): ReactElement {
       const [pokes, setPokes] = useState(0);
@@ -158,8 +158,8 @@ describe('a control left mounted on a removed row', () => {
             data-testid="poke"
             onClick={() => setPokes((count) => count + 1)}
           >{`poke ${String(pokes)}`}</button>
-          <ListProbe probe={probe} />
-          <RowProbe probe={probe} />
+          <ListReader recorder={recorder} />
+          <RowReader recorder={recorder} />
         </FormProvider>
       );
     }
@@ -170,7 +170,7 @@ describe('a control left mounted on a removed row', () => {
     // The row leaves in one commit; the control stays mounted, because it is bound to a key
     // rather than rendered from the list.
     act(() => {
-      const list = probe.arrays.get('rows');
+      const list = recorder.arrays.get('rows');
       if (list === undefined) throw new Error('the list never rendered');
       list.remove('r0');
     });

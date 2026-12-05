@@ -10,8 +10,10 @@ import {
   evaluatePresentation,
   inspectDeps,
   resolveSchemaLocale,
+  ruleTargets,
 } from '@azx-pbc/axiom-runtime';
 import type {
+  CompiledRule,
   CompiledSchema,
   Engine,
   EngineCandidate,
@@ -71,12 +73,12 @@ import type {
 /** What a caller may state about the preview itself. */
 export interface PreviewOptions {
   /** The record to evaluate for `state`; an empty record when the caller states none. */
-  readonly input?: EvaluationInput;
-  readonly env?: EvaluationEnv;
+  readonly input?: EvaluationInput | undefined;
+  readonly env?: EvaluationEnv | undefined;
   /** The locale to show, as the host spells it; omitted means the document's default. */
-  readonly locale?: string;
+  readonly locale?: string | undefined;
   /** Refuse a request the catalogue does not carry rather than showing the default language. */
-  readonly strict?: boolean;
+  readonly strict?: boolean | undefined;
   /**
    * The compiled declarations of the tables the draft's rules read, from `compileDataset`.
    *
@@ -87,13 +89,13 @@ export interface PreviewOptions {
    * `DATASET_DECLARATION_MISSING` refusal when a table the draft pins has no declaration at the
    * pinned version. The array travels nowhere: the handle still exposes no artifact.
    */
-  readonly datasets?: readonly CompiledDatasetDeclaration[];
+  readonly datasets?: readonly CompiledDatasetDeclaration[] | undefined;
   /**
    * The authored tables the host holds, or the dataset stores editing them: the same input
    * `buildDocument` takes. Only the draft's pinned tables are compiled, and a table that does not
    * compile is reported as the build diagnostic naming it.
    */
-  readonly tables?: readonly DatasetInput[];
+  readonly tables?: readonly DatasetInput[] | undefined;
 }
 
 /** The catalogue locale selection reads: the declared set, the default and the keys. */
@@ -332,6 +334,41 @@ function ruleReadsOf(artifact: CompiledSchema): ReadonlyMap<string, readonly Fie
   return new Map(inspection.report.rules.map((rule) => [rule.ruleId, rule.reads] as const));
 }
 
+/**
+ * Every rule that decides exactly one binding, by rule id.
+ *
+ * The runtime's own `ruleTargets` states the one field a scoped rule names, or the list a
+ * `visible`/`enabled` rule names; a rule that names several bindings has no single control a
+ * `ruleId` could link to, so it states no entry.
+ */
+function ruleTargetMapOf(rules: readonly CompiledRule[]): ReadonlyMap<string, string> {
+  const targets = new Map<string, string>();
+  for (const rule of rules) {
+    const [only, ...rest] = ruleTargets(rule);
+    if (only === undefined || rest.length > 0) continue;
+    targets.set(rule.ruleId, only);
+  }
+  return targets;
+}
+
+/**
+ * The compilation identity of the tables a preview compiled against.
+ *
+ * A declaration's columns, kind and hit policy are all derived from the document digest the
+ * compiler sealed, so the table, its version and that digest are the whole identity. The list is
+ * sorted because a host that reorders its table library has not changed a rule, and a reorder must
+ * not read as a behaviour change to a session holding values.
+ */
+function datasetHashOf(declarations: readonly CompiledDatasetDeclaration[]): string {
+  const pinned = declarations
+    .map(({ tableId, tableVersion, sha256 }) => ({ tableId, tableVersion, sha256 }))
+    .sort(
+      (left, right) =>
+        compareCodePoints(left.tableId, right.tableId) || left.tableVersion - right.tableVersion,
+    );
+  return canonicalHash(pinned);
+}
+
 /** The locales a preview's form paints, and the one it paints by default. */
 interface PreviewCatalogue {
   readonly locales: readonly string[];
@@ -566,6 +603,7 @@ export function compilePreview(
     ok: true,
     previewOnly: true,
     sourceHash,
+    datasetHash: datasetHashOf(resolved.declarations),
     schemaId: artifact.schemaId,
     fields: artifact.fields,
     locales: catalogue.locales,
@@ -573,6 +611,7 @@ export function compilePreview(
     ...(artifact.primaryGateId === undefined ? {} : { primaryGateId: artifact.primaryGateId }),
     ...(artifact.context === undefined ? {} : { contextRoots: artifact.context.roots }),
     ruleReads: ruleReadsOf(artifact),
+    ruleTargets: ruleTargetMapOf(artifact.rules ?? []),
     formatMessage,
     hasMessage: (key) => Object.hasOwn(document.messages, key),
     resolveLocale: (requested) => resolveSchemaLocale(catalogue, requested),

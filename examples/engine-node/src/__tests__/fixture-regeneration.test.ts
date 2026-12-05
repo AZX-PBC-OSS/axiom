@@ -22,7 +22,7 @@ import { loadPin } from '../pins.js';
  * the rest of the suite.
  */
 
-const PROBE_RULE_ID = 'r_regeneration_probe';
+const ADDED_RULE_ID = 'r_regeneration_check';
 
 const scratch = mkdtempSync(path.join(tmpdir(), 'axiom-fixtures-loop-'));
 
@@ -55,8 +55,8 @@ function artifactRuleIds(artifact: CompiledSchema): readonly string[] {
 }
 
 /** The rule the test adds to the copied schema, valid against the fixture's own messages. */
-const PROBE_RULE = {
-  ruleId: PROBE_RULE_ID,
+const ADDED_RULE = {
+  ruleId: ADDED_RULE_ID,
   kind: 'validate',
   scope: 'record',
   severity: 'warn',
@@ -75,7 +75,7 @@ function copyCorpusWithAuthoredChange(): void {
   if (!isRecord(schema)) throw new Error('signup/schema.json is not a JSON object');
   const rules = schema['rules'];
   if (!Array.isArray(rules)) throw new Error('signup/schema.json states no `rules` list');
-  rules.push(PROBE_RULE);
+  rules.push(ADDED_RULE);
   writeFileSync(schemaPath, `${JSON.stringify(schema, null, 2)}\n`, 'utf8');
 }
 
@@ -85,7 +85,7 @@ describe('the two-step regeneration loop', () => {
 
     // The copy starts from the committed pin, so the authored rule is not in the old artifact.
     const before = await loadFixture('signup', directoryOf);
-    expect(artifactRuleIds(before.artifact)).not.toContain(PROBE_RULE_ID);
+    expect(artifactRuleIds(before.artifact)).not.toContain(ADDED_RULE_ID);
 
     const written = await writeFixtures(directoryOf);
     expect(written.written).toEqual(
@@ -105,8 +105,8 @@ describe('the two-step regeneration loop', () => {
 
     const after = await loadFixture('signup', directoryOf);
     const rules = artifactRuleIds(after.artifact);
-    expect(rules).toContain(PROBE_RULE_ID);
-    expect(ruleIdsOf(after.vector.expectedReport)).toContain(PROBE_RULE_ID);
+    expect(rules).toContain(ADDED_RULE_ID);
+    expect(ruleIdsOf(after.vector.expectedReport)).toContain(ADDED_RULE_ID);
 
     // Both digests the pin commits to moved with the artifact: raw bytes and canonical text.
     const pin = await loadPin('signup', directoryOf);
@@ -117,6 +117,6 @@ describe('the two-step regeneration loop', () => {
 
     // The committed corpus was never the one edited.
     const committed = await loadFixture('signup');
-    expect(artifactRuleIds(committed.artifact)).not.toContain(PROBE_RULE_ID);
+    expect(artifactRuleIds(committed.artifact)).not.toContain(ADDED_RULE_ID);
   }, 180_000);
 });

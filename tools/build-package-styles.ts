@@ -5,7 +5,9 @@
  * build step between the two:
  *
  * - the authoring surfaces' `src/styles/index.css` inlines its token and rules sheets into the
- *   single `dist/styles.css` its `./styles.css` door publishes;
+ *   single `dist/styles.css` its `./styles.css` door publishes, and `src/styles/rules.css` emits
+ *   the token-free `dist/rules.css` its `./rules.css` door publishes for hosts that own their own
+ *   `:root` tokens;
  * - the web renderer publishes its token contract as `dist/tokens.css` and its component sheet as
  *   `dist/styles.css`, each copied from the file that owns it.
  *
@@ -44,6 +46,11 @@ export const SHEETS: readonly SheetBuild[] = [
     package: 'packages/form-builder',
     entry: 'src/styles/index.css',
     output: 'dist/styles.css',
+  },
+  {
+    package: 'packages/form-builder',
+    entry: 'src/styles/rules.css',
+    output: 'dist/rules.css',
   },
   { package: 'packages/web', entry: 'src/theme/tokens.css', output: 'dist/tokens.css' },
   { package: 'packages/web', entry: 'src/theme/base.css', output: 'dist/styles.css' },

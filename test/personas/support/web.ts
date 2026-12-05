@@ -226,7 +226,7 @@ export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
  *
  * The digest lives behind the proof disclosure now, so it is read with `textContent` rather
  * than `innerText`: the value is in the document, and a closed disclosure is not a reason for
- * the host's own probe to lose it.
+ * the host's own assertion to lose it.
  */
 export async function receiptHash(page: Page): Promise<string> {
   const hash = (await page.locator('[data-receipt-hash]').textContent())?.trim() ?? '';

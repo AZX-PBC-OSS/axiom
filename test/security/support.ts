@@ -34,7 +34,7 @@ export const MARKERS = {
 } as const;
 
 /**
- * The executable every CLI probe spawns: the built workspace CLI entry
+ * The executable every CLI security test spawns: the built workspace CLI entry
  * (`packages/compiler/dist/cli.js`), not the TypeScript source. Packed-tarball CLI verification
  * lives in `test/packed-e2e/`.
  */
@@ -78,9 +78,9 @@ export async function scratchDir(): Promise<{
   };
 }
 
-/** A minimal schema every CLI probe compiles; no rules, so the artifact is small. */
+/** A minimal schema every CLI security test compiles; no rules, so the artifact is small. */
 export const MINIMAL_SCHEMA = Object.freeze({
-  schemaId: 'security_probe',
+  schemaId: 'security_baseline',
   schemaVersion: 1,
   exprVersion: 1,
   fields: [{ fieldId: 'f_amount', primitive: 'decimal', control: 'decimal' }],
@@ -232,12 +232,12 @@ export function withheldSchema(): CompiledSchema {
       expr: { kind: 'literal', domain: 'boolean', value: true },
     },
     {
-      ruleId: 'r_probe',
+      ruleId: 'r_contract',
       kind: 'validate',
       scope: 'record',
       severity: 'block',
       evaluateOn: 'client',
-      messageKey: 'probe.message',
+      messageKey: 'contract.message',
       expr: compare('==', at('f_masked'), at('f_visible')),
       params: {
         masked: at('f_masked'),
@@ -252,6 +252,6 @@ export function withheldSchema(): CompiledSchema {
     exprVersion: 1,
     fields: withheldFields(),
     rules,
-    messages: { 'probe.message': { en: 'probe' } },
+    messages: { 'contract.message': { en: 'contract check' } },
   };
 }

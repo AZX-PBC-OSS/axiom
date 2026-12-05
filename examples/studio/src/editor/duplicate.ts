@@ -502,18 +502,15 @@ function copyDeclaration(
     texts.push(...inheritedTexts(document, sourceKey, key));
     return key;
   };
+  const hasRequirement = field.required === true || field.requiredWhen !== undefined;
   const declaration: FieldDeclarationSpec = {
-    ...(field.required === true
-      ? {
-          required: true,
-          ...(field.requiredMessageKey === undefined
-            ? {}
-            : { requiredMessageKey: inherit('required', field.requiredMessageKey) }),
-        }
-      : {}),
+    ...(field.required === true ? { required: true } : {}),
     ...(field.requiredWhen === undefined
       ? {}
       : { requiredWhen: renameExpression(field.requiredWhen, field.fieldId, copyId) }),
+    ...(hasRequirement && field.requiredMessageKey !== undefined
+      ? { requiredMessageKey: inherit('required', field.requiredMessageKey) }
+      : {}),
     ...(field.visibleWhen === undefined
       ? {}
       : { visibleWhen: renameExpression(field.visibleWhen, field.fieldId, copyId) }),

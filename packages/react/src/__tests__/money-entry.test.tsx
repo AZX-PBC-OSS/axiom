@@ -122,7 +122,7 @@ describe('a money entry reads the locale marks', () => {
   });
 });
 
-function MoneyProbe({ locale }: { readonly locale: string }): ReactElement {
+function MoneyReader({ locale }: { readonly locale: string }): ReactElement {
   const buffer = useBufferedInput('f_price', MONEY, undefined, { locale });
   const field = useField('f_price');
   return (
@@ -152,7 +152,7 @@ function Harness({ locale }: { readonly locale: string }): ReactElement {
       initialValues={{ f_price: AMOUNT }}
       access={[{ fieldId: 'f_price', access: 'read_write' }]}
     >
-      <MoneyProbe locale={locale} />
+      <MoneyReader locale={locale} />
     </FormProvider>
   );
 }

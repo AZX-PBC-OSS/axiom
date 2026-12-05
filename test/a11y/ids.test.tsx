@@ -255,7 +255,7 @@ describe('element ids on one page', () => {
     );
   });
 
-  it('renders the red-team row pair without a duplicate id in the document', () => {
+  it('renders the unicode row pair without a duplicate id in the document', () => {
     const { container } = render(
       e(
         FormProvider,

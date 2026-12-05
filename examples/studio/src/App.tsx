@@ -68,25 +68,25 @@ import { SourcePanel } from './source-panel.js';
 import {
   clearDraft,
   discardRecovery,
-  draftIdentity,
-  draftKeyFor,
-  loadDraft,
   loadDraftFor,
-  quarantineSurface,
-  recoverDraft,
   rememberSurface,
-  replaceDraft,
-  savedAtClock,
-  useDraftAutosave,
 } from './studio/draft-storage.js';
 import type {
   DraftRecovery,
   DraftSurface,
   EditorTab,
-  StoredDraft,
   StoredPublished,
   StoredPublishState,
 } from './studio/draft-storage.js';
+import {
+  DraftPersistenceBanner,
+  DraftRecoveryBanners,
+  adoptForeignDraft,
+  promoteRecoveredDraft,
+  readBootDraft,
+  useDraftEditorPersistence,
+} from './studio/draft-persistence.js';
+import type { BootDraft, ForeignDraftAdoption, OpenedDraft } from './studio/draft-persistence.js';
 import { commandsForInspectorChange } from './studio/inspector-commands.js';
 import {
   capabilityRuleId,
@@ -105,7 +105,7 @@ import {
   resolvePathTarget,
 } from './studio/navigation.js';
 import type { StudioTarget } from './studio/navigation.js';
-import { localeAttributesOf } from './studio/locale-attributes.js';
+import { chromeLocaleAttributesOf } from './studio/locale-attributes.js';
 import {
   copiedRecords,
   inspectorCopiedRecords,
@@ -121,7 +121,7 @@ import {
   reviewedDocument,
 } from './studio/publish.js';
 import type { PublishAttempt } from './studio/publish.js';
-import { lastCompiledPreview } from './studio/preview.js';
+import { useLastCompiledPreview } from './studio/preview.js';
 import { readinessFacts } from './studio/readiness.js';
 import { capture, importCsvSuite, importJsonSuite, replay } from './studio/scenarios.js';
 import { translationWork } from './studio/translation-work.js';
@@ -186,27 +186,6 @@ function runNoteText(copy: StudioCopy, note: RunNote | undefined): string {
   }
 }
 
-/**
- * What a fresh open put in front of the editor.
- *
- * A restored session and a blank document are mutually exclusive, so one union replaces the two
- * state slices that used to be written together: the document the editor starts from is the
- * restored draft's own document or the blank the gallery minted, never a third copy.
- */
-type Opened =
-  | {
-      readonly kind: 'restored';
-      readonly draft: StoredDraft;
-      readonly entryExisted: boolean;
-    }
-  | { readonly kind: 'blank'; readonly document: AuthoringDocument };
-
-/** What the first read of the persisted draft found, and whether the page must offer recovery. */
-interface Boot {
-  readonly opened: Opened | undefined;
-  readonly recovery: DraftRecovery | undefined;
-}
-
 /** Whether a stored surface names a template, a fixture or the blank form this build still ships. */
 function knowsSurface(surface: DraftSurface): boolean {
   switch (surface.kind) {
@@ -221,38 +200,9 @@ function knowsSurface(surface: DraftSurface): boolean {
   }
 }
 
-/**
- * Reads the persisted draft, or states that the bytes could not be opened this time.
- *
- * A surface this build no longer offers cannot be reopened — a renamed template must not restore
- * into an editor whose title copy has no entry — so the value is quarantined and the page offers
- * to start from it rather than deleting it. A corrupt or future payload takes the same path.
- */
-function readBoot(): Boot {
-  const loaded = loadDraft();
-  switch (loaded.kind) {
-    case 'empty':
-      return { opened: undefined, recovery: undefined };
-    case 'unreadable':
-      return { opened: undefined, recovery: loaded.recovery };
-    case 'restored':
-      if (knowsSurface(loaded.draft.surface)) {
-        return {
-          opened: {
-            kind: 'restored',
-            draft: loaded.draft,
-            entryExisted: loaded.entryExisted,
-          },
-          recovery: undefined,
-        };
-      }
-      return {
-        opened: undefined,
-        recovery: quarantineSurface(loaded.draft.surface) ?? undefined,
-      };
-    default:
-      return assertNever(loaded);
-  }
+/** Reads the persisted draft at boot against the surfaces this build ships. */
+function readBoot(): BootDraft {
+  return readBootDraft(knowsSurface);
 }
 
 /** Rebuilds the published artifact a saved session held, or declines it if it no longer builds. */
@@ -285,7 +235,7 @@ export function App(): ReactElement {
   // The first open is the gallery, not a fixture: a studio that opens on one sample document
   // teaches a demo rather than offering the product. A template selection is what opens an
   // editor; the fixtures remain one click away in the masthead.
-  const [boot] = useState<Boot>(readBoot);
+  const [boot] = useState<BootDraft>(readBoot);
   const [open, setOpen] = useState<DraftSurface | undefined>(
     boot.opened?.kind === 'restored' ? boot.opened.draft.surface : undefined,
   );
@@ -309,7 +259,7 @@ export function App(): ReactElement {
   // What a fresh open put in front of the editor: a restored session's own facts (the document
   // and the banner it states), or the blank document a "start empty" minted. One state, so the
   // document the editor reads and the restored session it announces cannot be two facts.
-  const [opened, setOpened] = useState<Opened | undefined>(boot.opened);
+  const [opened, setOpened] = useState<OpenedDraft | undefined>(boot.opened);
   // A session the editor holds in its own store is replaced only by reopening it: adopting another
   // session's draft keeps the surface, so the generation is what gives the editor a fresh session.
   const [sessionGeneration, setSessionGeneration] = useState(0);
@@ -341,13 +291,12 @@ export function App(): ReactElement {
   useEffect(() => {
     applyTheme(globalThis.document.documentElement, { scheme, density });
   }, [scheme, density]);
-  // The page's language and direction follow the chrome catalogue, not the form: a Spanish
-  // administrator is voiced as Spanish in the tabs, the panels and the recovery page, and a
-  // right-to-left language mirrors the chrome around the form it is showing. The provider states
-  // the same two facts for each preview subtree, where the preview's catalogue decides them; this
-  // is the same answer for the page that holds it, and it is restored on unmount so the studio
-  // stays a guest on the document root.
-  const pageLocale = localeAttributesOf(locale);
+  // The page's language and direction state the resolved chrome catalogue, not an untranslated
+  // preview language: a Spanish administrator is voiced as Spanish in the tabs, panels and
+  // recovery page, while an Arabic preview stays Arabic/RTL inside its own `[data-studio-preview]`
+  // subtree and the surrounding English chrome states `lang="en" dir="ltr"`. The host's attributes
+  // are restored on unmount so the studio stays a guest on the document root.
+  const pageLocale = chromeLocaleAttributesOf(locale);
   useEffect(() => {
     const root = globalThis.document.documentElement;
     const previousLang = root.getAttribute('lang');
@@ -443,74 +392,57 @@ export function App(): ReactElement {
   const startFromRecovery = (): void => {
     if (recovery === undefined) return;
     setRecoverySaveFailed(false);
-    const draft = recoverDraft(recovery);
-    if (draft === undefined || !knowsSurface(draft.surface)) {
-      setRecovery({ ...recovery, reason: 'malformed' });
-      return;
-    }
-    // Starting from refused bytes is the author's explicit choice to continue them in the
-    // current format. Promote them now so the guarded autosave opens over a readable entry rather
-    // than reporting a second, unrelated conflict with the payload it was asked to recover. A
-    // legacy offer can outlive that first read, though: if another tab has since created the
-    // current entry, leave it alone so the guarded write states the conflict instead.
-    if (
-      recovery.sourceKey === draftKeyFor(draft.surface) ||
-      loadDraftFor(draft.surface).kind === 'empty'
-    ) {
-      const promoted = replaceDraft({
-        surface: draft.surface,
-        document: draft.document,
-        locale: draft.locale,
-        tab: draft.tab,
-        dirty: draft.dirty,
-        published: draft.published,
-        machineRecords: draft.machineRecords,
-      });
-      if (!promoted.ok) {
-        // Recovery has not opened a new session, so the refused source is still the offer the
-        // author can retry or discard. Opening now would misreport that refusal as a conflict.
+    const outcome = promoteRecoveredDraft(recovery, knowsSurface);
+    switch (outcome.kind) {
+      case 'malformed':
+        setRecovery(outcome.recovery);
+        return;
+      case 'save-failed':
         setRecoverySaveFailed(true);
         return;
-      }
+      case 'recovered':
+        setOpen(outcome.draft.surface);
+        setOpened({ kind: 'restored', draft: outcome.draft, entryExisted: true });
+        setLocale(outcome.draft.locale);
+        setRecovery(undefined);
+        // Recovered bytes are a different session even when the surface and schema id are the ones
+        // the editor already shows, so the editor is reopened over them rather than patched.
+        setSessionGeneration((count) => count + 1);
+        return;
+      default:
+        return assertNever(outcome);
     }
-    rememberSurface(draft.surface);
-    setOpen(draft.surface);
-    setOpened({ kind: 'restored', draft, entryExisted: true });
-    setLocale(draft.locale);
-    setRecovery(undefined);
-    // Recovered bytes are a different session even when the surface and schema id are the ones the
-    // editor already shows, so the editor is reopened over them rather than patched.
-    setSessionGeneration((count) => count + 1);
   };
   /**
    * Replaces this session with the draft another session wrote, after the author chose it.
    *
-   * The editor holds its document in the builder's store, so adopting is a new session over the
-   * bytes on disk rather than a state patch: the same surface reopens from a fresh read, and the
-   * generation moves so the editor is rebuilt over it.
+   * Returns the adoption outcome so the editor's persistence controller can enter an explicit
+   * foreign-work-gone transition when storage no longer holds the other tab's draft.
    */
-  const adoptStoredDraft = (surface: DraftSurface): void => {
-    const loaded = loadDraftFor(surface);
-    switch (loaded.kind) {
-      case 'restored':
+  const adoptStoredDraft = (surface: DraftSurface): ForeignDraftAdoption => {
+    const outcome = adoptForeignDraft(surface);
+    switch (outcome.kind) {
+      case 'adopted':
         setOpened({
           kind: 'restored',
-          draft: loaded.draft,
-          entryExisted: loaded.entryExisted,
+          draft: outcome.draft,
+          entryExisted: outcome.entryExisted,
         });
-        setLocale(loaded.draft.locale);
+        setLocale(outcome.draft.locale);
+        setRecovery(undefined);
+        setRecoverySaveFailed(false);
         setSessionGeneration((count) => count + 1);
-        return;
+        return outcome;
       case 'unreadable':
         // The other session left bytes this build cannot open: the recovery offer is the only
         // honest way in, and the author's own draft is still on screen behind it.
-        setRecovery(loaded.recovery);
-        return;
-      case 'empty':
-        // Nothing foreign is left to open, so keeping this session's work is the only choice.
-        return;
+        setRecovery(outcome.recovery);
+        setRecoverySaveFailed(false);
+        return outcome;
+      case 'gone':
+        return outcome;
       default:
-        return assertNever(loaded);
+        return assertNever(outcome);
     }
   };
   const openedDocument = draftDocument ?? fixture?.document ?? template?.document;
@@ -529,38 +461,15 @@ export function App(): ReactElement {
     <StudioCopyContext.Provider value={copy}>
       <div className="studio-app" data-screen={editing ? 'editor' : 'gallery'}>
         <SkipLink />
-        {recovery !== undefined ? (
-          <div className="studio-restored" role="alert" data-draft-recovery="">
-            <p>{copy.persistence.recoveryKept}</p>
-            <Button variant="ghost" data-recover-draft="" onClick={startFromRecovery}>
-              {copy.persistence.recover}
-            </Button>
-            <Button variant="ghost" data-discard-recovery="" onClick={discardRestored}>
-              {copy.persistence.forgetRecovery}
-            </Button>
-          </div>
-        ) : null}
-        {recoverySaveFailed ? (
-          <InlineNote
-            tone="error"
-            className="studio-banner"
-            title={copy.persistence.saveFailedTitle}
-          >
-            {copy.persistence.recoverySaveFailed}
-          </InlineNote>
-        ) : null}
-        {restored !== undefined && open !== undefined ? (
-          <div className="studio-restored" role="status" data-restored-draft="">
-            <p>
-              {restored.dirty
-                ? copy.persistence.restoredWork(savedAtClock(restored.savedAt, locale))
-                : copy.persistence.restoredForm(savedAtClock(restored.savedAt, locale))}
-            </p>
-            <Button variant="ghost" data-discard-draft="" onClick={discardRestored}>
-              {copy.persistence.discard}
-            </Button>
-          </div>
-        ) : null}
+        <DraftRecoveryBanners
+          recovery={recovery}
+          recoverySaveFailed={recoverySaveFailed}
+          restored={restored}
+          hasOpenSurface={open !== undefined}
+          locale={locale}
+          onStartFromRecovery={startFromRecovery}
+          onDiscard={discardRestored}
+        />
         {editing ? (
           // Keyed with the session, so opening another document also clears a failure this
           // boundary caught over the previous one.
@@ -738,7 +647,7 @@ function DraftEditor(props: {
   /** Whether this surface had a saved entry when the session opened it. */
   readonly initialEntryExists: boolean;
   /** Reopens this surface from the draft another session wrote, after the author chose it. */
-  readonly onAdoptForeign: (surface: DraftSurface) => void;
+  readonly onAdoptForeign: (surface: DraftSurface) => ForeignDraftAdoption;
 }): ReactElement {
   const copy = useStudioCopy();
   // The saved session's published revision is rebuilt from its document: the entry stores the
@@ -947,50 +856,25 @@ function DraftEditor(props: {
     [document, locale],
   );
   // What the pane keeps showing when the draft stops compiling: the last preview this session
-  // compiled. The opening baseline is not that answer, because an author who adds a question
+  // committed. The opening baseline is not that answer, because an author who adds a question
   // while the draft compiles and then breaks an expression must still see the question in the
   // stale form, not the fixture they opened; and a strict artifact is never a substitute, because
   // a preview session states no artifact at all.
-  const previewFallback = lastCompiledPreview(session, preview.ok ? preview : undefined);
-  // The published revision as the entry stores it: the authored document, the baseline its build
-  // produced, and the identity the panel shows. Persisting the artifact itself would store a
-  // build output twice; a reload rebuilds it from the same bytes.
-  const publishIdentity = useMemo<StoredPublishState | undefined>(() => {
-    if (hostPublished === undefined || publishedBehaviorHash === undefined) return undefined;
-    return {
-      draftHash: canonicalHash(hostPublished.document),
-      edition: hostPublished.document.schemaVersion,
-      behaviorHash: publishedBehaviorHash,
-    };
-  }, [hostPublished, publishedBehaviorHash]);
-  const storedPublished = useMemo<StoredPublished | undefined>(() => {
-    if (hostPublished === undefined || publishIdentity === undefined) return undefined;
-    return {
-      document: hostPublished.document,
-      baseline: publishedBaseline(hostPublished.schema),
-      state: publishIdentity,
-    };
-  }, [hostPublished, publishIdentity]);
-  // The identity the store coordinates on: the document, the debt the gate reads and the publish
-  // record, not this session's clock or open tab. A second session that kept the document but
-  // dropped either durable record is not writing over its own work, so its write is a conflict.
-  const snapshotIdentity = useMemo(
-    () => draftIdentity(documentHash, machineLedger, storedPublished),
-    [documentHash, machineLedger, storedPublished],
-  );
-  const save = useDraftAutosave(
-    {
-      surface: props.surface,
-      document,
-      locale: props.locale,
-      tab,
-      dirty,
-      published: storedPublished,
-      machineRecords: machineLedger,
-      draftIdentity: snapshotIdentity,
-    },
-    props.initialEntryExists,
-  );
+  const previewFallback = useLastCompiledPreview(session, preview.ok ? preview : undefined);
+  const persistence = useDraftEditorPersistence({
+    surface: props.surface,
+    document,
+    documentHash,
+    locale: props.locale,
+    tab,
+    dirty,
+    hostPublished,
+    publishedBehaviorHash,
+    machineRecords: machineLedger,
+    initialEntryExists: props.initialEntryExists,
+    onAdoptForeign: props.onAdoptForeign,
+  });
+  const publishIdentity = persistence.publishIdentity;
   // One facts array answers the header check and the checklist rows. A second derivation would
   // let the button say "ready" while a row says "fail", which is the inconsistency this replaces.
   const readinessReport = useMemo(
@@ -1020,6 +904,16 @@ function DraftEditor(props: {
     [],
   );
 
+  const jumpTimer = useRef<ReturnType<typeof globalThis.setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    return () => {
+      if (jumpTimer.current !== undefined) {
+        globalThis.clearTimeout(jumpTimer.current);
+        jumpTimer.current = undefined;
+      }
+    };
+  }, []);
+
   /** Opens one tab, or one row's rail, and moves focus to what the target names. */
   const jump = (target: StudioTarget): void => {
     setSelection(target);
@@ -1039,7 +933,9 @@ function DraftEditor(props: {
       default:
         assertNever(target);
     }
-    globalThis.setTimeout(() => {
+    if (jumpTimer.current !== undefined) globalThis.clearTimeout(jumpTimer.current);
+    jumpTimer.current = globalThis.setTimeout(() => {
+      jumpTimer.current = undefined;
       const element =
         target.kind === 'field'
           ? globalThis.document.querySelector<HTMLElement>(
@@ -2123,28 +2019,11 @@ function DraftEditor(props: {
             <span key={announcement.id}>{announcement.text}</span>
           )}
         </p>
-        {save.state.kind === 'conflict' ? (
-          <InlineNote tone="warn" className="studio-banner" title={copy.persistence.conflictTitle}>
-            <span>{copy.persistence.conflictBody}</span>
-            <span className="studio-banner__actions">
-              <Button data-adopt-foreign="" onClick={() => props.onAdoptForeign(props.surface)}>
-                {copy.persistence.conflictLoad}
-              </Button>
-              <Button data-keep-mine="" onClick={save.overwrite}>
-                {copy.persistence.conflictKeep}
-              </Button>
-            </span>
-          </InlineNote>
-        ) : null}
-        {save.state.kind === 'unsaved' ? (
-          <InlineNote
-            tone="error"
-            className="studio-banner"
-            title={copy.persistence.saveFailedTitle}
-          >
-            {copy.persistence.saveFailed}
-          </InlineNote>
-        ) : null}
+        <DraftPersistenceBanner
+          state={persistence.state}
+          onAdoptForeign={persistence.adoptForeign}
+          onKeepMine={persistence.keepMine}
+        />
         {leavePrompt ? (
           <InlineNote tone="warn" className="studio-banner" title={copy.persistence.leaveTitle}>
             <span>{copy.persistence.leaveBody}</span>

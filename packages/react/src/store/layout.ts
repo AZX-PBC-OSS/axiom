@@ -11,7 +11,7 @@ import type { FieldFacts } from './fields.js';
 import { bindingErrors } from './errors.js';
 import { messageFormatter } from './messages.js';
 import type { SessionEngine, SessionFormState } from '../session-engine.js';
-import type { SessionSource } from '../session-source.js';
+import type { SessionPresentation } from '../session-source.js';
 
 /**
  * What a section, step or any other layout node states for a renderer.
@@ -128,7 +128,7 @@ function childrenOf(node: LayoutNodeView): readonly LayoutNodeView[] {
  */
 export function layoutSliceOf(
   node: LayoutNodeView,
-  source: SessionSource,
+  presentation: SessionPresentation,
   engine: SessionEngine,
   form: SessionFormState,
   facts: ReadonlyMap<string, FieldFacts>,
@@ -186,7 +186,7 @@ export function layoutSliceOf(
       }
     }
   }
-  const message = messageOf(node, source);
+  const message = messageOf(node, presentation);
   return Object.freeze({
     nodeId: node.nodeId,
     kind: node.kind,
@@ -316,11 +316,11 @@ interface NodeMessage {
 }
 
 /** The message a node states at the artifact's default locale; empty when it states none. */
-function messageOf(node: LayoutNodeView, source: SessionSource): NodeMessage {
+function messageOf(node: LayoutNodeView, presentation: SessionPresentation): NodeMessage {
   const key = primaryKeyOf(node);
   if (key === undefined) return { key: undefined, params: undefined, text: '' };
   const params = 'params' in node ? node.params : undefined;
-  const format = messageFormatter(source, undefined);
+  const format = messageFormatter(presentation, undefined);
   return { key, params, text: format(key, params ?? {}) };
 }
 

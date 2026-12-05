@@ -22,7 +22,7 @@ function count(log: Log, key: string): void {
   log.watches.set(key, (log.watches.get(key) ?? 0) + 1);
 }
 
-function WatchProbe({
+function WatchReader({
   fieldId,
   log,
 }: {
@@ -35,7 +35,7 @@ function WatchProbe({
   return <span data-testid={`watch-${fieldId}`} />;
 }
 
-function WriteProbe({
+function WriteReader({
   fieldId,
   log,
 }: {
@@ -50,12 +50,12 @@ function WriteProbe({
 function Harness({ log }: { readonly log: Log }): ReactElement {
   return (
     <FormProvider compiled={HOOKS_SCHEMA} initialValues={HOOKS_VALUES} access={HOOKS_ACCESS}>
-      <WatchProbe fieldId="f_name" log={log} />
-      <WatchProbe fieldId="f_secret" log={log} />
-      <WatchProbe fieldId="f_masked" log={log} />
-      <WatchProbe fieldId="f_hidden" log={log} />
-      <WriteProbe fieldId="f_amount" log={log} />
-      <WriteProbe fieldId="f_note" log={log} />
+      <WatchReader fieldId="f_name" log={log} />
+      <WatchReader fieldId="f_secret" log={log} />
+      <WatchReader fieldId="f_masked" log={log} />
+      <WatchReader fieldId="f_hidden" log={log} />
+      <WriteReader fieldId="f_amount" log={log} />
+      <WriteReader fieldId="f_note" log={log} />
     </FormProvider>
   );
 }

@@ -298,7 +298,7 @@ Fuzzy matching and ranking also live inside your option loader. Expr intentional
 
 Use digest-pinned reference datasets (queried with `in_set`, `lookup`, and `decide_keys` via `LookupPort`) whenever rule outcomes must be deterministically auditable and verifiable offline (see [offline-artifacts.md](./offline-artifacts.md)). Use a host catalog when options come from a live searchable service.
 
-Tests and examples: `packages/react/src/__tests__/option-search.test.tsx`, `packages/web/src/__tests__/search-combobox.test.tsx`, `examples/web/e2e/catalog.spec.ts` (`?probe=catalog` in the Web example over a 500-entry catalog), `test/runtime/dataset-expressions.test.ts`, and `packages/runtime/src/__tests__/lookup.test.ts`.
+Tests and examples: `packages/react/src/__tests__/option-search.test.tsx`, `packages/web/src/__tests__/search-combobox.test.tsx`, `examples/web/e2e/catalog.spec.ts` (`?fixture=catalog` in the Web example over a 500-entry catalog), `test/runtime/dataset-expressions.test.ts`, and `packages/runtime/src/__tests__/lookup.test.ts`.
 
 ## The requirement inventory
 

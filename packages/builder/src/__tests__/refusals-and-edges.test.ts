@@ -1373,7 +1373,7 @@ describe('document paths a card reader cannot place', () => {
     ['a number where a quoted key should be', '$.messages[0]'],
   ])('leaves a diagnostic with %s unattached', (_label, path) => {
     const document = measureStore().getState().document;
-    const diagnostic = { code: 'SCHEMA_INVALID', path, detail: 'probe' } as const;
+    const diagnostic = { code: 'SCHEMA_INVALID', path, detail: 'invalid path' } as const;
 
     expect(diagnosticCardField(document, diagnostic)).toBeUndefined();
     expect(unattachedDiagnostics(document, [diagnostic])).toEqual([diagnostic]);

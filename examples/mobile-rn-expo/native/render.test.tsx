@@ -1,15 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FormProvider,
   renderLayout,
   seededIdFactory,
+  useField,
   useForm,
   useFormState,
 } from '@azx-pbc/axiom-react';
 import type {
+  FormHandle,
   OptionLoader,
   OptionRequest,
   RenderNode,
@@ -23,14 +25,16 @@ import type {
   CompiledSchema,
   FieldAccess,
   FieldRef,
+  WireRecord,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
-import { AccessibilityInfo, Platform, Pressable, Text } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, Text, TextInput } from 'react-native';
 import {
   ErrorSummary,
   FormFocusProvider,
   HostActionsContext,
+  InputChainContext,
   NATIVE_BREAKPOINTS,
   NativeConfigurator,
   NativeThemeProvider,
@@ -38,7 +42,9 @@ import {
   RenderedForm,
   hostCopy,
   useConfirmationStage,
+  useInputChain,
 } from '@azx-pbc/axiom-native';
+import type { ControlComponentProps, HostActions } from '@azx-pbc/axiom-native';
 import App from '../App';
 import { FIXTURES } from '../src/artifacts';
 import type { FixtureSource } from '../src/artifacts';
@@ -854,8 +860,8 @@ function nativeStructuralCodes(props: {
  * The laptop document is the one that proves the arm a phone could otherwise lose: an offered
  * option the record refuses, its reason painted beside the control and reachable as an
  * accessibility hint, the change set the press stages, and the same accept and decline path the
- * browser takes. The carrier methods and the ZIP-derived total are the mid-checkout row the
- * ticket pins.
+ * browser takes. The carrier methods and the ZIP-derived total are the mid-checkout row this
+ * suite verifies.
  */
 describe('the configurators on the device', () => {
   it('mounts the confirmation journey only for a document with something to confirm', async () => {
@@ -2303,5 +2309,701 @@ describe('the visual heading hierarchy', () => {
 
     fireEvent.click(screen.getByLabelText('scheduling'));
     expect(headingSizeOf('Requested window')).toBeLessThan(headingSizeOf('Who and where'));
+  });
+});
+
+function FieldValueDisplay({ fieldId }: { readonly fieldId: string }): ReactElement {
+  const field = useField(fieldId);
+  return <Text testID={`field-value:${fieldId}`}>{JSON.stringify(field.value ?? null)}</Text>;
+}
+
+function FormHandleCapture({
+  onHandle,
+}: {
+  readonly onHandle: (handle: FormHandle) => void;
+}): ReactElement {
+  onHandle(useForm());
+  return <Text testID="form-handle-capture" />;
+}
+
+describe('media capture reset ownership and storage id privacy', () => {
+  const CAPTURED_MEDIA: WireRecord = {
+    id: 'm_photo_internal_1',
+    sha256: 'a'.repeat(64),
+    mime: 'image/jpeg',
+    byteSize: 4100,
+    tags: [],
+    status: 'CAPTURED',
+  };
+
+  function mediaCaptureDocument(): CompiledSchema {
+    return compiledDocument({
+      schemaId: 's_native_media_capture',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_photo',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          labelKey: 'l.photo',
+          accept: ['image/jpeg'],
+        },
+      ],
+      messages: { 'l.photo': { en: 'Site photo' } },
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.photo',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_photo', colSpan: 1 }],
+        },
+      ],
+    });
+  }
+
+  it('ignores a capture resolution that settles after handle.reset()', async () => {
+    const pending = Promise.withResolvers<WireRecord | undefined>();
+    let handle: FormHandle | undefined;
+    const schema = mediaCaptureDocument();
+    const initial: WireRecord = {};
+    render(
+      <HostActionsContext.Provider value={{ captureMedia: () => pending.promise }}>
+        <FormProvider
+          compiled={schema}
+          initialValues={initial}
+          access={[{ fieldId: 'f_photo', access: 'read_write' }]}
+          idPrefix="media-reset-resolve"
+          idFactory={seededIdFactory('media-reset-resolve')}
+        >
+          <RenderedForm translate={(key) => (key === 'l.photo' ? 'Site photo' : key)} />
+          <FieldValueDisplay fieldId="f_photo" />
+          <FormHandleCapture
+            onHandle={(next) => {
+              handle = next;
+            }}
+          />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    act(() => {
+      handle?.reset(initial);
+    });
+
+    await act(async () => {
+      pending.resolve(CAPTURED_MEDIA);
+      await pending.promise;
+    });
+
+    expect(JSON.parse(screen.getByTestId('field-value:f_photo').textContent ?? 'null')).toBeNull();
+  });
+
+  it('ignores a capture rejection that settles after handle.reset() without surfacing stale error text', async () => {
+    const pending = Promise.withResolvers<WireRecord | undefined>();
+    let handle: FormHandle | undefined;
+    const schema = mediaCaptureDocument();
+    const initial: WireRecord = {};
+    const { container } = render(
+      <HostActionsContext.Provider value={{ captureMedia: () => pending.promise }}>
+        <FormProvider
+          compiled={schema}
+          initialValues={initial}
+          access={[{ fieldId: 'f_photo', access: 'read_write' }]}
+          idPrefix="media-reset-reject"
+          idFactory={seededIdFactory('media-reset-reject')}
+        >
+          <RenderedForm translate={(key) => (key === 'l.photo' ? 'Site photo' : key)} />
+          <FormHandleCapture
+            onHandle={(next) => {
+              handle = next;
+            }}
+          />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByLabelText('Attach file'));
+    act(() => {
+      handle?.reset(initial);
+    });
+
+    await act(async () => {
+      pending.reject(new Error('Camera permission revoked'));
+      await pending.promise.catch(() => undefined);
+    });
+
+    expect(container.textContent).not.toContain('Camera permission revoked');
+    expect(container.textContent).not.toContain(hostCopy('en').mediaFailed());
+  });
+
+  it('paints media type and size instead of the internal storage id', () => {
+    const schema = mediaCaptureDocument();
+    const { container } = render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_photo: CAPTURED_MEDIA }}
+        access={[{ fieldId: 'f_photo', access: 'read_write' }]}
+        idPrefix="media-id-redacted"
+        idFactory={seededIdFactory('media-id-redacted')}
+      >
+        <RenderedForm translate={(key) => (key === 'l.photo' ? 'Site photo' : key)} />
+      </FormProvider>,
+    );
+
+    const text = container.textContent ?? '';
+    expect(text).not.toContain('m_photo_internal_1');
+    expect(text).toContain('JPEG');
+    expect(text).toContain('4.1 KB');
+  });
+});
+
+describe('host action rowKey forwarding', () => {
+  it('omits rowKey on top-level capture controls and forwards rowKey for repeating-row controls', async () => {
+    const captureMedia = vi.fn<NonNullable<HostActions['captureMedia']>>(async () => undefined);
+    const captureSignature = vi.fn<NonNullable<HostActions['captureSignature']>>(
+      async () => undefined,
+    );
+    const scanBarcode = vi.fn<NonNullable<HostActions['scanBarcode']>>(async () => undefined);
+    const capturePosition = vi.fn<NonNullable<HostActions['capturePosition']>>(async () => ({
+      outcome: 'denied',
+    }));
+
+    const schema = compiledDocument({
+      schemaId: 's_host_action_row_keys',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_top_photo',
+          primitive: 'media_ref',
+          control: 'media_capture',
+          labelKey: 'l.top_photo',
+          accept: ['image/jpeg'],
+        },
+        {
+          fieldId: 'f_top_sig',
+          primitive: 'signature_ref',
+          control: 'signature_capture',
+          covers: ['f_top_code'],
+          labelKey: 'l.top_sig',
+        },
+        {
+          fieldId: 'f_top_code',
+          primitive: 'string',
+          control: 'barcode',
+          labelKey: 'l.top_code',
+        },
+        {
+          fieldId: 'f_top_pos',
+          primitive: 'coordinate',
+          control: 'map',
+          labelKey: 'l.top_pos',
+        },
+        {
+          fieldId: 'f_stops',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_stop_id' },
+          labelKey: 'l.stops',
+          fields: [
+            { fieldId: 'f_stop_id', primitive: 'string', control: 'text', labelKey: 'l.stop_id' },
+            {
+              fieldId: 'f_row_photo',
+              primitive: 'media_ref',
+              control: 'media_capture',
+              labelKey: 'l.row_photo',
+              accept: ['image/jpeg'],
+            },
+            {
+              fieldId: 'f_row_sig',
+              primitive: 'signature_ref',
+              control: 'signature_capture',
+              covers: ['f_top_code'],
+              labelKey: 'l.row_sig',
+            },
+            {
+              fieldId: 'f_row_code',
+              primitive: 'string',
+              control: 'barcode',
+              labelKey: 'l.row_code',
+            },
+            {
+              fieldId: 'f_row_pos',
+              primitive: 'coordinate',
+              control: 'map',
+              labelKey: 'l.row_pos',
+            },
+          ],
+        },
+      ],
+      messages: {
+        'l.section': { en: 'Deliveries' },
+        'l.top_photo': { en: 'Top photo' },
+        'l.top_sig': { en: 'Top signature' },
+        'l.top_code': { en: 'Top barcode' },
+        'l.top_pos': { en: 'Top position' },
+        'l.stops': { en: 'Stops' },
+        'l.stop_id': { en: 'Stop' },
+        'l.row_photo': { en: 'Stop photo' },
+        'l.row_sig': { en: 'Stop signature' },
+        'l.row_code': { en: 'Stop barcode' },
+        'l.row_pos': { en: 'Stop position' },
+      },
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [
+            { kind: 'field', fieldId: 'f_top_photo', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_top_sig', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_top_code', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_top_pos', colSpan: 1 },
+            { kind: 'field', fieldId: 'f_stops', colSpan: 1 },
+          ],
+        },
+      ],
+    });
+
+    const labels: Readonly<Record<string, string>> = {
+      'l.section': 'Deliveries',
+      'l.top_photo': 'Top photo',
+      'l.top_sig': 'Top signature',
+      'l.top_code': 'Top barcode',
+      'l.top_pos': 'Top position',
+      'l.stops': 'Stops',
+      'l.stop_id': 'Stop',
+      'l.row_photo': 'Stop photo',
+      'l.row_sig': 'Stop signature',
+      'l.row_code': 'Stop barcode',
+      'l.row_pos': 'Stop position',
+    };
+
+    render(
+      <HostActionsContext.Provider
+        value={{ captureMedia, captureSignature, scanBarcode, capturePosition }}
+      >
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_stops: [{ f_stop_id: 'dock_a' }] }}
+          access={writableAccess(schema.fields)}
+          idPrefix="host-row-keys"
+          idFactory={seededIdFactory('host-row-keys')}
+        >
+          <RenderedForm translate={(key) => labels[key] ?? key} />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(within(paintedControl('f_top_photo')).getByLabelText('Attach file'));
+    fireEvent.click(within(paintedControl('f_top_sig')).getByLabelText('Sign Top signature'));
+    fireEvent.click(
+      within(paintedControl('f_top_code')).getByLabelText('Scan barcode for Top barcode'),
+    );
+    fireEvent.click(
+      within(paintedControl('f_top_pos')).getByLabelText('Use my location for Top position'),
+    );
+
+    fireEvent.click(within(paintedControl('f_row_photo', 'dock_a')).getByLabelText('Attach file'));
+    fireEvent.click(
+      within(paintedControl('f_row_sig', 'dock_a')).getByLabelText('Sign Stop signature'),
+    );
+    fireEvent.click(
+      within(paintedControl('f_row_code', 'dock_a')).getByLabelText(
+        'Scan barcode for Stop barcode',
+      ),
+    );
+    fireEvent.click(
+      within(paintedControl('f_row_pos', 'dock_a')).getByLabelText(
+        'Use my location for Stop position',
+      ),
+    );
+
+    await waitFor(() => {
+      expect(captureMedia).toHaveBeenCalledTimes(2);
+      expect(captureSignature).toHaveBeenCalledTimes(2);
+      expect(scanBarcode).toHaveBeenCalledTimes(2);
+      expect(capturePosition).toHaveBeenCalledTimes(2);
+    });
+
+    const topMediaReq = captureMedia.mock.calls[0]?.[1];
+    expect(topMediaReq).toEqual({ label: 'Top photo', accept: ['image/jpeg'] });
+    expect('rowKey' in (topMediaReq ?? {})).toBe(false);
+    expect(captureMedia.mock.calls[1]).toEqual([
+      'f_row_photo',
+      { label: 'Stop photo', rowKey: 'dock_a', accept: ['image/jpeg'] },
+    ]);
+
+    const topSigReq = captureSignature.mock.calls[0]?.[1];
+    expect(topSigReq).toEqual({ label: 'Top signature' });
+    expect('rowKey' in (topSigReq ?? {})).toBe(false);
+    expect(captureSignature.mock.calls[1]).toEqual([
+      'f_row_sig',
+      { label: 'Stop signature', rowKey: 'dock_a' },
+    ]);
+
+    const topScanReq = scanBarcode.mock.calls[0]?.[1];
+    expect(topScanReq).toEqual({ label: 'Top barcode' });
+    expect('rowKey' in (topScanReq ?? {})).toBe(false);
+    expect(scanBarcode.mock.calls[1]).toEqual([
+      'f_row_code',
+      { label: 'Stop barcode', rowKey: 'dock_a' },
+    ]);
+
+    const topPosReq = capturePosition.mock.calls[0]?.[1];
+    expect(topPosReq).toEqual({ label: 'Top position' });
+    expect('rowKey' in (topPosReq ?? {})).toBe(false);
+    expect(capturePosition.mock.calls[1]).toEqual([
+      'f_row_pos',
+      { label: 'Stop position', rowKey: 'dock_a' },
+    ]);
+  });
+});
+
+describe('error summary row targeting, optional fields, and custom focus registration', () => {
+  it('jumps focus to the exact repeating-row control for both required and rule blockers without passing fields', () => {
+    const doc = lineListDocument();
+    render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{
+          f_lines: [
+            { f_line_ref: 'Roof' },
+            { f_line_ref: 'Cellar' },
+            { f_line_ref: 'Attic', f_line_qty: 3 },
+          ],
+        }}
+        access={writableAccess(doc.fields)}
+        idPrefix="row-jump-summary"
+        idFactory={seededIdFactory('row-jump-summary')}
+      >
+        <FormFocusProvider>
+          <ErrorSummary translate={journeyTranslate} />
+          <RenderedForm translate={journeyTranslate} />
+        </FormFocusProvider>
+      </FormProvider>,
+    );
+
+    const roofInput = entryOf('f_line_qty', 'Roof');
+    const cellarInput = entryOf('f_line_qty', 'Cellar');
+    const atticInput = entryOf('f_line_qty', 'Attic');
+
+    const alert = screen.getByRole('alert');
+    const buttons = within(alert).getAllByRole('button');
+    expect(buttons).toHaveLength(3);
+
+    fireEvent.click(within(alert).getByRole('button', { name: /Count at least ten/u }));
+    expect(document.activeElement).toBe(atticInput);
+
+    fireEvent.click(within(alert).getByRole('button', { name: /in Roof is required/u }));
+    expect(document.activeElement).toBe(roofInput);
+
+    fireEvent.click(within(alert).getByRole('button', { name: /in Cellar is required/u }));
+    expect(document.activeElement).toBe(cellarInput);
+  });
+
+  it('lets a custom host control register with useInputChain and InputChainContext so ErrorSummary jumps to it', () => {
+    const focusSpy = vi.fn();
+
+    function CustomTextControl({ field, a11y }: ControlComponentProps): ReactElement {
+      const { setInputRef } = useInputChain(field.fieldId, field.rowKey);
+      return (
+        <InputChainContext.Consumer>
+          {(registry) => (
+            <>
+              <Text testID="custom-has-registry">{String(registry !== undefined)}</Text>
+              <TextInput
+                {...a11y}
+                value={typeof field.value === 'string' ? field.value : ''}
+                onChangeText={(next) => field.setValue(next === '' ? null : next)}
+                ref={(instance) => {
+                  if (instance === null) {
+                    setInputRef(null);
+                  } else {
+                    setInputRef({
+                      focus: () => {
+                        focusSpy();
+                        instance.focus();
+                      },
+                    });
+                  }
+                }}
+              />
+            </>
+          )}
+        </InputChainContext.Consumer>
+      );
+    }
+
+    const doc = journeyDocument({
+      schemaId: 's_custom_focus_control',
+      fields: [
+        {
+          fieldId: 'f_code',
+          primitive: 'string',
+          control: 'text',
+          required: true,
+          labelKey: 'l.code',
+        },
+      ],
+      layout: sectionOf(['f_code']),
+    });
+
+    render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{}}
+        access={writableAccess(doc.fields)}
+        idPrefix="custom-focus"
+        idFactory={seededIdFactory('custom-focus')}
+      >
+        <FormFocusProvider>
+          <ErrorSummary translate={journeyTranslate} />
+          <RenderedForm translate={journeyTranslate} components={{ text: CustomTextControl }} />
+        </FormFocusProvider>
+      </FormProvider>,
+    );
+
+    expect(screen.getByTestId('custom-has-registry').textContent).toBe('true');
+    const shortcut = within(screen.getByRole('alert')).getByRole('button', {
+      name: /Asset code is required/u,
+    });
+    fireEvent.click(shortcut);
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(entryOf('f_code'));
+  });
+});
+
+describe('field.mayWrite enforcement, QuantityEntry readOnly, and write guard reset', () => {
+  it('paints QuantityEntry as static read-only text when access is read_only', () => {
+    const doc = compiledDocument({
+      schemaId: 's_readonly_quantity',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_area',
+          primitive: 'quantity',
+          control: 'quantity',
+          units: ['sqm', 'sqft'],
+          scale: 2,
+          labelKey: 'l.area',
+        },
+      ],
+      messages: { 'l.section': { en: 'Measurements' }, 'l.area': { en: 'Floor area' } },
+      layout: sectionOf(['f_area']),
+    });
+
+    render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{ f_area: { value: '125.5', unit: 'sqm' } }}
+        access={[{ fieldId: 'f_area', access: 'read_only' }]}
+        idPrefix="readonly-quantity"
+        idFactory={seededIdFactory('readonly-quantity')}
+      >
+        <RenderedForm translate={(key) => (key === 'l.area' ? 'Floor area' : 'Measurements')} />
+      </FormProvider>,
+    );
+
+    const region = paintedControl('f_area');
+    expect(region.querySelector('input')).toBeNull();
+    expect(region.querySelectorAll('[role="radio"]')).toHaveLength(0);
+    expect(region.textContent).toContain('125.5 sqm');
+  });
+
+  it('disables ListEntry, QuantityEntry, DurationEntry, and BufferedEntry when mayWrite is false', () => {
+    const doc = compiledDocument({
+      schemaId: 's_may_write_controls',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_tags',
+          primitive: 'array',
+          control: 'tags',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'string' },
+          labelKey: 'l.tags',
+        },
+        {
+          fieldId: 'f_qty',
+          primitive: 'quantity',
+          control: 'quantity',
+          units: ['kg', 'lb'],
+          scale: 1,
+          labelKey: 'l.qty',
+        },
+        {
+          fieldId: 'f_dur',
+          primitive: 'duration',
+          control: 'duration',
+          unit: 'minutes',
+          labelKey: 'l.dur',
+        },
+        {
+          fieldId: 'f_dec',
+          primitive: 'decimal',
+          control: 'decimal',
+          labelKey: 'l.dec',
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_disable_tags',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_tags',
+          evaluateOn: 'client',
+          expr: 'false',
+        },
+        {
+          ruleId: 'r_disable_qty',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_qty',
+          evaluateOn: 'client',
+          expr: 'false',
+        },
+        {
+          ruleId: 'r_disable_dur',
+          kind: 'enabled',
+          scope: 'field',
+          fieldId: 'f_dur',
+          evaluateOn: 'client',
+          expr: 'false',
+        },
+      ],
+      messages: {
+        'l.section': { en: 'Controls' },
+        'l.tags': { en: 'Tags' },
+        'l.qty': { en: 'Weight' },
+        'l.dur': { en: 'Duration' },
+        'l.dec': { en: 'Rate' },
+      },
+      layout: sectionOf(['f_tags', 'f_qty', 'f_dur', 'f_dec']),
+    });
+
+    render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{
+          f_tags: ['alpha'],
+          f_qty: { value: '10', unit: 'kg' },
+          f_dur: { amount: 30, unit: 'minutes' },
+          f_dec: '42.5',
+        }}
+        access={[
+          { fieldId: 'f_tags', access: 'read_write' },
+          { fieldId: 'f_qty', access: 'read_write' },
+          { fieldId: 'f_dur', access: 'read_write' },
+          { fieldId: 'f_dec', access: 'read_only' },
+        ]}
+        idPrefix="may-write-controls"
+        idFactory={seededIdFactory('may-write-controls')}
+      >
+        <RenderedForm translate={(key) => key} />
+      </FormProvider>,
+    );
+
+    expect(entryOf('f_tags').readOnly).toBe(true);
+    expect(entryOf('f_qty').readOnly).toBe(true);
+    expect(
+      paintedControl('f_qty').querySelector('[role="radio"]')?.getAttribute('aria-disabled'),
+    ).toBe('true');
+    expect(entryOf('f_dur').readOnly).toBe(true);
+    // Read-only buffered decimal stays focusable and copyable, but non-editable via `field.mayWrite`.
+    expect(entryOf('f_dec').readOnly).toBe(true);
+  });
+
+  it('clears useWriteGuard refusal text cleanly on handle.reset()', async () => {
+    let handle: FormHandle | undefined;
+    const pending = Promise.withResolvers<string | undefined>();
+    const actions: HostActions = { scanBarcode: () => pending.promise };
+    const doc = compiledDocument({
+      schemaId: 's_write_guard_reset',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_code',
+          primitive: 'string',
+          control: 'barcode',
+          labelKey: 'l.code',
+        },
+      ],
+      messages: { 'l.section': { en: 'Details' }, 'l.code': { en: 'Asset code' } },
+      layout: sectionOf(['f_code']),
+    });
+    const labels = (key: string): string => (key === 'l.code' ? 'Asset code' : 'Details');
+
+    const view = render(
+      <HostActionsContext.Provider value={actions}>
+        <FormProvider
+          compiled={doc}
+          initialValues={{ f_code: 'OLD-1' }}
+          access={[{ fieldId: 'f_code', access: 'read_write' }]}
+          idPrefix="write-guard-reset"
+          idFactory={seededIdFactory('write-guard-reset')}
+        >
+          <RenderedForm translate={labels} />
+          <FormHandleCapture
+            onHandle={(next) => {
+              handle = next;
+            }}
+          />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByLabelText(hostCopy('en').scanBarcode('Asset code')));
+    view.rerender(
+      <HostActionsContext.Provider value={actions}>
+        <FormProvider
+          compiled={doc}
+          initialValues={{ f_code: 'OLD-1' }}
+          access={[{ fieldId: 'f_code', access: 'read_only' }]}
+          idPrefix="write-guard-reset"
+          idFactory={seededIdFactory('write-guard-reset')}
+        >
+          <RenderedForm translate={labels} />
+          <FormHandleCapture
+            onHandle={(next) => {
+              handle = next;
+            }}
+          />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    await act(async () => {
+      pending.resolve('LATE-5');
+      await pending.promise;
+    });
+
+    await waitFor(() => {
+      expect(paintedControl('f_code').textContent).toContain(
+        hostCopy('en').notEditable('Asset code', 'read_only'),
+      );
+    });
+
+    act(() => {
+      handle?.reset({ f_code: 'OLD-1' });
+    });
+
+    expect(paintedControl('f_code').textContent).not.toContain(
+      hostCopy('en').notEditable('Asset code', 'read_only'),
+    );
   });
 });

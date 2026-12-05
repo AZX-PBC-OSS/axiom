@@ -273,17 +273,17 @@ function createLog(): Log {
   return { fields: new Map(), summaries: new Map(), handles: new Set(), lists: new Map() };
 }
 
-function SummaryProbe({ log }: { readonly log: Log }): ReactElement {
+function SummaryReader({ log }: { readonly log: Log }): ReactElement {
   log.summaries.set('current', useFormState());
   return <span data-testid="summary" />;
 }
 
-function HandleProbe({ log }: { readonly log: Log }): ReactElement {
+function HandleReader({ log }: { readonly log: Log }): ReactElement {
   log.handles.add(useForm());
   return <span data-testid="handle" />;
 }
 
-function FieldProbe({
+function FieldReader({
   fieldId,
   rowKey,
   log,
@@ -297,7 +297,7 @@ function FieldProbe({
   return <span data-testid={field.bindingKey} />;
 }
 
-function RowsProbe({
+function RowsReader({
   fieldId,
   memberFieldId,
   log,
@@ -312,7 +312,7 @@ function RowsProbe({
     <ul>
       {list.rows.map((entry) => (
         <li key={entry.bindingKey}>
-          <FieldProbe fieldId={memberFieldId} rowKey={entry.rowKey} log={log} />
+          <FieldReader fieldId={memberFieldId} rowKey={entry.rowKey} log={log} />
         </li>
       ))}
     </ul>
@@ -359,7 +359,7 @@ interface MountOptions {
   readonly fields?: readonly { readonly fieldId: string; readonly rowKey?: string }[];
   readonly array?: string;
   readonly redacted?: readonly { readonly fieldId: string }[];
-  readonly probeHandle?: boolean;
+  readonly mountHandle?: boolean;
 }
 
 /** Mounts one session with a summary, an optional handle and the bindings the case reads. */
@@ -374,13 +374,13 @@ function mount(options: MountOptions): Log {
       {...(options.display === undefined ? {} : { showErrors: options.display })}
       {...(options.redacted === undefined ? {} : { redacted: options.redacted })}
     >
-      <SummaryProbe log={log} />
-      {options.probeHandle === false ? null : <HandleProbe log={log} />}
+      <SummaryReader log={log} />
+      {options.mountHandle === false ? null : <HandleReader log={log} />}
       {options.array === undefined ? null : (
-        <RowsProbe fieldId={options.array} memberFieldId="f_row_value" log={log} />
+        <RowsReader fieldId={options.array} memberFieldId="f_row_value" log={log} />
       )}
       {(options.fields ?? []).map((entry) => (
-        <FieldProbe
+        <FieldReader
           key={`${entry.fieldId}@${String(entry.rowKey)}`}
           fieldId={entry.fieldId}
           {...(entry.rowKey === undefined ? {} : { rowKey: entry.rowKey })}
@@ -1150,7 +1150,7 @@ describe('a deferred server check', () => {
       schema: DEFERRED_SCHEMA,
       values: { f_name: 'ok' },
       fields: [{ fieldId: 'f_name' }],
-      probeHandle: true,
+      mountHandle: true,
     });
     let release = (): void => undefined;
     const gate = new Promise<void>((resolve) => {
