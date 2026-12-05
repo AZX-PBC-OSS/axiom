@@ -26,6 +26,12 @@ export interface TabsProps {
   readonly value?: string | undefined;
   readonly onValueChange?: ((value: string) => void) | undefined;
   readonly className?: string | undefined;
+  /**
+   * Wraps the panels in one focusable region after the tab strip. A page whose panels change with
+   * the tab names this region from a skip link: a panel's own id belongs to the tabs library, and
+   * the panel a reader wants is the one the current tab paints.
+   */
+  readonly panelRegion?: { readonly id: string; readonly label: string } | undefined;
 }
 
 /**
@@ -41,8 +47,20 @@ export function Tabs({
   value,
   onValueChange,
   className,
+  panelRegion,
 }: TabsProps): ReactElement {
   const firstValue = items[0]?.value;
+
+  const panels = items.map((item) => (
+    <TabsPrimitive.Content
+      key={item.value}
+      value={item.value}
+      className="ui-tabs-content"
+      forceMount={item.forceMount === true ? true : undefined}
+    >
+      {item.content}
+    </TabsPrimitive.Content>
+  ));
 
   return (
     <TabsPrimitive.Root
@@ -66,16 +84,19 @@ export function Tabs({
           </TabsPrimitive.Trigger>
         ))}
       </TabsPrimitive.List>
-      {items.map((item) => (
-        <TabsPrimitive.Content
-          key={item.value}
-          value={item.value}
-          className="ui-tabs-content"
-          forceMount={item.forceMount === true ? true : undefined}
+      {panelRegion === undefined ? (
+        panels
+      ) : (
+        <div
+          className="ui-tabs-region"
+          id={panelRegion.id}
+          role="region"
+          aria-label={panelRegion.label}
+          tabIndex={-1}
         >
-          {item.content}
-        </TabsPrimitive.Content>
-      ))}
+          {panels}
+        </div>
+      )}
     </TabsPrimitive.Root>
   );
 }

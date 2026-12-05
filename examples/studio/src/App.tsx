@@ -23,6 +23,7 @@ import type { ReactElement } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { StudioCopyContext, studioCopy, useStudioCopy } from './copy.js';
 import { StudioErrorBoundary } from './error-boundary.js';
+import { MAIN_CONTENT_ID, SkipLink } from './studio/skip-link.js';
 import { fieldById, fieldLabel } from './editor/commands.js';
 import { PageFrame } from './editor/PageFrame.js';
 import { QuestionsPage } from './editor/QuestionsPage.js';
@@ -518,6 +519,7 @@ export function App(): ReactElement {
   return (
     <StudioCopyContext.Provider value={copy}>
       <div className="studio-app" data-screen={editing ? 'editor' : 'gallery'}>
+        <SkipLink />
         {recovery !== undefined ? (
           <div className="studio-restored" role="alert" data-draft-recovery="">
             <p>{copy.persistence.recoveryKept}</p>
@@ -624,7 +626,7 @@ export function App(): ReactElement {
                 </details>
               </div>
             </header>
-            <main className="studio-main" data-scroll-container>
+            <main className="studio-main" id={MAIN_CONTENT_ID} tabIndex={-1} data-scroll-container>
               <TemplateGallery onOpen={openTemplate} onBlank={openBlank} />
               <nav className="ax-fixtures ax-samples" aria-label={copy.fixturesNav}>
                 <p className="ax-eyebrow">{copy.fixturesNav}</p>
@@ -2006,6 +2008,7 @@ function DraftEditor(props: {
         <Tabs
           className="studio-tabs"
           label={copy.workspace.editingMode}
+          panelRegion={{ id: MAIN_CONTENT_ID, label: copy.workspace.content }}
           items={tabItems}
           value={tab}
           onValueChange={(value) => {

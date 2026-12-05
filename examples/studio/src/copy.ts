@@ -92,6 +92,8 @@ export interface StudioCopy {
   readonly intro: string;
   /** The one-line subtitle under the wordmark. */
   readonly tagline: string;
+  /** The first control on the page: the keyboard bypass to the authoring content. */
+  readonly skipToContent: string;
   readonly fixturesNav: string;
   readonly languageNav: string;
   readonly noFixtures: string;
@@ -486,6 +488,8 @@ export interface StudioCopy {
     sourceMode: string;
     /** The accessible name of the visual/source tab list. */
     editingMode: string;
+    /** The accessible name of the region the active tab's content paints into. */
+    content: string;
     openOutline: string;
     closeOutline: string;
     /** The short visible word on the drawer button; its accessible name stays the full sentence. */
@@ -711,6 +715,7 @@ interface LocaleWords {
   readonly title: string;
   readonly intro: string;
   readonly tagline: string;
+  readonly skipToContent: string;
   readonly fixturesNav: string;
   readonly languageNav: string;
   readonly noFixtures: string;
@@ -862,6 +867,7 @@ const EN: LocaleWords = {
   intro:
     'Build a form, check it and publish it. Nothing here is sent to anyone: the forms below are working copies you can change.',
   tagline: 'Build a form, check it, publish it.',
+  skipToContent: 'Skip to content',
   fixturesNav: 'Examples',
   languageNav: 'Language',
   noFixtures: 'No examples are included.',
@@ -1204,6 +1210,7 @@ const EN: LocaleWords = {
     visualMode: 'Editor',
     sourceMode: 'Source',
     editingMode: 'Editing mode',
+    content: 'Authoring content',
     openOutline: 'Open the form outline',
     closeOutline: 'Close the form outline',
     outlineShort: 'Outline',
@@ -1575,6 +1582,7 @@ const ES: LocaleWords = {
   intro:
     'Crea un formulario, compruébalo y publícalo. Nada de esto se envía a nadie: los formularios de abajo son copias de trabajo que puedes cambiar.',
   tagline: 'Crea un formulario, compruébalo y publícalo.',
+  skipToContent: 'Saltar al contenido',
   fixturesNav: 'Ejemplos',
   languageNav: 'Idioma',
   noFixtures: 'No hay ejemplos incluidos.',
@@ -1919,6 +1927,7 @@ const ES: LocaleWords = {
     visualMode: 'Editor',
     sourceMode: 'Código',
     editingMode: 'Modo de edición',
+    content: 'Contenido de edición',
     openOutline: 'Abrir el esquema del formulario',
     closeOutline: 'Cerrar el esquema del formulario',
     outlineShort: 'Esquema',
@@ -2291,6 +2300,7 @@ const PT: LocaleWords = {
   intro:
     'Cria um formulário, verifica-o e publica-o. Nada disto é enviado a ninguém: os formulários abaixo são cópias de trabalho que podes alterar.',
   tagline: 'Cria um formulário, verifica-o e publica-o.',
+  skipToContent: 'Ir para o conteúdo',
   fixturesNav: 'Exemplos',
   languageNav: 'Idioma',
   noFixtures: 'Não há exemplos incluídos.',
@@ -2634,6 +2644,7 @@ const PT: LocaleWords = {
     visualMode: 'Editor',
     sourceMode: 'Código',
     editingMode: 'Modo de edição',
+    content: 'Conteúdo de edição',
     openOutline: 'Abrir a estrutura do formulário',
     closeOutline: 'Fechar a estrutura do formulário',
     outlineShort: 'Estrutura',
@@ -3015,6 +3026,7 @@ const FR: LocaleWords = {
   intro:
     'Créez un formulaire, vérifiez-le et publiez-le. Rien de tout cela n’est envoyé à qui que ce soit : les formulaires ci-dessous sont des copies de travail que vous pouvez modifier.',
   tagline: 'Créez un formulaire, vérifiez-le, publiez-le.',
+  skipToContent: 'Aller au contenu',
   fixturesNav: 'Exemples',
   languageNav: 'Langue',
   noFixtures: 'Aucun exemple n’est inclus.',
@@ -3363,6 +3375,7 @@ const FR: LocaleWords = {
     visualMode: 'Éditeur',
     sourceMode: 'Code',
     editingMode: 'Mode d’édition',
+    content: 'Contenu de rédaction',
     openOutline: 'Ouvrir le plan du formulaire',
     closeOutline: 'Fermer le plan du formulaire',
     outlineShort: 'Plan',
@@ -3707,6 +3720,7 @@ export function studioCopy(locale: string | undefined): StudioCopy {
     title: words.title,
     intro: words.intro,
     tagline: words.tagline,
+    skipToContent: words.skipToContent,
     fixturesNav: words.fixturesNav,
     languageNav: words.languageNav,
     noFixtures: words.noFixtures,

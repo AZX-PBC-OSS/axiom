@@ -7,6 +7,7 @@ import { studioCopy } from './copy.js';
 import { copyText } from './studio/clipboard.js';
 import { clearDraft } from './studio/draft-storage.js';
 import { localeAttributesOf } from './studio/locale-attributes.js';
+import { MAIN_CONTENT_ID } from './studio/skip-link.js';
 import { Button } from './ui/Button.js';
 import { Icon } from './ui/Icon.js';
 
@@ -115,6 +116,7 @@ function StudioRecovery(props: {
   return (
     <div
       ref={region}
+      id={MAIN_CONTENT_ID}
       role="alert"
       tabIndex={-1}
       className="studio-recovery"

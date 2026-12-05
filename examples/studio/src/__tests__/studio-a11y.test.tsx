@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act } from 'react';
 import { App } from '../App.js';
+import { studioCopy } from '../copy.js';
 
 /**
  * The builder as software a keyboard and a screen reader can use.
@@ -44,6 +45,15 @@ function openFixture(name: string): void {
 /** Activates one page tab by its visible label. Radix listens for the press, not the click. */
 function openTab(name: string): void {
   fireEvent.mouseDown(screen.getByRole('tab', { name }));
+}
+
+/** Every control the browser stops at, in document order. */
+function focusableIn(container: HTMLElement): readonly HTMLElement[] {
+  return [
+    ...container.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, [tabindex="0"]',
+    ),
+  ].filter((element) => !element.hasAttribute('disabled'));
 }
 
 describe('the builder as software', () => {
@@ -122,6 +132,59 @@ describe('the builder as software', () => {
     const list = container.querySelector<HTMLElement>('.studio-tabs [role="tablist"]');
     expect(list).not.toBeNull();
     expect(list?.tabIndex).toBe(0);
+  });
+});
+
+/**
+ * The keyboard bypass.
+ *
+ * The studio opens on a masthead or a document bar and a tab strip before any content, so the
+ * first Tab reaches the way past them and activating it moves focus to the content region instead
+ * of leaving it on the link. The link is chrome: its words follow the chrome locale.
+ */
+describe('the keyboard bypass', () => {
+  it('is the first control and lands on the gallery content', () => {
+    const container = render(<App />).container;
+
+    const link = screen.getByRole('link', { name: studioCopy('en').skipToContent });
+    expect(focusableIn(container)[0]).toBe(link);
+    expect(link.getAttribute('href')).toBe('#main-content');
+
+    const main = screen.getByRole('main');
+    expect(main.getAttribute('id')).toBe('main-content');
+    expect(main.getAttribute('tabindex')).toBe('-1');
+
+    fireEvent.click(link);
+    expect(document.activeElement).toBe(main);
+  });
+
+  it('lands on the region that follows the tab strip in the editor', () => {
+    const container = openShell();
+
+    const link = screen.getByRole('link', { name: 'Skip to content' });
+    expect(focusableIn(container)[0]).toBe(link);
+
+    // A panel's id belongs to the tabs library, so the target is the one region after the strip.
+    const region = screen.getByRole('region', { name: studioCopy('en').workspace.content });
+    expect(region.getAttribute('id')).toBe('main-content');
+    expect(region.previousElementSibling?.getAttribute('role')).toBe('tablist');
+    expect(region.contains(container.querySelector('[data-region="canvas"]'))).toBe(true);
+
+    fireEvent.click(link);
+    expect(document.activeElement).toBe(region);
+  });
+
+  it.each(['es', 'pt', 'fr'] as const)('speaks the %s chrome', (locale) => {
+    // The one fixture that declares every chrome language, so each choice is one the form holds.
+    openFixture('Feedback survey (4 languages)');
+    openTab('Preview');
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText(locale));
+
+    screen.getByRole('link', { name: studioCopy(locale).skipToContent });
+    expect(
+      screen.getByRole('region', { name: studioCopy(locale).workspace.content }).getAttribute('id'),
+    ).toBe('main-content');
+    expect(document.documentElement.getAttribute('lang')).toBe(locale);
   });
 });
 

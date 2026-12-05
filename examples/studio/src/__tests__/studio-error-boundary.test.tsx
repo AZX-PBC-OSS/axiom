@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 import { act } from 'react';
 import { App } from '../App.js';
 import { StudioErrorBoundary } from '../error-boundary.js';
+import { SkipLink } from '../studio/skip-link.js';
 import {
   DRAFT_QUARANTINE_PREFIX,
   DRAFT_STORAGE_PREFIX,
@@ -85,6 +86,24 @@ describe('a failed render', () => {
     // discovering an empty page under the cursor.
     expect(document.activeElement).toBe(page);
     expect(page?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('keeps the shell skip link connected to the recovery content', () => {
+    render(
+      <div className="studio-app">
+        <SkipLink />
+        <StudioErrorBoundary locale="en">
+          <Broken />
+        </StudioErrorBoundary>
+      </div>,
+    );
+
+    const link = screen.getByRole('link', { name: 'Skip to content' });
+    const page = recovery();
+    expect(page).not.toBeNull();
+    link.focus();
+    fireEvent.click(link);
+    expect(document.activeElement).toBe(page);
   });
 
   it('keeps the recovery page standing when the thrown detail cannot be read', () => {
