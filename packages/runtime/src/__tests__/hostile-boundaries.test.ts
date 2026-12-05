@@ -348,17 +348,29 @@ describe('a dataset table', () => {
     } as never;
   }
 
-  it.each(PROTO_NAMES)('resolves a column named %s without touching a prototype', (columnId) => {
-    // A `LookupTableDocument` is a typed value; the compiler's document front door refuses
-    // `__proto__` as a `columnId` by name (its metaschema allows lower-case identifiers), so a
-    // hand-built table is the worst case. It has to be inert data at this boundary.
-    const store = new MemoryLookupStore([table(columnId)]);
-    const hit = store.resolve('t_probe', ['a']);
-    expect(hit.outcome).toBe('HIT');
-    if (hit.outcome !== 'HIT') return;
-    expect(hit.rows[0]?.output?.[columnId]).toBe('v');
+  it('refuses a column named __proto__, which the identifier grammar never admits', () => {
+    // `_` never starts the metaschema's identifier, so `__proto__` cannot name a column at all: a
+    // hand-built table carrying it is refused at admission rather than indexed. Its neighbours
+    // below are legal identifiers and reach the inert-data case.
+    expect(() => new MemoryLookupStore([table('__proto__')])).toThrow(
+      /columnId must be a lower-case identifier/,
+    );
     expectNoGlobalPollution();
   });
+
+  it.each(['constructor', 'prototype'] as const)(
+    'resolves a legal column named %s without touching a prototype',
+    (columnId) => {
+      // The compiler's document front door admits `constructor` and `prototype` as `columnId`s, so
+      // an artifact may legitimately declare one and the store has to treat it as inert data.
+      const store = new MemoryLookupStore([table(columnId)]);
+      const hit = store.resolve('t_probe', ['a']);
+      expect(hit.outcome).toBe('HIT');
+      if (hit.outcome !== 'HIT') return;
+      expect(hit.rows[0]?.output?.[columnId]).toBe('v');
+      expectNoGlobalPollution();
+    },
+  );
 
   it('refuses an output member that names no declared column', () => {
     // A row output keyed by a name the columns do not declare is refused rather than carried:

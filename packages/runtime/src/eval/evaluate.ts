@@ -579,6 +579,9 @@ function holdsDeclaredValue(compiled: CompiledSchema, values: unknown): boolean 
  * A projection is not confidentiality: it keeps a client from exporting a value it may not
  * read, and cannot recall one the host already sent (`[ACCESS-7.1.2]`). A server re-projects
  * the submission it accepts rather than trusting this answer (`[ACCESS-7.1.4]`).
+ *
+ * `options.assignedRowKeys` is forwarded to the evaluation and to the snapshot it projects, so
+ * row-scoped rules, access entries, redactions and covered signatures resolve one manifest.
  */
 export function exportSubmission(
   compiled: CompiledSchema,
@@ -587,9 +590,18 @@ export function exportSubmission(
   options: SubmissionProjectionOptions = {},
 ): Readonly<Record<string, unknown>> {
   assertArtifactReceipt(compiled);
-  const evaluation = new Evaluation(compiled, input, env);
+  const evaluation = new Evaluation(
+    compiled,
+    input,
+    env,
+    options.assignedRowKeys === undefined ? {} : { assignedRowKeys: options.assignedRowKeys },
+  );
   const report = evaluation.run();
-  const snapshot: SubmissionSnapshot = { report, access: evaluation.snapshotAccess() };
+  const snapshot: SubmissionSnapshot = {
+    report,
+    access: evaluation.snapshotAccess(),
+    ...(options.assignedRowKeys === undefined ? {} : { assignedRowKeys: options.assignedRowKeys }),
+  };
   return projectSubmission(compiled, input, snapshot, options);
 }
 

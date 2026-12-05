@@ -1,4 +1,5 @@
-import type { Engine, EngineFieldState, FieldRef } from '@azx-pbc/axiom-runtime';
+import type { EngineFieldState, FieldRef } from '@azx-pbc/axiom-runtime';
+import type { SessionEngine } from '../session-engine.js';
 import type { FieldError } from '../field-error.js';
 import { bindingKey } from './bindings.js';
 import { bindingErrors } from './errors.js';
@@ -177,7 +178,7 @@ export function showsErrorOf(visible: readonly FieldError[]): boolean {
  * by a field-scope rule) is not treated as missing rather than guessed at.
  */
 export function incompleteRulesOf(
-  engine: Engine,
+  engine: SessionEngine,
   facts: ReadonlyMap<string, FieldFacts>,
   ruleReads: ReadonlyMap<string, readonly FieldRef[]>,
   state: EngineFieldState,
@@ -215,7 +216,7 @@ export function incompleteRulesOf(
 
 /** Whether one rule's operands are complete, from the rule id a summary blocker names. */
 export function ruleBlockComplete(
-  engine: Engine,
+  engine: SessionEngine,
   facts: ReadonlyMap<string, FieldFacts>,
   ruleReads: ReadonlyMap<string, readonly FieldRef[]>,
   ruleId: string,
@@ -255,7 +256,7 @@ function readRefOf(
 }
 
 /** One binding's state, or `undefined` when committed state no longer addresses it. */
-function readStateOf(engine: Engine, ref: FieldRef): EngineFieldState | undefined {
+function readStateOf(engine: SessionEngine, ref: FieldRef): EngineFieldState | undefined {
   try {
     return engine.getField(ref.fieldId, ref.rowKey);
   } catch {

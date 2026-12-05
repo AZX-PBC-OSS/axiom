@@ -117,6 +117,13 @@ export interface OptionPageState {
   readonly hasMore: boolean;
   /** The cursor the next page is requested with, or `null` on the last page. */
   readonly cursor: string | null;
+  /**
+   * The metadata the resolved page stated, or `undefined` while no page answers.
+   *
+   * It is per-response metadata, not a fact about the domain, so it clears whenever the pages
+   * clear and an appended page replaces it whole, `undefined` included.
+   */
+  readonly meta?: Readonly<Record<string, unknown>>;
 }
 
 /** The stable controls one binding's consumer is handed. */
@@ -174,6 +181,8 @@ interface Entry {
   loading: boolean;
   error: Error | undefined;
   nextCursor: string | null;
+  /** The metadata the last resolved page stated; cleared with the pages it answered for. */
+  meta: Readonly<Record<string, unknown>> | undefined;
   signal: CancellationSignal | undefined;
   /** Releases the wait; `undefined` once the wait has ended or been cancelled. */
   stopWaiting: (() => void) | undefined;
@@ -221,6 +230,7 @@ export class OptionPages {
       error: entry.error,
       hasMore: entry.nextCursor !== null,
       cursor: entry.nextCursor,
+      ...(entry.meta === undefined ? {} : { meta: entry.meta }),
     });
     return entry.state;
   }
@@ -403,6 +413,7 @@ export class OptionPages {
       loading: false,
       error: undefined,
       nextCursor: null,
+      meta: undefined,
       signal: undefined,
       stopWaiting: undefined,
       subscribers: 0,
@@ -454,6 +465,9 @@ export class OptionPages {
     entry.loading = false;
     if (!keepError) entry.error = undefined;
     entry.nextCursor = null;
+    // The metadata answered for the dropped pages, so it is dropped with them: an unreadable
+    // basis, a moved basis, a search reset or a reload states nothing until a page answers.
+    entry.meta = undefined;
     this.invalidate(entry);
   }
 
@@ -522,6 +536,9 @@ export class OptionPages {
           entry.loaded = true;
           entry.answered = true;
           entry.nextCursor = checked.page.nextCursor;
+          // Metadata is per response, so an appended page replaces it whole, an omitted one
+          // included; the pages it drops were cleared before the request was made.
+          entry.meta = checked.page.meta;
           entry.signal = undefined;
           this.offer(entry, checked.page.items);
           // A page answers for the domain even when it offers nothing, and a resolved empty page
@@ -613,7 +630,44 @@ function pageOf(value: unknown): CheckedPage {
   }
   const checked = optionItemsOf(items);
   if (checked.kind === 'refused') return checked;
-  return { kind: 'ok', page: { items: checked.items, nextCursor } };
+  const meta = pageMetaOf(value['meta']);
+  if (meta.kind === 'refused') {
+    return {
+      kind: 'refused',
+      detail: 'an option page states `meta` as a record when it states it',
+    };
+  }
+  return {
+    kind: 'ok',
+    page: {
+      items: checked.items,
+      nextCursor,
+      ...(meta.kind === 'absent' ? {} : { meta: meta.meta }),
+    },
+  };
+}
+
+/** One page's metadata: absent, a private shallow copy, or a shape the page may not carry. */
+type PageMetaReadout =
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'meta'; readonly meta: Readonly<Record<string, unknown>> };
+
+/**
+ * Reads one page's metadata, or refuses a value that is not a record.
+ *
+ * The values are the host's own per-response payload and are only carried, not interpreted, so
+ * a shallow copy is the whole guarantee: the store outlives the response, and a later mutation
+ * of the host's record must not change what a snapshot states.
+ */
+function pageMetaOf(raw: unknown): PageMetaReadout {
+  if (raw === undefined) return { kind: 'absent' };
+  if (!isRecord(raw)) return { kind: 'refused' };
+  const prototype: object | null = Object.getPrototypeOf(raw);
+  if (prototype !== Object.prototype && prototype !== null) return { kind: 'refused' };
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) setOwn(copy, key, value);
+  return { kind: 'meta', meta: Object.freeze(copy) };
 }
 
 /**
@@ -711,8 +765,8 @@ function optionParamsOf(raw: unknown): OptionParamsReadout {
   return { kind: 'params', params: Object.freeze(params) };
 }
 
-/** Stores a wire member without invoking the legacy `__proto__` setter on a plain object. */
-function setOwn(target: Record<string, WireValue>, key: string, value: WireValue): void {
+/** Stores a member without invoking the legacy `__proto__` setter on a plain object. */
+function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
   Object.defineProperty(target, key, {
     value,
     enumerable: true,

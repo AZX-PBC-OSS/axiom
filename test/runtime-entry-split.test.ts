@@ -39,6 +39,9 @@ const SELECT_MODULE = path.join(SOURCE_ROOT, 'eval/evolution/select.ts');
 const PRESENTATION_MODULE = path.join(SOURCE_ROOT, 'eval/presentation.ts');
 const FORM_STATE_MODULE = path.join(SOURCE_ROOT, 'eval/state/describe.ts');
 const SIGNATURE_MODULE = path.join(SOURCE_ROOT, 'eval/verify-signature.ts');
+const LOOKUP_DOCUMENT_MODULE = path.join(SOURCE_ROOT, 'lookup/document.ts');
+const LOOKUP_INSTALL_MODULE = path.join(SOURCE_ROOT, 'lookup/install.ts');
+const LOOKUP_STORE_MODULE = path.join(SOURCE_ROOT, 'lookup/store.ts');
 const RULES_MODULE = path.join(SOURCE_ROOT, 'expr/plural.ts');
 const MESSAGES_MODULE = ENTRIES.messages;
 const BUNDLED_DEPENDENCIES = ['decimal.js', '@noble/hashes', 'make-plural'] as const;
@@ -125,6 +128,17 @@ describe('runtime entry split', () => {
     expect(pluralRegistryModules(root)).toEqual([]);
   });
 
+  it('reads dataset text on the root entry without the store that resolves against it', () => {
+    const root = modulesFor('root');
+
+    // A browser or Hermes host parses a table from the root entry, so the closed contract's
+    // reader rides there. The store that resolves against a document, and the installer that
+    // admits it, are device cost a host that only parses does not pay.
+    expect(includesModule(root, LOOKUP_DOCUMENT_MODULE)).toBe(true);
+    expect(includesModule(root, LOOKUP_INSTALL_MODULE)).toBe(false);
+    expect(includesModule(root, LOOKUP_STORE_MODULE)).toBe(false);
+  });
+
   it('keeps the narrow evaluate door inside the root entry and off the stateful doors', () => {
     const root = modulesFor('root');
     const narrow = modulesFor('evaluate');
@@ -186,8 +200,9 @@ describe('runtime entry split', () => {
  *
  * `.` is the umbrella door, so a narrow door repeats a name the root already states rather than
  * removing it: `./evaluate` exists to load the stateless evaluator without the rest of the root,
- * and a host that already imports `evaluate` from `.` keeps working. No two narrow doors may
- * share a name, and only `./evaluate` may repeat the root's.
+ * and `./lookup` to load the store without the evaluator, and a host that already imports those
+ * names from `.` keeps working. No two narrow doors may share a name, and only `./evaluate` and
+ * `./lookup` may repeat the root's.
  *
  * These are runtime values. A type-only export is erased at build time and never reaches a device
  * bundle, so `BoundaryRefusal` or `SubmissionEvaluation` are proven by `pnpm packages:check`
@@ -315,6 +330,7 @@ const REVIEWED_EXPORTS: Readonly<Record<keyof typeof EXPORT_DOORS, readonly stri
     'canonicalHashOwned',
     'canonicalMediaAcceptEntry',
     'canonicalTimeText',
+    'canonicalizeDecimalText',
     'canonicalizeOwned',
     'canonicalizeRestricted',
     'ceilDecimal',
@@ -403,6 +419,7 @@ const REVIEWED_EXPORTS: Readonly<Record<keyof typeof EXPORT_DOORS, readonly stri
     'isIntrinsicPrimitive',
     'isItemPrimitive',
     'isLeapYear',
+    'isLookupTableDocument',
     'isRecord',
     'isReservedContextRoot',
     'isRuleKind',
@@ -444,6 +461,7 @@ const REVIEWED_EXPORTS: Readonly<Record<keyof typeof EXPORT_DOORS, readonly stri
     'parseClockTime',
     'parseDecimal',
     'parseInstant',
+    'parseLookupTableDocument',
     'parsePlainDate',
     'parseRestrictedJson',
     'parseWirePlainDate',
@@ -492,6 +510,7 @@ const REVIEWED_EXPORTS: Readonly<Record<keyof typeof EXPORT_DOORS, readonly stri
     'sumDecimals',
     'toAccessEntry',
     'toAccessOverlay',
+    'toCoordinateValue',
     'toDurationValue',
     'toEngineOperations',
     'toEvaluationContext',
@@ -538,6 +557,8 @@ const REVIEWED_EXPORTS: Readonly<Record<keyof typeof EXPORT_DOORS, readonly stri
   lookup: [
     'MemoryLookupStore',
     'datasetInstallationProblems',
+    'isLookupTableDocument',
+    'parseLookupTableDocument',
     'resolveDatasetPins',
     'toProvenance',
   ],
@@ -596,16 +617,22 @@ describe('runtime door names', () => {
     expect(collisions).toEqual([]);
   });
 
-  it('repeats root names only on the evaluate door, which exists to subset the root', () => {
+  it('repeats root names only on the doors that subset or add to the root', () => {
     const rootNames = new Set(Object.keys(runtimeRoot));
     const overlapping = NARROW_DOORS.filter((door) =>
       Object.keys(EXPORT_DOORS[door]).some((name) => rootNames.has(name)),
     );
 
-    expect(overlapping).toEqual(['evaluate']);
-    // An additive door may only repeat what the root already states; a name that lives here alone
-    // would be reachable only through the narrow entry.
+    expect(overlapping).toEqual(['evaluate', 'lookup']);
+    // `./evaluate` subsets the root, so every name it states is one the root already states;
+    // a name that lived here alone would be reachable only through the narrow entry.
     expect(Object.keys(runtimeEvaluate).filter((name) => !rootNames.has(name))).toEqual([]);
+    // `./lookup` adds the store, which a rule-only host must not pay for. The only names it may
+    // repeat are the two a host already reads from the root: the dataset reader and its guard.
+    expect(Object.keys(runtimeLookup).filter((name) => rootNames.has(name))).toEqual([
+      'isLookupTableDocument',
+      'parseLookupTableDocument',
+    ]);
   });
 
   it('keeps the test oracle and the counters off every host door', () => {

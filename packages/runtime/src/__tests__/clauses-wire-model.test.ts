@@ -68,6 +68,30 @@ describe('wire primitive clauses', () => {
     expect(refusal.message).toContain('f_other');
   });
 
+  it('[MODEL-2.1.25] address admits a missing postal code and refuses an empty one', () => {
+    const declaration: WireDeclaration = { primitive: 'address' };
+    const withoutPostalCode = { line1: '1 Main', city: 'Dublin', country: 'IE' };
+    expect(toWireValue(withoutPostalCode, '$.f', declaration)).toEqual(withoutPostalCode);
+    const withPostalCode = { ...withoutPostalCode, postalCode: 'D01 F5P2' };
+    expect(toWireValue(withPostalCode, '$.f', declaration)).toEqual(withPostalCode);
+
+    // An empty string is a value the host did not supply, not the absence of the member.
+    const empty = refusalOf(() =>
+      toWireValue({ ...withoutPostalCode, postalCode: '' }, '$.f', declaration),
+    );
+    expect(empty.path).toBe('$.f.postalCode');
+    expect(empty.message).toContain('address.postalCode must not be empty');
+    // The other required members keep their refusals, so optionality did not become laxity.
+    const missingCountry = refusalOf(() =>
+      toWireValue({ line1: '1 Main', city: 'Dublin' }, '$.f', declaration),
+    );
+    expect(missingCountry.message).toContain('missing required member "country"');
+    const undeclared = refusalOf(() =>
+      toWireValue({ ...withoutPostalCode, postcode: '1' }, '$.f', declaration),
+    );
+    expect(undeclared.message).toContain('undeclared member "postcode"');
+  });
+
   it('[MODEL-2.1.6] date is a civil date with no time and no zone', () => {
     const declaration: WireDeclaration = { primitive: 'date' };
     expect(toWireValue('2026-02-28', '$.day', declaration)).toBe('2026-02-28');

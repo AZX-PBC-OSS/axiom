@@ -1,5 +1,6 @@
 import { isRecord, sameWireValue } from '@azx-pbc/axiom-runtime';
-import type { FieldRef, FormState, ValueState, WireValue } from '@azx-pbc/axiom-runtime';
+import type { FieldRef, ValueState, WireValue } from '@azx-pbc/axiom-runtime';
+import type { SessionFormState } from '../session-engine.js';
 import type { RowKeyFieldError } from '../field-error.js';
 import { bindingKey } from './bindings.js';
 import type { BindingView } from './derive.js';
@@ -51,7 +52,7 @@ export class SessionView {
    * answer different questions: `initialValue` reports the former, and `dirty` asks whether the
    * *record* moved, which no access answer can cause.
    */
-  capture(form: FormState, held: ReadonlyMap<string, WireValue | undefined>): void {
+  capture(form: SessionFormState, held: ReadonlyMap<string, WireValue | undefined>): void {
     const baselines = new Map<string, Baseline>();
     for (const field of form.fields) {
       const key = bindingKey(field.fieldId, undefined);
@@ -288,7 +289,7 @@ function sameKeys(left: ReadonlySet<string>, right: ReadonlySet<string>): boolea
  */
 export function heldValuesOf(
   record: Readonly<Record<string, WireValue>>,
-  form: FormState,
+  form: SessionFormState,
   facts: ReadonlyMap<string, FieldFacts>,
 ): ReadonlyMap<string, WireValue | undefined> {
   const held = new Map<string, WireValue | undefined>();

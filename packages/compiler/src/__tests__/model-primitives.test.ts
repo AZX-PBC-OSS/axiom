@@ -388,6 +388,8 @@ describe('address', () => {
       { line1: '1', city: 'T', postalCode: '1', country: 'NZ', region: '' },
       /region must not be empty/,
     ],
+    [{ line1: '1', city: 'T', postalCode: '', country: 'NZ' }, /postalCode must not be empty/],
+    [{ line1: '1', city: 'T', postalCode: 12345, country: 'NZ' }, /postalCode must be text/],
     [{ line1: '1', city: 'T', postalCode: '1', country: 'NZ', postcode: '1' }, /undeclared member/],
     [{ line1: '1', city: 'T', postalCode: '1' }, /missing required member "country"/],
   ] as const)('refuses %j', (value, message) => {

@@ -4,6 +4,7 @@ import type { ArtifactShape, FieldIdsOf, TypedArtifact } from '@azx-pbc/axiom-ru
 import type { FieldProps, PublishedFieldProps } from './field-props.js';
 import { FormContext, isDevelopmentBuild } from './form-context.js';
 import type { FormSession } from './form-context.js';
+import { compiledArtifactOf } from './session-source.js';
 import type { FieldBindingArgs, TypedFieldProps } from './typed.js';
 
 /**
@@ -25,6 +26,10 @@ export function useFormSession(hook: string): FormSession {
  * the definition's artifact, so a provider rendering a different document would make the type a
  * claim about the wrong schema. The ids are matched by `schemaId` rather than object identity: a
  * provider may be handed any compile of the same document, and a recompiled artifact keeps its id.
+ *
+ * A preview session states no artifact, so a typed binding is refused there rather than compared
+ * against `undefined`: the untyped door binds the draft's declarations, which is what a preview
+ * renderer uses.
  */
 export function useFormSessionFor(
   definition: TypedArtifact<ArtifactShape> | undefined,
@@ -32,7 +37,7 @@ export function useFormSessionFor(
 ): FormSession {
   const session = useFormSession(hook);
   if (definition === undefined) return session;
-  const rendered = session.store.compiled;
+  const rendered = compiledArtifactOf(session.store.source, hook);
   if (
     definition.schemaId !== rendered.schemaId ||
     definition.schemaVersion !== rendered.schemaVersion

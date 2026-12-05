@@ -391,3 +391,47 @@ describe('a batch that moves a session input beside a user write', () => {
     expect(serverStatus(store)).toBeUndefined();
   });
 });
+
+describe('a write that waits for confirmation', () => {
+  it('retires a stated refusal when the pending user write commits', async () => {
+    const store = openPending();
+    const proposals: WriteProposal[] = [];
+    store.interceptWrites((proposal) => {
+      proposals.push(proposal);
+    });
+    await store.handle().handleSubmit(() => undefined);
+    store.handle().setValue('f_plan', 'gold');
+    const [pending] = proposals;
+    if (pending === undefined) throw new Error('the write was not staged');
+
+    expect(store.handle().applyProposal(pending).outcome).toBe('committed');
+
+    expect(store.handle().getValues()['f_plan']).toBe('gold');
+    expect(store.getFormSummary()).toMatchObject({ verdictStated: false, verdictSequence: 1 });
+  });
+
+  it('leaves a stated refusal standing until the user actually edits the record', async () => {
+    const store = openPending();
+    const proposals: WriteProposal[] = [];
+    store.interceptWrites((proposal) => {
+      proposals.push(proposal);
+    });
+    await store.handle().handleSubmit(() => undefined);
+    const refused = store.getFormSummary();
+    expect(refused.verdictStated).toBe(true);
+
+    store.handle().setValue('f_plan', 'gold');
+    expect(store.getFormSummary().pendingProposal).toBeDefined();
+    // Nothing was written, so the sentence the user was told still describes the record.
+    expect(store.getFormSummary()).toMatchObject({
+      verdictStated: true,
+      verdictSequence: refused.verdictSequence,
+    });
+
+    const [pending] = proposals;
+    if (pending === undefined) throw new Error('the write was not staged');
+    store.handle().discardProposal(pending);
+    // Declining a proposal writes nothing either: only a commit retires the announcement.
+    expect(store.getFormSummary().verdictStated).toBe(true);
+  });
+});

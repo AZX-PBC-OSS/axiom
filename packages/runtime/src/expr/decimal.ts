@@ -138,6 +138,43 @@ export function asWireDecimalString(text: string, path: string): DecimalString {
 }
 
 /**
+ * Fixed-decimal text: a sign, a whole run without leading zeros, and at least one fraction digit
+ * when a point is stated. This is the spelling a device API or a geocoder emits, before the
+ * trailing fractional zeros of its fixed precision are removed.
+ */
+const FIXED_DECIMAL_TEXT_PATTERN: RegExp = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
+
+/**
+ * The host-boundary constructor of the `DecimalString` brand: normalises fixed-decimal text a
+ * device API or a geocoder states into the one canonical spelling, then refuses what cannot be a
+ * value.
+ *
+ * Normalising is textual, not numeric: `decimal.js` rounds at its working precision and admits
+ * exponent notation, a leading `+` and leading zeros, so it would both lose digits a host supplied
+ * and accept spellings this contract refuses. Trailing fractional zeros and their bare point are
+ * dropped, and `-0`, `-0.0` and `-0.00` are the one value `0`. A spelling that is not
+ * fixed-decimal text is refused rather than repaired, so a host cannot pass an exponent, a float or
+ * an empty string and get a plausible value back. The refusal states the path but never echoes the
+ * text, because a coordinate may be a person's own location.
+ */
+export function canonicalizeDecimalText(text: string, path = ''): DecimalString {
+  if (typeof text !== 'string' || !FIXED_DECIMAL_TEXT_PATTERN.test(text)) {
+    throw new AxiomError('ENGINE_ERROR', 'not fixed decimal text', path);
+  }
+  const negative = text.startsWith('-');
+  const unsigned = negative ? text.slice(1) : text;
+  const point = unsigned.indexOf('.');
+  const whole = point === -1 ? unsigned : unsigned.slice(0, point);
+  const fraction = point === -1 ? '' : unsigned.slice(point + 1).replace(/0+$/, '');
+  if (fraction === '') {
+    // The whole run is `0` or a run starting with a non-zero digit, so this is the only zero.
+    if (whole === '0') return asDecimalString('0', path);
+    return asDecimalString(negative ? `-${whole}` : whole, path);
+  }
+  return asDecimalString(negative ? `-${whole}.${fraction}` : `${whole}.${fraction}`, path);
+}
+
+/**
  * Whether text's integer and fractional runs are both inside the exponent budget.
  *
  * The budget is a count of digits in the rendered text: at most `MAX_DECIMAL_EXPONENT` integer

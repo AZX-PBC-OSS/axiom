@@ -305,6 +305,331 @@ describe('staleness', () => {
   );
 });
 
+describe('page metadata', () => {
+  const basis: Parameters<OptionPages['ensure']>[1] = {
+    fieldId: 'f_choice',
+    sourceId: 's_choice',
+    dependsOn: {},
+    readable: true,
+    signature: 'basis',
+  };
+
+  it('surfaces metadata in an immutable, identity-stable private copy', async () => {
+    const hostMeta: Record<string, unknown> = { eventZone: 'America/New_York', dayCount: 7 };
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          Promise.resolve({
+            items: [{ value: 'a', labelKey: 'option.a' }],
+            nextCursor: null,
+            meta: hostMeta,
+          }),
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    expect(pages.stateOf('f_choice').meta).toBeUndefined();
+    await settle();
+
+    const snapshot = pages.stateOf('f_choice');
+    const meta = snapshot.meta;
+    expect(meta).toEqual({ eventZone: 'America/New_York', dayCount: 7 });
+    expect(Object.isFrozen(meta)).toBe(true);
+
+    // A later mutation of the host's record cannot change what the store states, and reading
+    // unchanged state reuses both the snapshot and the private metadata copy.
+    hostMeta['dayCount'] = 99;
+    expect(pages.stateOf('f_choice')).toBe(snapshot);
+    expect(pages.stateOf('f_choice').meta).toBe(meta);
+    expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'America/New_York', dayCount: 7 });
+  });
+
+  it('accepts a metadata record with no prototype', async () => {
+    const hostMeta: Record<string, unknown> = { eventZone: 'America/New_York' };
+    Object.setPrototypeOf(hostMeta, null);
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          Promise.resolve({
+            items: [{ value: 'a', labelKey: 'option.a' }],
+            nextCursor: null,
+            meta: hostMeta,
+          }),
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+
+    expect(pages.stateOf('f_choice').error).toBeUndefined();
+    expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'America/New_York' });
+  });
+
+  it('answers a page that omits metadata with none, not an error', async () => {
+    const source = countingLoader(5);
+    const pages = new OptionPages({ s_choice: source.load }, createCancellationPort);
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+
+    expect(pages.stateOf('f_choice').meta).toBeUndefined();
+    expect(pages.stateOf('f_choice').error).toBeUndefined();
+    expect(pages.stateOf('f_choice').items).toHaveLength(5);
+  });
+
+  it('keeps the prior metadata while an appended page loads and replaces it when it resolves', async () => {
+    const resolvers: ((page: OptionPage) => void)[] = [];
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          new Promise<OptionPage>((resolve) => {
+            resolvers.push(resolve);
+          }),
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+    resolvers[0]?.({
+      items: [{ value: 'first', labelKey: 'option.a' }],
+      nextCursor: 'next',
+      meta: { eventZone: 'America/New_York' },
+    });
+    await settle();
+    const committed = pages.stateOf('f_choice');
+
+    pages.controls('f_choice').loadMore();
+    await settle();
+    expect(resolvers).toHaveLength(2);
+    // The appended page has not answered, so the prior response's metadata still stands.
+    expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'America/New_York' });
+    // Loading rebuilt the snapshot, and a consumer that keys an effect on the metadata must not
+    // be woken by a rebuild that changed no metadata: the copy survives it by identity.
+    expect(pages.stateOf('f_choice')).not.toBe(committed);
+    expect(pages.stateOf('f_choice').meta).toBe(committed.meta);
+
+    resolvers[1]?.({
+      items: [{ value: 'second', labelKey: 'option.b' }],
+      nextCursor: null,
+      meta: { eventZone: 'Europe/Paris' },
+    });
+    await settle();
+    expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'Europe/Paris' });
+  });
+
+  it('replaces the metadata with none when an appended page omits it', async () => {
+    let calls = 0;
+    const pages = new OptionPages(
+      {
+        s_choice: () => {
+          calls += 1;
+          return Promise.resolve({
+            items: [{ value: `option-${String(calls)}`, labelKey: 'option.a' }],
+            nextCursor: calls === 1 ? 'next' : null,
+            ...(calls === 1 ? { meta: { eventZone: 'America/New_York' } } : {}),
+          });
+        },
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+    expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'America/New_York' });
+
+    pages.controls('f_choice').loadMore();
+    await settle();
+    expect(pages.stateOf('f_choice').meta).toBeUndefined();
+    expect(pages.stateOf('f_choice').items.map((item) => item.value)).toEqual([
+      'option-1',
+      'option-2',
+    ]);
+  });
+
+  it.each([
+    [
+      'the basis moves',
+      (pages: OptionPages): void => pages.ensure('f_choice', { ...basis, signature: 'moved' }, 50),
+    ],
+    [
+      'the dependency is withheld',
+      (pages: OptionPages): void => pages.ensure('f_choice', { ...basis, readable: false }, 50),
+    ],
+    [
+      'a search resets the query',
+      (pages: OptionPages): void => pages.controls('f_choice').search('an'),
+    ],
+    ['a reload starts', (pages: OptionPages): void => pages.controls('f_choice').reload()],
+  ] as const)('clears the metadata at once when %s', async (_name, move) => {
+    // The search case needs a host timer; answering at once keeps the test on the machine's
+    // own clearing rather than on the debounce wait.
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          Promise.resolve({
+            items: [{ value: 'a', labelKey: 'option.a' }],
+            nextCursor: null,
+            meta: { eventZone: 'America/New_York' },
+          }),
+      },
+      createCancellationPort,
+      (callback) => {
+        callback();
+        return () => {};
+      },
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+    expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'America/New_York' });
+
+    move(pages);
+    expect(pages.stateOf('f_choice').meta).toBeUndefined();
+  });
+
+  it('states no metadata after the last consumer releases and a fresh mount re-asks', async () => {
+    const resolvers: ((page: OptionPage) => void)[] = [];
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          new Promise<OptionPage>((resolve) => {
+            resolvers.push(resolve);
+          }),
+      },
+      createCancellationPort,
+    );
+    const release = pages.retain('f_choice', 'f_choice', undefined);
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+    resolvers[0]?.({
+      items: [{ value: 'a', labelKey: 'option.a' }],
+      nextCursor: 'next',
+      meta: { eventZone: 'America/New_York' },
+    });
+    await settle();
+    expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'America/New_York' });
+    pages.controls('f_choice').loadMore();
+    await settle();
+    expect(resolvers).toHaveLength(2);
+
+    release();
+    expect(pages.stateOf('f_choice').meta).toBeUndefined();
+    pages.retain('f_choice', 'f_choice', undefined);
+    pages.ensure('f_choice', basis, 50);
+    // The fresh mount's request is in flight: neither the prior committed response nor its
+    // outstanding append may stand in for it.
+    expect(pages.stateOf('f_choice').meta).toBeUndefined();
+
+    await settle();
+    expect(resolvers).toHaveLength(3);
+    resolvers[2]?.({
+      items: [{ value: 'new', labelKey: 'option.a' }],
+      nextCursor: null,
+      meta: { eventZone: 'Europe/Paris' },
+    });
+    await settle();
+    resolvers[1]?.({
+      items: [{ value: 'stale', labelKey: 'option.b' }],
+      nextCursor: null,
+      meta: { eventZone: 'America/New_York' },
+    });
+    await settle();
+    expect(pages.stateOf('f_choice').items.map((item) => item.value)).toEqual(['new']);
+    expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'Europe/Paris' });
+  });
+
+  it('cannot revive the metadata from a response a newer request superseded', async () => {
+    const resolvers: ((page: OptionPage) => void)[] = [];
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          new Promise<OptionPage>((resolve) => {
+            resolvers.push(resolve);
+          }),
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+    pages.ensure('f_choice', { ...basis, signature: 'moved' }, 50);
+    await settle();
+    expect(resolvers).toHaveLength(2);
+
+    resolvers[1]?.({
+      items: [{ value: 'new', labelKey: 'option.a' }],
+      nextCursor: null,
+      meta: { eventZone: 'Europe/Paris' },
+    });
+    await settle();
+    resolvers[0]?.({
+      items: [{ value: 'stale', labelKey: 'option.b' }],
+      nextCursor: null,
+      meta: { eventZone: 'America/New_York' },
+    });
+    await settle();
+
+    expect(pages.stateOf('f_choice').items.map((item) => item.value)).toEqual(['new']);
+    expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'Europe/Paris' });
+  });
+
+  it('refuses an appended page with malformed metadata without replacing the committed page', async () => {
+    const pages = new OptionPages(
+      {
+        s_choice: (request) =>
+          Promise.resolve(
+            request.cursor === null
+              ? {
+                  items: [{ value: 'first', labelKey: 'option.a' }],
+                  nextCursor: 'next',
+                  meta: { eventZone: 'America/New_York' },
+                }
+              : ({
+                  items: [{ value: 'second', labelKey: 'option.b' }],
+                  nextCursor: null,
+                  meta: ['unexpected'],
+                } as unknown as OptionPage),
+          ),
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+    pages.controls('f_choice').loadMore();
+    await settle();
+
+    expect(pages.stateOf('f_choice').error?.message).toMatch(/`meta` as a record/u);
+    expect(pages.stateOf('f_choice').items.map((item) => item.value)).toEqual(['first']);
+    expect(pages.stateOf('f_choice').meta).toEqual({ eventZone: 'America/New_York' });
+    expect(pages.stateOf('f_choice').hasMore).toBe(false);
+  });
+
+  it.each([
+    ['an array', ['unexpected']],
+    ['a primitive', 'unexpected'],
+    ['a non-plain object', new Map([['eventZone', 'America/New_York']])],
+  ] as const)(
+    'refuses a page whose metadata is %s instead of accepting it',
+    async (_shape, badMeta) => {
+      const pages = new OptionPages(
+        {
+          s_choice: () =>
+            Promise.resolve({
+              items: [{ value: 'a', labelKey: 'option.a' }],
+              nextCursor: null,
+              meta: badMeta,
+            } as unknown as OptionPage),
+        },
+        createCancellationPort,
+      );
+      pages.ensure('f_choice', basis, 50);
+      await settle();
+
+      expect(pages.stateOf('f_choice').error?.message).toMatch(/`meta` as a record/u);
+      expect(pages.stateOf('f_choice').items).toEqual([]);
+      expect(pages.stateOf('f_choice').resolved).toBe(false);
+      expect(pages.stateOf('f_choice').meta).toBeUndefined();
+      expect(pages.stateOf('f_choice').loading).toBe(false);
+    },
+  );
+});
+
 describe('load failures', () => {
   const basis: Parameters<OptionPages['ensure']>[1] = {
     fieldId: 'f_choice',

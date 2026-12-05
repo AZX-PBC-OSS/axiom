@@ -12,10 +12,10 @@
  * stale rather than falling back to a neighbour. A behavior table pins to
  * the case and takes no date at all.
  *
- * The entry re-exports one capability per module: the installed store in `store.ts`, its
- * resolution algorithms in `resolve.ts`, version selection in `readiness.ts`, report
- * provenance in `provenance.ts`, catalog validation in `install.ts` and the pinned-version
- * identity in `pins.ts`.
+ * The entry re-exports one capability per module: the closed document reader in `document.ts`,
+ * the installed store in `store.ts`, its resolution algorithms in `resolve.ts`, version selection
+ * in `readiness.ts`, report provenance in `provenance.ts`, catalog validation in `install.ts` and
+ * the pinned-version identity in `pins.ts`.
  */
 
 export type {
@@ -39,6 +39,11 @@ export type {
 
 export type { DatasetInstallationProblem } from './install.js';
 export { datasetInstallationProblems } from './install.js';
+// The closed dataset contract's own reader: a browser or Hermes host parses untrusted table text
+// and narrows an unknown value without reaching for the compiler, and the store admits through
+// the same reader.
+export type { LookupTableParseResult } from './document.js';
+export { isLookupTableDocument, parseLookupTableDocument } from './document.js';
 // The one mismatch shape and comparison the offline door and the evaluation path share, plus
 // the optional capability a custom store states to have its held bytes verified at pairing.
 export type { DatasetDigestMismatch, DigestBearingPort } from './digest.js';

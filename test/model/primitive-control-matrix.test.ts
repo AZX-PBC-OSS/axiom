@@ -266,7 +266,8 @@ const PRIMITIVE_CASES = {
     ],
   },
   address: {
-    valid: { line1: '1 Main St', city: 'Springfield', postalCode: '12345', country: 'AU' },
+    // A partial geocoder reply may omit the optional postal code, `MODEL-2.1.25`.
+    valid: { line1: '1 Main St', city: 'Springfield', country: 'AU' },
     edges: [
       {
         label: 'an unclosed member',

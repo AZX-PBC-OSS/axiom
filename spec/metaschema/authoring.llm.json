@@ -3323,7 +3323,6 @@
       "required": [
         "line1",
         "city",
-        "postalCode",
         "country"
       ],
       "properties": {

@@ -1,7 +1,7 @@
-import { formatCatalogueMessage } from '@azx-pbc/axiom-runtime/messages';
 import type { MessageParam } from '@azx-pbc/axiom-runtime/messages';
 import { AxiomError, isRecord } from '@azx-pbc/axiom-runtime';
-import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
+import type { WireValue } from '@azx-pbc/axiom-runtime';
+import type { SessionSource } from '../session-source.js';
 
 /**
  * What a message argument means, so a value the wire cannot format by itself is still shown.
@@ -86,15 +86,15 @@ const KINDS: ReadonlySet<string> = new Set<MessageValueKind>([
 ]);
 
 /**
- * The formatter one artifact and one requested locale answer with.
+ * The formatter one session and one requested locale answer with.
  *
- * `locale` is a request, not a promise: the runtime resolves it to a declared catalogue key
- * and renders that entry under that key's own plural rules, so `pt-PT` against a `pt`
- * catalogue renders `pt` text with `pt` rules and the requested tag is never handed to a
- * formatter. Passing no locale renders the document's default.
+ * `locale` is a request, not a promise: the source resolves it to a catalogue key it declares and
+ * renders that entry under that key's own plural rules, so `pt-PT` against a `pt` catalogue
+ * renders `pt` text with `pt` rules and the requested tag is never handed to a formatter.
+ * Passing no locale renders the document's default.
  */
 export function messageFormatter(
-  compiled: CompiledSchema,
+  source: SessionSource,
   locale: string | undefined,
   formatValue?: FormatValue,
 ): MessageFormatter {
@@ -133,14 +133,14 @@ export function messageFormatter(
     }
     let text: string;
     try {
-      text = formatCatalogueMessage(compiled, key, locale, formatted);
+      text = source.formatMessage(key, locale, formatted);
     } catch (error) {
       // Only a declared message missing an argument falls back to the key: a rule's params name
       // record fields, and an undecided computed value is absent from them. Every other failure
       // (undeclared key, invalid locale tag, missing locale entry, malformed plural or select
       // AST, missing `other` branch, malformed count, or runtime argument failure) is a caller or
       // artifact defect and must surface rather than degrade silently into raw message keys.
-      if (hasCatalogueMessage(compiled, key) && isMissingArgumentError(error)) {
+      if (source.declaresMessage(key) && isMissingArgumentError(error)) {
         return key;
       }
       throw error;
@@ -157,26 +157,21 @@ function isMissingArgumentError(error: unknown): boolean {
 }
 
 /**
- * The formatter for keys the *host* supplies rather than the artifact.
+ * The formatter for keys the *host* supplies rather than the draft.
  *
- * An option loader answers at runtime with a `labelKey` the artifact never declared, and a
- * server that names one key the catalogue lacks must not crash the render. Such a key renders
- * as itself, exactly as a structured value with no host formatter does; the artifact's own
- * message path (`messageFormatter`, behind `useMessage`) stays strict, because a key the
- * compiler declared and the catalogue lacks is a bug in the artifact, not in host data.
+ * An option loader answers at runtime with a `labelKey` the artifact never declared, and a server
+ * that names one key the catalogue lacks must not crash the render. Such a key renders as
+ * itself, exactly as a structured value with no host formatter does; the session's own message
+ * path (`messageFormatter`, behind `useMessage`) stays strict, because a key the compiler
+ * declared and the catalogue lacks is a bug in the artifact, not in host data.
  */
 export function hostMessageFormatter(
-  compiled: CompiledSchema,
+  source: SessionSource,
   locale: string | undefined,
   formatValue?: FormatValue,
 ): MessageFormatter {
-  const format = messageFormatter(compiled, locale, formatValue);
-  return (key, params) => (hasCatalogueMessage(compiled, key) ? format(key, params) : key);
-}
-
-/** Whether the artifact's catalogue declares one message key. */
-function hasCatalogueMessage(compiled: CompiledSchema, key: string): boolean {
-  return compiled.messages !== undefined && Object.hasOwn(compiled.messages, key);
+  const format = messageFormatter(source, locale, formatValue);
+  return (key, params) => (source.declaresMessage(key) ? format(key, params) : key);
 }
 
 /** Whether the host wrapped an argument with the meaning its wire shape cannot state. */

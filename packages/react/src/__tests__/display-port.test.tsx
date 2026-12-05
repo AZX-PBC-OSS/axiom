@@ -7,6 +7,7 @@ import {
   FormProvider,
   useField,
   useFieldValue,
+  useFormValueDisplay,
   useFormatMessage,
   useMessage,
 } from '@azx-pbc/axiom-react';
@@ -128,6 +129,56 @@ describe('without a display port', () => {
     expect(log.get('f_money')?.field.text).toBe('12.50');
     expect(log.get('f_date')?.field.text).toBe('2026-03-01');
     expect(log.get('f_text')?.field.text).toBe('plain');
+  });
+});
+
+/** A renderer reading the port the nearest provider was given, as a readout would. */
+function ValueDisplayProbe({
+  seen,
+}: {
+  readonly seen: (ValueDisplay | undefined)[];
+}): ReactElement {
+  seen.push(useFormValueDisplay());
+  return <span data-testid="value-display-port" />;
+}
+
+describe('the display port a renderer reads', () => {
+  function session(seen: (ValueDisplay | undefined)[], display?: ValueDisplay): ReactElement {
+    return (
+      <FormProvider
+        compiled={SCHEMA}
+        initialValues={VALUES}
+        access={ACCESS}
+        {...(display === undefined ? {} : { valueDisplay: display })}
+      >
+        <ValueDisplayProbe seen={seen} />
+      </FormProvider>
+    );
+  }
+
+  it('answers the port the provider was given, and follows a changed one', () => {
+    const seen: (ValueDisplay | undefined)[] = [];
+    const first: ValueDisplay = (value) =>
+      typeof value === 'boolean' ? (value ? 'Yes' : 'No') : undefined;
+    const second: ValueDisplay = () => 'second';
+    const view = render(session(seen));
+    expect(seen.at(-1)).toBeUndefined();
+
+    view.rerender(session(seen, first));
+    expect(seen.at(-1)).toBe(first);
+
+    // The port is a live prop: a host that swaps its formatter must not leave a readout
+    // formatting with the one it replaced.
+    view.rerender(session(seen, second));
+    expect(seen.at(-1)).toBe(second);
+  });
+
+  it('refuses a call outside a provider', () => {
+    function Stray(): ReactElement {
+      useFormValueDisplay();
+      return <span />;
+    }
+    expect(() => render(<Stray />)).toThrow(/must be called inside a FormProvider/);
   });
 });
 

@@ -79,6 +79,7 @@ interface RemoteSlot {
 interface RemoteAvailabilityPage {
   readonly slots: readonly RemoteSlot[];
   readonly nextCursor: string | null;
+  readonly eventZone: string;
 }
 
 declare function fetchAvailability(params: {
@@ -121,7 +122,7 @@ export function createSlotLoader(): OptionLoader {
               unavailableMessageKey: 'slot.reason.taken',
             },
       );
-      return { items, nextCursor: page.nextCursor };
+      return { items, nextCursor: page.nextCursor, meta: { eventZone: page.eventZone } };
     } finally {
       release();
     }
@@ -132,6 +133,7 @@ export function createSlotLoader(): OptionLoader {
 When using `RenderedForm`, coded slot options support cursor pagination and unavailable markers automatically:
 
 - **Cursor pagination:** While `nextCursor` is a non-null string, `hasMore` is `true` and `RenderedForm` displays a "Load more options" button wired to `loadMore`. Clicking it fetches the next page and appends items without losing earlier pages. When the final page returns `nextCursor: null`, the button disappears and focus moves back to the control.
+- **Per-response metadata:** A page may state `meta` alongside `items` and `nextCursor` (the loader above reports the `eventZone` it answered for). `useAsyncOptions` exposes it as `list.meta`, replaces it whole with each resolved page, and clears it to `undefined` whenever the pages clear: a dependency change or revocation, a search reset, a reload, or the last consumer unmounting.
 - **Unavailable coded slots:** When any loaded coded item sets `available: false`, Axiom records it in `unavailableOptions` and `RenderedForm` displays a focusable choice list (`role="listbox"`) where unavailable slots have `aria-disabled="true"` and show the translated `unavailableMessageKey` (or default unavailable text). Holding an unavailable coded slot adds an `unavailableOption` entry to `FormBlocker`, setting the form verdict to `BLOCKED` so `handleSubmit` blocks submission.
 
 ## 3. Coded slots versus `timeslot` fields (`RULES-7.1.5`)

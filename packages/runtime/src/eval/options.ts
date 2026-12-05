@@ -94,6 +94,15 @@ export interface OptionItem<V extends WireValue = WireValue> extends OptionValue
 export interface OptionPage<V extends WireValue = WireValue> {
   readonly items: readonly OptionItem<V>[];
   readonly nextCursor: string | null;
+  /**
+   * Per-response metadata the host states beside this page, such as the time zone a slot
+   * page was answered for.
+   *
+   * It is the host's answer about the response, not about the domain: a later page replaces
+   * it whole, and a consumer without a page answers nothing. Absent means the host states
+   * nothing, which is indistinguishable from a page that states it as no metadata.
+   */
+  readonly meta?: Readonly<Record<string, unknown>>;
 }
 
 /**

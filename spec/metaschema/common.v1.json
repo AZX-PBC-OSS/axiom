@@ -528,12 +528,11 @@
       "unevaluatedProperties": false
     },
     "address": {
-      "description": "MODEL-2.1.25 A postal address, checked structurally only: the required members are non-empty, the country is an upper-case ISO alpha-2 code, and no other member is admitted. Axiom validates no world postal format.",
+      "description": "MODEL-2.1.25 A postal address, checked structurally only: the required members are non-empty, an optional postal code is non-empty when present, the country is an upper-case ISO alpha-2 code, and no other member is admitted. Axiom validates no world postal format.",
       "type": "object",
       "required": [
         "line1",
         "city",
-        "postalCode",
         "country"
       ],
       "properties": {

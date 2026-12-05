@@ -1,0 +1,179 @@
+import type {
+  CandidateDelta,
+  CompiledField,
+  ContextRoot,
+  Engine,
+  EngineCandidate,
+  EngineFieldExplanation,
+  EngineOperation,
+  EngineOutcome,
+  EnginePorts,
+  EvaluationEnv,
+  EvaluationInput,
+  FieldRef,
+  FormBlocker,
+  FormState,
+  LayoutNodeView,
+  ReportFacts,
+  SchemaLocaleResolution,
+  SessionRefusal,
+} from '@azx-pbc/axiom-runtime';
+import type { MessageParam } from '@azx-pbc/axiom-runtime/messages';
+
+/**
+ * A preview's report body: the runtime's facts without either digest a build is read from.
+ *
+ * A draft has no build to name, so it states no `reportHash`; and because behaviour hashes strip
+ * presentation, stating `behaviorHash` would answer "what will this ship" for a document that has
+ * not been translated. Both are withheld, and the type is the contract, not a convention.
+ */
+export type PreviewReportFacts = Omit<ReportFacts, 'behaviorHash'>;
+
+/** The derived form state a preview states: the runtime's own, with its report narrowed. */
+export type PreviewFormState = Omit<FormState, 'report'> & {
+  readonly report: PreviewReportFacts;
+};
+
+/** A candidate a preview derived, with its report and form state narrowed. */
+export type PreviewCandidate = Omit<EngineCandidate, 'report' | 'form' | 'session'> & {
+  readonly report: PreviewReportFacts;
+  readonly form: PreviewFormState;
+};
+
+/** What applying a preview's change set would move, with the two report digests withheld. */
+export type PreviewCandidateDelta = Omit<CandidateDelta, 'baseReportHash' | 'candidateReportHash'>;
+
+/** One binding's audit trail behind a preview, without either deployment digest. */
+export type PreviewFieldExplanation = Omit<EngineFieldExplanation, 'reportHash' | 'behaviorHash'>;
+
+/**
+ * What a preview session opens an engine with; the artifact underneath is already fixed.
+ *
+ * `identity` replays the row keys a resumed draft carries, so a preview reopened over a saved
+ * draft addresses the same rows rather than acquiring fresh ids.
+ */
+export interface PreviewEngineConfig {
+  /** The record the session starts from; the empty record when the caller states none. */
+  readonly input?: EvaluationInput;
+  readonly env?: EvaluationEnv;
+  readonly identity?: Readonly<Record<string, readonly string[]>>;
+  readonly ports?: EnginePorts;
+}
+
+/** A proposal a preview session derived, stated without a sealed report's digest. */
+export interface PreviewProposal {
+  readonly outcome: 'proposed';
+  readonly candidate: PreviewCandidate;
+  readonly addedBlockers: readonly FormBlocker[];
+  readonly delta: PreviewCandidateDelta;
+}
+
+/**
+ * A live preview session, with every member a deployment could be read from narrowed.
+ *
+ * Every operation, subscription and derived state of the runtime's `Engine` is available; the
+ * five members that answer with a sealed report or a state carrying one state the digest-free
+ * body instead. `commit` maps the narrowed proposal back to the candidate the source owns, so a
+ * preview applies exactly the change set it showed. Because the narrowed candidate carries no
+ * session, a candidate this engine did not derive (a proposal whose basis moved, or one a host
+ * rebuilt) is refused with `STALE_BASIS` and never thrown: the apply door stays an outcome a
+ * host branches on, exactly as the runtime's own engine answers.
+ */
+export interface PreviewEngine
+  extends Omit<
+    Engine,
+    'report' | 'getFormState' | 'preview' | 'propose' | 'commit' | 'explainField'
+  > {
+  report(): PreviewReportFacts;
+  /**
+   * The committed form state, identity-stable until a commit moves it.
+   *
+   * The session's layout, summary and row indexes are keyed by this object, just as they are by
+   * the runtime engine's own state. Narrowing must therefore memoise against the underlying
+   * `FormState`, not allocate a fresh wrapper on every read.
+   */
+  getFormState(): PreviewFormState;
+  preview(operations: readonly EngineOperation[]): PreviewCandidate | SessionRefusal;
+  propose(operations: readonly EngineOperation[]): PreviewProposal | SessionRefusal;
+  commit(candidate: PreviewCandidate): EngineOutcome;
+  explainField(fieldId: string, rowKey?: string | number): PreviewFieldExplanation;
+}
+
+/**
+ * What a `<PreviewFormProvider>` mounts over: one opaque draft handle and nothing deployable.
+ *
+ * It states every fact a form session needs and none of the three an artifact is read from: no
+ * `CompiledSchema`, no `reportHash`, no `behaviorHash`. The producer is whichever authoring tool
+ * owns the draft, which is why `createPreviewEngine` is the only way a session is opened: the
+ * React layer never holds, constructs or retains an artifact in preview mode.
+ */
+export interface PreviewFormSource {
+  /** Marks the source as a draft, so a handle or a report cannot be mistaken for a build. */
+  readonly previewOnly: true;
+  /**
+   * SHA-256 of the draft this handle was produced from.
+   *
+   * It identifies the draft, not a build: two edits to one field produce two hashes and the same
+   * draft always produces the same one. A provider refuses a swap to a different hash, because
+   * the values a user entered against one draft are not a record of another.
+   */
+  readonly sourceHash: string;
+  readonly schemaId: string;
+  /** The draft's field declarations, which a control binds and a renderer places. */
+  readonly fields: readonly CompiledField[];
+  /** The locales the draft's catalogue is complete in, and the one it renders by default. */
+  readonly locales?: readonly string[];
+  readonly defaultLocale?: string;
+  /** The gate a caller acts on when it names none, when the draft designates one. */
+  readonly primaryGateId?: string;
+  /** The declared context roots a session may set, matching the runtime's own declarations. */
+  readonly contextRoots?: readonly ContextRoot[];
+  /**
+   * Every rule's declared reads, so a failure waits for the operands it needs.
+   *
+   * A producer that can inspect its own draft states them; one that cannot omits them, and every
+   * rule then reads as complete, which can only paint a failure the engine already decided.
+   */
+  readonly ruleReads?: ReadonlyMap<string, readonly FieldRef[]>;
+  /**
+   * Renders one catalogue message at one locale.
+   *
+   * The locale is a request resolved against the draft's own catalogue, and a key the catalogue
+   * does not declare renders as the key itself: a preview shows host-supplied option labels and
+   * half-translated drafts, so an unknown key is a state to paint rather than a crash. `params`
+   * arrive already formatted: the host's `FormatValue` display port turns a money amount, a date
+   * or an instant into text before this door sees it, so a producer never derives display text
+   * from a wire spelling.
+   */
+  readonly formatMessage: (
+    key: string,
+    locale?: string,
+    params?: Readonly<Record<string, MessageParam>>,
+  ) => string;
+  /**
+   * Whether the draft's catalogue declares one message key, when the producer can answer it.
+   *
+   * `useFormatMessage` renders an undeclared key as the key; without this door every key is
+   * treated as declared, so `formatMessage` is the one place that answers membership.
+   */
+  readonly hasMessage?: (key: string) => boolean;
+  /**
+   * Resolves a requested locale against the draft's catalogue.
+   *
+   * This is the same decision `formatMessage` makes, including a single-locale catalogue whose
+   * artifact declares neither `locales` nor `defaultLocale`. Direction and language attributes
+   * need that answer even when no message is being rendered.
+   */
+  readonly resolveLocale: (requested?: string) => SchemaLocaleResolution;
+  /**
+   * Evaluates the draft's layout chrome for one record.
+   *
+   * Presentation only, so nothing it reads can reach a sealed decision.
+   */
+  readonly evaluateLayout: (
+    input: EvaluationInput,
+    env?: EvaluationEnv,
+  ) => readonly LayoutNodeView[];
+  /** Opens a live session over the same draft: the only engine a preview ever evaluates with. */
+  readonly createPreviewEngine: (config?: PreviewEngineConfig) => PreviewEngine;
+}

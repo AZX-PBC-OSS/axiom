@@ -337,7 +337,14 @@ describe('MemoryLookupStore versions', () => {
     const turned: LookupTableDocument = {
       ...laterPriceTable,
       kind: 'decision_table',
-      rows: [{ rowId: 'row_north_1', key: ['north', 1], outcome: 'PASS' }],
+      rows: [
+        {
+          rowId: 'row_north_1',
+          key: ['north', 1],
+          outcome: 'PASS',
+          output: { price: { minor: '1100', currency: 'AUD', scale: 2 } },
+        },
+      ],
     };
     expect(datasetInstallationProblems([priceTable, turned])).toEqual([
       expect.objectContaining({ kind: 'inconsistent_table', tableId: 't_price' }),
@@ -926,7 +933,7 @@ describe('MemoryLookupStore table admission', () => {
             ],
           },
         ]),
-    ).toThrow(/lookup row and declares no outcome/);
+    ).toThrow(/lookup row and must not declare an outcome/);
   });
 
   it('refuses two rows with the same key and two columns with the same id', () => {

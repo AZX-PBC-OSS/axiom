@@ -76,6 +76,14 @@ export interface SubmissionProjectionOptions {
    * a signature the client sends is verified against the merged record.
    */
   readonly writableOnly?: boolean;
+  /**
+   * The committed ids of a host-assigned array, so a row-addressed rule, access entry or covered
+   * signature names the row the session minted rather than a list position (`[IDENT-2.1.4]`).
+   *
+   * The evaluation and the projection must resolve the same rows, so `exportSubmission` forwards
+   * this one manifest to the evaluation and the snapshot.
+   */
+  readonly assignedRowKeys?: (fieldId: string) => readonly (string | number)[] | undefined;
 }
 
 /** Omits a value the projection does not permit, without ever reading the value. */

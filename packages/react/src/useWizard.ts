@@ -1,7 +1,6 @@
 import { useCallback, useLayoutEffect, useSyncExternalStore } from 'react';
 import { assertNever, sameWireValue } from '@azx-pbc/axiom-runtime';
 import type {
-  CompiledSchema,
   FormBlocker,
   LayoutNodeView,
   LayoutStepView,
@@ -579,12 +578,13 @@ interface IndexedStepBlocker {
 }
 
 /**
- * The static field set of each step, keyed by artifact and step id.
+ * The static field set of each step, keyed by session and step id.
  *
  * Placement is a declaration fact, not a per-pass answer: `visibleWhen` moves a step's chrome,
- * never which fields it holds. The set therefore lives as long as the compiled artifact.
+ * never which fields it holds. The set therefore lives as long as the session's artifact or
+ * draft. Two drafts may share one declaration array while their layouts place different fields.
  */
-const PLACED_FIELDS = new WeakMap<CompiledSchema, Map<string, readonly string[]>>();
+const PLACED_FIELDS = new WeakMap<FormStore, Map<string, readonly string[]>>();
 
 /** One summary's blockers grouped by field, built once per summary rather than once per step. */
 const BLOCKER_INDEX = new WeakMap<
@@ -633,7 +633,7 @@ function stepBlockersOf(
   if (cached !== undefined) return cached;
   const index = blockerIndex(summary);
   const collected: IndexedStepBlocker[] = [];
-  for (const fieldId of placedFieldIds(store.compiled, step)) {
+  for (const fieldId of placedFieldIds(store, step)) {
     const entries = index.get(fieldId);
     if (entries === undefined) continue;
     for (const entry of entries) collected.push(entry);
@@ -782,15 +782,15 @@ function isStepBlocker(blocker: FormBlocker): blocker is StepBlocker {
  *
  * The walk is a step's own subtree, so the cost is the step rather than the report.
  */
-function placedFieldIds(compiled: CompiledSchema, step: LayoutStepView): readonly string[] {
-  let byStep = PLACED_FIELDS.get(compiled);
+function placedFieldIds(store: FormStore, step: LayoutStepView): readonly string[] {
+  let byStep = PLACED_FIELDS.get(store);
   if (byStep === undefined) {
     byStep = new Map();
-    PLACED_FIELDS.set(compiled, byStep);
+    PLACED_FIELDS.set(store, byStep);
   }
   const cached = byStep.get(step.stepId);
   if (cached !== undefined) return cached;
-  const facts = fieldFacts(compiled);
+  const facts = fieldFacts(store.source.fields);
   const ids: string[] = [];
   const seen = new Set<string>();
   const addDeclaration = (fieldId: string): void => {

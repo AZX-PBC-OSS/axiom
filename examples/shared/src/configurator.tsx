@@ -2,7 +2,6 @@ import { renderValueText, useForm, useFormState, useFormatMessage } from '@azx-p
 import type { FormSummary, Proposal, ValueDisplay, WriteProposal } from '@azx-pbc/axiom-react';
 import { assertNever, canonicalizeRestricted, toEngineOperations } from '@azx-pbc/axiom-runtime';
 import type {
-  CandidateDelta,
   CompiledField,
   CompiledSchema,
   EngineOperation,
@@ -849,7 +848,7 @@ function Delta({
   translate,
 }: {
   readonly candidate: Proposal['candidate'];
-  readonly delta: CandidateDelta;
+  readonly delta: Proposal['delta'];
   readonly operations: readonly EngineOperation[];
   readonly copy: ConfiguratorCopy;
   readonly label: (fieldId: string) => string;

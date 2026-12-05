@@ -193,12 +193,19 @@ function Probe({
 function Harness({
   probe,
   values,
+  initialStepId,
 }: {
   readonly probe: Probe;
   readonly values: Readonly<Record<string, WireValue>>;
+  readonly initialStepId?: string;
 }): React.ReactElement {
   return (
-    <FormProvider compiled={SCHEMA} initialValues={values} access={ACCESS}>
+    <FormProvider
+      compiled={SCHEMA}
+      initialValues={values}
+      access={ACCESS}
+      {...(initialStepId === undefined ? {} : { initialStepId })}
+    >
       <Probe probe={probe} />
     </FormProvider>
   );
@@ -241,6 +248,30 @@ function DualHarness({
 }
 
 describe('the wizard checkpoint facts', () => {
+  it('seeds the shared cursor from the starting step the provider names', () => {
+    const seeded: Probe = createProbe();
+    render(
+      <Harness probe={seeded} values={{ f_note: 'seen', f_end: 'end' }} initialStepId="w_end" />,
+    );
+    expect(wizardOf(seeded).stepId).toBe('w_end');
+
+    cleanup();
+    const hidden: Probe = createProbe();
+    render(
+      <Harness probe={hidden} values={{ f_note: 'seen', f_end: 'end' }} initialStepId="w_hidden" />,
+    );
+    // A declared but hidden page is seeded and reconciled to the nearest visible one.
+    expect(wizardOf(hidden).stepId).toBe('w_end');
+
+    cleanup();
+    const stale: Probe = createProbe();
+    render(
+      <Harness probe={stale} values={{ f_note: 'seen', f_end: 'end' }} initialStepId="w_missing" />,
+    );
+    // An id the layout does not declare is ignored rather than seeded.
+    expect(wizardOf(stale).stepId).toBe('w_intake');
+  });
+
   it('states the current page, the unvisited pages, and why it cannot advance', () => {
     const probe: Probe = createProbe();
     render(<Harness probe={probe} values={{ f_note: 'seen', f_end: 'end' }} />);

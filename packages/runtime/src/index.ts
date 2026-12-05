@@ -114,6 +114,7 @@ export {
   rowKeyToken,
   rowKeyValue,
   toAccessEntry,
+  toCoordinateValue,
   toEvaluationContext,
   toEvaluationEnv,
   toEvaluationInput,
@@ -171,6 +172,12 @@ export {
 } from './eval/options.js';
 export type { OptionDomains, OptionItem, OptionPage, OptionValue } from './eval/options.js';
 export { isE164PhoneNumber } from './expr/validation.js';
+// A supporting dataset arrives as text at every client that cannot run the compiler. The closed
+// contract's reader and type guard therefore ride the root entry, while the store that resolves
+// against a document stays on `./lookup`: a rule-only host parses a table without loading the
+// store or its installer.
+export { isLookupTableDocument, parseLookupTableDocument } from './lookup/document.js';
+export type { LookupTableParseResult } from './lookup/document.js';
 export { readGateOverrides, applyApprovedOverrides } from './eval/overrides.js';
 export type {
   GateOverrideRefusal,

@@ -100,6 +100,16 @@ const DIAGNOSTIC_RECORDS: Record<DiagnosticCode, Omit<DiagnosticDoc, 'code'>> = 
     example: 'Passing the number `42` for a context root declared as `string`.',
     fix: 'Correct your app input to match the declared type, or widen the schema declaration. Treat this as a host bug: the host should log it instead of showing it as a form validation error.',
   },
+  UNKNOWN_SCHEMA_VERSION: {
+    stage: 'runtime',
+    severity: 'block',
+    messageKey: 'runtime.unknown_schema_version',
+    cause:
+      'A stored signature records a schema version the host catalogue does not retain, so the declarations that locate its covered values cannot be resolved.',
+    example:
+      'Verifying a signature recorded at schema version 2 with a catalogue that retains only version 1.',
+    fix: 'Install the published artifact for the recorded schema version in the host catalogue, or retain that version for as long as its signatures must verify.',
+  },
   EXPR_PARSE_ERROR: {
     stage: 'compile',
     severity: 'block',
