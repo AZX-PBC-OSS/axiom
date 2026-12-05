@@ -747,7 +747,9 @@ describe('full-featured residential intake end-to-end journey', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-media-failure]')).toBeNull();
       const mediaOutput = document.querySelector('[data-readonly="f_income_document"]');
-      expect(mediaOutput?.textContent).toContain('media_valid_pdf');
+      // The row states the type and human size; the internal reference id is not user-facing copy.
+      expect(mediaOutput?.textContent).toContain('PDF · 48.1 KB');
+      expect(mediaOutput?.textContent).not.toContain('media_valid_pdf');
     });
 
     // Server evaluation independently blocks media constraint violations even on direct payloads.
@@ -894,7 +896,8 @@ describe('full-featured residential intake end-to-end journey', () => {
     fireEvent.click(screen.getByRole('button', { name: attachButtonLabel }));
     await waitFor(() => {
       const mediaOutput = document.querySelector('[data-readonly="f_income_document"]');
-      expect(mediaOutput?.textContent).toContain('media_income_proof_1');
+      expect(mediaOutput?.textContent).toContain('PDF · 32.8 KB');
+      expect(mediaOutput?.textContent).not.toContain('media_income_proof_1');
     });
 
     // 4. Host-backed availability slot dependent on address and preferred date.

@@ -179,6 +179,7 @@ const REACT_ROOT_EXPORTS = [
  * helpers such as `resetCaptureMemory` stay off this door.
  */
 const WEB_ROOT_EXPORTS: readonly string[] = [
+  'ALPHA2_COUNTRY_CODES',
   'CAPTURE_COPY_LOCALES',
   'CaptureRefusedError',
   'Control',

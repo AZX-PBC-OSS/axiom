@@ -6,12 +6,13 @@ import { resolveLocale } from './format/locale.js';
 /**
  * One media reference as a line of text and, when the host has one, a preview.
  *
- * The wire holds an id, a media type and a byte count. A screenshot that concatenated the id and
- * the type read as one malformed token (`coverimage/jpeg`), so every line here separates the
- * members with ` · ` and states the size in the units a person reads. Sizes are base 1000, the
- * unit spelling storage services and file managers use (`2 KB` is 2000 bytes); the base and the
- * unit table live in `format/bytes.ts`, the one formatter a media constraint sentence and a
- * capture panel's file line share.
+ * The wire holds an internal storage id, a media type and a byte count. The id is a handle for the
+ * host's own storage, not a name a reader typed or can act on, so no line here states it: a reader
+ * sees the name the host supplies, or the type and size, never a UUID-derived key. Members are
+ * separated with ` · ` because concatenating two of them read as one malformed token
+ * (`coverimage/jpeg`). Sizes are base 1000, the unit spelling storage services and file managers
+ * use (`2 KB` is 2000 bytes); the base and the unit table live in `format/bytes.ts`, the one
+ * formatter a media constraint sentence and a capture panel's file line share.
  */
 
 /** The byte base this module's sizes use: 1000, not 1024. */
@@ -24,7 +25,7 @@ export function humanSize(bytes: number, locale?: string): string {
 
 /**
  * `text` shortened in the middle when it exceeds `limit`, with the full value kept by the
- * caller's `title`. A trailing identifier is usually the distinguishing part, so the middle is
+ * caller's `title`. The end of a long name is usually the distinguishing part, so the middle is
  * what is dropped rather than the end.
  */
 export function truncateMiddle(text: string, limit = 28): string {
@@ -92,16 +93,19 @@ export function isAudioMedia(value: WireValue | undefined): boolean {
 }
 
 /**
- * The full line: `<id> · <mime> · <size>`, omitting a member the reference does not carry.
+ * A display name beside the reference's type and localized size, omitting empty members.
  *
- * It is the text a `title` holds and an accessible label states; the shorter form below is what
- * fits a row.
+ * The one assembly both public lines use, so the text a `title` holds and the shorter text a row
+ * shows can differ only in the name they were given.
  */
-export function mediaLine(value: WireValue | undefined, locale?: string): string {
+function mediaLineOf(
+  name: string,
+  value: WireValue | undefined,
+  locale: string | undefined,
+): string {
   const bytes = mediaBytes(value);
-  const name = mediaName(value);
   return [
-    name !== '' ? name : mediaId(value),
+    name,
     friendlyMediaType(mediaMime(value)),
     bytes === undefined ? '' : humanSize(bytes, locale),
   ]
@@ -109,19 +113,29 @@ export function mediaLine(value: WireValue | undefined, locale?: string): string
     .join(' · ');
 }
 
-/** The line a row shows, with a long id shortened in the middle. */
+/**
+ * The full line: `<name> · <type> · <size>`, omitting a member the reference does not carry.
+ *
+ * It is the text a `title` holds and an accessible label states; the shorter form below is what
+ * fits a row. The `media_ref` wire shape carries no display name, so a reference the host did not
+ * name states only the type and size: the internal id is never a substitute for a name.
+ */
+export function mediaLine(value: WireValue | undefined, locale?: string): string {
+  return mediaLineOf(mediaName(value), value, locale);
+}
+
+/**
+ * The line a row shows, with a long display name shortened in the middle.
+ *
+ * `limit` shapes the host's name only; a reference with no name has no id to shorten, so the line
+ * is the type and size. The signature keeps `limit` beside `locale` for callers written against
+ * the earlier form.
+ */
 export function mediaDisplayLine(
   value: WireValue | undefined,
   limit = 28,
   locale?: string,
 ): string {
-  const bytes = mediaBytes(value);
   const name = mediaName(value);
-  return [
-    name !== '' ? name : truncateMiddle(mediaId(value), limit),
-    friendlyMediaType(mediaMime(value)),
-    bytes === undefined ? '' : humanSize(bytes, locale),
-  ]
-    .filter((part) => part !== '')
-    .join(' · ');
+  return mediaLineOf(name === '' ? '' : truncateMiddle(name, limit), value, locale);
 }

@@ -175,6 +175,102 @@ describe('the token override allow-list', () => {
   });
 });
 
+describe('host CSS custom property references', () => {
+  it.each([
+    ['--ax-accent', 'var(--ui-primary)'],
+    ['--ax-surface', 'var(--ui-surface, #ffffff)'],
+    ['--ax-radius-md', 'var(--ui-radius, 0.5rem)'],
+    ['--ax-overlay-scrim', 'var(--ui-scrim, rgb(0 0 0 / 0.5))'],
+    ['--ax-font-sans', 'var(--ui-font, Arial, sans-serif)'],
+    ['--ax-font-mono', 'var(--ax-font-sans)'],
+  ])('accepts %s = %s and writes it verbatim', (token, value) => {
+    const element = root();
+    expect(applyTheme(element, { tokens: { [token]: value } })).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue(token)).toBe(value);
+  });
+
+  it.each([
+    ['--ax-surface', 'var(--ui-primary); color: red', 'declaration delimiter'],
+    ['--ax-surface', 'var(--ui-primary) }', 'declaration delimiter'],
+    ['--ax-surface', 'var(--ui primary)', 'custom property'],
+    ['--ax-surface', 'var(--ui-primary,)', 'empty fallback'],
+    ['--ax-surface', 'var(--ui-primary, notacolour)', 'a #rgb or #rrggbb colour'],
+    ['--ax-surface', 'var(--ui, url(https://example.test/x))', 'cannot name a url()'],
+    ['--ax-surface', 'var(--ui-primary, var(--ui-backup))', 'nested var()'],
+    ['--ax-surface', 'var(--ui-primary', 'parentheses are not balanced'],
+    ['--ax-surface', 'var(--ui-primary))', 'parentheses are not balanced'],
+    ['--ax-accent', 'var(--ax-accent)', 'refers to itself'],
+    ['--ax-font-sans', 'var(--ax-font-mono)', 'closes a var() loop'],
+  ])('refuses %s = %s naming %s', (token, value, expectation) => {
+    const element = root();
+    const result = applyTheme(element, { tokens: hostTokens({ [token]: value }) });
+    expect(result.kind).toBe('refused');
+    if (result.kind !== 'refused') throw new Error('the override was expected to be refused');
+    expect(result.token).toBe(token);
+    expect(result.reason).toContain(expectation);
+    expect(element.style.getPropertyValue(token)).toBe('');
+  });
+
+  it('lets a concrete mono override replace the sheet alias that sans references', () => {
+    const element = root();
+    const result = applyTheme(element, {
+      tokens: {
+        '--ax-font-mono': 'monospace',
+        '--ax-font-sans': 'var(--ax-font-mono)',
+      },
+    });
+    expect(result).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-font-mono')).toBe('monospace');
+    expect(element.style.getPropertyValue('--ax-font-sans')).toBe('var(--ax-font-mono)');
+  });
+
+  it('refuses a map whose bare references close a loop between two tokens', () => {
+    const element = root();
+    const result = applyTheme(element, {
+      tokens: hostTokens({
+        '--ax-accent': 'var(--ax-accent-soft)',
+        '--ax-accent-soft': 'var(--ax-accent)',
+      }),
+    });
+    expect(result.kind).toBe('refused');
+    if (result.kind !== 'refused') throw new Error('the override was expected to be refused');
+    expect(result.reason).toContain('closes a var() loop');
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+    expect(element.style.getPropertyValue('--ax-accent-soft')).toBe('');
+  });
+
+  it('refuses a reference loop even when both references carry literal fallbacks', () => {
+    const element = root();
+    const result = applyTheme(element, {
+      tokens: {
+        '--ax-accent': 'var(--ax-accent-soft, #ffffff)',
+        '--ax-accent-soft': 'var(--ax-accent, #000000)',
+      },
+    });
+    // CSS builds the dependency graph before it considers a fallback. Both custom properties are
+    // therefore invalid at computed-value time, and a consumer using var(--ax-accent) has no
+    // fallback of its own to rescue the colour.
+    expect(result.kind).toBe('refused');
+    if (result.kind !== 'refused') {
+      throw new Error('the cyclic overrides were expected to be refused');
+    }
+    expect(result.reason).toContain('closes a var() loop');
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+    expect(element.style.getPropertyValue('--ax-accent-soft')).toBe('');
+  });
+
+  it('scopes a reference through ThemeScope', () => {
+    const { container } = render(
+      <ThemeScope tokens={{ '--ax-accent': 'var(--ui-primary)' }}>
+        <p>inside</p>
+      </ThemeScope>,
+    );
+    const scope = container.firstElementChild;
+    if (!(scope instanceof HTMLElement)) throw new Error('the scope rendered no element');
+    expect(scope.style.getPropertyValue('--ax-accent')).toBe('var(--ui-primary)');
+  });
+});
+
 describe('applyTheme with controlled tokens', () => {
   it('applies, updates and clears overrides on the target', () => {
     const element = root();

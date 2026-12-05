@@ -18,6 +18,7 @@ import type {
   CompiledSchema,
   FieldAccess,
   WireRecord,
+  WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +34,8 @@ import {
   RenderedForm,
   formCopy,
   humanSize,
+  mediaDisplayLine,
+  mediaLine,
 } from '@azx-pbc/axiom-web';
 
 /**
@@ -225,8 +228,28 @@ describe('a media_ref array', () => {
     expect(image?.getAttribute('src')).toBe('blob:photo-1');
     expect(image?.getAttribute('alt')).toBe('');
     const line = document.querySelector('[data-binding="f_photos"] .ax-media-line');
-    expect(line?.textContent).toBe('m_photo_1 · JPEG · 4.1 KB');
-    expect(line?.getAttribute('title')).toBe('m_photo_1 · JPEG · 4.1 KB');
+    // The reference carries no display name, so the line states the type and size. The internal
+    // storage id is never a substitute for a name, in the row or in its title.
+    expect(line?.textContent).toBe('JPEG · 4.1 KB');
+    expect(line?.getAttribute('title')).toBe('JPEG · 4.1 KB');
+    expect(document.querySelector('[data-binding="f_photos"]')?.textContent).not.toContain(
+      'm_photo_1',
+    );
+  });
+
+  it('shows a host-supplied name and never falls back to the storage id', () => {
+    const named: WireValue = {
+      ...MEDIA,
+      name: 'roof-inspection.jpg',
+    };
+    // The wire's closed `media_ref` carries no name, but a host can hand either helper a
+    // reference it has named before writing it. The name is used when present, and the internal
+    // id is never the substitute when it is absent.
+    expect(mediaLine(named)).toBe('roof-inspection.jpg · JPEG · 4.1 KB');
+    expect(mediaDisplayLine(named)).toBe('roof-inspection.jpg · JPEG · 4.1 KB');
+    expect(mediaLine(MEDIA)).toBe('JPEG · 4.1 KB');
+    expect(mediaDisplayLine(MEDIA)).toBe('JPEG · 4.1 KB');
+    expect(mediaLine(MEDIA)).not.toContain('m_photo_1');
   });
 });
 
@@ -331,13 +354,14 @@ describe('an attached audio reference', () => {
     const name = player.getAttribute('aria-label') ?? '';
     expect(name).toContain('M4A');
     expect(name).not.toContain('audio/mp4');
+    expect(name).not.toContain('m_voice_1');
     expect(container.querySelector('.ax-media-thumb')).toBeNull();
   });
 
   it('names an admitted but uncommon audio type without calling it refused', () => {
     renderVoice({ value: UNCOMMON_AUDIO, compiled: WILDCARD_VOICE, id: 'voice-caf' });
 
-    const player = screen.getByLabelText('Voice note: m_voice_1 · X-CAF · 8.2 KB');
+    const player = screen.getByLabelText('Voice note: X-CAF · 8.2 KB');
     expect(player.tagName).toBe('AUDIO');
     expect(player.getAttribute('aria-label')).not.toContain('does not take');
   });
@@ -1099,7 +1123,7 @@ describe('media list row stability and audio preview contracts', () => {
       expect(container.querySelectorAll('.ax-media-item')).toHaveLength(1);
     });
     // The row is painted with the reference the reader attached, not with a withheld notice.
-    expect(screen.getByText('m_voice_1', { exact: false })).toBeDefined();
+    expect(screen.getByText('MP4 · 8.2 KB')).toBeDefined();
   });
 
   it('fills an empty write_only list inside a repeating row through a flattened access projection', async () => {
@@ -1128,7 +1152,7 @@ describe('media list row stability and audio preview contracts', () => {
     await waitFor(() => {
       expect(container.querySelectorAll('.ax-media-item')).toHaveLength(1);
     });
-    expect(screen.getByText('m_voice_1', { exact: false })).toBeDefined();
+    expect(screen.getByText('MP4 · 8.2 KB')).toBeDefined();
   });
 
   it('renders, removes, and captures through a media list bound to a repeating record row', async () => {

@@ -490,11 +490,7 @@ function ControlBinding({
         ? components?.media
         : undefined);
   const canCustom =
-    Custom !== undefined &&
-    field.computation.kind === 'none' &&
-    field.withheldReason !== 'masked' &&
-    field.withheldReason !== 'write_only' &&
-    field.access !== 'masked';
+    Custom !== undefined && field.computation.kind === 'none' && !withheldIsStatic(field);
   // The binding owns the ids: the control, its failure and its description are three elements
   // the session already names, so a row cannot collide with its sibling and this adapter invents
   // no convention of its own.
@@ -549,10 +545,11 @@ function ControlBinding({
   // The states belong on the field wrapper so the label, hint and failure can react to them; the
   // control itself still carries `aria-invalid`/`aria-required`, which is what assistive
   // technology reads. A value this device may not write is read-only in every branch below.
-  // A masked or stored `write_only` value has no editable control at all; a redacted value the
-  // access answer still permits a write keeps an ordinary control and states the handoff beside
-  // it. The wrapper's read-only marker follows the same answer.
-  const settled = field.withheldReason === 'masked' || field.withheldReason === 'write_only';
+  // A masked or unfillable stored `write_only` value has no editable control at all; a redacted
+  // value the access answer still permits a write, and a fillable stored `write_only` value the
+  // reader may replace blind, keep an ordinary control and state the handoff beside it. The
+  // wrapper's read-only marker follows the same answer.
+  const settled = withheldIsStatic(field);
   const readOnlyLike = field.computation.kind !== 'none' || settled || field.readOnly;
   // A standalone boolean is one row: the mark and its label side by side. Its label is the
   // choice's own `<label>`, so no second label above it is painted unless the entry is read-only
@@ -585,7 +582,8 @@ function ControlBinding({
       {...(readOnlyLike ? { 'data-readonly': '' } : {})}
       {...(field.withheld === true ? { 'data-deferred': node.fieldId } : {})}
     >
-      {(labelBeside || labelInGroup) && !customPaint ? null : (
+      {(labelBeside && !customPaint) ||
+      (labelInGroup && (!customPaint || node.control === 'address')) ? null : (
         <label className="ax-label" htmlFor={id} id={`${id}-label`}>
           <ControlLabel node={node} field={field} copy={copy} />
         </label>
@@ -657,6 +655,20 @@ function ControlBinding({
   );
 }
 
+/**
+ * Whether a withheld value has no control this device may use.
+ *
+ * A masked value has no readable text at all, and a stored `write_only` value is one the record
+ * holds but will not deliver. When the access answer still permits a write, a stored `write_only`
+ * binding is the reader's to replace blind, so it keeps its control; only a binding the runtime
+ * reports unfillable paints the record's static answer.
+ */
+function withheldIsStatic(field: FieldProps): boolean {
+  return (
+    field.withheldReason === 'masked' || (field.withheldReason === 'write_only' && !field.mayWrite)
+  );
+}
+
 /** The failures a control announces, in the artifact's order. */
 function Errors({
   id,
@@ -668,11 +680,13 @@ function Errors({
   readonly field: FieldProps;
   readonly translate: RenderTranslate;
   readonly copy: HostCopy;
-}): ReactElement | null {
+}): ReactElement {
   const errors = visibleErrorsOf(field);
-  if (errors.length === 0) return null;
+  // The region is mounted before its first message. Assistive technology does not reliably
+  // announce text inserted together with a newly mounted live region, so a null body here would
+  // swallow the first inline failure; an always-present polite region announces every one.
   return (
-    <div id={id}>
+    <div id={id} aria-live="polite">
       {errors.map((error) => (
         <p
           className="ax-error"
@@ -875,9 +889,11 @@ function Entry({
     return <ReadOnlyValue field={field} id={id} control={node.control} />;
   // A value the record withholds is delivered as `undefined` on purpose: for a masked binding the
   // host's stand-in (`field.text`) is the only text the page may show, and a stored `write_only`
-  // one has no readable text at all. Both paint as the static answer the record gives, and the
-  // note beside them says the value is settled elsewhere.
-  if (field.withheldReason === 'masked' || field.withheldReason === 'write_only')
+  // one has no readable text at all. A masked or unfillable stored `write_only` binding paints the
+  // static answer, with a note that the value is settled elsewhere. A fillable stored `write_only`
+  // binding keeps its control: the reader can replace the value blind without the page ever showing
+  // what it replaces.
+  if (withheldIsStatic(field))
     return <ReadOnlyValue field={field} id={id} control={node.control} />;
   const shared: SharedProps = {
     className: controlClassName(node.control),
@@ -2540,9 +2556,9 @@ function MediaEntry({
     }
   };
   const refusalId = `${id}-media-refusal`;
-  // An id may be stated only when its element is rendered: the field error node appears only when
-  // failures are visible, the description only when declared, the deferral note only when
-  // withheld, and the capture refusal only after a rejected capture.
+  // An id may be stated only when its element is rendered: the persistent error region is named
+  // only when failures are visible, the description only when declared, the deferral note only
+  // when withheld, and the capture refusal only after a rejected capture.
   const describedBy = [
     visibleErrorsOf(field).length > 0 ? field.a11y.errorId : undefined,
     field.a11y.descriptionId,
@@ -2825,10 +2841,11 @@ function MediaListEntryCore({
       setFailure(mediaCaptureFailure(error, bounds));
     }
   };
-  // An id may be stated only when its element is rendered: the error node appears when the
-  // failure is painted, the description only when declared, the deferral note only when
-  // withheld, so an unconditional id is a promise to nothing: axe reports it as incomplete and a
-  // screen reader reads no description, or whatever later takes the id.
+  // An id may be stated only when its element is rendered: the persistent error region is named
+  // only when the failure is painted, the description only when declared, and the deferral note
+  // only when withheld. An unconditional relation to either conditional node would promise
+  // nothing: axe reports it as incomplete and a screen reader reads no description, or whatever
+  // later takes the id.
   const describedBy = [
     field.showError ? field.a11y.errorId : undefined,
     field.a11y.descriptionId,

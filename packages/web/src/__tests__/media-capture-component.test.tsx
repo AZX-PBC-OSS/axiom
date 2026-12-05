@@ -398,7 +398,27 @@ describe('a file that is accepted', () => {
     });
     const status = await screen.findByText('Saved.');
     expect(status.textContent).toBe('Saved.');
-    expect(screen.getByText('m_photo_1 · PNG · 2 KB')).toBeDefined();
+    expect(screen.getByText('PNG · 2 KB')).toBeDefined();
+  });
+
+  it('shows the host’s name for the stored reference and never its internal id', async () => {
+    const named: WireRecord = { ...MEDIA, id: 'm_internal_handle', name: 'site-photo.png' };
+    const store = vi.fn(async (_media: CapturedMedia) => named);
+    render(
+      <MediaCapture
+        name="Site photo"
+        accept={['image/png']}
+        platform={platformWith({})}
+        store={store}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Choose a photo you already have'), {
+      target: { files: [pngFile()] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Use this photo' }));
+    await waitFor(() => expect(store).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('site-photo.png · PNG · 2 KB')).toBeDefined();
+    expect(document.body.textContent).not.toContain('m_internal_handle');
   });
 });
 
@@ -736,14 +756,14 @@ describe('capture copy externalization', () => {
       name: 'Photo',
       reviewSize: '2 ko',
       tooLargeUnit: 'Mo',
-      storedLine: 'm_photo_1 · PNG · 2 ko',
+      storedLine: 'PNG · 2 ko',
     },
     {
       locale: 'ru',
       name: 'Фото',
       reviewSize: '2 КБ',
       tooLargeUnit: 'МБ',
-      storedLine: 'm_photo_1 · PNG · 2 КБ',
+      storedLine: 'PNG · 2 КБ',
     },
   ] as const)(
     'formats byte sizes in $locale for review, captured line, and size-limit alerts',

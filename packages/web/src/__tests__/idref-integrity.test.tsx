@@ -43,7 +43,7 @@ function idrefsOf(element: Element, attribute: string): readonly string[] {
 
 describe('every control keeps every IDREF it states', () => {
   it.each([...admittedControls()])('%s points only at elements it renders', (control, fixture) => {
-    // A rule makes the error node conditional, which is where a described-by can dangle: the
+    // A rule makes the error relation conditional even though its live region stays mounted: the
     // control states `errorId` only when the failure is painted.
     const schema = schemaFor(control, fixture, {
       rules: [
@@ -66,9 +66,9 @@ describe('every control keeps every IDREF it states', () => {
         },
       ],
     });
-    // `submit` is the policy that paints nothing until an attempt: the error node is absent, so
-    // any control that states its id unconditionally points at nothing. That is the state the
-    // audit found, and the default `always` would hide it by rendering the node.
+    // `submit` paints no failure until an attempt. The live region stays mounted, so an error
+    // relation is no longer a dangling IDREF; the reveal-policy absence assertion lives in the
+    // media IDREF suite, while this sweep checks every id the control actually states.
     const { container } = mountControl(control, fixture, { schema, showErrors: 'submit' });
     const ids = declaredIds(container);
     const dangling: string[] = [];
@@ -83,8 +83,8 @@ describe('every control keeps every IDREF it states', () => {
   });
 
   it('is checked against a schema whose failure is not painted', () => {
-    // The negative case: a rule exists, the control is untouched, so no error node is rendered.
-    // The invariant above must therefore be about the painted tree, not about the declaration.
+    // The negative case: a rule exists and the control is untouched, so no control is marked
+    // invalid. The sweep above therefore runs against a tree whose failure is still unrevealed.
     const schema = schemaFor('text', { primitive: 'string' }, {});
     const { container } = render(
       <FormProvider

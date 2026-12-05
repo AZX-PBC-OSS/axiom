@@ -929,7 +929,9 @@ describe('full-stack equipment inspection workflow across public package doors',
     // Capture media attachment, GPS position, and inspector signature through HostActions.
     fireEvent.click(screen.getByRole('button', { name: 'Attach file' }));
     await waitFor(() => {
-      expect(firstMount.container.textContent).toContain('photo_site_402');
+      // The row states the type and size; the internal reference id is not user-facing copy.
+      expect(firstMount.container.textContent).toContain('JPEG · 2 KB');
+      expect(firstMount.container.textContent).not.toContain('photo_site_402');
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Use my location/ }));

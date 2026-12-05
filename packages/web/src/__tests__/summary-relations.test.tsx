@@ -13,7 +13,13 @@ import type {
   OptionPage,
   WireRecord,
 } from '@azx-pbc/axiom-runtime';
-import { FormProvider, fieldDomId, seededIdFactory, useWizard } from '@azx-pbc/axiom-react';
+import {
+  FormProvider,
+  fieldDomId,
+  fieldErrorId,
+  seededIdFactory,
+  useWizard,
+} from '@azx-pbc/axiom-react';
 import { ErrorSummary, FormCopyContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import type { ControlComponentProps, ControlComponents } from '@azx-pbc/axiom-web';
 
@@ -342,6 +348,36 @@ describe('the summary and the record container', () => {
     expect(document.querySelector('[data-deferred-note]')).toBeNull();
     expect(note.getAttribute('aria-describedby') ?? '').not.toContain('-deferred');
     expect(note.value).toBe('answered');
+  });
+});
+
+describe('the inline failure region', () => {
+  it('is mounted politely before its first message and receives that message in place', () => {
+    mountSummary(
+      schemaOf({
+        schemaId: 'inline_live_region',
+        fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' }],
+        layout: sectionOf(['f_note']),
+        rules: [requiredRule('f_note')],
+      }),
+      { initialValues: { f_note: null } },
+    );
+    const input = document.querySelector<HTMLInputElement>('[data-binding="f_note"] input');
+    if (input === null) throw new Error('the note control was not painted');
+    const errorId = fieldErrorId(PREFIX, 'f_note');
+    const region = document.getElementById(errorId);
+    expect(region).not.toBeNull();
+    expect(region?.getAttribute('aria-live')).toBe('polite');
+    expect(region?.textContent).toBe('');
+    expect(input.getAttribute('aria-describedby') ?? '').not.toContain(errorId);
+
+    fireEvent.blur(input);
+
+    // The element that was already on the page receives the sentence. A region that mounts with
+    // its text is silent in some readers, which is why the container is not conditional.
+    expect(document.getElementById(errorId)).toBe(region);
+    expect(region?.textContent).toBe(labelOf('m.required'));
+    expect(input.getAttribute('aria-describedby') ?? '').toContain(errorId);
   });
 });
 

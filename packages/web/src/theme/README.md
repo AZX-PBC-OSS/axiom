@@ -125,10 +125,15 @@ properties on its wrapper element without touching `document.documentElement`:
 
 `applyTheme` and `ThemeScope` validate grammar only. A map is refused for an unknown name or a
 value that does not match its token's grammar (a colour, a length, a unitless number, a duration,
-an easing, a font stack); it is never refused for how the colours look together. WCAG AA contrast
-is a separate boundary owned by `applyBrandAccent`, which measures the brand pairs before it
-writes, and by `tokens.css` itself, whose shipped pairings are the tested contract. A host that
-pairs a surface with a low-contrast ink through the token map gets exactly what it asked for.
+an easing, a font stack); it is never refused for how the colours look together. A value may also
+be a reference to one of your own custom properties, `var(--ui-primary)` or
+`var(--ui-radius, 0.5rem)`: the reference names one non-empty custom property and may carry a
+fallback that satisfies the token's literal grammar, and it is refused for nesting, declaration
+delimiters, unbalanced parentheses, invalid fallbacks, or a loop through the token or the sheet's
+font alias. WCAG AA contrast is a separate boundary owned by `applyBrandAccent`, which measures
+the brand pairs before it writes, and by `tokens.css` itself, whose shipped pairings are the
+tested contract. A host that pairs a surface with a low-contrast ink through the token map gets
+exactly what it asked for.
 
 Token maps are validated during render; if any entry is invalid, no token overrides are written
 and the refusal is reported to the optional `onRefused` callback inside `useEffect`. Removing a

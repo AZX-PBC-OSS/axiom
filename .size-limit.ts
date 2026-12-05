@@ -125,6 +125,11 @@ import type { SizeLimitConfig } from 'size-limit';
  *    stack: the removed rules outweigh the refused-window colour and reason line. Every other
  *    door measured inside its 1% band, so its earlier exact seed stands. The ceiling derives
  *    from the new measurement as always.
+ * 23. Downstream contract and accessibility fixes: re-measured `web-root` (177,453 to 181,114 B)
+ *    after the persistent inline error region, the `var(--*)` token-reference validator, the
+ *    grouped custom-control caption rule, the blind `write_only` edit path, and the media lines
+ *    that no longer fall back to a storage id. Every other door measured inside its 1% band, so
+ *    its earlier exact seed stands.
  */
 
 /**
@@ -244,8 +249,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'web-root',
     path: 'packages/web/dist/index.js',
-    measuredBytes: 177_453,
-    limitKb: 182.8,
+    measuredBytes: 181_114,
+    limitKb: 186.6,
   },
   {
     name: 'web-format',

@@ -15,7 +15,12 @@ import type {
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
-import { HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
+import {
+  HostActionsContext,
+  RenderedForm,
+  ALPHA2_COUNTRY_CODES,
+  formCopy,
+} from '@azx-pbc/axiom-web';
 import type { HostActions, HostPositionResult } from '@azx-pbc/axiom-web';
 
 /**
@@ -556,6 +561,26 @@ describe('the structured controls at 390 px', () => {
     expect(end).toBeGreaterThan(start);
     const section = CSS.slice(start, end);
     expect(section).not.toMatch(/(?:^|[^-])(?:inline|block)-size:\s*[\d.]+(?:px|rem)/mu);
+  });
+});
+
+describe('the exported ISO country list', () => {
+  it('is a frozen, sorted, upper-case alpha-2 list the address control offers', () => {
+    expect(Object.isFrozen(ALPHA2_COUNTRY_CODES)).toBe(true);
+    expect(ALPHA2_COUNTRY_CODES.length).toBeGreaterThan(200);
+    expect(new Set(ALPHA2_COUNTRY_CODES).size).toBe(ALPHA2_COUNTRY_CODES.length);
+    for (const code of ALPHA2_COUNTRY_CODES) expect(code).toMatch(/^[A-Z]{2}$/u);
+    expect([...ALPHA2_COUNTRY_CODES]).toEqual([...ALPHA2_COUNTRY_CODES].sort());
+    expect(ALPHA2_COUNTRY_CODES).toEqual(expect.arrayContaining(['US', 'GB', 'JP', 'BR']));
+  });
+
+  it('is the exact list the reference address control offers', () => {
+    mount({ field: ADDRESS });
+    const country = labelled(/Country.*Home address/) as HTMLSelectElement;
+    // The placeholder names no country; every other option is one code from the shared list.
+    expect([...country.options].slice(1).map((option) => option.value)).toEqual([
+      ...ALPHA2_COUNTRY_CODES,
+    ]);
   });
 });
 

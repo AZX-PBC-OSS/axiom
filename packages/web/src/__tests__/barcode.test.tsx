@@ -35,9 +35,10 @@ import type { AccessSpelling, ControlFixture } from './control-harness.js';
  * assertion is about the control's own transition rather than about a timer.
  *
  * The access branches are pinned separately because they are the ones a scan trigger can break:
- * a masked or stored `write_only` value has no editable control at all, a `read_only`, disabled
- * or redacted read-only binding has an entry but no trigger, and a host that supplies no scan
- * action keeps manual entry alone.
+ * a masked value has no editable control at all, a fillable stored `write_only` value keeps a
+ * blind manual entry and its scan trigger, an unfillable one stays static, and a `read_only`,
+ * disabled or redacted read-only binding has an entry but no trigger. A host that supplies no
+ * scan action keeps manual entry alone.
  */
 
 afterEach(cleanup);
@@ -615,11 +616,39 @@ describe('the access branches a barcode preserves', () => {
     expect(scanTrigger()).toBeNull();
   });
 
-  it('paints a stored write-only value with no input and no trigger', () => {
+  it('offers a blind manual entry and scan for a stored write-only value it may replace', () => {
     const container = mount({
       initial: 'SECRET',
       access: 'write_only',
       actions: { scanBarcode: async () => 'X' },
+    });
+    const field = container.querySelector('[data-binding="f_value"]');
+    // The stored code is never painted: the reader gets an empty entry and may replace it blind.
+    const input = entry(container);
+    expect(input.value).toBe('');
+    expect(field?.textContent).not.toContain('SECRET');
+    expect(scanTrigger()).not.toBeNull();
+  });
+
+  it('keeps an unfillable stored write-only value static, with no trigger', () => {
+    const { container } = mountControl('barcode', FIXTURE, {
+      schema: schemaFor('barcode', FIXTURE, {
+        required: false,
+        rules: [
+          {
+            ruleId: 'r_blocked',
+            kind: 'enabled',
+            scope: 'field',
+            fieldId: 'f_value',
+            evaluateOn: 'client',
+            expr: { kind: 'literal', domain: 'boolean', value: false },
+          },
+        ],
+      }),
+      initialValues: { f_value: 'SECRET' },
+      translate: (key) => (key === 'l.value' ? 'Serial number' : key),
+      actions: { scanBarcode: async () => 'X' },
+      access: [{ fieldId: 'f_value', access: 'write_only' }],
     });
     const field = container.querySelector('[data-binding="f_value"]');
     expect(field?.querySelector('input')).toBeNull();

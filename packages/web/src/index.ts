@@ -174,6 +174,14 @@ export {
   truncateMiddle,
 } from './media.js';
 
+/**
+ * The ISO 3166-1 alpha-2 codes the reference address control offers, sorted and frozen.
+ *
+ * A host that paints its own address control reads the same list instead of restating it, so a
+ * country the wire accepts never disappears because one copy of the table drifted.
+ */
+export { ALPHA2_COUNTRY_CODES } from './countries.js';
+
 export {
   DEFAULT_DIGIT_POLICY,
   DIGIT_POLICIES,

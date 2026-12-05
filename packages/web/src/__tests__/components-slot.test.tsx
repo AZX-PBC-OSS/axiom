@@ -66,6 +66,33 @@ const SCHEMA: CompiledSchema = {
   },
 };
 
+const ADDRESS_FIELD: CompiledField = {
+  fieldId: 'f_address',
+  primitive: 'address',
+  control: 'address',
+  labelKey: 'l.address',
+};
+
+const ADDRESS_SCHEMA: CompiledSchema = {
+  schemaId: 'custom_slot_address',
+  schemaVersion: 1,
+  exprVersion: 1,
+  fields: [ADDRESS_FIELD],
+  rules: [],
+  layout: [
+    {
+      kind: 'section',
+      titleKey: 'l.section',
+      columns: 1,
+      children: [{ kind: 'field', fieldId: 'f_address', colSpan: 1 }],
+    },
+  ],
+  messages: {
+    'l.address': { en: message('Home address') },
+    'l.section': { en: message('Details') },
+  },
+};
+
 function CustomDate({
   controlId,
   errorId,
@@ -104,6 +131,16 @@ function CustomBoolean({
       readOnly={readOnly}
       onChange={(event) => setValue(event.target.checked)}
     />
+  );
+}
+
+/** A host address control that paints its own group caption, as a real design system would. */
+function CustomAddress({ controlId, required }: ControlComponentProps): ReactElement {
+  return (
+    <fieldset id={controlId} data-custom-address="">
+      <legend>Where the visit happened</legend>
+      <input aria-label="Street" aria-required={required} />
+    </fieldset>
   );
 }
 
@@ -166,6 +203,36 @@ describe('a host control slot', () => {
     expect(container.querySelector(`[id="${fieldErrorId('slot', 'f_visit')}"]`)).not.toBeNull();
     fireEvent.change(input, { target: { value: '2026-09-01' } });
     expect(input.value).toBe('2026-09-01');
+    // A control that paints no caption of its own keeps the adapter's label.
+    expect(container.querySelector('label[for="slot-f_visit"]')?.textContent).toBe(
+      'l.visit * required',
+    );
+  });
+
+  it('leaves the group caption to a custom address control that paints its own legend', () => {
+    const { container } = render(
+      <FormProvider
+        compiled={ADDRESS_SCHEMA}
+        initialValues={{ f_address: null }}
+        access={[{ fieldId: 'f_address', access: 'read_write' }]}
+        showErrors="always"
+        idPrefix="slot"
+      >
+        <RenderedForm
+          fields={ADDRESS_SCHEMA.fields}
+          translate={(key) => key}
+          components={{ address: CustomAddress }}
+        />
+      </FormProvider>,
+    );
+    expect(container.querySelector('[data-custom-address]')).not.toBeNull();
+    expect(container.querySelector('#slot-f_address legend')?.textContent).toBe(
+      'Where the visit happened',
+    );
+    // The host control owns the caption, so a second `<label for>` would both duplicate it and
+    // point at a fieldset, which is not labelable.
+    expect(container.querySelector('label[for="slot-f_address"]')).toBeNull();
+    expect(container.querySelector('label.ax-label')).toBeNull();
   });
 
   it('keeps the host component for a redacted value the access answer permits writing', () => {
@@ -192,6 +259,36 @@ describe('a host control slot', () => {
     expect(input.getAttribute('aria-label')).toBe('Custom date');
     expect(input.getAttribute('aria-required')).toBe('false');
     expect(container.querySelector('[data-deferred-note]')).not.toBeNull();
+  });
+
+  it('keeps a stored write-only value in its custom blind-write slot without disclosing it', () => {
+    const { container } = render(
+      <FormProvider
+        compiled={SCHEMA}
+        initialValues={{ f_visit: '2026-08-31' }}
+        access={[{ fieldId: 'f_visit', access: 'write_only' }]}
+        redacted={[{ fieldId: 'f_visit' }]}
+        showErrors="always"
+        idPrefix="slot"
+      >
+        <RenderedForm
+          fields={SCHEMA.fields}
+          translate={(key) => key}
+          components={{ date: CustomDate }}
+        />
+      </FormProvider>,
+    );
+    const input = container.querySelector<HTMLInputElement>('#slot-f_visit');
+    if (input === null) throw new Error('the stored write-only value lost its custom slot');
+    expect(input.value).toBe('');
+    expect(container.textContent).not.toContain('2026-08-31');
+    expect(container.querySelector('[data-deferred-note]')).not.toBeNull();
+
+    fireEvent.change(input, { target: { value: '2026-09-02' } });
+
+    expect(container.querySelector('#slot-f_visit')).toBe(input);
+    expect(input.value).toBe('2026-09-02');
+    expect(container.querySelector('[data-deferred-note]')).toBeNull();
   });
 
   it.each(['checkbox', 'switch'] as const)(

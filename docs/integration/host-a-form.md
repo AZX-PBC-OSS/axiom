@@ -661,13 +661,13 @@ Sometimes the server holds a field's value without sending it to the browser: a 
 
 Check `field.withheld` and `field.withheldReason` on every binding instead of inferring withheld state from `field.value === undefined` (which is also true for genuinely blank fields):
 
-| `withheldReason`                               | How to render it                                                                                                                    |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `hidden`                                       | Render nothing: no label, required marker, placeholder, or note, so you never leak that the field exists (`ACCESS-1.3.3`).          |
-| `masked`                                       | Display `field.maskedText` and a withheld notice, with no required marker and no editable input.                                    |
-| `redacted`                                     | Display a deferral notice with no required marker. Keep an input only if `field.mayWrite` is `true`; otherwise render static text.  |
-| `write_only` (already stored)                  | Display a deferral notice with no required marker and no editable input, since the UI cannot show what a new write would overwrite. |
-| `write_only` (empty, or typed in this session) | Render an editable input. Show a required marker only when empty, since the user can supply it now.                                 |
+| `withheldReason`                               | How to render it                                                                                                                                                                          |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hidden`                                       | Render nothing: no label, required marker, placeholder, or note, so you never leak that the field exists (`ACCESS-1.3.3`).                                                                |
+| `masked`                                       | Display `field.maskedText` and a withheld notice, with no required marker and no editable input.                                                                                          |
+| `redacted`                                     | Display a deferral notice with no required marker. Keep an input only if `field.mayWrite` is `true`; otherwise render static text.                                                        |
+| `write_only` (already stored)                  | Display a deferral notice with no required marker. Keep an empty editable input when `field.mayWrite` is `true`, so the reader can replace the value blind; otherwise render static text. |
+| `write_only` (empty, or typed in this session) | Render an editable input. Show a required marker only when empty, since the user can supply it now.                                                                                       |
 
 ```typescript
 import type { FieldProps } from '@azx-pbc/axiom-react';
@@ -677,14 +677,15 @@ export type Settlement = 'hidden' | 'settled' | 'editable';
 
 /**
  * `hidden` means paint nothing, `settled` means paint static text, the host's deferral sentence
- * and no required mark, and `editable` means paint the control the binding names. A masked or
- * stored `write_only` value is never editable, and a redacted one only when the access answer
- * still permits a write.
+ * and no required mark, and `editable` means paint the control the binding names. A masked value
+ * is never editable; a redacted or stored `write_only` value is editable exactly when the access
+ * answer still permits a write, so a blind replacement never has to disclose what it replaces.
  */
 export function settlementOf(field: FieldProps): Settlement {
   if (!field.visible || field.withheldReason === 'hidden') return 'hidden';
   if (field.withheld !== true) return 'editable';
-  return field.withheldReason === 'redacted' && field.mayWrite ? 'editable' : 'settled';
+  const replaceable = field.withheldReason === 'redacted' || field.withheldReason === 'write_only';
+  return replaceable && field.mayWrite ? 'editable' : 'settled';
 }
 
 /** The required mark a control carries. The runtime has already answered for a withheld value. */
@@ -756,6 +757,8 @@ applyTheme(document.documentElement, { scheme: 'auto', density: 'comfortable' })
 `applyTheme(root?, options)` sets `data-ax-scheme` (`light`, `dark`, `auto`), sets `data-ax-density` (`comfortable`, `compact`) mirrored to `data-density`. It returns a tagged result: `{ kind: 'applied' }`, `{ kind: 'skipped' }` when there is no root and no `document` (SSR), or `{ kind: 'refused', token, reason }`. It preserves any scoped brand accent applied via `applyBrandAccent`.
 
 Pass `tokens` (a partial map of active `--ax-*` tokens) to override palette or layout tokens on the target element. The full map is validated before any write; an unknown key or invalid value refuses the update atomically without modifying the element. Omitting `tokens` leaves existing inline tokens untouched; omitting a previously set key (or passing `tokens: {}`) restores the element's previous inline value (including any host value or `applyBrandAccent` override). Use `<ThemeScope>` to scope validated tokens declaratively on a React subtree without modifying `document.documentElement`. It is intentionally a pure wrapper: valid tokens merge over the wrapper's `style`, and removing a token removes that wrapper declaration rather than tracking and restoring earlier imperative writes.
+
+A token may also bind to one of your own CSS custom properties, so a design system stays the single source of the palette instead of a mirrored list of hex values: `tokens: { '--ax-accent': 'var(--ui-primary)', '--ax-radius-md': 'var(--ui-radius, 0.5rem)' }`. The reference grammar is closed: one non-empty custom-property name, an optional fallback that satisfies the token's own literal grammar, no nested `var()` or `url()`, no declaration delimiters, no unbalanced parentheses, and no loop through the restated token or the sheet's font alias. A refused reference leaves the whole map unwritten, exactly like any other invalid value.
 
 Corner radii and focus-ring geometry are customizable the same way: restate `--ax-radius-sm` / `--ax-radius-md` / `--ax-radius-lg` / `--ax-radius-full` or `--ax-focus-ring-width` / `--ax-focus-ring-offset` through the `tokens` map or `<ThemeScope>`, and every control, card, dialog and pill in the reference stylesheet follows. Focus rings follow them too, except under `forced-colors: active`, where the platform owns the ring and paints its own outline whatever the geometry tokens say:
 
@@ -831,7 +834,9 @@ export function FormBody(): ReactElement {
 }
 ```
 
-Valid keys in `components` are every built-in `Control` plus `signature` and `media`. Unspecified slots use the default renderer, and computed or masked fields always use the default static display. Each slot receives `constraints` (`minimum`, `maximum`, `step`, `units`, `accept`, `maxBytes`, `scale`, `currency`) and `options`, making it straightforward to drop in a Mantine `DateInput`, Radix calendar, or custom widget.
+Valid keys in `components` are every built-in `Control` plus `signature` and `media`. Unspecified slots use the default renderer, and computed or masked fields always use the default static display. Each slot receives `constraints` (`minimum`, `maximum`, `step`, `units`, `accept`, `maxBytes`, `scale`, `currency`) and `options`, making it straightforward to drop in a Mantine `DateInput`, Radix calendar, or custom widget. A slot that paints its own group caption (a `fieldset` and `legend`, as a custom `address` control usually does) keeps that caption: the adapter does not add a second outer `<label>` for it.
+
+A custom address control can reuse Axiom's ISO 3166-1 alpha-2 table instead of restating it: `ALPHA2_COUNTRY_CODES` is exported from `@azx-pbc/axiom-web` as a frozen, alphabetically sorted list of upper-case codes.
 
 Pass `layout` to wrap or replace structural containers (`section`, `group`, `wizard`, `step`, `record`, `records`, `heading`, `callout`, `divider`, `summary_card`, `error_summary`). Each layout slot receives `node`, `translate`, `level`, and the default rendering as `children`.
 
@@ -972,6 +977,8 @@ The reference web adapter accepts four capture callbacks via host actions: signa
 `@azx-pbc/axiom-web` also exports reference dialog panels you can mount: `MediaCapture` (camera, microphone, elapsed timer, and file picker fallback) and `SignatureCapture` (drawing pad, typed name, and image upload). Both take a `store(blob)` callback returning a `media_ref`, request device permissions only on explicit user action, keep the file picker usable if permissions are denied, and release media tracks on unmount. Omitting these host actions leaves the controls in read-only mode.
 
 Audio attachments play back inline: when your app supplies `mediaSrc` and a reference's MIME type is `audio/*`, the rendered preview includes an `<audio controls>` player so recorded speech notes and other audio play in place. Omitting `mediaSrc` keeps the stored reference visible without a player.
+
+Media lines (`mediaLine`, `mediaDisplayLine`) state the reference's host-supplied name when there is one, then its friendly type and human size. The closed `media_ref` wire shape carries no display name, so a stored reference shows the type and size only: the internal storage `id` never appears in a visible line, a `title`, or an accessible label. A reference your app passes to either helper with a `name` or `filename` before it crosses the wire shows that name; adding such a member to the stored record is refused by the metaschema.
 
 `instant`/`datetime` fields render as `datetime-local` inputs in the browser's local time zone and convert to canonical UTC instants at the wire boundary. Your app defines any business-level time zone semantics.
 
