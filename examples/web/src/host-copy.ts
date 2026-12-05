@@ -1,9 +1,9 @@
 import type { HostCopy } from '@azx-pbc/axiom-web';
-import { clockMinutes, formCopy, timeLabel } from '@azx-pbc/axiom-web';
+import { formCopy, rangeLabel, slotOf } from '@azx-pbc/axiom-web';
 import {
+  dateTimeGlue,
   formatCivilDate,
   formatInstant,
-  isCivilDateString,
   isInstantString,
   resolveLocale,
 } from '@azx-pbc/axiom-web/format';
@@ -13,6 +13,7 @@ import type { CompiledField, CompiledMessageEntry, CompiledSchema } from '@azx-p
 import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { PluralCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { ValueDisplay } from '@azx-pbc/axiom-react';
+import { isServiceDay, serviceClockMinutes } from './service-zone';
 
 /**
  * The host's words and value formatting for the demo's nine locales.
@@ -2456,13 +2457,16 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 }
 
 /**
- * A timeslot as “1. September 2026, 9:00 AM–11:00 AM”, treating its clock as service-local.
+ * A timeslot as the service reads it: “1. September 2026, 9:00 AM–11:00 AM”.
  *
  * The shipped display reads a value, or a record shaped as money, address or coordinate. A
- * timeslot is a host value whose date and window no shipped port owns, so this overlay survives.
- * Its date part is the shipped civil-date table and its clock is the shipped `timeLabel`, so a
- * device's ICU release cannot move either, and the demo's `9:00 AM` / `9:00 ص` agrees with the
- * schedule picker's.
+ * timeslot is a host value whose date and window no shipped port owns, so this overlay answers
+ * it from the host's own service clock (`service-zone.ts`): the wire's instants are UTC, and
+ * their digits are not the service's wall time. The day comes from the value's `localDate`, which
+ * the model defines as the service date the window belongs to, and each clock reading is the
+ * instant moved onto that clock. The date table, the clock words and the punctuation between
+ * them are the shipped ones, so a reader gets the same bytes from a slot card, a summary cell
+ * and an instant readout, and no locale-specific formatter is consulted.
  */
 export function formatTimeslotValue(
   value: unknown,
@@ -2470,16 +2474,15 @@ export function formatTimeslotValue(
 ): string | undefined {
   if (!isRecord(value)) return undefined;
   const localDate = value['localDate'];
-  const start = value['start'];
-  const end = value['end'];
-  if (typeof localDate !== 'string' || typeof start !== 'string' || typeof end !== 'string') {
-    return undefined;
-  }
-  if (!isCivilDateString(localDate)) return undefined;
-  const from = clockMinutes(start);
-  const to = clockMinutes(end);
+  if (!isServiceDay(localDate)) return undefined;
+  const slot = slotOf(value);
+  if (slot === undefined) return undefined;
+  const from = serviceClockMinutes(slot.value.start);
+  const to = serviceClockMinutes(slot.value.end);
   if (from === undefined || to === undefined) return undefined;
-  return `${formatCivilDate(localDate, resolveLocale(locale).language)}, ${timeLabel(from, locale)}–${timeLabel(to, locale)}`;
+  const language = resolveLocale(locale).language;
+  const range = rangeLabel({ ...slot, startMinutes: from, endMinutes: to }, locale);
+  return `${formatCivilDate(localDate, language)}${dateTimeGlue(language)}${range}`;
 }
 
 /**

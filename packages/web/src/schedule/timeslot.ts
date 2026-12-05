@@ -14,19 +14,18 @@ import type { Locale } from '../format/locale.js';
  * One offered window, read from the wire's `timeslot` value.
  *
  * The wire proves `start < end`, so the length is the epoch-ms difference and a window that
- * crosses UTC midnight is ordinary rather than malformed. The clock readings are the instants'
- * own UTC digits: the model states that `localDate` is the service-local civil date of `start`
- * and Axiom ships no timezone database, so these minutes are labelled UTC wherever they are
- * painted rather than presented as service time.
+ * crosses UTC midnight is ordinary rather than malformed. `slotOf` reads the instants' own UTC
+ * digits, which `utcRangeLabel` explicitly marks. A host overlay may rebase the minute fields to
+ * its service clock and paint `rangeLabel` without that marker.
  */
 export interface TimeslotSlot {
   readonly value: TimeslotValue;
   readonly localDate: string;
-  /** The UTC clock reading of `start`, in minutes after midnight. */
+  /** The clock reading of `start` that `rangeLabel` paints, in minutes after midnight. */
   readonly startMinutes: number;
-  /** The UTC clock reading of `end`, in minutes after midnight; below `startMinutes` overnight. */
+  /** The clock reading of `end` to paint; below `startMinutes` when the window crosses midnight. */
   readonly endMinutes: number;
-  /** The window's real length in whole minutes, from the epoch-ms difference. */
+  /** The window's real length in minutes, fractional when the instants carry seconds. */
   readonly durationMinutes: number;
   /** The UTC instant `start` names, in epoch milliseconds; the chronological sort key. */
   readonly startEpochMs: number;
@@ -77,7 +76,7 @@ export function slotOf(value: unknown): TimeslotSlot | undefined {
     localDate: value.localDate,
     startMinutes,
     endMinutes,
-    durationMinutes: Math.round((endEpochMs - startEpochMs) / 60_000),
+    durationMinutes: (endEpochMs - startEpochMs) / 60_000,
     startEpochMs,
   };
 }
@@ -146,9 +145,32 @@ export function timeLabel(minutes: number, locale: string | undefined): string {
   return `${String(hour12)}:${String(minute).padStart(2, '0')} ${hour < 12 ? text.am : text.pm}`;
 }
 
+/** One canonical instant's clock, retaining seconds and milliseconds when it carries them. */
+function instantTimeLabel(
+  iso: string,
+  minutes: number,
+  locale: string | undefined,
+  showSeconds: boolean,
+): string {
+  const seconds = iso.slice(17, 19);
+  const milliseconds = iso.slice(20, 23);
+  const clock = timeLabel(minutes, locale);
+  if (!showSeconds) return clock;
+  const preciseSeconds = `${seconds}${milliseconds === '000' ? '' : `.${milliseconds}`}`;
+  if (!usesHour12(locale)) return `${clock}:${preciseSeconds}`;
+  const period = clock.lastIndexOf(' ');
+  return period === -1
+    ? `${clock}:${preciseSeconds}`
+    : `${clock.slice(0, period)}:${preciseSeconds}${clock.slice(period)}`;
+}
+
 /** A window as `9:00–11:00 AM` (or `09:00–11:00`), never the wire's ISO text. */
 export function rangeLabel(slot: TimeslotSlot, locale: string | undefined): string {
-  return `${timeLabel(slot.startMinutes, locale)}–${timeLabel(slot.endMinutes, locale)}`;
+  // One precision applies to both ends, so a precise end does not make its start look like a
+  // different reading merely because that start happens to carry zero seconds.
+  const showSeconds =
+    slot.value.start.slice(17, 23) !== '00.000' || slot.value.end.slice(17, 23) !== '00.000';
+  return `${instantTimeLabel(slot.value.start, slot.startMinutes, locale, showSeconds)}–${instantTimeLabel(slot.value.end, slot.endMinutes, locale, showSeconds)}`;
 }
 
 /**
@@ -186,13 +208,18 @@ export function utcWindowLabel(slot: TimeslotSlot, locale: string | undefined): 
  */
 export function durationLabel(minutes: number, locale?: string): string {
   const language = languageOf(locale);
-  const whole = Math.max(0, Math.round(minutes));
-  if (whole === 0) return durationPhrase(0, 'minutes', language);
-  const hours = Math.floor(whole / 60);
-  const rest = whole % 60;
+  // A canonical instant has millisecond precision. Recover that integer before splitting the
+  // length so a 30-second booking states seconds rather than rounding up to one minute.
+  const milliseconds = Math.max(0, Math.round(minutes * 60_000));
+  if (milliseconds === 0) return durationPhrase(0, 'minutes', language);
+  const hours = Math.floor(milliseconds / 3_600_000);
+  const rest = milliseconds - hours * 3_600_000;
+  const wholeMinutes = Math.floor(rest / 60_000);
+  const seconds = (rest - wholeMinutes * 60_000) / 1_000;
   const parts: string[] = [];
   if (hours > 0) parts.push(durationPhrase(hours, 'hours', language));
-  if (rest > 0) parts.push(durationPhrase(rest, 'minutes', language));
+  if (wholeMinutes > 0) parts.push(durationPhrase(wholeMinutes, 'minutes', language));
+  if (seconds > 0) parts.push(durationPhrase(seconds, 'seconds', language));
   return parts.join(' ');
 }
 

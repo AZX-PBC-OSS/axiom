@@ -273,6 +273,21 @@ describe('the windows a scheduler offers', () => {
     ).toBeUndefined();
   });
 
+  it.each([
+    ['en', '9:00:00 AM–9:00:30 AM UTC 30 seconds'],
+    ['de', '09:00:00–09:00:30 UTC 30 Sekunden'],
+  ] as const)('states a sub-minute window honestly in %s', async (locale, expected) => {
+    const container = mountSchedule({
+      locale,
+      page: pageOf(
+        slot('brief', '2026-09-02', '2026-09-02T09:00:00.000Z', '2026-09-02T09:00:30.000Z'),
+      ),
+    });
+    await listbox(container);
+
+    expect(offered(container)[0]?.textContent).toBe(expected);
+  });
+
   it('orders the stack chronologically whatever order the page states', async () => {
     const container = mountSchedule({
       page: pageOf(
@@ -455,6 +470,41 @@ describe('a paginated domain', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(container.querySelector('[role="listbox"]'));
     });
+  });
+
+  it('keeps a held window visible when the page that might state it fails', async () => {
+    const held = slot('held', '2026-09-02', '2026-09-02T15:00:00.000Z', '2026-09-02T16:00:00.000Z');
+    const loader: OptionLoader = async (request) => {
+      if (request.cursor !== null) throw new Error('the next page is unavailable');
+      return {
+        items: [
+          {
+            labelKey: '',
+            value: slot(
+              'first',
+              '2026-09-02',
+              '2026-09-02T09:00:00.000Z',
+              '2026-09-02T10:00:00.000Z',
+            ),
+          },
+        ],
+        nextCursor: 'page-2',
+      };
+    };
+    const container = mountSchedule({ loader, initial: held });
+    await listbox(container);
+    expect(offered(container)).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more times' }));
+    await waitFor(() => {
+      expect(container.querySelector('[data-schedule-failed]')?.textContent).toContain(
+        'the next page is unavailable',
+      );
+    });
+
+    // A failed page is not evidence that the domain withdrew the record's window.
+    expect(offered(container)).toHaveLength(2);
+    expect(offered(container)[1]?.getAttribute('aria-selected')).toBe('true');
   });
 
   it('uses the newest availability answer when a later page repeats a window', async () => {

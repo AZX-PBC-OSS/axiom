@@ -1,4 +1,5 @@
 import {
+  isWireValue,
   toAccessOverlay,
   toEvaluationEnv,
   toWireValue,
@@ -11,6 +12,7 @@ import type {
   EvaluationEnv,
   OptionItem,
   WireDeclaration,
+  WireValue,
 } from '@azx-pbc/axiom-runtime';
 import type { OptionLoader } from '@azx-pbc/axiom-react';
 import { establishDemoPrincipal } from './demo-session';
@@ -473,6 +475,9 @@ export async function reportServed(
  *
  * The declared dependencies are sent as the window they are, so the server offers the slots for
  * the dates the form holds; a load is one request, which is what the counted journey asserts.
+ * The request's cursor travels with it, so a paginated source answers the page the reader asked
+ * for, and the page's own `nextCursor` comes back out: a transport that dropped either would
+ * turn a paginated domain into its first page.
  */
 export function servedOptionLoader(
   sourceId: string,
@@ -483,6 +488,7 @@ export function servedOptionLoader(
   return async (request) => {
     const query = new URLSearchParams({ field: request.fieldId });
     if (fixture !== undefined) query.set('fixture', fixture);
+    if (request.cursor !== null) query.set('cursor', request.cursor);
     for (const [name, value] of Object.entries(request.dependsOn)) {
       const parameter = parameters[name];
       if (parameter !== undefined && typeof value === 'string') query.set(parameter, value);
@@ -499,12 +505,16 @@ export function servedOptionLoader(
     const body: unknown = await response.json();
     const items = isRecord(body) ? body['items'] : undefined;
     if (!Array.isArray(items)) throw new Error('the option source sent no items list');
+    const nextCursor = isRecord(body) ? body['nextCursor'] : undefined;
+    if (nextCursor !== null && typeof nextCursor !== 'string') {
+      throw new Error('the option source sent an invalid cursor');
+    }
     const field = declarationOf(artifact.fields, request.fieldId);
     if (field === undefined) throw new Error(`the option field ${request.fieldId} is not declared`);
     const declaration = itemDeclaration(field);
     return {
       items: items.map((item, index) => optionItemOf(item, declaration, index)),
-      nextCursor: null,
+      nextCursor: typeof nextCursor === 'string' ? nextCursor : null,
     };
   };
 }
@@ -529,6 +539,13 @@ function itemDeclaration(field: CompiledField): WireDeclaration {
     : declaration;
 }
 
+/**
+ * One offered item, with the availability answer the source stated kept intact.
+ *
+ * A source may offer a value it no longer allows to be chosen (`available: false`), together
+ * with the sentence that says why. The control renders that answer and refuses the press, so a
+ * transport that dropped it would offer a booked window as though it were free.
+ */
 function optionItemOf(value: unknown, declaration: WireDeclaration, index: number): OptionItem {
   if (!isRecord(value) || typeof value['labelKey'] !== 'string' || !Object.hasOwn(value, 'value')) {
     throw new Error(`option ${String(index)} carries no value and label key`);
@@ -537,9 +554,46 @@ function optionItemOf(value: unknown, declaration: WireDeclaration, index: numbe
   if (deprecated !== undefined && typeof deprecated !== 'boolean') {
     throw new Error(`option ${String(index)} has an invalid deprecation flag`);
   }
+  const available = value['available'];
+  if (available !== undefined && typeof available !== 'boolean') {
+    throw new Error(`option ${String(index)} has an invalid availability answer`);
+  }
+  const unavailableMessageKey = value['unavailableMessageKey'];
+  if (unavailableMessageKey !== undefined && typeof unavailableMessageKey !== 'string') {
+    throw new Error(`option ${String(index)} has an invalid unavailability key`);
+  }
+  const unavailableParams = messageParamsOf(value['unavailableParams'], index);
   return {
     value: toWireValue(value['value'], `$.items[${String(index)}].value`, declaration),
     labelKey: value['labelKey'],
     ...(deprecated === true ? { deprecated: true } : {}),
+    ...(available === false ? { available: false } : {}),
+    ...(unavailableMessageKey === undefined ? {} : { unavailableMessageKey }),
+    ...(unavailableParams === undefined ? {} : { unavailableParams }),
   };
+}
+
+/**
+ * One item's message arguments, or `undefined` when the source stated none.
+ *
+ * The members are wire values rather than display text, so the runtime's own profile walk is
+ * the reader: a member the canonical profile refuses is a malformed option, not a string to
+ * paint.
+ */
+function messageParamsOf(
+  value: unknown,
+  index: number,
+): Readonly<Record<string, WireValue>> | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) throw new Error(`option ${String(index)} has invalid message arguments`);
+  const params: Record<string, WireValue> = {};
+  for (const [name, member] of Object.entries(value)) {
+    if (!isWireValue(member)) {
+      throw new Error(
+        `option ${String(index)} states ${name} as something that is not a wire value`,
+      );
+    }
+    params[name] = member;
+  }
+  return params;
 }

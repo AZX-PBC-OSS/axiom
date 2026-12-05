@@ -6,13 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
-import {
-  FormProvider,
-  seededIdFactory,
-  useAsyncOptions,
-  useForm,
-  useFormState,
-} from '@azx-pbc/axiom-react';
+import { FormProvider, seededIdFactory, useForm, useFormState } from '@azx-pbc/axiom-react';
 import type { FormHandle, OptionLoader, OptionRequest } from '@azx-pbc/axiom-react';
 import {
   accessFor,
@@ -23,7 +17,6 @@ import {
   isRecord,
   projectAccessEntries,
   resolveOverlay,
-  sameWireValue,
   sha256Hex,
   signatureBinding,
   toWireValue,
@@ -48,8 +41,8 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { readSealedReport, verifyArtifactHash } from '@azx-pbc/axiom-runtime/cache';
 import { formatCatalogueMessage } from '@azx-pbc/axiom-runtime/messages';
-import { HostActionsContext, RenderedForm, formCopy, rangeLabel, slotOf } from '@azx-pbc/axiom-web';
-import type { ControlComponentProps, HostActions } from '@azx-pbc/axiom-web';
+import { HostActionsContext, RenderedForm, formCopy, scheduleText } from '@azx-pbc/axiom-web';
+import type { HostActions } from '@azx-pbc/axiom-web';
 
 afterEach(cleanup);
 
@@ -235,7 +228,6 @@ function createIntakeHost(mediaQueue: readonly WireRecord[] = []): {
             value: makeTimeslot(`slot_${prefix}_${preferredDate}_09`, preferredDate, 9),
             labelKey: '',
             available: false,
-            unavailableMessageKey: 'slot.taken',
           },
           {
             value: makeTimeslot(`slot_${prefix}_${preferredDate}_11`, preferredDate, 11),
@@ -434,65 +426,6 @@ function createIntakeHost(mediaQueue: readonly WireRecord[] = []): {
   };
 }
 
-/**
- * Custom paged `timeslot` control wired to `useAsyncOptions`, presenting unavailable
- * slots as disabled and exposing cursor paging via "Load more windows".
- */
-function PagedTimeslotControl({
-  controlId,
-  field,
-  value,
-  setValue,
-  required,
-  disabled,
-  readOnly,
-  locale,
-}: ControlComponentProps): ReactElement {
-  const pages = useAsyncOptions(field.fieldId, field.rowKey);
-  return (
-    <div data-testid="visit-slot-picker">
-      <div
-        id={controlId}
-        role="listbox"
-        aria-label="Available visit slot"
-        aria-required={required}
-        aria-busy={pages.loading}
-      >
-        {pages.items.map((item) => {
-          const parsed = slotOf(item.value);
-          if (parsed === undefined) return null;
-          const isUnavailable = item.available === false;
-          const selected = value !== undefined && sameWireValue(item.value, value);
-          const label = `${parsed.localDate} ${rangeLabel(parsed, locale)}`;
-          return (
-            <button
-              key={parsed.value.slotId}
-              type="button"
-              role="option"
-              aria-selected={selected}
-              aria-disabled={isUnavailable || disabled || readOnly}
-              data-slot-id={parsed.value.slotId}
-              data-option-state={isUnavailable ? 'unavailable' : 'available'}
-              onClick={() => {
-                if (isUnavailable || disabled || readOnly) return;
-                setValue(item.value);
-              }}
-            >
-              <span>{label}</span>
-              {isUnavailable ? <span> (Unavailable)</span> : null}
-            </button>
-          );
-        })}
-      </div>
-      {pages.hasMore ? (
-        <button type="button" onClick={pages.loadMore} disabled={pages.loading}>
-          Load more windows
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
 function IntakeSurface({
   host,
   onForm,
@@ -548,12 +481,7 @@ function IntakeSurface({
 
   return (
     <HostActionsContext.Provider value={actions}>
-      <RenderedForm
-        fields={CLIENT_SCHEMA.fields}
-        translate={translate}
-        locale="en"
-        components={{ timeslot: PagedTimeslotControl }}
-      />
+      <RenderedForm fields={CLIENT_SCHEMA.fields} translate={translate} locale="en" />
       <output data-testid="verdict">{summary.verdict}</output>
       <output data-testid="blocker-kinds">
         {summary.blockers.map((blocker) => blocker.kind).join(',')}
@@ -863,26 +791,34 @@ describe('full-featured residential intake end-to-end journey', () => {
     });
     enter(screen.getByLabelText(/^Preferred visit date/), '2026-07-15');
 
-    const picker = screen.getByTestId('visit-slot-picker');
-    const unavailable = await within(picker).findByRole('option', {
-      name: /2026-07-15 9:00 AM.*Unavailable/,
-    });
-    expect(unavailable.getAttribute('aria-disabled')).toBe('true');
+    const listbox = await screen.findByRole('listbox', { name: 'Available visit slot' });
+    // The host labels no window itself, so the shipped control states the wire's window and
+    // marks it UTC rather than presenting the instant as the reader's own clock.
+    expect(screen.getByText(/July 15/)).toBeTruthy();
+    const booked = within(listbox).getByRole('option', { name: /9:00 AM–11:00 AM UTC/ });
+    expect(booked.getAttribute('aria-disabled')).toBe('true');
+    expect(booked.textContent).toContain(formCopy('en').unavailableOption('9:00 AM–11:00 AM UTC'));
+    expect(booked.getAttribute('aria-selected')).toBe('false');
 
-    // Unavailable slot cannot be selected.
-    fireEvent.click(unavailable);
-    expect(unavailable.getAttribute('aria-selected')).toBe('false');
+    // A press on the booked window reaches no write.
+    fireEvent.mouseDown(booked);
+    expect(booked.getAttribute('aria-selected')).toBe('false');
 
     // Cursor paging loads page 2 without dropping page 1.
-    fireEvent.click(within(picker).getByRole('button', { name: 'Load more windows' }));
-    const afternoon = await within(picker).findByRole('option', { name: /2026-07-15 2:00 PM/ });
-    expect(within(picker).getByRole('option', { name: /2026-07-15 11:00 AM/ })).toBeTruthy();
-    fireEvent.click(afternoon);
-    expect(afternoon.getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: scheduleText('en').more }));
+    await screen.findByRole('option', { name: /2:00 PM–4:00 PM UTC/ });
+    expect(screen.getByRole('option', { name: /11:00 AM–1:00 PM UTC/ })).toBeTruthy();
 
-    // Changing preferred date reloads the dependent host source cleanly.
+    // Changing preferred date reloads the dependent host source cleanly, and the picker opens
+    // on the day the domain now answers for.
     enter(screen.getByLabelText(/^Preferred visit date/), '2026-07-16');
-    await within(picker).findByRole('option', { name: /2026-07-16 11:00 AM/ });
+    await waitFor(() => {
+      expect(screen.getByText(/July 16/)).toBeTruthy();
+    });
+    const nextDay = await screen.findByRole('option', { name: /11:00 AM–1:00 PM UTC/ });
+    expect(screen.queryByRole('option', { name: /2:00 PM–4:00 PM UTC/ })).toBeNull();
+    fireEvent.mouseDown(nextDay);
+    expect(nextDay.getAttribute('aria-selected')).toBe('true');
     expect(host.availabilityRequests).toContainEqual({
       postalCode: '01608',
       preferredDate: '2026-07-15',
@@ -963,9 +899,8 @@ describe('full-featured residential intake end-to-end journey', () => {
 
     // 4. Host-backed availability slot dependent on address and preferred date.
     enter(screen.getByLabelText(/^Preferred visit date/), '2026-07-20');
-    const picker = screen.getByTestId('visit-slot-picker');
-    const morningSlot = await within(picker).findByRole('option', { name: /2026-07-20 11:00 AM/ });
-    fireEvent.click(morningSlot);
+    const morningSlot = await screen.findByRole('option', { name: /11:00 AM–1:00 PM UTC/ });
+    fireEvent.mouseDown(morningSlot);
     expect(morningSlot.getAttribute('aria-selected')).toBe('true');
 
     // 5. In-document consent wording rendered, acknowledgement checked, and signature captured.

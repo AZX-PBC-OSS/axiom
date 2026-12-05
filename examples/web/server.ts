@@ -44,12 +44,15 @@ import type {
   EvaluationInput,
   FormFieldState,
   LookupTableDocument,
+  OptionItem,
   StoredSignature,
   SubmissionTrust,
+  TimeslotValue,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
+import { isServiceDay, nextServiceDay, serviceWindow } from './src/service-zone.js';
 
 /** One admitted fixture: its artifact, its tables and the record it starts from. */
 interface ServedFixture {
@@ -637,44 +640,153 @@ function reportOf(
 }
 
 /**
- * The options the host offers for one source.
+ * One window a service day offers, in service-clock minutes after midnight.
  *
- * A `timeslot` source is answered from the window the caller states, which is what makes the
- * request count meaningful: a journey can assert one load for a changed field and none for an
- * unrelated one.
+ * `booked` is a window the service has already taken: the page still offers it, so a reader
+ * sees what the day looks like, and the control refuses the booking rather than hiding it.
  */
-function optionsFor(
-  sourceId: string,
-  query: URLSearchParams,
-  held: Readonly<Record<string, WireValue>> = {},
-): readonly { readonly value: WireValue; readonly labelKey: string }[] {
-  if (sourceId !== 's_availability') return [];
-  const start = query.get('start') ?? '';
-  const end = query.get('end') ?? '';
-  if (start === '' || end === '') return [];
-  // A record that already holds a slot on a date inside the window keeps that date offered;
-  // otherwise the host offers the window's first day. A held slot outside the window is not
-  // offered and the record correctly reports it as no longer available.
+interface AvailabilityWindow {
+  readonly fromMinutes: number;
+  readonly toMinutes: number;
+  readonly booked?: true;
+}
+
+/**
+ * The demonstration's availability, one rota per service day.
+ *
+ * The first day runs a daytime rota; the second holds a late block. Between them the served
+ * domain carries a window whose UTC range ends at midnight and one that spans it, which is what
+ * any service outside UTC produces and what the picker has to paint honestly. The nights are
+ * stated in service time and turned into the wire's instants by the service zone.
+ */
+const SERVICE_ROTA: readonly (readonly AvailabilityWindow[])[] = [
+  [
+    { fromMinutes: 8 * 60, toMinutes: 10 * 60 },
+    { fromMinutes: 10 * 60, toMinutes: 12 * 60 },
+    { fromMinutes: 12 * 60, toMinutes: 14 * 60, booked: true },
+    { fromMinutes: 14 * 60, toMinutes: 16 * 60 },
+    { fromMinutes: 16 * 60, toMinutes: 18 * 60 },
+    { fromMinutes: 18 * 60, toMinutes: 20 * 60 },
+    { fromMinutes: 21 * 60, toMinutes: 23 * 60 },
+  ],
+  [{ fromMinutes: 22 * 60, toMinutes: 24 * 60 }],
+];
+
+/** How many windows one page carries, so a reader asks for the rest rather than waiting. */
+const AVAILABILITY_PAGE_SIZE = 4;
+
+/** The spelling a page cursor takes: the index of the page it asks for. */
+const AVAILABILITY_CURSOR = /^[1-9]\d{0,5}$/u;
+
+/** What one option request is answered with: the page the caller asked for, or its refusal. */
+type OptionsAnswer =
+  | {
+      readonly kind: 'page';
+      readonly items: readonly OptionItem<TimeslotValue>[];
+      readonly nextCursor: string | null;
+    }
+  | { readonly kind: 'refused'; readonly reason: string; readonly detail: string };
+
+/**
+ * The service days the demonstration offers, in order.
+ *
+ * A record that already holds a window on a date inside the requested range keeps that date
+ * offered, so the value it holds is answered by the same domain that answers everything else;
+ * otherwise the host offers the range's first day. The day after comes second, and only while
+ * the requested range still covers it. A held window outside the range is deliberately not
+ * offered: the record then correctly reports it as no longer available.
+ */
+function availabilityDays(
+  start: string,
+  end: string,
+  held: Readonly<Record<string, WireValue>>,
+): readonly string[] {
   const heldSlot = held['f_slot'];
   const heldDate =
     isRecord(heldSlot) && typeof heldSlot['localDate'] === 'string'
       ? heldSlot['localDate']
       : undefined;
-  const date = heldDate !== undefined && heldDate >= start && heldDate <= end ? heldDate : start;
-  return ['09:00', '11:00', '14:00'].map((hour, index) => {
-    const from = Number(hour.slice(0, 2));
+  const first =
+    heldDate !== undefined && isServiceDay(heldDate) && heldDate >= start && heldDate <= end
+      ? heldDate
+      : start;
+  const second = nextServiceDay(first);
+  return second <= end ? [first, second] : [first];
+}
+
+/**
+ * Every window the served days offer, in service-clock order.
+ *
+ * A window's id names its place in the served domain rather than its clock, because the id is
+ * part of the value the wire compares: a record that holds a window matches the offered one by
+ * id as well as by its instants, so the ids have to be stable for the same basis.
+ */
+function offeredWindows(days: readonly string[]): readonly OptionItem<TimeslotValue>[] {
+  const windows: OptionItem<TimeslotValue>[] = [];
+  for (const [index, day] of days.entries()) {
+    for (const window of SERVICE_ROTA[index] ?? []) {
+      windows.push({
+        value: serviceWindow({
+          slotId: `slot_${String(windows.length + 1)}`,
+          localDate: day,
+          fromMinutes: window.fromMinutes,
+          toMinutes: window.toMinutes,
+        }),
+        // The artifact declares no message key for a host-offered slot, so the host states none
+        // and the control prints the value's own text.
+        labelKey: '',
+        ...(window.booked === true ? { available: false } : {}),
+      });
+    }
+  }
+  return windows;
+}
+
+/**
+ * The options the host offers for one source, one page at a time.
+ *
+ * A `timeslot` source is answered from the window the caller states, which is what makes the
+ * request count meaningful: a journey can assert one load for a changed field and none for an
+ * unrelated one. The cursor is the page the request asks for; a cursor this process never
+ * issued is refused rather than answered with the first page, so a caller cannot believe it has
+ * seen a domain it never asked for.
+ */
+function optionsFor(
+  sourceId: string,
+  query: URLSearchParams,
+  held: Readonly<Record<string, WireValue>> = {},
+): OptionsAnswer {
+  if (sourceId !== 's_availability') {
+    return { kind: 'refused', reason: 'unknown_source', detail: `${sourceId} has no host source` };
+  }
+  // A field whose declared dependencies the form does not hold yet asks for nothing: the picker
+  // states that the domain is unanswered rather than offering a window it cannot place.
+  const start = query.get('start') ?? '';
+  const end = query.get('end') ?? '';
+  if (start === '' || end === '') {
+    return { kind: 'page', items: [], nextCursor: null };
+  }
+  if (!isServiceDay(start) || !isServiceDay(end) || start > end) {
     return {
-      value: {
-        slotId: `slot_${String(index + 1)}`,
-        localDate: date,
-        start: `${date}T${hour}:00.000Z`,
-        end: `${date}T${String(from + 2).padStart(2, '0')}:00:00.000Z`,
-      },
-      // The artifact declares no message key for a host-offered slot, so the host states none
-      // and the control prints the value's own text.
-      labelKey: '',
+      kind: 'refused',
+      reason: 'invalid_window',
+      detail: 'the requested window is not an ordered pair of civil dates',
     };
-  });
+  }
+  const windows = offeredWindows(availabilityDays(start, end, held));
+  const pages = Math.ceil(windows.length / AVAILABILITY_PAGE_SIZE);
+  const cursor = query.get('cursor');
+  const index = cursor === null ? 0 : AVAILABILITY_CURSOR.test(cursor) ? Number(cursor) : -1;
+  if (index < 0 || index >= pages) {
+    return { kind: 'refused', reason: 'unknown_cursor', detail: 'this page was never issued' };
+  }
+  const from = index * AVAILABILITY_PAGE_SIZE;
+  const items = windows.slice(from, from + AVAILABILITY_PAGE_SIZE);
+  return {
+    kind: 'page',
+    items,
+    nextCursor: from + AVAILABILITY_PAGE_SIZE < windows.length ? String(index + 1) : null,
+  };
 }
 
 /** One field in the agent's answer: what it is, whether it may be filled, and its value. */
@@ -1439,15 +1551,19 @@ export async function createServedServer(options: {
     if (segments[0] === 'api' && segments[1] === 'options' && request.method === 'GET') {
       const sourceId = segments[2] ?? '';
       optionRequests.set(sourceId, (optionRequests.get(sourceId) ?? 0) + 1);
-      const field = url.searchParams.get('field') ?? '';
-      const fieldQuery = new URLSearchParams(url.searchParams);
-      if (field !== '') fieldQuery.set('field', field);
       const fixtureName = url.searchParams.get('fixture');
       const held =
         fixtureName !== null && fixtures.has(fixtureName)
           ? currentValues(fixtureOf(fixtureName), principalOf(request))
           : {};
-      json(response, 200, { items: optionsFor(sourceId, fieldQuery, held) });
+      const answer = optionsFor(sourceId, url.searchParams, held);
+      if (answer.kind === 'refused') {
+        json(response, 400, {
+          refused: { reason: answer.reason, detail: answer.detail, by: 'server' },
+        });
+        return;
+      }
+      json(response, 200, { items: answer.items, nextCursor: answer.nextCursor });
       return;
     }
     if (url.pathname === '/api/ledger' && request.method === 'GET') {

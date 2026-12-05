@@ -84,7 +84,7 @@ describe('served API base resolution', () => {
           return Promise.resolve(new Response(JSON.stringify({ principals: ['default'] })));
         }
         if (url.includes('/options/')) {
-          return Promise.resolve(new Response(JSON.stringify({ items: [] })));
+          return Promise.resolve(new Response(JSON.stringify({ items: [], nextCursor: null })));
         }
         return Promise.resolve(new Response(JSON.stringify({}), { status: 404 }));
       }),
