@@ -178,8 +178,8 @@ describe('a preview of a draft whose only gap is a plural translation', () => {
   });
 });
 
-/** A two-locale draft whose second field is still waiting for its Spanish text. */
-function partiallyTranslated(): AuthoringDocument {
+/** A two-locale draft whose messages are all written in the default language. */
+function englishOnly(): AuthoringDocument {
   const store = createAuthoringStore(
     createEmptySchema({ schemaId: 'preview_messages', defaultLocale: 'en', locales: ['en', 'es'] }),
   );
@@ -191,6 +191,12 @@ function partiallyTranslated(): AuthoringDocument {
     kind: 'addField',
     field: { fieldId: 'f_other', label: 'Other note', primitive: 'string', control: 'text' },
   });
+  return store.getState().document;
+}
+
+/** The same draft with one field translated and the second still waiting for its Spanish text. */
+function partiallyTranslated(): AuthoringDocument {
+  const store = createAuthoringStore(englishOnly());
   const translated = store.dispatch({
     kind: 'importTranslations',
     translations: [{ messageKey: 'field.f_note', locale: 'es', text: 'Nota' }],
@@ -216,10 +222,26 @@ describe('a preview renders the messages the draft authored', () => {
     expect(preview.formatMessage('field.not_a_key', 'es')).toBe('field.not_a_key');
     expect(preview.hasMessage('field.f_note')).toBe(true);
     expect(preview.hasMessage('field.not_a_key')).toBe(false);
-    // A preview renders one language: a request for another resolves to the one it compiled, so
-    // the language it announces and the text it renders describe the same catalogue entry.
-    expect(preview.resolveLocale('es')).toMatchObject({ ok: true, locale: 'es', match: 'single' });
-    expect(preview.resolveLocale('de')).toMatchObject({ ok: true, locale: 'es', match: 'single' });
+    // The preview states the languages it paints: the requested one where the draft has text, the
+    // authored fallback for the slots still waiting. A request naming one of them resolves to it,
+    // and a request for a language the form holds no text in is answered by the default.
+    expect(preview.resolveLocale('es')).toEqual({ ok: true, locale: 'es', match: 'exact' });
+    expect(preview.resolveLocale('de')).toEqual({ ok: true, locale: 'es', match: 'default' });
+  });
+
+  it('announces the language it paints when the requested locale holds no text', () => {
+    const preview = compilePreview(englishOnly(), { locale: 'es' });
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+
+    // Every word on the form is the authored English text, so the language the handle states is
+    // the language it paints: a reader told the form is Spanish would voice English words with
+    // Spanish phonetics and lay them out for a language nobody wrote.
+    expect(preview.formatMessage('field.f_note', 'es')).toBe('Note');
+    expect(preview.formatMessage('field.f_note')).toBe('Note');
+    expect(preview.locales).toEqual(['en']);
+    expect(preview.defaultLocale).toBe('en');
+    expect(preview.resolveLocale('es')).toEqual({ ok: true, locale: 'en', match: 'single' });
+    expect(preview.resolveLocale()).toEqual({ ok: true, locale: 'en', match: 'single' });
   });
 
   it('refuses an invalid message locale instead of silently selecting the preview locale', () => {
@@ -228,6 +250,8 @@ describe('a preview renders the messages the draft authored', () => {
 
     expect(preview.resolveLocale('not a locale')).toEqual({ ok: false, reason: 'invalid_tag' });
     expect(() => preview.formatMessage('field.f_note', 'not a locale')).toThrow(/invalid_tag/);
+    // An unknown key is still a caller's message request, not a reason to skip locale validation.
+    expect(() => preview.formatMessage('field.not_a_key', 'not a locale')).toThrow(/invalid_tag/);
   });
 
   it('uses the first authored locale when the requested and default locales have no text', () => {
@@ -293,5 +317,73 @@ describe('a preview renders the messages the draft authored', () => {
         expect(preview.formatMessage(key, locale), `${key} at ${locale}`).not.toBe('-');
       }
     }
+  });
+
+  it('renders the words a slot holds when a caller asks for another painted language', () => {
+    // Two slots written in different languages, previewed in a language neither of them is written
+    // in: the handle states both languages, and the fallback compiles each slot in exactly one of
+    // them. A request naming the other must still render that slot's words rather than the
+    // placeholder that satisfied the compile.
+    const document: AuthoringDocument = {
+      ...englishOnly(),
+      locales: ['en', 'fr', 'pt', 'pt-BR'],
+      messages: {
+        'field.f_note': { pt: 'Nota', 'pt-BR': 'Nota brasileira' },
+        'field.f_other': { 'pt-BR': 'Outra nota' },
+      },
+    };
+    const preview = compilePreview(document, { locale: 'fr' });
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+
+    expect(preview.locales).toEqual(['pt', 'pt-BR']);
+    expect(preview.resolveLocale('pt-BR')).toEqual({ ok: true, locale: 'pt-BR', match: 'exact' });
+    expect(preview.formatMessage('field.f_note', 'pt-BR')).toBe('Nota');
+    expect(preview.formatMessage('field.f_other', 'pt')).toBe('Outra nota');
+    for (const locale of preview.locales ?? []) {
+      for (const key of Object.keys(document.messages)) {
+        expect(preview.formatMessage(key, locale), `${key} at ${locale}`).not.toBe('-');
+      }
+    }
+  });
+});
+
+/**
+ * A draft whose text sits outside the language it declares by default, as an imported translation
+ * leaves it: nothing is written in Spanish, one slot in `en` and one in `fr`, and the caller states
+ * which language the document claims as its default.
+ */
+function writtenOutsideDefault(defaultLocale: string): AuthoringDocument {
+  return {
+    ...englishOnly(),
+    defaultLocale,
+    locales: ['en', 'es', 'fr'],
+    messages: { 'field.f_note': { en: 'Note' }, 'field.f_other': { fr: 'Autre note' } },
+  };
+}
+
+describe('a preview asked for a language the draft holds no text in', () => {
+  it('answers with the document’s own text locale', () => {
+    const preview = compilePreview(writtenOutsideDefault('en'), { locale: 'es' });
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+
+    // Both languages are on screen, and the one the draft is written in answers the request for the
+    // one nobody has written.
+    expect(preview.locales).toEqual(['en', 'fr']);
+    expect(preview.defaultLocale).toBe('en');
+    expect(preview.resolveLocale('es')).toEqual({ ok: true, locale: 'en', match: 'default' });
+    expect(preview.formatMessage('field.f_note', 'es')).toBe('Note');
+    expect(preview.formatMessage('field.f_other', 'es')).toBe('Autre note');
+  });
+
+  it('answers with a locale the form paints when its default language holds no text', () => {
+    const preview = compilePreview(writtenOutsideDefault('de'), { locale: 'es' });
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+
+    // A default outside the painted set would leave the catalogue with no default to answer with,
+    // so the first painted locale answers and every request still resolves.
+    expect(preview.locales).toEqual(['en', 'fr']);
+    expect(preview.defaultLocale).toBe('en');
+    expect(preview.resolveLocale('es')).toEqual({ ok: true, locale: 'en', match: 'default' });
+    expect(preview.formatMessage('field.f_other', 'es')).toBe('Autre note');
   });
 });

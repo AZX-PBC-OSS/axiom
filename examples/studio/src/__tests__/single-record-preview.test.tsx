@@ -207,8 +207,9 @@ describe('the studio preview of a single record', () => {
  *
  * A screen reader voices a subtree in the language it declares and a right-to-left form is laid
  * out mirrored, so every branch of the pane has to state them, and they resolve differently: a
- * live form asks the draft's own catalogue, while the pane that keeps a preview after the draft
- * stops compiling states the language of the preview it kept rather than the one requested.
+ * live form asks the preview handle's catalogue, which states the languages the form paints,
+ * while the pane that keeps a preview after the draft stops compiling states the language of the
+ * preview it kept rather than the one requested.
  */
 describe('the language of the preview subtrees', () => {
   it('states the language and direction the draft’s catalogue resolved', () => {
@@ -227,10 +228,11 @@ describe('the language of the preview subtrees', () => {
     expect(preview?.getAttribute('dir')).toBe('rtl');
   });
 
-  it('states the requested language while a sentence is still the default language’s', () => {
+  it('states the language it paints while a sentence is still the default language’s', () => {
     // Arabic is declared and nobody has written it yet, so the strict build refuses the draft.
-    // The preview still shows the language the author asked to see, borrowing the words that do
-    // exist; the gap is publishing work, not a reason to withhold the form.
+    // The preview still shows a form, borrowing the words that do exist, and the language it
+    // states is the language it paints: every word on screen is English, so a reader is never
+    // told the form is Arabic. The gap is publishing work, not a reason to withhold the form.
     const preview = previewOf(ARABIC_GAP, 'ar');
     expect(preview.translationGaps.length).toBeGreaterThan(0);
     const container = render(
@@ -244,8 +246,8 @@ describe('the language of the preview subtrees', () => {
     ).container;
 
     const live = container.querySelector('[data-studio-preview="live"]');
-    expect(live?.getAttribute('lang')).toBe('ar');
-    expect(live?.getAttribute('dir')).toBe('rtl');
+    expect(live?.getAttribute('lang')).toBe('en');
+    expect(live?.getAttribute('dir')).toBe('ltr');
     expect(within(live as HTMLElement).getByLabelText('Name')).toBeDefined();
   });
 

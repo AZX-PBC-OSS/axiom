@@ -110,7 +110,11 @@ describe('the live preview of an untranslated language', () => {
 
     expect(container.querySelector('[data-studio-preview="live"]')).not.toBeNull();
     expect(container.querySelector('[data-studio-preview="stale"]')).toBeNull();
-    // The one language the author has written supplies the words; the control is still a control.
+    // The one language the author has written supplies the words, and the form states that
+    // language rather than the one nobody has written for it yet.
+    const surface = container.querySelector('[data-studio-preview="live"]');
+    expect(surface?.getAttribute('lang')).toBe('en');
+    expect(surface?.getAttribute('dir')).toBe('ltr');
     const name = screen.getByLabelText('Name');
     fireEvent.change(name, { target: { value: 'Ada Lovelace' } });
     expect(name).toHaveProperty('value', 'Ada Lovelace');

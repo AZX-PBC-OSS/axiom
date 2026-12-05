@@ -3,6 +3,7 @@ import {
   renderDisplayText,
   renderErrorDetail,
   renderErrorSummary,
+  renderFieldText,
   renderLayout,
   renderRowName,
   renderValueText,
@@ -799,9 +800,14 @@ function SummaryField({
   readonly styles: TreeStyles;
 }): ReactElement {
   const field = useField(fieldId);
-  // `field.text` is the provider's display answer, so a boolean or list reads as the host
-  // states it; an undecided value uses the shared dash projection instead of painting blank.
-  return <Text style={styles.body}>{`${label}: ${renderDisplayText(field.text)}`}</Text>;
+  const display = useHostValueDisplay();
+  // The same provider-then-catalogue port as a literal readout; an undecided value uses the
+  // shared dash projection instead of painting blank.
+  return (
+    <Text
+      style={styles.body}
+    >{`${label}: ${renderDisplayText(renderFieldText(field, display))}`}</Text>
+  );
 }
 
 /** Where focus goes once the row list has committed the removal. */

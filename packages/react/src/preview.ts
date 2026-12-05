@@ -121,7 +121,14 @@ export interface PreviewFormSource {
   readonly schemaId: string;
   /** The draft's field declarations, which a control binds and a renderer places. */
   readonly fields: readonly CompiledField[];
-  /** The locales the draft's catalogue is complete in, and the one it renders by default. */
+  /**
+   * The locales this source paints text in, and the one it paints by default.
+   *
+   * A preview paints the language the draft's author wrote for every slot still waiting for a
+   * translation, so this is the set on screen rather than the set the draft is complete in. Paint
+   * `lang` and `dir` from `resolveLocale`, which answers out of this same set, so a reader is told
+   * the language of the words it is reading.
+   */
   readonly locales?: readonly string[];
   readonly defaultLocale?: string;
   /** The gate a caller acts on when it names none, when the draft designates one. */
@@ -136,11 +143,13 @@ export interface PreviewFormSource {
    */
   readonly ruleReads?: ReadonlyMap<string, readonly FieldRef[]>;
   /**
-   * Renders one catalogue message at one locale.
+   * Renders one catalogue message the source holds words for.
    *
-   * The locale is a request resolved against the draft's own catalogue, and a key the catalogue
-   * does not declare renders as the key itself: a preview shows host-supplied option labels and
-   * half-translated drafts, so an unknown key is a state to paint rather than a crash. `params`
+   * The locale is a request resolved against the draft's own catalogue, and the text is the one the
+   * source holds for that key: a preview borrows the author's words for a slot still waiting for a
+   * translation and states the language it borrowed them from. A key the catalogue does not declare
+   * renders as the key itself: a preview shows host-supplied option labels and half-translated
+   * drafts, so an unknown key is a state to paint rather than a crash. `params`
    * arrive already formatted: the host's `FormatValue` display port turns a money amount, a date
    * or an instant into text before this door sees it, so a producer never derives display text
    * from a wire spelling.
@@ -158,11 +167,12 @@ export interface PreviewFormSource {
    */
   readonly hasMessage?: (key: string) => boolean;
   /**
-   * Resolves a requested locale against the draft's catalogue.
+   * Resolves a requested locale against the draft's painted catalogue.
    *
-   * This is the same decision `formatMessage` makes, including a single-locale catalogue whose
-   * artifact declares neither `locales` nor `defaultLocale`. Direction and language attributes
-   * need that answer even when no message is being rendered.
+   * `formatMessage` validates against this same catalogue, including a single-locale catalogue
+   * whose artifact declares neither `locales` nor `defaultLocale`. The answer supplies direction
+   * and language attributes even when no message is being rendered. A source with per-slot
+   * fallback still renders each key in the language it actually holds for that key.
    */
   readonly resolveLocale: (requested?: string) => SchemaLocaleResolution;
   /**

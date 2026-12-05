@@ -364,6 +364,7 @@ describe('F4: undecided values paint the shared dash on native just like web', (
         titleKey: 'l.section',
         columns: 1,
         children: [
+          { kind: 'field', fieldId: 'f_slot', colSpan: 1 },
           {
             kind: 'summary_card',
             titleKey: 'l.summary',
@@ -383,7 +384,7 @@ describe('F4: undecided values paint the shared dash on native just like web', (
                 },
               },
             ],
-            fields: [],
+            fields: ['f_slot'],
           },
         ],
       },
@@ -525,6 +526,43 @@ describe('F4: undecided values paint the shared dash on native just like web', (
 
     expect(screen.getByText('Morning readout: Morning, 07:00 AEST')).toBeTruthy();
     expect(screen.getByText('Afternoon readout: 9 September 2026, 13:00–14:00 UTC')).toBeTruthy();
+  });
+
+  it('falls back to the catalogue for read-only controls and summary fields', () => {
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={timeslotReadoutDoc}
+          initialValues={{
+            f_slot: {
+              slotId: 'morning',
+              localDate: '2026-09-09',
+              start: '2026-09-09T09:00:00.000Z',
+              end: '2026-09-09T11:00:00.000Z',
+            },
+          }}
+          access={[{ fieldId: 'f_slot', access: 'read_only' }]}
+          idPrefix="timeslot-readout-fallback"
+          idFactory={seededIdFactory('timeslot-readout-fallback')}
+          valueDisplay={() => undefined}
+        >
+          <RenderedForm
+            fields={timeslotReadoutDoc.fields}
+            translate={translateFrom({
+              'l.section': 'Booking',
+              'l.slot': 'Slot',
+              'l.summary': 'Summary',
+              'l.readout_slot': 'Morning readout',
+              'l.readout_other': 'Afternoon readout',
+            })}
+          />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    const fallback = '9 September 2026, 09:00–11:00 UTC';
+    expect(screen.getByTestId('control:f_slot:').textContent).toContain(fallback);
+    expect(screen.getByText(`Slot: ${fallback}`)).toBeTruthy();
   });
 });
 

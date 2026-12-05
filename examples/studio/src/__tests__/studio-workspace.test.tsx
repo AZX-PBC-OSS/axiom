@@ -33,8 +33,8 @@ function openFixture(name: string): void {
  * Makes the open draft genuinely incomplete: it declares a second locale with no text.
  *
  * The fixtures are complete in every locale they declare, so translator work is reached by
- * declaring a locale nobody has written — the real authoring gap, not a translator that invents
- * one.
+ * declaring a locale nobody has written, which is the real authoring gap rather than a translator
+ * that invents one.
  */
 function introduceLocaleGap(): void {
   openPageTab('Translations');

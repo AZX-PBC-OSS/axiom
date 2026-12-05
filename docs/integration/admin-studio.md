@@ -186,21 +186,27 @@ export function authorTheRest(store: AuthoringStore): void {
 
 Studio workflows use two separate compilation paths:
 
-- **`compilePreview`** compiles a single-locale fallback of an in-progress draft inside a closure. It returns the derived form state and missing translation gaps together with the declarations, message catalogue, locale resolution and layout evaluation a form session binds, and it exposes no publishable artifact, report hash, or behavior hash. This lets authors edit a live interactive form while translations are still incomplete. The handle is structurally `@azx-pbc/axiom-react`'s `PreviewFormSource`, so a React host mounts it directly.
+- **`compilePreview`** compiles a locale fallback of an in-progress draft inside a closure. It returns the derived form state and missing translation gaps together with the declarations, message catalogue, locale resolution and layout evaluation a form session binds, and it exposes no publishable artifact, report hash, or behavior hash. The handle's `locales` and `defaultLocale` name the languages its form actually paints, which is what a host's `lang` and `dir` come from. This lets authors edit a live interactive form while translations are still incomplete. The handle is structurally `@azx-pbc/axiom-react`'s `PreviewFormSource`, so a React host mounts it directly.
 - **`compile`** runs the strict production build, requiring every declared locale, reference, and layout constraint to be valid. Its compiled artifact powers deployed React forms and the publish gate, and it is never required to render an interactive preview.
 
 ```tsx
 import type { ReactElement } from 'react';
 import type { PreviewSuccess } from '@azx-pbc/axiom-builder';
-import { PreviewFormProvider, seededIdFactory, useFormatMessage } from '@azx-pbc/axiom-react';
+import {
+  PreviewFormProvider,
+  seededIdFactory,
+  useFormatMessage,
+  useLocaleAttributes,
+} from '@azx-pbc/axiom-react';
 import type { AccessEntry, WireRecord } from '@azx-pbc/axiom-runtime';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 
 function DraftForm(props: { readonly locale: string }): ReactElement {
-  const translate = useFormatMessage(props.locale);
+  const attributes = useLocaleAttributes(props.locale);
+  const translate = useFormatMessage(attributes.lang);
   // `RenderedForm` reads the draft's declarations from the session, so no `fields` prop is
-  // threaded down from the handle.
-  return <RenderedForm translate={translate} locale={props.locale} />;
+  // threaded down from the handle. The resolved language also labels any borrowed fallback text.
+  return <RenderedForm translate={translate} locale={attributes.lang} />;
 }
 
 export function DraftPreview(props: {
@@ -212,7 +218,7 @@ export function DraftPreview(props: {
 }): ReactElement {
   return (
     <PreviewFormProvider
-      key={`${props.preview.sourceHash}:${props.preview.defaultLocale ?? ''}:${props.recordId}`}
+      key={`${props.preview.sourceHash}:${props.locale}:${props.recordId}`}
       preview={props.preview}
       initialValues={props.record}
       access={props.access}
@@ -260,7 +266,7 @@ export function buildWithTables(document: AuthoringDocument, tables: readonly Da
 }
 ```
 
-To show both the revision diff and publish readiness on every edit without compiling twice, call `reviewDocument`: it builds the strict artifact once and computes both `diff` and `readiness` from it. If you also run `compilePreview` for a single-locale live preview, your studio pays two compiles per edit instead of three.
+To show both the revision diff and publish readiness on every edit without compiling twice, call `reviewDocument`: it builds the strict artifact once and computes both `diff` and `readiness` from it. If you also run `compilePreview` for a live preview, your studio pays two compiles per edit instead of three.
 
 ```typescript
 import { reviewDocument } from '@azx-pbc/axiom-builder';

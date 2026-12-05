@@ -156,10 +156,12 @@ export interface PreviewSuccess {
   /** The draft's field declarations, which a control binds and a renderer places. */
   readonly fields: readonly CompiledField[];
   /**
-   * The locales this handle renders, and the one it renders by default.
+   * The locales this handle's form paints, and the one it paints by default.
    *
-   * A preview shows one language: the locale the caller asked for. The single-element set is
-   * what lets `resolveLocale` answer with a catalogue entry `formatMessage` can render.
+   * A preview holds the language the author wrote for every slot still waiting for a translation,
+   * so these are the languages actually on screen rather than the draft's declared set. A reader is
+   * told `lang`/`dir` from the resolution, and a request for a language the form holds no text in
+   * is answered with the default rather than with a language nobody wrote.
    */
   readonly locales?: readonly string[];
   readonly defaultLocale?: string;
@@ -170,14 +172,14 @@ export interface PreviewSuccess {
   /** Every rule's declared reads, so a failure waits for the operands it needs. */
   readonly ruleReads: ReadonlyMap<string, readonly FieldRef[]>;
   /**
-   * Renders one catalogue message at one requested locale.
+   * Renders one catalogue message with the text the preview compiled for it.
    *
-   * The request resolves against the preview's own catalogue, which states the one locale the
-   * handle renders; a valid request for another locale falls back to that one locale rather than
-   * refusing, while a malformed tag keeps the runtime's `invalid_tag` refusal. A key unwritten in the
-   * requested locale renders the authored fallback text under the locale it was
-   * written in, so plural branches are always judged by the rules of the language they are in; a
-   * key the draft does not declare, or one with no text in any locale, renders as the key itself.
+   * `locale` is a request resolved against the preview's own catalogue, so a malformed tag keeps the
+   * runtime's `invalid_tag` refusal and a caller learns which catalogued language it asked for. The
+   * words are the ones the fallback compiled for that key: the language the preview shows where the
+   * author wrote the slot in it, otherwise the authored text the slot borrows, filed under the locale
+   * it was written in, so plural branches are always judged by the rules of the language they are in.
+   * A key the draft does not declare, or one with no text in any locale, renders as the key itself.
    */
   readonly formatMessage: (
     key: string,

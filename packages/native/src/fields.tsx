@@ -1,5 +1,6 @@
 import {
   renderDisplayText,
+  renderFieldText,
   renderValueText,
   useAsyncOptions,
   useBufferedInput,
@@ -403,9 +404,10 @@ function ReadOnlyValue({
   readonly field: FieldProps;
   readonly styles: FieldStyles;
 }): ReactElement {
-  // `field.text` is the provider's display answer, so a boolean or a list reads as the host
-  // states it; an undecided non-withheld value uses the shared dash projection.
-  const text = renderDisplayText(field.text, field.withheld);
+  const display = useHostValueDisplay();
+  // Compose the provider with the copy catalogue here as well as in option labels: `field.text`
+  // alone would skip the catalogue whenever a custom provider port declines a value.
+  const text = renderDisplayText(renderFieldText(field, display), field.withheld);
   return (
     <Text style={styles.body} accessibilityLabel={text}>
       {text}

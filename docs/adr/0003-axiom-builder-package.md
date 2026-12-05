@@ -47,7 +47,7 @@ duplicate writers, missing translations) commits as an undo step with diagnostic
 Published field status is derived on each dispatch from `PublishedBaseline` and the draft, so it
 cannot drift; published fields only allow `deprecateField`.
 
-**`compilePreview` returns an opaque handle.** It constructs a single-locale fallback copy of the
+**`compilePreview` returns an opaque handle.** It constructs a locale fallback copy of the
 draft, compiles it inside a closure, and returns `{ ok, previewOnly, sourceHash, state,
 translationGaps, evaluatePreview, createPreviewEngine }` plus the binding facts a form session
 needs: `schemaId`, `fields`, `locales`, `defaultLocale`, `primaryGateId`, `contextRoots`,
@@ -56,7 +56,10 @@ facts are draft facts, not artifact facts, which is why the handle states them w
 no `schema`, `artifact`, `reportHash` or `behaviorHash`. A React host can therefore mount the handle
 as a `<PreviewFormProvider>` source without the builder depending on React. `report()`, `preview()`,
 and `explainField()` return digest-free preview views. Locale selection uses
-`resolveSchemaLocale` from the runtime so previews match shipped artifacts.
+`resolveSchemaLocale` from the runtime so previews match shipped artifacts, and the catalogue those
+requests resolve against is the set of languages the fallback actually paints: a request for a
+language the draft holds no text in is answered with the one the form is written in, so `lang` and
+`dir` describe the words on screen.
 
 Currently, handle opacity narrows the runtime `Engine` interface with an `Omit` list and a denylist
 test (`schema`, `artifact`, `compiled`, `toJSON`, `reportHash`). A planned follow-up replaces this
@@ -69,7 +72,7 @@ denylist with an explicit allow-list (`docs/architecture/boundaries.md`).
   separate keeps authoring state out of build-time pipelines.
 - **Put authoring inside `@azx-pbc/axiom-react`.** Rejected: the store is framework-agnostic
   (`getState`/`subscribe`) and serves Vue, Svelte, desktop shells, or tests without requiring React.
-- **Return the compiled artifact from preview.** Rejected: preview artifacts use single-locale
+- **Return the compiled artifact from preview.** Rejected: preview artifacts use locale
   fallbacks that fail strict `compile()`. Returning an artifact or `reportHash` would let callers
   accidentally deploy a non-publishable build.
 - **Add a lenient locale flag to `compile()`.** Rejected: keeping leniency isolated inside an opaque

@@ -63,7 +63,9 @@ import type {
  *
  * Locale selection is the runtime's one selector, `resolveSchemaLocale`: the same exact-then-prefix
  * -then-default order a shipped artifact uses, so a preview of `pt-PT` against a catalogue carrying
- * `pt` renders the `pt` text under `pt` plural rules.
+ * `pt` renders the `pt` text under `pt` plural rules. The catalogue those requests resolve against
+ * is the set of languages the fallback actually paints, which is what keeps the language the handle
+ * announces the same one its form is written in.
  */
 
 /** What a caller may state about the preview itself. */
@@ -179,11 +181,63 @@ function firstEntryOf(
   return undefined;
 }
 
-/** One entry's text as the preview compiles it, and the locale the entry files it under. */
-interface ResolvedPreviewEntry {
+/** One catalogue entry's authored text and the locale the preview paints it in. */
+interface PreviewEntryText {
+  /** The locale the text is filed under, and the one its plural rules are judged by. */
+  readonly locale: string;
+  /** The authored text, or `undefined` when the entry carries none in any locale. */
+  readonly text: string | undefined;
+}
+
+/** One catalogue entry as the preview paints it: its key, its locale and the text it compiles. */
+interface PreviewEntry extends PreviewEntryText {
   readonly key: string;
-  readonly sourceLocale: string;
+  /** The compiled text; a slot with no authored text holds the internal placeholder. */
   readonly text: string;
+}
+
+/**
+ * One entry's text as the preview paints it, and the locale it is painted in.
+ *
+ * The request's own text wins, so a written translation is shown exactly as written. An unwritten
+ * slot borrows the document's text locale (then the entry's first stated locale, in code-point
+ * order) and keeps borrowed text filed under the locale it was written in, so ICU plural branches
+ * are judged by the language the author wrote rather than an unwritten target locale. A slot with
+ * no text in any locale is the one state that names no language at all, which is why `text` is
+ * optional here and why the preview's announced language counts only entries that have one.
+ */
+function previewTextOf(
+  entry: Readonly<Record<string, string>>,
+  requested: string,
+  textLocale: string | undefined,
+): PreviewEntryText {
+  const own = ownText(entry, requested);
+  if (own !== undefined) return { locale: requested, text: own };
+  if (textLocale !== undefined) {
+    const fromTextLocale = ownText(entry, textLocale);
+    if (fromTextLocale !== undefined) return { locale: textLocale, text: fromTextLocale };
+  }
+  const first = firstEntryOf(entry);
+  return first === undefined
+    ? { locale: requested, text: undefined }
+    : { locale: first[0], text: first[1] };
+}
+
+/**
+ * The document narrowed for preview, and the language each written slot is compiled in.
+ *
+ * `entryLocales` is the compile's own answer, handed to the renderer so the words it paints are the
+ * ones the artifact holds: a slot the fallback compiled in a second language holds the internal
+ * placeholder there, which is why the message door reads this map rather than re-deciding a locale
+ * from a caller's request.
+ */
+interface PreviewCopy {
+  readonly document: AuthoringDocument;
+  /**
+   * The locale each catalogue key with authored text is compiled under, and nothing for a key the
+   * draft declares but has written in no locale: that slot renders as itself.
+   */
+  readonly entryLocales: ReadonlyMap<string, string>;
 }
 
 /**
@@ -202,38 +256,25 @@ interface ResolvedPreviewEntry {
  *
  * The copy is built here, used once, and stays in this closure: nothing returns it.
  */
-function previewDocument(document: AuthoringDocument, locale: string): AuthoringDocument {
-  const resolved: ResolvedPreviewEntry[] = [];
+function previewCopy(document: AuthoringDocument, locale: string): PreviewCopy {
+  const resolved: PreviewEntry[] = [];
   const localeSet = new Set<string>([locale]);
+  const entryLocales = new Map<string, string>();
   const textLocale = documentTextLocale(document);
   for (const [key, entry] of Object.entries(document.messages)) {
-    const direct = ownText(entry, locale);
-    if (direct !== undefined) {
-      resolved.push({ key, sourceLocale: locale, text: direct });
-      continue;
-    }
-    const fromDefault = textLocale === undefined ? undefined : ownText(entry, textLocale);
-    if (textLocale !== undefined && fromDefault !== undefined) {
-      localeSet.add(textLocale);
-      resolved.push({ key, sourceLocale: textLocale, text: fromDefault });
-      continue;
-    }
-    const fallback = firstEntryOf(entry);
+    const painted = previewTextOf(entry, locale, textLocale);
+    localeSet.add(painted.locale);
+    if (painted.text !== undefined) entryLocales.set(key, painted.locale);
     // A message with no text in any locale is stated by the placeholder, so the compile still sees
     // the key the draft declares and the preview renders that key as itself; the strict build is
     // where missing text refuses.
-    if (fallback === undefined) {
-      resolved.push({ key, sourceLocale: locale, text: UNWRITTEN_PREVIEW_SLOT });
-      continue;
-    }
-    localeSet.add(fallback[0]);
-    resolved.push({ key, sourceLocale: fallback[0], text: fallback[1] });
+    resolved.push({ key, locale: painted.locale, text: painted.text ?? UNWRITTEN_PREVIEW_SLOT });
   }
   const previewLocales = [...localeSet];
   const messages: [string, Readonly<Record<string, string>>][] =
     previewLocales.length === 1
       ? resolved.map(({ key, text }) => [key, { [locale]: text }])
-      : resolved.map(({ key, sourceLocale, text }) => [
+      : resolved.map(({ key, locale: sourceLocale, text }) => [
           key,
           Object.fromEntries(
             previewLocales.map((tag) => [
@@ -243,11 +284,14 @@ function previewDocument(document: AuthoringDocument, locale: string): Authoring
           ),
         ]);
   return {
-    ...document,
-    locales: previewLocales,
-    defaultLocale: locale,
-    // Preserve every own key for validation; assignment would treat `__proto__` as a setter.
-    messages: Object.fromEntries(messages),
+    document: {
+      ...document,
+      locales: previewLocales,
+      defaultLocale: locale,
+      // Preserve every own key for validation; assignment would treat `__proto__` as a setter.
+      messages: Object.fromEntries(messages),
+    },
+    entryLocales,
   };
 }
 
@@ -288,31 +332,41 @@ function ruleReadsOf(artifact: CompiledSchema): ReadonlyMap<string, readonly Fie
   return new Map(inspection.report.rules.map((rule) => [rule.ruleId, rule.reads] as const));
 }
 
-/**
- * The catalogue a preview's locale requests are resolved against.
- *
- * A handle renders one language: the one the preview was asked for. Exposing that single locale
- * is what keeps `resolveLocale` and `formatMessage` answering for the same catalogue: a caller
- * that asks for a locale the preview did not compile is answered with the one it shows rather
- * than with a key whose slot holds the internal placeholder.
- */
-function previewCatalogue(locale: string): LocaleCatalogue {
-  return { locales: [locale], defaultLocale: locale };
+/** The locales a preview's form paints, and the one it paints by default. */
+interface PreviewCatalogue {
+  readonly locales: readonly string[];
+  readonly defaultLocale: string;
 }
 
 /**
- * The locale one message renders in: the requested locale's own text when the author wrote it,
- * otherwise the authored fallback under the locale it was written in.
+ * The catalogue a preview's locale requests are resolved against: the locales its form paints,
+ * and the one it paints by default.
+ *
+ * `entryLocales` is the fallback's own answer for each written slot, so the set stated here is what
+ * the form is written in rather than the draft's declared set: `lang` and `dir`, and a host's
+ * language switcher, name a language on screen, and a request for a language the form holds no text
+ * in resolves to the default rather than to a language nobody wrote.
+ *
+ * The default answers such a request: the locale the author asked to see when the form paints text
+ * in it, otherwise the document's own text locale, otherwise the first painted locale in code-point
+ * order. Only a draft with no text in any locale states the requested locale on its own, because an
+ * empty catalogue would refuse the requests the preview still answers by painting each key as
+ * itself.
  */
-function renderLocaleOf(
-  entry: Readonly<Record<string, string>>,
+function previewCatalogue(
+  entryLocales: ReadonlyMap<string, string>,
   requested: string,
-  document: AuthoringDocument,
-): string | undefined {
-  if (ownText(entry, requested) !== undefined) return requested;
-  const textLocale = documentTextLocale(document);
-  if (textLocale !== undefined && ownText(entry, textLocale) !== undefined) return textLocale;
-  return firstEntryOf(entry)?.[0];
+  textLocale: string | undefined,
+): PreviewCatalogue {
+  const painted = new Set(entryLocales.values());
+  const locales = [...painted].sort(compareCodePoints);
+  const sole = locales[0];
+  if (sole === undefined) return { locales: [requested], defaultLocale: requested };
+  if (painted.has(requested)) return { locales, defaultLocale: requested };
+  if (textLocale !== undefined && painted.has(textLocale)) {
+    return { locales, defaultLocale: textLocale };
+  }
+  return { locales, defaultLocale: sole };
 }
 
 /** A session over the preview artifact, narrowed so no member states a digest. */
@@ -437,10 +491,13 @@ export function compilePreview(
   const sourceHash = canonicalHash(document);
   const source = serializeDocument(document);
   // The preview copy (multi-locale fallback, or single-locale fast path when complete) is built
-  // at most once: the held-artifact check needs its text, and a miss needs its text to compile.
+  // at most once: the held-artifact check needs its text, the compile needs both halves, and the
+  // message door needs the language each slot was compiled in.
+  let copy: PreviewCopy | undefined;
   let narrowedSource: string | undefined;
+  const previewCopyOf = (): PreviewCopy => (copy ??= previewCopy(document, selected.locale));
   const previewSource = (): string =>
-    (narrowedSource ??= serializeDocument(previewDocument(document, selected.locale)));
+    (narrowedSource ??= serializeDocument(previewCopyOf().document));
   // The only reusable artifact is the one a committed dispatch compiled from this exact document
   // object, and only while the draft still serialises to the exact source the preview would
   // compile (for example, on the single-locale fast path). A caller cannot supply one: a hash and
@@ -467,19 +524,20 @@ export function compilePreview(
   }
   const evaluatePreview = (record: EvaluationInput, environment: EvaluationEnv = {}): FormState =>
     describeFormState(artifact, record, environment);
-  const catalogue = previewCatalogue(selected.locale);
-  // A key renders the text the preview compiled for it: the requested locale's own text when the
-  // author wrote it there, otherwise the authored fallback under the locale it was written in.
-  // Nothing else is read, so the placeholder that satisfied the compile cannot reach a caller and
-  // an undeclared key is a state to paint rather than a crash.
+  const catalogue = previewCatalogue(
+    previewCopyOf().entryLocales,
+    selected.locale,
+    documentTextLocale(document),
+  );
+  // A key renders the text the preview compiled for it. The fallback compiles each written slot in
+  // exactly one language, so the compile's own map is the only language that slot has words in;
+  // reading the artifact at any other catalogued language would paint the placeholder that
+  // satisfied the compile. The request still resolves, which is what keeps a malformed tag refused.
   const formatMessage = (
     key: string,
     locale?: string,
     params: Readonly<Record<string, MessageParam>> = {},
   ): string => {
-    if (!Object.hasOwn(document.messages, key)) return key;
-    const authored = document.messages[key];
-    if (authored === undefined) return key;
     const resolution = resolveSchemaLocale(catalogue, locale);
     if (!resolution.ok) {
       throw new AxiomError(
@@ -487,12 +545,22 @@ export function compilePreview(
         `no catalogue locale answers ${locale === undefined ? 'the document default' : JSON.stringify(locale)}: ${resolution.reason}`,
       );
     }
-    const renderLocale = renderLocaleOf(authored, resolution.locale, document);
-    if (renderLocale === undefined) return key;
-    const entry = artifact.messages === undefined ? undefined : artifact.messages[key];
-    const compiled = entry === undefined ? undefined : entry[renderLocale];
-    if (compiled === undefined || typeof compiled === 'string') return key;
-    return formatCompiledMessage(compiled, renderLocale, params);
+    // A key the draft does not declare, or declares but has written in no locale, is a state to
+    // paint rather than a crash, once the request's locale has been validated.
+    const compiledLocale = previewCopyOf().entryLocales.get(key);
+    if (compiledLocale === undefined) return key;
+    const compiled = artifact.messages?.[key]?.[compiledLocale];
+    if (compiled === undefined) return key;
+    // A `string` entry is authored source text, and no runtime parses message text. The preview
+    // compiles its own copy, so this is an inconsistent artifact rather than a slot to paint, and
+    // refusing it keeps the key from standing in for a sentence the author wrote.
+    if (typeof compiled === 'string') {
+      throw new AxiomError(
+        'ENGINE_ERROR',
+        `message ${JSON.stringify(key)} entry \`${compiledLocale}\` is authored source text, not a compiled message; a runtime never parses message text`,
+      );
+    }
+    return formatCompiledMessage(compiled, compiledLocale, params);
   };
   const handle: PreviewSuccess = {
     ok: true,
@@ -500,8 +568,8 @@ export function compilePreview(
     sourceHash,
     schemaId: artifact.schemaId,
     fields: artifact.fields,
-    locales: [selected.locale],
-    defaultLocale: selected.locale,
+    locales: catalogue.locales,
+    defaultLocale: catalogue.defaultLocale,
     ...(artifact.primaryGateId === undefined ? {} : { primaryGateId: artifact.primaryGateId }),
     ...(artifact.context === undefined ? {} : { contextRoots: artifact.context.roots }),
     ruleReads: ruleReadsOf(artifact),

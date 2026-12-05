@@ -225,16 +225,22 @@ A successful `@azx-pbc/axiom-builder` `compilePreview()` handle is structurally 
 
 ```tsx
 import type { ReactElement } from 'react';
-import { PreviewFormProvider, seededIdFactory, useFormatMessage } from '@azx-pbc/axiom-react';
+import {
+  PreviewFormProvider,
+  seededIdFactory,
+  useFormatMessage,
+  useLocaleAttributes,
+} from '@azx-pbc/axiom-react';
 import type { PreviewSuccess } from '@azx-pbc/axiom-builder';
 import type { AccessEntry, WireRecord } from '@azx-pbc/axiom-runtime';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 
 function DraftForm(props: { readonly locale: string }): ReactElement {
-  const translate = useFormatMessage(props.locale);
+  const attributes = useLocaleAttributes(props.locale);
+  const translate = useFormatMessage(attributes.lang);
   // `RenderedForm` reads the draft's declarations from the session, so no `fields` prop is
-  // threaded down from the handle.
-  return <RenderedForm translate={translate} locale={props.locale} />;
+  // threaded down from the handle. The resolved language also labels any borrowed fallback text.
+  return <RenderedForm translate={translate} locale={attributes.lang} />;
 }
 
 export function DraftPreview(props: {
@@ -246,7 +252,7 @@ export function DraftPreview(props: {
 }): ReactElement {
   return (
     <PreviewFormProvider
-      key={`${props.preview.sourceHash}:${props.preview.defaultLocale ?? ''}:${props.recordId}`}
+      key={`${props.preview.sourceHash}:${props.locale}:${props.recordId}`}
       preview={props.preview}
       initialValues={props.record}
       access={props.access}

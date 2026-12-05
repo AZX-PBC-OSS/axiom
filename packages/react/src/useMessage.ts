@@ -53,9 +53,10 @@ export function useFormatMessage(locale?: string, formatValue?: FormatValue): Me
  * artifact answers its one locale. The answer is the `dir` a host paints on the element that
  * holds the text; the library never mutates `document.documentElement`.
  *
- * Call it beside `useFormatMessage(locale)` so the direction and the words always describe the
- * same locale. Changing `locale` re-renders the caller and leaves the form session and its values
- * in place. Prefer `useLocaleAttributes` when the host also needs the resolved language tag.
+ * Call it beside `useFormatMessage(locale)` so both resolve the request through the same source
+ * catalogue. A preview that mixes translated and borrowed messages can still need per-message
+ * language attribution. Changing `locale` re-renders the caller and leaves the form session and
+ * its values in place. Prefer `useLocaleAttributes` when the host also needs the resolved tag.
  */
 export function useDirection(locale?: string): Direction {
   const { store } = useFormSession('useDirection');

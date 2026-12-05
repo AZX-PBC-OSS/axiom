@@ -191,8 +191,9 @@ describe('the studio preview', () => {
     expect(screen.queryByText('The quantity must be at least one.')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
 
-    // An edit in the editor produces a new preview. The pane must mount a new session for it —
-    // a provider refuses a different draft — and the new label must be the one the author wrote.
+    // An edit in the editor produces a new preview. The pane must mount a new session for it,
+    // because a provider refuses a different draft, and the new label must be the one the author
+    // wrote.
     const quantity = document.messages['field.f_quantity'] ?? {};
     const edited = {
       ...document,
