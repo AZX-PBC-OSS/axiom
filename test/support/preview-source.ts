@@ -36,10 +36,14 @@ import type {
  * about them is React's: the draft's artifact stays inside this module's closure, every
  * report-bearing answer is narrowed to its digest-free body, and a committed candidate maps back
  * to the engine's own derived state so an apply installs exactly what a host was shown.
+ *
+ * Lives under `test/support/` because both the package-internal preview suites and the assembled
+ * journey suite mount it; the memoised `getFormState` identity and the `STALE_BASIS` refusal are
+ * contract, so the producer logic must exist in exactly one place for either suite to prove it.
  */
 
-/** What one fixture draft states besides the record it was compiled from. */
-export interface PreviewFixtureOptions {
+/** What one draft source states besides the record it was compiled from. */
+export interface PreviewSourceOptions {
   readonly sourceHash?: string;
   /** Override the rule reads the source publishes; `undefined` states none. */
   readonly ruleReads?: ReadonlyMap<string, readonly FieldRef[]> | undefined;
@@ -146,7 +150,7 @@ function ruleReadsOf(
 /** The opaque draft handle a `<PreviewFormProvider>` mounts over. */
 export function previewSource(
   compiled: CompiledSchema,
-  options: PreviewFixtureOptions = {},
+  options: PreviewSourceOptions = {},
 ): PreviewFormSource {
   const reads = 'ruleReads' in options ? options.ruleReads : ruleReadsOf(compiled);
   return {

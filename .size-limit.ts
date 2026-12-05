@@ -126,6 +126,9 @@ import type { SizeLimitConfig } from 'size-limit';
  *    or Hermes host parses a lookup table without the compiler, so the closed contract's reader
  *    is device cost on the root entry; the store it feeds stays on `./lookup`. Every other door
  *    measured inside its 1% band. Ceilings derive from the new measurements as always.
+ * 23. Downstream API and preview pass: re-measured `native-root` (84,518 to 82,654 B) on the
+ *    assembled tree; its ceiling derives from the new measurement as always. Every other door
+ *    measured inside its 1% band.
  */
 
 /**
@@ -270,8 +273,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'native-root',
     path: 'packages/native/dist/index.js',
     ignore: ['react-native'],
-    measuredBytes: 84_518,
-    limitKb: 87.1,
+    measuredBytes: 82_654,
+    limitKb: 85.2,
   },
   {
     name: 'native-copy',

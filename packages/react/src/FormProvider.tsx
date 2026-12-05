@@ -16,8 +16,8 @@ export type FormProviderProps = SessionProps &
  * Opens one form session over a compiled artifact and makes it available to the hooks below it.
  *
  * The session is created once per mount: values written by a control belong to it, so a host
- * that needs a different starting record mounts a new provider — a new `key` is the React way to
- * say so. Every other input is a live prop; changing access, redaction, session writes, context,
+ * that needs a different starting record mounts a new provider, and a new `key` is the React way
+ * to say so. Every other input is a live prop; changing access, redaction, session writes, context,
  * environment or the display rules re-derives the session and keeps the values entered so far.
  */
 export function FormProvider(props: FormProviderProps): ReactElement {

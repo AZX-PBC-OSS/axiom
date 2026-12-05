@@ -59,7 +59,7 @@ export interface SessionExplanation
 }
 
 /** A proposal the session derived, stated in the session's own report vocabulary. */
-export interface SessionProposed {
+interface SessionProposed {
   readonly outcome: 'proposed';
   readonly candidate: SessionCandidate;
   readonly addedBlockers: readonly FormBlocker[];

@@ -237,7 +237,7 @@ const verification = verifySignature(catalogue, { values: stored }, 'f_signature
 
 `upcastRecord` returns either `{ kind: 'upcasted', ... }` or a typed `UpcastRefusal` error (`version_not_retained`, `no_path`, `field_unresolved`, or `value_refused`, which reports the cause without leaking the field value). Empty records, empty arrays, explicit `null` values, and blank rows are preserved, and missing containers are never synthesized. `selectEffectiveSchema` returns `version_not_retained` if the recorded version is missing from `catalogue`.
 
-`verifySignature(catalogue, input, signatureFieldId, signature, options?)` looks up the signature's recorded schema version and recomputes its digest over the covered fields. Pass `options.assignedRowKeys` when covered fields belong to an `assigned` array; omitting it marks those rows `unverifiable`. Signatures remain valid across layout changes and upcasts (editing a covered value afterward requires re-signing), and missing historical versions report `unverifiable` with a structured diagnostic instead of `tampered`.
+`verifySignature(catalogue, input, signatureFieldId, signature, options?)` looks up the signature's recorded schema version and recomputes its digest over the covered fields. Pass `options.assignedRowKeys` when covered fields belong to an `assigned` array; omitting it marks those rows `unverifiable`. Signatures remain valid across layout changes and upcasts (editing a covered value afterward requires re-signing), and a signature whose recorded schema version the catalogue no longer retains reports `unverifiable` carrying the `UNKNOWN_SCHEMA_VERSION` diagnostic instead of `tampered`.
 
 ### Artifact validation at entry
 
@@ -254,6 +254,26 @@ import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
 const reading = parseLookupTableDocument(await response.text());
 if (!reading.ok) throw new Error(`the dataset states ${reading.path}: ${reading.reason}`);
 const store = new MemoryLookupStore([reading.document]);
+```
+
+### Host values and canonical scalars
+
+`AddressValue` admits an optional `postalCode` (a non-empty string when present) for addresses
+without one: countries that declare no postal codes and geocoder replies that stop short of the
+postal tier. The empty string is still refused, and the other members keep their rules.
+
+Device readings arrive as fixed-precision text (`"51.454500000"`) that the wire's decimal spelling
+refuses. `canonicalizeDecimalText(text)` is the host-boundary constructor of the `DecimalString`
+brand: it drops trailing fractional zeros (`"-0.00"` becomes `"0"`) and refuses anything that is
+not fixed-decimal text. `toCoordinateValue({ latitude, longitude, accuracy? })` canonicalises each
+member and then reads the result through the same wire checks a submitted coordinate faces, so a
+value it returns is a value the boundary accepts and one it cannot satisfy throws `AxiomError`.
+
+```ts
+import { canonicalizeDecimalText, toCoordinateValue } from '@azx-pbc/axiom-runtime';
+
+canonicalizeDecimalText('51.454500000'); // '51.4545'
+const where = toCoordinateValue({ latitude: '-0.00', longitude: '51.454500000' });
 ```
 
 ## Public surface
@@ -331,7 +351,7 @@ Each entry in `fields` includes `value` (`ValueState`: `value`, `absent`, or `wi
 
 `ready` checks only what a user can fix: no visible blocking errors, no visible missing required fields, and every blocking screen at `SCREEN_PASS`. A hidden field does not block (`RULES-1.1.5`), and a deferred server check can leave `ready: true` with `hasDeferredChecks: true`.
 
-For fields using `optionSource: { kind: 'host' }`, pass loaded options via `options.optionDomains` (a `ReadonlyMap` keyed by `fieldKey`). Selections missing from the loaded domain are reported in `invalidValue` without clearing the user's value (`[MODEL-3.1.8]`, `[DATA-5.1.3]`). `ineligibleOptionValue(selected, items)` and `optionEligibility` compare options by strict wire value (`sameWireValue`). Declared `options` domains use `optionCodeValue(field, code)` (`[MODEL-3.1.5]`), and `field`-backed option sources check against the referenced array (staying undecided if access withholds the source array).
+For fields using `optionSource: { kind: 'host' }`, pass loaded options via `options.optionDomains` (a `ReadonlyMap` keyed by `fieldKey`). A host loader answers with an `OptionPage` (`items`, `nextCursor`), and may attach a `meta` record of its own (the time zone a slot page was answered for, per-day counts): the option-page state carries it for the host to read and never interprets it. Selections missing from the loaded domain are reported in `invalidValue` without clearing the user's value (`[MODEL-3.1.8]`, `[DATA-5.1.3]`). `ineligibleOptionValue(selected, items)` and `optionEligibility` compare options by strict wire value (`sameWireValue`). Declared `options` domains use `optionCodeValue(field, code)` (`[MODEL-3.1.5]`), and `field`-backed option sources check against the referenced array (staying undecided if access withholds the source array).
 
 ### Access overlays
 
@@ -378,7 +398,7 @@ Access overlays control what the UI shows and allows users to edit. Because user
 
 Rule failures and runtime issues appear in `report.diagnostics` (`{ code, severity, messageKey, params, fieldId, rowKey, ruleId }`). Boundary parsers (`toWireValue`, `parsePlainDate`, `parseRestrictedJson`) throw `AxiomError` or `JsonIngestError` (with `offset`, `path`, and `reason`).
 
-Common runtime codes: `UNDETERMINED`, `ENGINE_ERROR`, `STALE_DATA`, `ACCESS_DENIED`, `DEFERRED_SERVER_CHECK`, `REQUIRED_UNKNOWN`, `SIGNATURE_COVER_EXCLUDED`, and `COST_BUDGET_EXCEEDED`.
+Common runtime codes: `UNDETERMINED`, `ENGINE_ERROR`, `STALE_DATA`, `ACCESS_DENIED`, `DEFERRED_SERVER_CHECK`, `REQUIRED_UNKNOWN`, `SIGNATURE_COVER_EXCLUDED`, `COST_BUDGET_EXCEEDED`, and `UNKNOWN_SCHEMA_VERSION` (a signature recorded against a schema version the catalogue no longer retains).
 
 `checkWrite` returns a `WriteRefusal` (thrown as `WriteRefusedError` by React field hooks) with `ACCESS_DENIED`, `DISABLED`, `ROW_UNADDRESSABLE`, or `INVALID_VALUE`.
 

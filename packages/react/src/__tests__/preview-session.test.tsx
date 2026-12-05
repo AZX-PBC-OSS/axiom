@@ -36,9 +36,9 @@ import type {
   OptionRequest,
   PreviewFormProviderProps,
 } from '@azx-pbc/axiom-react';
+import { previewSource } from '../../../../test/support/preview-source.js';
 import { ADVANCED_ACCESS, ADVANCED_SCHEMA, ADVANCED_VALUES } from './advanced-fixture.js';
 import { HOOKS_ACCESS, HOOKS_SCHEMA, HOOKS_VALUES, WITHHELD_SIGNATURE } from './hooks-fixture.js';
-import { previewSource } from './preview-fixture.js';
 
 afterEach(cleanup);
 

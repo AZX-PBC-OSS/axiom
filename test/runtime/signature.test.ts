@@ -33,7 +33,7 @@ const RECORD_DIGEST = '3b45aced847d5172015a8bc63f324f6ee0d5302e7cc2794f4f3c7db00
 const RECORD_DIGEST_REORDERED = 'a5df638f4f10f0a65518046a229dce6e6479e733b1977479efbf87801b132094';
 /** Row `r_1`: `f_qty` 2 and `f_note` `ok`, schema version 1. */
 const ROW_DIGEST = '1185dc552ce99ebee4a45666faa0bb977e6b6e80dce1736b3ddb2ef0db4aab03';
-/** Row 7: `f_qty` 3, schema version 1 — an integer natural key. */
+/** Row 7: `f_qty` 3, schema version 1, an integer natural key. */
 const INTEGER_ROW_DIGEST = '8de941898da90321aec188e683e841d913500e33db75e561205a6471eba7f3d9';
 
 /** The declared field a stored signature is verified against. */
@@ -296,7 +296,7 @@ describe('digest(coveredTargets, schemaVersion)', () => {
 
   it('refuses a covered target that names a neighbour row', () => {
     // `$prev.f_qty` reads the previous row's value, but the identity a covered target binds
-    // is the row its scope addresses — binding one row's value under another row's key is
+    // is the row its scope addresses. Binding one row's value under another row's key is
     // refused rather than producing a digest no honest verification can stand behind.
     const rule = recordValidate({
       kind: 'call',

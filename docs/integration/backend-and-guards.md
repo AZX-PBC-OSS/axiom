@@ -70,6 +70,16 @@ like body values and merges them **beneath** the client's writable answers.
 - If `body` includes a value for a `write_only` field that is missing from
   `authority.sessionWrites`, the call fails with `WRITE_UNRECORDED` instead of silently dropping it.
 
+### Marking server-held values: `authority.redacted`
+
+Each entry in `authority.redacted` names a field whose stored value your server holds and
+withholds from this device. The binding evaluates with a `withheld` value (reason `redacted`),
+and a required rule it cannot settle reports a non-blocking deferral instead of a missing value,
+because the answer is the server's to reach, not the respondent's. `redacted` states stored
+values, not access: do not list an empty `write_only` field there. A `write_only` field with no
+stored value is the user's to fill blind, and marking it redacted would report a server deferral
+no control asks the user to resolve, so the value is never collected.
+
 ### `evaluateSubmission()` vs. `submissionVerdict()`
 
 `submissionVerdict(compiled, body, env?, authority?, trust?, options?)` takes the same arguments and
@@ -151,6 +161,7 @@ import { evaluateGate, evaluateSubmission, exportSubmission } from '@azx-pbc/axi
 import type {
   CompiledSchema,
   EvaluationEnv,
+  FormStateOptions,
   SubmissionAuthority,
   SubmissionTrust,
 } from '@azx-pbc/axiom-runtime';
@@ -190,8 +201,16 @@ export function judge(
   env: EvaluationEnv,
   authority: SubmissionAuthority,
   trust: SubmissionTrust,
+  options: FormStateOptions = {},
 ): SubmissionOutcome {
-  const outcome = evaluateSubmission(compiled, body, { ...env, tier: 'server' }, authority, trust);
+  const outcome = evaluateSubmission(
+    compiled,
+    body,
+    { ...env, tier: 'server' },
+    authority,
+    trust,
+    options,
+  );
   if (outcome.outcome === 'refused') {
     // A refusal is data: log code, path, and cause, then map to 400 / 403 / 500 per the table above.
     return { ok: false, ...outcome.refusal };
@@ -209,9 +228,15 @@ export function judge(
     };
   }
   // `exportSubmission` refuses with the same code and path as the door for any value the wire
-  // cannot carry, so this call cannot disagree with the report above.
-  const submission = exportSubmission(compiled, outcome.input, outcome.env);
-  const gate = evaluateGate(compiled, outcome.input, outcome.env);
+  // cannot carry, so this call cannot disagree with the report above. An assigned-row manifest
+  // reaches the projection as `assignedRowKeys`, the same identity the evaluation ran with.
+  const identity = options.identity;
+  const submission = exportSubmission(compiled, outcome.input, outcome.env, {
+    ...(identity === undefined
+      ? {}
+      : { assignedRowKeys: (fieldId: string) => identity.get(fieldId) }),
+  });
+  const gate = evaluateGate(compiled, outcome.input, outcome.env, [], options);
   const verdict = gate.hasGate ? gate.outcome : 'no_gate';
   return {
     ok: true,

@@ -84,6 +84,17 @@ describe('canonicalizeDecimalText', () => {
     expect(refusal.detail, reason).toBe('not fixed decimal text');
   });
 
+  it('refuses a non-string value from a JavaScript host with the boundary error', () => {
+    const refusal = refusalOf(() =>
+      Reflect.apply(canonicalizeDecimalText, undefined, [1, '$.amount']),
+    );
+    expect({ code: refusal.code, path: refusal.path, detail: refusal.detail }).toEqual({
+      code: 'ENGINE_ERROR',
+      path: '$.amount',
+      detail: 'not fixed decimal text',
+    });
+  });
+
   it('never repeats a refused text, because a coordinate may be a private location', () => {
     const marker = 'MARKER-51.4545.000';
     const refusal = refusalOf(() => canonicalizeDecimalText(marker, '$.latitude'));

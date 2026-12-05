@@ -44,13 +44,13 @@ import type {
   Wizard,
 } from '@azx-pbc/axiom-react';
 import type { ValueState } from '@azx-pbc/axiom-runtime';
+import { previewSource } from '../../../../test/support/preview-source.js';
 import { ADVANCED_ACCESS, ADVANCED_SCHEMA, ADVANCED_VALUES } from './advanced-fixture.js';
 import {
   ACCESS as RECORD_ACCESS,
   INITIAL_VALUES,
   SCHEMA as RECORD_SCHEMA,
 } from './form-fixture.js';
-import { previewSource } from './preview-fixture.js';
 
 afterEach(cleanup);
 

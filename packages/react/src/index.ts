@@ -1,5 +1,5 @@
 /**
- * `@azx-pbc/axiom-react` — Axiom's headless React bindings.
+ * `@azx-pbc/axiom-react`: Axiom's headless React bindings.
  *
  * The package renders nothing itself: a host mounts one provider and binds a control to each
  * field or row with `useField`, so the same code runs on React 19 Web and React Native 0.88.

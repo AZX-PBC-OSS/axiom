@@ -661,13 +661,13 @@ Sometimes the server holds a field's value without sending it to the browser: a 
 
 Check `field.withheld` and `field.withheldReason` on every binding instead of inferring withheld state from `field.value === undefined` (which is also true for genuinely blank fields):
 
-| `withheldReason`                               | How to render it                                                                                                                    |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `hidden`                                       | Render nothing: no label, required marker, placeholder, or note, so you never leak that the field exists (`ACCESS-1.3.3`).          |
-| `masked`                                       | Display `field.maskedText` and a withheld notice, with no required marker and no editable input.                                    |
-| `redacted`                                     | Display a deferral notice with no required marker. Keep an input only if `field.mayWrite` is `true`; otherwise render static text.  |
-| `write_only` (already stored)                  | Display a deferral notice with no required marker and no editable input, since the UI cannot show what a new write would overwrite. |
-| `write_only` (empty, or typed in this session) | Render an editable input. Show a required marker only when empty, since the user can supply it now.                                 |
+| `withheldReason`                               | How to render it                                                                                                                                                                       |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hidden`                                       | Render nothing: no label, required marker, placeholder, or note, so you never leak that the field exists (`ACCESS-1.3.3`).                                                             |
+| `masked`                                       | Display `field.maskedText` and a withheld notice, with no required marker and no editable input.                                                                                       |
+| `redacted`                                     | Display a deferral notice with no required marker. Keep an input only if `field.mayWrite` is `true`; otherwise render static text.                                                     |
+| `write_only` (already stored)                  | Display a deferral notice with no required marker. Keep an input when `field.mayWrite` is `true`: the stored value is never shown, but a new write is the user's blind answer over it. |
+| `write_only` (empty, or typed in this session) | Render an editable input. Show a required marker only when empty, since the user can supply it now.                                                                                    |
 
 ```typescript
 import type { FieldProps } from '@azx-pbc/axiom-react';
@@ -676,15 +676,15 @@ import type { FieldProps } from '@azx-pbc/axiom-react';
 export type Settlement = 'hidden' | 'settled' | 'editable';
 
 /**
- * `hidden` means paint nothing, `settled` means paint static text, the host's deferral sentence
- * and no required mark, and `editable` means paint the control the binding names. A masked or
- * stored `write_only` value is never editable, and a redacted one only when the access answer
- * still permits a write.
+ * `hidden` means paint nothing, `settled` means paint static text, and `editable` means paint
+ * the control the binding names. When the value is withheld, `settled` also carries the host's
+ * deferral sentence and no required mark. A `masked` value is never editable, and a withheld
+ * `write_only` or redacted one is editable exactly when the access answer still permits a write:
+ * the user writes blind over a value they cannot see.
  */
 export function settlementOf(field: FieldProps): Settlement {
   if (!field.visible || field.withheldReason === 'hidden') return 'hidden';
-  if (field.withheld !== true) return 'editable';
-  return field.withheldReason === 'redacted' && field.mayWrite ? 'editable' : 'settled';
+  return field.mayWrite ? 'editable' : 'settled';
 }
 
 /** The required mark a control carries. The runtime has already answered for a withheld value. */
