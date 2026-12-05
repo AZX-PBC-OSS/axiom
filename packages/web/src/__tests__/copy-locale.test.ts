@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
 import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
 import { formCopy } from '../copy.js';
+import { humanSize } from '../media.js';
 
 /**
  * The locale mechanics three refusals depend on: the signature's civil time, money grouping and
@@ -465,6 +466,60 @@ describe('the chrome row summary', () => {
 });
 
 describe('a byte count and a coordinate in the locale', () => {
+  it.each([
+    ['en', 'Photo is 5.1 GB; the limit is 5 GB.'],
+    ['es', 'Photo pesa 5,1 GB; el límite es 5 GB.'],
+    ['pt', 'Photo pesa 5,1 GB; o limite é 5 GB.'],
+    ['fr', 'Photo pèse 5,1 Go ; la limite est 5 Go.'],
+    ['de', 'Photo: 5,1 GB; das Maximum ist 5 GB.'],
+    ['it', 'Photo: 5,1 GB; il massimo è 5 GB.'],
+    ['ru', 'Photo: 5,1 ГБ; максимум 5 ГБ.'],
+    ['ar', 'Photo حجمه 5.1 غيغابايت؛ الحد الأقصى 5 غيغابايت.'],
+    ['zh', 'Photo：5.1 GB，最大为 5 GB。'],
+  ] as const)('%s scales a gigabyte count and bound through one unit', (locale, sentence) => {
+    expect(
+      formCopy(locale).mediaConstraint('Photo', 'maxBytes', 5_000_000_000, 5_100_000_000),
+    ).toBe(sentence);
+  });
+
+  it.each([
+    ['en', '5.1 GB', '1.4 MB', '2 TB'],
+    ['es', '5,1 GB', '1,4 MB', '2 TB'],
+    ['pt', '5,1 GB', '1,4 MB', '2 TB'],
+    ['fr', '5,1 Go', '1,4 Mo', '2 To'],
+    ['ar', '5.1 غيغابايت', '1.4 ميغابايت', '2 تيرابايت'],
+    ['de', '5,1 GB', '1,4 MB', '2 TB'],
+    ['it', '5,1 GB', '1,4 MB', '2 TB'],
+    ['ru', '5,1 ГБ', '1,4 МБ', '2 ТБ'],
+    ['zh', '5.1 GB', '1.4 MB', '2 TB'],
+  ] as const)(
+    '%s quotes the same exact size in constraints and capture display',
+    (locale, gb, mb, tb) => {
+      const cases = [
+        [5_100_000_000, 5_000_000_000, gb],
+        [1_400_000, 5_000_000, mb],
+        [2_000_000_000_000, 1_000_000_000_000, tb],
+      ] as const;
+      for (const [bytes, limit, expected] of cases) {
+        expect(humanSize(bytes, locale)).toBe(expected);
+        expect(formCopy(locale).mediaConstraint('Photo', 'maxBytes', limit, bytes)).toContain(
+          expected,
+        );
+      }
+    },
+  );
+
+  it.each([
+    [999_999, '1 MB'],
+    [999_999_999, '1 GB'],
+    [999_999_999_999, '1 TB'],
+  ] as const)('promotes a rounded size across the %i-byte boundary', (bytes, expected) => {
+    expect(humanSize(bytes)).toBe(expected);
+    expect(formCopy('en').mediaConstraint('Photo', 'maxBytes', bytes - 1, bytes)).toBe(
+      `Photo is ${expected}; the limit is ${expected}.`,
+    );
+  });
+
   it.each([
     ['en', 'Photo is 12.5 MB; the limit is 5 MB.'],
     ['es', 'Photo pesa 12,5 MB; el límite es 5 MB.'],

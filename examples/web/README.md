@@ -200,8 +200,9 @@ artifact this page actually admitted.
 ## Accessibility notes
 
 - Focus after a submit: a successful submission moves focus to the report heading and announces
-  the verdict in a polite live region; a server refusal focuses the refusal. The error summary
-  already takes focus for a local refusal.
+  the verdict in a polite live region; a server refusal is announced without moving focus. A
+  local refusal moves focus to the first invalid control, or to the error summary when no control
+  can take it.
 - A principal whose payload omits a value sees the localized handoff beside that binding, with
   no required mark on a value the reader cannot settle. A genuinely empty fillable requirement
   still blocks with its declared sentence; a server-held value leaves Submit available. The
@@ -210,10 +211,8 @@ artifact this page actually admitted.
   step list. Going back stays available. The render tree exposes each step's gate but no
   field-level blocker list per step, so the host derives the page's blockers from `useLayout()`
   and the session summary.
-- Host chrome is English and lives outside the localised subtree, or is marked `lang="en"`; the
-  artifact's own text keeps the selected locale. A few English strings hard-coded by the shared
-  renderer are marked `lang="en"` by the host, because that renderer is another package's
-  surface.
+- Host chrome comes from the selected locale's `chromeFor` table, and the artifact's own text
+  keeps the same selected locale inside the localised subtree.
 - Reduced motion is respected; every control has a visible focus ring; status is always stated
   in text as well as colour.
 
@@ -236,7 +235,7 @@ device, and the browser profile is the security boundary.
 | A refused submission         | Until the reader removes it. A refusal is terminal, so the row stays with its values and report until **Remove from this device** deletes it.                          |
 | A row this build cannot read | Moved to quarantine with its raw bytes and the reason, and kept until the reader removes it. It is counted and named in the status line; it is never silently deleted. |
 | A draft                      | Kept until the record is submitted, the reader starts another record, or 30 days pass (the next read deletes it).                                                      |
-| A sealed receipt             | Kept so `?receipt=<hash>` survives a reload, until 30 days pass or the record is reset.                                                                                |
+| A sealed receipt             | Kept so `?receipt=<hash>` survives a reload. Older than 30 days is swept when a form opens or a new receipt is written; the named receipt is deleted on reset.         |
 
 The status line is the remove action's home: when it reports a failed or unreadable entry it
 offers **Remove from this device**, which deletes terminal refusals and quarantined rows but never

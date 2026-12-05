@@ -28,5 +28,11 @@ export { formatDecimal, isDecimalString } from './number.js';
 export { formatMoney, isCanonicalMoneyText, isCurrencyCode } from './money.js';
 export type { CanonicalMoneyText, CurrencyCode, MoneyDisplay } from './money.js';
 
-export { formatCivilDate, formatInstant, isCivilDateString, isInstantString } from './date.js';
+export {
+  dateTimeGlue,
+  formatCivilDate,
+  formatInstant,
+  isCivilDateString,
+  isInstantString,
+} from './date.js';
 export type { CivilDateString, InstantString } from './date.js';

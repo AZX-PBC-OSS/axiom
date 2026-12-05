@@ -4,7 +4,13 @@ import type { QueueSnapshot } from '../queue';
 import { outcomeFromResponse, queuePath, refusalText } from '../sender';
 import { statusText } from '../status';
 import type { StatusView } from '../status';
-import type { ClaimRequest, QueueBackend, QueuedSubmission, SendOutcome } from '../types';
+import type {
+  ClaimRequest,
+  QueueBackend,
+  QueuedSubmission,
+  RefusalDetail,
+  SendOutcome,
+} from '../types';
 
 function entry(clientId: string, queuedAt: string): QueuedSubmission {
   return {
@@ -25,6 +31,7 @@ function entry(clientId: string, queuedAt: string): QueuedSubmission {
     claimToken: null,
     claimedAt: null,
     failure: null,
+    failureDetail: null,
   };
 }
 
@@ -85,7 +92,12 @@ class MemoryBackend implements QueueBackend {
     return true;
   }
 
-  async fail(clientId: string, token: string, reason: string): Promise<boolean> {
+  async fail(
+    clientId: string,
+    token: string,
+    reason: string,
+    detail: RefusalDetail,
+  ): Promise<boolean> {
     const held = this.rows.get(clientId);
     if (held === undefined || held.claimToken !== token) return false;
     this.rows.set(clientId, {
@@ -94,6 +106,7 @@ class MemoryBackend implements QueueBackend {
       claimToken: null,
       claimedAt: null,
       failure: reason,
+      failureDetail: detail,
     });
     return true;
   }
@@ -225,13 +238,21 @@ describe('the submit queue', () => {
   it('marks a server refusal failed with the refusal and never sends it again', async () => {
     const { queue, state } = harness(async () => ({
       kind: 'refused',
-      reason: 'the server refused the submission (write_forbidden at f_email)',
+      reason: 'the server refused the submission',
+      detail: { status: 403, reason: 'write_forbidden', fieldId: 'f_email' },
     }));
     await queue.enqueue(entry('client-1', '2026-09-12T10:00:00.000Z'));
     await queue.flush();
     expect(state.sends).toHaveLength(1);
     expect(state.snapshots.at(-1)?.failed).toBe(1);
-    expect(state.backend.rows.get('client-1')?.failure).toContain('write_forbidden');
+    // The reader's sentence is what the receipt paints; the server's own detail travels beside
+    // it on the terminal row, where an operator can read the status, reason and field.
+    expect(state.backend.rows.get('client-1')?.failure).toBe('the server refused the submission');
+    expect(state.backend.rows.get('client-1')?.failureDetail).toEqual({
+      status: 403,
+      reason: 'write_forbidden',
+      fieldId: 'f_email',
+    });
     await queue.flush();
     expect(state.sends).toHaveLength(1);
   });
@@ -262,7 +283,8 @@ describe('the submit queue', () => {
   it('removes a failed submission from the device when the user asks', async () => {
     const { queue, state } = harness(async () => ({
       kind: 'refused',
-      reason: 'the server refused the submission (write_forbidden at f_email)',
+      reason: 'the server refused the submission',
+      detail: { status: 403, reason: 'write_forbidden', fieldId: 'f_email' },
     }));
     await queue.enqueue(entry('client-1', '2026-09-12T10:00:00.000Z'));
     await queue.flush();
@@ -309,7 +331,7 @@ describe('the submit queue', () => {
         events.push(`complete:${clientId}`);
         return baseBackend.complete(clientId, token);
       },
-      fail: (clientId, token, reason) => baseBackend.fail(clientId, token, reason),
+      fail: (clientId, token, reason, detail) => baseBackend.fail(clientId, token, reason, detail),
       retry: (clientId, token, nextAttemptAt) => baseBackend.retry(clientId, token, nextAttemptAt),
       makeDue: () => baseBackend.makeDue(),
       discard: (clientId) => baseBackend.discard(clientId),
@@ -450,7 +472,18 @@ describe('the sender classification', () => {
       expect(outcome.reason).toBe(
         'The server refused this submission. One of the answers was not accepted.',
       );
+      expect(outcome.detail).toEqual({
+        status,
+        reason: 'write_forbidden',
+        fieldId: 'f_email',
+      });
     }
+  });
+
+  it('keeps only the status when a refusal states no reason or field', () => {
+    const outcome = outcomeFromResponse(400, { refused: { by: 'server' } });
+    expect(outcome.kind).toBe('refused');
+    if (outcome.kind === 'refused') expect(outcome.detail).toEqual({ status: 400 });
   });
 
   it.each([408, 429, 500, 503])('retries %i', (status) => {
@@ -462,10 +495,10 @@ describe('the sender classification', () => {
   });
 
   it('states an unreadable refusal as a sentence rather than printing its status', () => {
-    expect(refusalText(400, undefined)).toBe(
+    expect(refusalText()).toBe(
       'The server refused this submission. One of the answers was not accepted.',
     );
-    expect(refusalText(400, undefined)).not.toMatch(/400|refused the submission \(/u);
+    expect(refusalText()).not.toMatch(/400|refused the submission \(/u);
   });
 
   it('builds one queue path: the principal is a session cookie, never a query member', () => {

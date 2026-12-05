@@ -22,6 +22,112 @@ export interface ContrastFailure {
 }
 
 /**
+ * The colour tokens the contract requires, in the order the theme guide documents them.
+ *
+ * A host restates any of these; a sheet that stops declaring one leaves every `var()` reference
+ * to it falling back to whatever the host had, which is invisible until it is not.
+ */
+export const REQUIRED_COLOUR_TOKENS = [
+  '--ax-bg',
+  '--ax-surface',
+  '--ax-surface-2',
+  '--ax-surface-3',
+  '--ax-fg',
+  '--ax-fg-muted',
+  '--ax-fg-subtle',
+  '--ax-fg-on-accent',
+  '--ax-border',
+  '--ax-border-strong',
+  '--ax-divider',
+  '--ax-accent',
+  '--ax-accent-hover',
+  '--ax-accent-soft',
+  '--ax-accent-contrast',
+  '--ax-ok',
+  '--ax-ok-soft',
+  '--ax-warn',
+  '--ax-warn-soft',
+  '--ax-danger',
+  '--ax-danger-soft',
+  '--ax-info',
+  '--ax-info-soft',
+  '--ax-focus-ring',
+] as const;
+
+/** Every colour token the resolved cascade declares on the document root, by name. */
+export async function palette(page: Page): Promise<Readonly<Record<string, string>>> {
+  return page.evaluate(
+    (names) => {
+      const style = getComputedStyle(document.documentElement);
+      const resolved: Record<string, string> = {};
+      for (const name of names) {
+        const value = style.getPropertyValue(name).trim();
+        if (value !== '') resolved[name] = value;
+      }
+      return resolved;
+    },
+    REQUIRED_COLOUR_TOKENS as readonly string[],
+  );
+}
+
+/** The channels of one `#rgb`, `#rrggbb` or `rgb()` colour, as 0..255. */
+function channelsOf(colour: string): {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+} {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/iu.exec(colour.trim());
+  if (hex?.[1] !== undefined) {
+    const digits =
+      hex[1].length === 3
+        ? hex[1]
+            .split('')
+            .map((digit) => `${digit}${digit}`)
+            .join('')
+        : hex[1];
+    return {
+      r: Number.parseInt(digits.slice(0, 2), 16),
+      g: Number.parseInt(digits.slice(2, 4), 16),
+      b: Number.parseInt(digits.slice(4, 6), 16),
+    };
+  }
+  const rgb = /^rgba?\(\s*([^)]*)\)$/iu.exec(colour.trim());
+  const body = rgb?.[1];
+  if (body === undefined) throw new Error(`not a colour: ${colour}`);
+  const [r, g, b] = body
+    .split(/[\s,/]+/u)
+    .filter((part) => part !== '')
+    .map((part) => Number.parseFloat(part));
+  if (r === undefined || g === undefined || b === undefined) {
+    throw new Error(`not a colour: ${colour}`);
+  }
+  return { r, g, b };
+}
+
+function relativeLuminance(colour: string): number {
+  const { r, g, b } = channelsOf(colour);
+  const channel = (value: number): number => {
+    const scaled = value / 255;
+    return scaled <= 0.04045 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+/**
+ * The WCAG contrast ratio between two resolved colours.
+ *
+ * The element sweep below runs inside the page and cannot reach a Node function, so its luminance
+ * walk is inlined there. This one reads token values the browser resolved, which is the other
+ * half of the same question: what the palette promises rather than what one element paints.
+ */
+export function contrastRatio(foreground: string, background: string): number {
+  const values = [relativeLuminance(foreground), relativeLuminance(background)].sort(
+    (left, right) => right - left,
+  );
+  return ((values[0] ?? 0) + 0.05) / ((values[1] ?? 0) + 0.05);
+}
+
+/**
  * Every visible text element on the page whose contrast is below AA.
  *
  * Running transitions are finished first. A transition started while its element was not being

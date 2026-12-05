@@ -15,6 +15,14 @@ import { apiPath } from './served';
 /** The five megabytes the demo store caps a body at, restated where a refusal names it. */
 const DEMO_STORE_LIMIT = 5_000_000;
 
+/**
+ * How long one upload may wait for the server's confirmation.
+ *
+ * The offline queue allows its requests the same fifteen seconds: a device-to-demo-server write
+ * is a bounded wait, and a stalled one has to fail in words rather than leave the panel saving.
+ */
+const UPLOAD_DEADLINE_MS = 15_000;
+
 /** Whether a value carries the closed members a `media_ref` needs. */
 export function isMediaRecord(value: unknown): value is Readonly<Record<string, unknown>> & {
   readonly id: string;
@@ -50,21 +58,46 @@ function toReference(media: Readonly<Record<string, unknown>>): WireRecord {
   };
 }
 
-/** Store one blob and return the reference the server confirmed. */
+/**
+ * Store one blob and return the reference the server confirmed.
+ *
+ * `cancellation` is the capture panel's own signal: it aborts when the reader cancels, retakes or
+ * leaves, so an upload nobody will adopt stops instead of running to completion in the background.
+ * The deadline is this host's, independent of the caller, so a stalled server cannot leave the
+ * panel waiting forever. The server withdraws an upload whose confirmation cannot reach the
+ * caller, so stopping the wait does not leave an object no record references.
+ */
 async function storeBytes(
   bytes: Blob,
   name: string,
   mime: string,
   label: string,
+  cancellation: AbortSignal,
 ): Promise<WireRecord> {
-  const response = await fetch(apiPath('/media'), {
-    method: 'POST',
-    headers: {
-      'content-type': mime === '' ? 'application/octet-stream' : mime,
-      'x-media-filename': encodeURIComponent(name),
-    },
-    body: bytes,
-  });
+  const deadline = AbortSignal.timeout(UPLOAD_DEADLINE_MS);
+  const uploadFailure = (cause: unknown): Error =>
+    new Error(
+      cancellation.aborted
+        ? `${label} was not uploaded because the capture was closed`
+        : deadline.aborted
+          ? `the server did not confirm ${label} within ${String(UPLOAD_DEADLINE_MS / 1000)} seconds`
+          : `the upload of ${label} did not reach the server`,
+      { cause },
+    );
+  let response: Response;
+  try {
+    response = await fetch(apiPath('/media'), {
+      method: 'POST',
+      headers: {
+        'content-type': mime === '' ? 'application/octet-stream' : mime,
+        'x-media-filename': encodeURIComponent(name),
+      },
+      body: bytes,
+      signal: AbortSignal.any([cancellation, deadline]),
+    });
+  } catch (error) {
+    throw uploadFailure(error);
+  }
   if (!response.ok) {
     if (response.status === 413) {
       throw new CaptureRefusedError(
@@ -81,22 +114,37 @@ async function storeBytes(
     }
     throw new Error(`the media store answered ${String(response.status)}`);
   }
-  const body: unknown = await response.json();
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch (error) {
+    // Fetch's signal also owns response-body consumption. Headers are not confirmation: the same
+    // cancellation and deadline words apply while the reference itself is still arriving.
+    if (cancellation.aborted || deadline.aborted) throw uploadFailure(error);
+    throw error;
+  }
   const media = isRecord(body) ? body['media'] : undefined;
   return toReference(isRecord(media) ? media : {});
 }
 
 /** Store a photo, recording or file the media panel captured. */
-export async function storeCapturedMedia(media: CapturedMedia): Promise<WireRecord> {
-  return storeBytes(media.blob, media.name, media.mime, media.name);
+export async function storeCapturedMedia(
+  media: CapturedMedia,
+  cancellation: AbortSignal,
+): Promise<WireRecord> {
+  return storeBytes(media.blob, media.name, media.mime, media.name, cancellation);
 }
 
 /** Store the PNG a signature pad produced; the signer binds the reference, not the bytes. */
-export async function storeSignatureImage(image: Blob): Promise<WireRecord> {
+export async function storeSignatureImage(
+  image: Blob,
+  cancellation: AbortSignal,
+): Promise<WireRecord> {
   return storeBytes(
     image,
     'signature.png',
     image.type === '' ? 'image/png' : image.type,
     'the signature',
+    cancellation,
   );
 }

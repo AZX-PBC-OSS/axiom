@@ -1,14 +1,11 @@
 // @vitest-environment jsdom
 import { FormProvider, useForm } from '@azx-pbc/axiom-react';
-import type {
-  CompiledMessage,
-  CompiledSchema,
-  ScreenReasonDeclaration,
-} from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema, ScreenReasonDeclaration } from '@azx-pbc/axiom-runtime';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * A failed screen states the artifact's own sentence and reasons, not its rule id.
@@ -20,10 +17,6 @@ import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const TEXTS: Readonly<Record<string, string>> = {
   'l.note': 'Note',
@@ -124,6 +117,29 @@ describe('a screen’s authored message', () => {
     expect(text).toContain('Proof of address is missing');
     expect(text).toContain('The supporting document is stale');
     expect(text).not.toContain('r_screen');
+    // One screen and its two declared reasons are three lines, not a second copy from the
+    // binding-error projection of the same screen.
+    expect(screen.getByRole('alert').querySelectorAll('li')).toHaveLength(3);
+  });
+
+  it('announces the failed screen before submit reveal', async () => {
+    const compiled = documentWith('m.screen');
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{ f_note: '' }}
+        access={[{ fieldId: 'f_note', access: 'read_write' }]}
+        idPrefix="screen-waiting"
+        showErrors="submit"
+      >
+        <ErrorSummary fields={compiled.fields} translate={translate} />
+        <RenderedForm fields={compiled.fields} translate={translate} />
+      </FormProvider>,
+    );
+
+    const summary = await screen.findByRole('alert');
+    expect(summary.querySelectorAll('li')).toHaveLength(3);
+    expect(summary.textContent).toContain('This record is on hold');
   });
 
   it('falls back to the screen id when the artifact declares no message', async () => {

@@ -2,7 +2,6 @@
 import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
 import type {
   CompiledField,
-  CompiledMessage,
   CompiledSchema,
   FieldOption,
   OptionPage,
@@ -16,6 +15,7 @@ import { HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import type { HostActions } from '@azx-pbc/axiom-web';
 import { mountControl, schemaFor, storedValue } from './control-harness.js';
 import type { ControlFixture } from './control-harness.js';
+import { messagesOf } from './compiled-message.js';
 
 /**
  * A held code, an empty domain, a deprecated option and the combobox contract.
@@ -28,15 +28,7 @@ import type { ControlFixture } from './control-harness.js';
 
 afterEach(cleanup);
 
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
-
 function schemaOf(field: CompiledField, labels: Readonly<Record<string, string>>): CompiledSchema {
-  const messages: Record<string, Readonly<Record<string, CompiledMessage>>> = {
-    'l.section': { en: message('Record') },
-  };
-  for (const [key, text] of Object.entries(labels)) messages[key] = { en: message(text) };
   return {
     schemaId: `domain_${field.fieldId}`,
     schemaVersion: 1,
@@ -50,7 +42,7 @@ function schemaOf(field: CompiledField, labels: Readonly<Record<string, string>>
         children: [{ kind: 'field', fieldId: field.fieldId, colSpan: 1 }],
       },
     ],
-    messages,
+    messages: messagesOf({ ...labels, 'l.section': 'Record' }),
   };
 }
 

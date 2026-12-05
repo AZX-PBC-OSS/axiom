@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { FormProvider, useField } from '@azx-pbc/axiom-react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
-import type { CompiledMessage, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * An instant is entered as a local date and a local clock, and stored as the wire's canonical
@@ -14,10 +15,6 @@ import { RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const DOCUMENT: CompiledSchema = {
   schemaId: 'theme_datetime_entry',
@@ -43,11 +40,11 @@ function Probe(): ReactElement {
   return <output data-testid="value">{canonicalizeRestricted(field.value ?? null)}</output>;
 }
 
-function surface(): ReactElement {
+function surface(initial: WireValue = null): ReactElement {
   return (
     <FormProvider
       compiled={DOCUMENT}
-      initialValues={{ f_at: null }}
+      initialValues={{ f_at: initial }}
       access={[{ fieldId: 'f_at', access: 'read_write' }]}
       idPrefix="instant"
     >
@@ -87,5 +84,34 @@ describe('a date-time entry', () => {
     fireEvent.change(field, { target: { value: '2026-02-30' } });
     fireEvent.blur(field);
     expect(document.querySelector('[data-testid="value"]')?.textContent).toBe('null');
+  });
+});
+
+describe('a date-time whose stored instant carries seconds', () => {
+  it('shows the seconds segment and keeps the seconds when the minutes change', () => {
+    const stored = new Date(2026, 8, 1, 9, 30, 45).toISOString();
+    render(surface(stored));
+    const seconds = screen.getByRole('spinbutton', { name: 'Seconds' });
+    expect(seconds.getAttribute('aria-valuenow')).toBe('45');
+
+    fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Minutes' }), { key: 'ArrowUp' });
+    expect(document.querySelector('[data-testid="value"]')?.textContent).toBe(
+      JSON.stringify(new Date(2026, 8, 1, 9, 31, 45).toISOString()),
+    );
+  });
+
+  it('keeps stored milliseconds when another segment changes', () => {
+    const stored = new Date(2026, 8, 1, 9, 30, 45, 123).toISOString();
+    render(surface(stored));
+
+    fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Minutes' }), { key: 'ArrowUp' });
+    expect(document.querySelector('[data-testid="value"]')?.textContent).toBe(
+      JSON.stringify(new Date(2026, 8, 1, 9, 31, 45, 123).toISOString()),
+    );
+  });
+
+  it('hides the seconds segment when the stored seconds are zero', () => {
+    render(surface(new Date(2026, 8, 1, 9, 30, 0).toISOString()));
+    expect(screen.queryByRole('spinbutton', { name: 'Seconds' })).toBeNull();
   });
 });

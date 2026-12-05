@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CompiledMessage, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { FormProvider, seededIdFactory, useFieldArray } from '@azx-pbc/axiom-react';
 import type { ReactElement } from 'react';
 import { RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * A row that holds a list is refused in a sentence, not by unmounting the form.
@@ -17,12 +18,6 @@ import { RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-const message = (text: string): CompiledMessage => ({
-  source: text,
-  nodes: [{ kind: 'content', value: text }],
-  locale: 'en',
-});
 
 const FIELDS = [
   {

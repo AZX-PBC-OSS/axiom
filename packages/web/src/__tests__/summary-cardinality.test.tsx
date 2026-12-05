@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { FormProvider, useForm } from '@azx-pbc/axiom-react';
-import type { CompiledMessage, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * A cardinality failure states its field once and links to an element that exists.
@@ -16,10 +17,6 @@ import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const DOCUMENT: CompiledSchema = {
   schemaId: 'theme_cardinality',

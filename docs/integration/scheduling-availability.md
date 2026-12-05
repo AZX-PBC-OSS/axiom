@@ -142,12 +142,12 @@ Specification rule `[RULES-7.1.5]` distinguishes scalar coded options from struc
 
 - `UnavailableOption.code` is typed as `string | number`. Scalar domains (`string`, `integer`, `boolean`, `duration`, and scalar arrays) map directly to codes, so returning `available: false` populates `unavailableOptions` and creates an `unavailableOption` blocker if that code is selected.
 - A `timeslot` value is a structured `TimeslotValue` record with no scalar code representation. Setting `available: false` on a `timeslot` `OptionItem` therefore does not populate `unavailableOptions` or emit an `unavailableOption` blocker.
-- In `@azx-pbc/axiom-web`, the default `ScheduleField` calendar displays every offered `TimeslotValue` from `items` without rendering a cursor-paging button or per-slot disabled states.
+- In `@azx-pbc/axiom-web`, the default `ScheduleField` calendar renders a cursor-paging action, marks `available: false` windows `aria-disabled="true"` with their translated reason, and refuses their pointer and keyboard activation. This UI refusal does not change the missing `unavailableOption` blocker described above.
 
 Use these two patterns to keep `timeslot` booking strict and accessible under `[RULES-7.1.5]`:
 
 1. **Omit taken windows when reloading:** Structural option validation (`invalidOption`) checks offered items using deep wire-value equality, which supports `TimeslotValue` records. When a refreshed availability response omits a window that another booking claimed, Axiom marks the currently selected `timeslot` as `invalidOption` and sets the form verdict to `BLOCKED` until the user selects a valid offered window.
-2. **Add custom paging and disabled windows with `useAsyncOptions`:** If your `timeslot` UI needs visible disabled windows (`item.available === false`) or a "Load more" button, pass a custom `timeslot` component via `RenderedForm`'s `components` prop using `ControlComponentProps` and `useAsyncOptions`. `@azx-pbc/axiom-web` exports two formatting helpers for this: `slotOf(value)` validates a wire `TimeslotValue` and extracts its local date and start/end minutes, and `rangeLabel(slot, locale)` formats the window (for example, `9:00-11:00 AM` or `09:00-11:00`) using built-in copy without calling `Intl`.
+2. **Customize the presentation only when your host needs it:** The shipped `ScheduleField` already pages and refuses unavailable windows. A custom `timeslot` component passed through `RenderedForm`'s `components` prop can change that presentation while reading the same pages through `useAsyncOptions`. `@azx-pbc/axiom-web` exports two formatting helpers for a custom control: `slotOf(value)` validates a wire `TimeslotValue` and extracts its service-local date and UTC start/end minutes, and `rangeLabel(slot, locale)` formats that UTC clock range (for example, `9:00-11:00 AM` or `09:00-11:00`) using built-in copy without calling `Intl`. The range helper does not add a timezone marker, so a custom control must either mark those digits as UTC or rebase them onto a service clock it owns.
 
 ```tsx
 import type { ReactElement } from 'react';
@@ -203,7 +203,7 @@ export function PagedTimeslotControl({
                 setValue(item.value);
               }}
             >
-              <span>{`${parsed.localDate} ${rangeLabel(parsed, locale)}`}</span>
+              <span>{`${parsed.localDate} ${rangeLabel(parsed, locale)} UTC`}</span>
               {isUnavailable && reason !== '' ? <span>{` (${reason})`}</span> : null}
             </button>
           );
@@ -326,12 +326,12 @@ function BookingSubmitBar(): ReactElement {
 
 Verify these behaviors before shipping a scheduling flow:
 
-| Area                          | What to verify                                                                                                                                                                                                                                                       |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dependent host reload         | Changing service area or preferred date aborts any in-flight `CancellationSignal`, drops stale pages, and calls the loader at `cursor: null` with the updated `dependsOn` values.                                                                                    |
-| Cursor pagination             | Calling `loadMore` passes `nextCursor`, appends new items without dropping earlier pages, and hides the load-more button when `nextCursor` is `null`.                                                                                                                |
-| Unavailable slot handling     | Coded unavailable slots display `aria-disabled="true"` with their reason and block submission via `unavailableOption`. Custom `timeslot` controls block selection of `available: false` items and omit taken windows on reload so `invalidOption` blocks submission. |
-| Submit-time conflict recovery | A concurrent booking returns a conflict status (such as HTTP 409), renders a `role="alert"` message, calls `reload()` without resetting other form answers, blocks until a new slot is chosen, and succeeds on resubmit.                                             |
+| Area                          | What to verify                                                                                                                                                                                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Dependent host reload         | Changing service area or preferred date aborts any in-flight `CancellationSignal`, drops stale pages, and calls the loader at `cursor: null` with the updated `dependsOn` values.                                        |
+| Cursor pagination             | Calling `loadMore` passes `nextCursor`, appends new items without dropping earlier pages, and hides the load-more button when `nextCursor` is `null`.                                                                    |
+| Unavailable slot handling     | Coded slots block submission via `unavailableOption`. Default `timeslot` controls refuse unavailable windows; omitting one on reload blocks via `invalidOption`.                                                         |
+| Submit-time conflict recovery | A concurrent booking returns a conflict status (such as HTTP 409), renders a `role="alert"` message, calls `reload()` without resetting other form answers, blocks until a new slot is chosen, and succeeds on resubmit. |
 
 ## Next steps
 

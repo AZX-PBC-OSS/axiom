@@ -1,4 +1,5 @@
 import {
+  isWireValue,
   toAccessOverlay,
   toEvaluationEnv,
   toWireValue,
@@ -11,6 +12,7 @@ import type {
   EvaluationEnv,
   OptionItem,
   WireDeclaration,
+  WireValue,
 } from '@azx-pbc/axiom-runtime';
 import type { OptionLoader } from '@azx-pbc/axiom-react';
 import { establishDemoPrincipal } from './demo-session';
@@ -46,6 +48,18 @@ export type ServedLoad =
   | { readonly kind: 'loading' }
   | { readonly kind: 'offline' }
   | { readonly kind: 'served'; readonly record: ServedRecord }
+  | { readonly kind: 'failed'; readonly detail: string };
+
+/** The principals the server names, a static build that has none, or a failure to report. */
+export type PrincipalsLoad =
+  | { readonly kind: 'loaded'; readonly principals: readonly string[] }
+  | { readonly kind: 'static' }
+  | { readonly kind: 'failed'; readonly detail: string };
+
+/** The records the server holds for this principal, a static build, or a failure to report. */
+export type RecordsLoad =
+  | { readonly kind: 'loaded'; readonly records: readonly RecordSummary[] }
+  | { readonly kind: 'static' }
   | { readonly kind: 'failed'; readonly detail: string };
 
 /** What the server answered for one submission. */
@@ -310,43 +324,83 @@ function recordSummaryOf(value: unknown): RecordSummary | undefined {
   return { id, fixture, principal, submittedAt, status, reportHash, behaviorHash };
 }
 
-/** The principals the server serves, or an empty list on a static build. */
-export async function loadPrincipals(): Promise<readonly string[]> {
-  if (servedApiBase() === undefined) return [];
+/**
+ * The principals the server serves, or the reason this page could not read them.
+ *
+ * A static build is a fact, not a fault: there is no server to ask. Every other failure is
+ * reported as a failure, because an empty list would paint a server fault as a page that has
+ * one principal.
+ */
+export async function loadPrincipals(): Promise<PrincipalsLoad> {
+  if (servedApiBase() === undefined) return { kind: 'static' };
   let response: Response;
   try {
     response = await fetch(apiPath('/principals'), { headers: { accept: 'application/json' } });
   } catch {
-    return [];
+    return { kind: 'failed', detail: 'The principal list could not be reached' };
   }
-  if (!response.ok) return [];
+  if (!response.ok) {
+    return {
+      kind: 'failed',
+      detail: `The server answered ${String(response.status)} for the principal list`,
+    };
+  }
   const body: unknown = await response.json().catch(() => undefined);
   const principals = isRecord(body) ? body['principals'] : undefined;
-  return Array.isArray(principals)
-    ? principals.filter((name): name is string => typeof name === 'string')
-    : [];
+  if (!Array.isArray(principals)) {
+    return { kind: 'failed', detail: 'The server sent no principal list' };
+  }
+  const names: string[] = [];
+  for (const name of principals) {
+    if (typeof name !== 'string') {
+      return { kind: 'failed', detail: 'The server sent an invalid principal list' };
+    }
+    names.push(name);
+  }
+  return { kind: 'loaded', principals: names };
 }
 
-/** The records this principal may see, newest first, or none on a static build. */
-export async function loadRecords(principal?: string): Promise<readonly RecordSummary[]> {
-  if (servedApiBase() === undefined) return [];
-  let response: Response;
+/**
+ * The records this principal may see, newest first, or the reason the list could not be read.
+ *
+ * A static build keeps its records on the device and has none to list. A failed read is
+ * reported rather than answered with `[]`, so a server fault never looks like an empty account.
+ */
+export async function loadRecords(principal?: string): Promise<RecordsLoad> {
+  if (servedApiBase() === undefined) return { kind: 'static' };
   try {
     await establish(principal);
+  } catch {
+    return { kind: 'failed', detail: 'The demo session was refused' };
+  }
+  let response: Response;
+  try {
     response = await fetch(apiPath('/records'), {
       headers: { accept: 'application/json' },
     });
   } catch {
-    return [];
+    return { kind: 'failed', detail: 'The record list could not be reached' };
   }
-  if (!response.ok) return [];
+  if (!response.ok) {
+    return {
+      kind: 'failed',
+      detail: `The server answered ${String(response.status)} for the record list`,
+    };
+  }
   const body: unknown = await response.json().catch(() => undefined);
   const records = isRecord(body) ? body['records'] : undefined;
-  if (!Array.isArray(records)) return [];
-  return records.flatMap((entry) => {
+  if (!Array.isArray(records)) {
+    return { kind: 'failed', detail: 'The server sent no record list' };
+  }
+  const summaries: RecordSummary[] = [];
+  for (const entry of records) {
     const summary = recordSummaryOf(entry);
-    return summary === undefined ? [] : [summary];
-  });
+    if (summary === undefined) {
+      return { kind: 'failed', detail: 'The server sent an invalid record list' };
+    }
+    summaries.push(summary);
+  }
+  return { kind: 'loaded', records: summaries };
 }
 
 /** One record and its sealed report, or `undefined` when the server does not hold it for this principal. */
@@ -473,6 +527,9 @@ export async function reportServed(
  *
  * The declared dependencies are sent as the window they are, so the server offers the slots for
  * the dates the form holds; a load is one request, which is what the counted journey asserts.
+ * The request's cursor travels with it, so a paginated source answers the page the reader asked
+ * for, and the page's own `nextCursor` comes back out: a transport that dropped either would
+ * turn a paginated domain into its first page.
  */
 export function servedOptionLoader(
   sourceId: string,
@@ -483,6 +540,7 @@ export function servedOptionLoader(
   return async (request) => {
     const query = new URLSearchParams({ field: request.fieldId });
     if (fixture !== undefined) query.set('fixture', fixture);
+    if (request.cursor !== null) query.set('cursor', request.cursor);
     for (const [name, value] of Object.entries(request.dependsOn)) {
       const parameter = parameters[name];
       if (parameter !== undefined && typeof value === 'string') query.set(parameter, value);
@@ -491,21 +549,32 @@ export function servedOptionLoader(
     const release = request.signal.onAbort(() => {
       controller.abort();
     });
-    const response = await fetch(
-      apiPath(`/options/${encodeURIComponent(sourceId)}?${query.toString()}`),
-      { signal: controller.signal, headers: { accept: 'application/json' } },
-    ).finally(release);
-    if (!response.ok) throw new Error(`the option source answered ${String(response.status)}`);
-    const body: unknown = await response.json();
-    const items = isRecord(body) ? body['items'] : undefined;
-    if (!Array.isArray(items)) throw new Error('the option source sent no items list');
-    const field = declarationOf(artifact.fields, request.fieldId);
-    if (field === undefined) throw new Error(`the option field ${request.fieldId} is not declared`);
-    const declaration = itemDeclaration(field);
-    return {
-      items: items.map((item, index) => optionItemOf(item, declaration, index)),
-      nextCursor: null,
-    };
+    try {
+      const response = await fetch(
+        apiPath(`/options/${encodeURIComponent(sourceId)}?${query.toString()}`),
+        { signal: controller.signal, headers: { accept: 'application/json' } },
+      );
+      if (!response.ok) throw new Error(`the option source answered ${String(response.status)}`);
+      const body: unknown = await response.json();
+      const items = isRecord(body) ? body['items'] : undefined;
+      if (!Array.isArray(items)) throw new Error('the option source sent no items list');
+      const nextCursor = isRecord(body) ? body['nextCursor'] : undefined;
+      if (nextCursor !== null && typeof nextCursor !== 'string') {
+        throw new Error('the option source sent an invalid cursor');
+      }
+      const field = declarationOf(artifact.fields, request.fieldId);
+      if (field === undefined)
+        throw new Error(`the option field ${request.fieldId} is not declared`);
+      const declaration = itemDeclaration(field);
+      return {
+        items: items.map((item, index) => optionItemOf(item, declaration, index)),
+        nextCursor: typeof nextCursor === 'string' ? nextCursor : null,
+      };
+    } finally {
+      // Headers are not the whole answer: keep cancellation linked until the body has been read
+      // and narrowed, so a superseded search cannot leave a stalled response consuming resources.
+      release();
+    }
   };
 }
 
@@ -529,6 +598,13 @@ function itemDeclaration(field: CompiledField): WireDeclaration {
     : declaration;
 }
 
+/**
+ * One offered item, with the availability answer the source stated kept intact.
+ *
+ * A source may offer a value it no longer allows to be chosen (`available: false`), together
+ * with the sentence that says why. The control renders that answer and refuses the press, so a
+ * transport that dropped it would offer a booked window as though it were free.
+ */
 function optionItemOf(value: unknown, declaration: WireDeclaration, index: number): OptionItem {
   if (!isRecord(value) || typeof value['labelKey'] !== 'string' || !Object.hasOwn(value, 'value')) {
     throw new Error(`option ${String(index)} carries no value and label key`);
@@ -537,9 +613,46 @@ function optionItemOf(value: unknown, declaration: WireDeclaration, index: numbe
   if (deprecated !== undefined && typeof deprecated !== 'boolean') {
     throw new Error(`option ${String(index)} has an invalid deprecation flag`);
   }
+  const available = value['available'];
+  if (available !== undefined && typeof available !== 'boolean') {
+    throw new Error(`option ${String(index)} has an invalid availability answer`);
+  }
+  const unavailableMessageKey = value['unavailableMessageKey'];
+  if (unavailableMessageKey !== undefined && typeof unavailableMessageKey !== 'string') {
+    throw new Error(`option ${String(index)} has an invalid unavailability key`);
+  }
+  const unavailableParams = messageParamsOf(value['unavailableParams'], index);
   return {
     value: toWireValue(value['value'], `$.items[${String(index)}].value`, declaration),
     labelKey: value['labelKey'],
     ...(deprecated === true ? { deprecated: true } : {}),
+    ...(available === false ? { available: false } : {}),
+    ...(unavailableMessageKey === undefined ? {} : { unavailableMessageKey }),
+    ...(unavailableParams === undefined ? {} : { unavailableParams }),
   };
+}
+
+/**
+ * One item's message arguments, or `undefined` when the source stated none.
+ *
+ * The members are wire values rather than display text, so the runtime's own profile walk is
+ * the reader: a member the canonical profile refuses is a malformed option, not a string to
+ * paint.
+ */
+function messageParamsOf(
+  value: unknown,
+  index: number,
+): Readonly<Record<string, WireValue>> | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) throw new Error(`option ${String(index)} has invalid message arguments`);
+  const params: Record<string, WireValue> = {};
+  for (const [name, member] of Object.entries(value)) {
+    if (!isWireValue(member)) {
+      throw new Error(
+        `option ${String(index)} states ${name} as something that is not a wire value`,
+      );
+    }
+    params[name] = member;
+  }
+  return params;
 }

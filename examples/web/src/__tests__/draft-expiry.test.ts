@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { DRAFT_TTL_MS, readDraft, readReceipt, writeReceipt } from '../draft';
+import { DRAFT_TTL_MS, readDraft, readReceipt, sweepExpiredReceipts, writeReceipt } from '../draft';
 
 /**
  * A device does not keep a visitor's partly filled record forever.
@@ -87,5 +87,57 @@ describe('the device retention window', () => {
       recordedAt: new Date(NOW).toISOString(),
       recordId: 'hash-meta',
     });
+  });
+
+  it('sweeps every expired receipt when a new one is written', () => {
+    const expired = 'axiom.example.web.receipt.scheduling.abandoned';
+    const fresh = 'axiom.example.web.receipt.home-inspection.current';
+    globalThis.localStorage.setItem(
+      expired,
+      JSON.stringify({
+        origin: 'offline',
+        text: '{}',
+        savedAt: new Date(NOW - DRAFT_TTL_MS - 1).toISOString(),
+      }),
+    );
+    globalThis.localStorage.setItem(
+      fresh,
+      JSON.stringify({ origin: 'offline', text: '{}', savedAt: new Date().toISOString() }),
+    );
+
+    expect(
+      writeReceipt('signup', 'new', {
+        origin: 'offline',
+        text: '{}',
+        recordedAt: new Date().toISOString(),
+        recordId: 'new',
+      }),
+    ).toBe(true);
+
+    expect(globalThis.localStorage.getItem(expired)).toBeNull();
+    expect(globalThis.localStorage.getItem(fresh)).not.toBeNull();
+    expect(readReceipt('signup', 'new')).toBeDefined();
+  });
+
+  it('sweeps across fixtures and keeps entries whose time it cannot know', () => {
+    const expired = 'axiom.example.web.receipt.scheduling.abandoned';
+    const legacy = 'axiom.example.web.receipt.signup.legacy';
+    const malformed = 'axiom.example.web.receipt.signup.malformed';
+    globalThis.localStorage.setItem(
+      expired,
+      JSON.stringify({
+        origin: 'offline',
+        text: '{}',
+        savedAt: new Date(NOW - DRAFT_TTL_MS - 1).toISOString(),
+      }),
+    );
+    globalThis.localStorage.setItem(legacy, JSON.stringify({ origin: 'offline', text: '{}' }));
+    globalThis.localStorage.setItem(malformed, 'not json');
+
+    expect(sweepExpiredReceipts(NOW)).toBe(1);
+
+    expect(globalThis.localStorage.getItem(expired)).toBeNull();
+    expect(globalThis.localStorage.getItem(legacy)).not.toBeNull();
+    expect(globalThis.localStorage.getItem(malformed)).not.toBeNull();
   });
 });

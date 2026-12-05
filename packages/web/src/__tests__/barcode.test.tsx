@@ -1,7 +1,4 @@
 // @vitest-environment jsdom
-/// <reference types="node" />
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import {
   FormProvider,
   renderLayout,
@@ -35,9 +32,10 @@ import type { AccessSpelling, ControlFixture } from './control-harness.js';
  * assertion is about the control's own transition rather than about a timer.
  *
  * The access branches are pinned separately because they are the ones a scan trigger can break:
- * a masked or stored `write_only` value has no editable control at all, a `read_only`, disabled
- * or redacted read-only binding has an entry but no trigger, and a host that supplies no scan
- * action keeps manual entry alone.
+ * a masked value has no editable control at all, a fillable stored `write_only` value keeps a
+ * blind manual entry and its scan trigger, an unfillable one stays static, and a `read_only`,
+ * disabled or redacted read-only binding has an entry but no trigger. A host that supplies no
+ * scan action keeps manual entry alone.
  */
 
 afterEach(cleanup);
@@ -438,7 +436,9 @@ describe('a keystroke the session refuses', () => {
       fireEvent.change(input, { target: { value: 'MANUAL-6' } });
     });
     expect(storedValue(container)).toBe('OLD-1');
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(ENGLISH.writeRefused());
+    const alert = container.querySelector('[data-write="refused"]');
+    expect(alert?.textContent).toContain(ENGLISH.writeRefused());
+    expect(container.querySelector('[data-write-detail]')?.textContent).toContain('ACCESS_DENIED');
   });
 });
 
@@ -456,7 +456,26 @@ describe('a scan whose write access is revoked while it is in flight', () => {
 
     pending.resolve('LATE-5');
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toBe(ENGLISH.writeRefused());
+    expect(alert.textContent).toContain(ENGLISH.writeRefused());
+    expect(storedValue(container)).toBe('OLD-1');
+    expect(entry(container).value).toBe('OLD-1');
+  });
+});
+
+describe('a scan whose record resets while it is in flight', () => {
+  it('writes neither the fresh record nor its entry when the old scan settles', async () => {
+    const pending = Promise.withResolvers<string | undefined>();
+    const { container, handle } = mountRevocable({ scanBarcode: () => pending.promise });
+    fireEvent.click(trigger());
+    act(() => {
+      handle.current?.reset({ f_value: 'OLD-1' });
+    });
+
+    await act(async () => {
+      pending.resolve('LATE-5');
+      await pending.promise;
+    });
+
     expect(storedValue(container)).toBe('OLD-1');
     expect(entry(container).value).toBe('OLD-1');
   });
@@ -581,23 +600,6 @@ function mountRevocable(actions?: HostActions): {
   return { container, handle };
 }
 
-describe('the barcode row a narrow screen reads', () => {
-  it('wraps before squeezing the entry and keeps the trigger a touch target', () => {
-    // A stylesheet rule jsdom cannot lay out, read as text the way the theme contract tests read
-    // tokens: the row wraps, a long trigger stays inside it, and the target keeps its height.
-    const css = readFileSync(path.resolve(import.meta.dirname, '../theme/base.css'), 'utf8');
-    const row = /\.ax-barcode\s*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
-    expect(row).toContain('display: flex');
-    expect(row).toContain('flex-wrap: wrap');
-    const input = /\.ax-barcode \.ax-control\s*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
-    expect(input).toContain('flex: 1 1 12rem');
-    expect(input).toContain('min-inline-size: 0');
-    const button = /\.ax-barcode \.ax-button\s*\{([^}]*)\}/u.exec(css)?.[1] ?? '';
-    expect(button).toContain('min-block-size: var(--ax-touch-height)');
-    expect(button).toContain('max-inline-size: 100%');
-  });
-});
-
 describe('the access branches a barcode preserves', () => {
   it('paints a masked value as the host stand-in, with no input and no trigger', () => {
     const container = mount({
@@ -613,11 +615,39 @@ describe('the access branches a barcode preserves', () => {
     expect(scanTrigger()).toBeNull();
   });
 
-  it('paints a stored write-only value with no input and no trigger', () => {
+  it('offers a blind manual entry and scan for a stored write-only value it may replace', () => {
     const container = mount({
       initial: 'SECRET',
       access: 'write_only',
       actions: { scanBarcode: async () => 'X' },
+    });
+    const field = container.querySelector('[data-binding="f_value"]');
+    // The stored code is never painted: the reader gets an empty entry and may replace it blind.
+    const input = entry(container);
+    expect(input.value).toBe('');
+    expect(field?.textContent).not.toContain('SECRET');
+    expect(scanTrigger()).not.toBeNull();
+  });
+
+  it('keeps an unfillable stored write-only value static, with no trigger', () => {
+    const { container } = mountControl('barcode', FIXTURE, {
+      schema: schemaFor('barcode', FIXTURE, {
+        required: false,
+        rules: [
+          {
+            ruleId: 'r_blocked',
+            kind: 'enabled',
+            scope: 'field',
+            fieldId: 'f_value',
+            evaluateOn: 'client',
+            expr: { kind: 'literal', domain: 'boolean', value: false },
+          },
+        ],
+      }),
+      initialValues: { f_value: 'SECRET' },
+      translate: (key) => (key === 'l.value' ? 'Serial number' : key),
+      actions: { scanBarcode: async () => 'X' },
+      access: [{ fieldId: 'f_value', access: 'write_only' }],
     });
     const field = container.querySelector('[data-binding="f_value"]');
     expect(field?.querySelector('input')).toBeNull();

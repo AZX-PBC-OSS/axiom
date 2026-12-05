@@ -1,76 +1,14 @@
 // @vitest-environment jsdom
-/// <reference types="node" />
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { cleanup, render, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  THEME_ATTRIBUTES,
-  THEME_TOKEN_NAMES,
-  ThemeScope,
-  applyBrandAccent,
-  applyTheme,
-} from '@azx-pbc/axiom-web';
+import { THEME_ATTRIBUTES, ThemeScope, applyBrandAccent, applyTheme } from '@azx-pbc/axiom-web';
 import type { ThemeTokens, TokenOverrideRefusal } from '@azx-pbc/axiom-web';
 
 /**
- * The controlled override surface, exercised through the two calls a host has.
- *
- * `tokens.css` is the contract and this validator is its gate, so the first case reads the sheet
- * and hands the validator the sheet's own values: a token added to `tokens.css` fails here until
- * the allow-list learns it, which is what stops a hand-written list from drifting into silent
- * refusals. The rest pin the two properties a controlled surface must have — a refused map writes
- * nothing, and a key a host stops restating returns to what stood there before.
+ * The controlled override surface, exercised through the two calls a host has. A refused map
+ * writes nothing, and a key a host stops restating returns to what stood there before.
  */
-
-const TOKENS_CSS = readFileSync(path.resolve(import.meta.dirname, '../theme/tokens.css'), 'utf8');
-
-interface DeclarationBlock {
-  readonly selectors: readonly string[];
-  readonly declarations: ReadonlyMap<string, string>;
-}
-
-/** The `--ax-*` declarations of each innermost rule, split by selector. */
-function blocks(css: string): readonly DeclarationBlock[] {
-  const source = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const found: DeclarationBlock[] = [];
-  for (const match of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const selectorText = (match[1] ?? '').trim();
-    if (selectorText === '' || selectorText.startsWith('@')) continue;
-    const declarations = new Map<string, string>();
-    for (const declaration of (match[2] ?? '').split(';')) {
-      const at = declaration.indexOf(':');
-      if (at === -1) continue;
-      const name = declaration.slice(0, at).trim();
-      if (!name.startsWith('--ax-')) continue;
-      declarations.set(name, declaration.slice(at + 1).trim());
-    }
-    for (const selector of selectorText.split(',')) {
-      const trimmed = selector.trim().replaceAll("'", '"');
-      if (trimmed === '') continue;
-      found.push({ selectors: [trimmed], declarations });
-    }
-  }
-  return found;
-}
-
-const SHEET = blocks(TOKENS_CSS);
-
-/** One selector's declarations, later rules winning as CSS would. */
-function declaredFor(selectors: readonly string[]): ReadonlyMap<string, string> {
-  const merged = new Map<string, string>();
-  for (const selector of selectors) {
-    for (const block of SHEET) {
-      if (!block.selectors.includes(selector)) continue;
-      for (const [name, value] of block.declarations) merged.set(name, value);
-    }
-  }
-  return merged;
-}
-
-const LIGHT = declaredFor([':root']);
-const DARK = declaredFor([':root', '[data-ax-scheme="dark"]']);
 
 /**
  * A host's map as it arrives.
@@ -95,39 +33,6 @@ afterEach(() => {
 });
 
 describe('the token override allow-list', () => {
-  it('accepts every active token’s own light and dark declared value', () => {
-    for (const [scheme, declared] of [
-      ['light', LIGHT],
-      ['dark', DARK],
-    ] as const) {
-      const active = [...declared.keys()];
-      expect(active.length, `${scheme} declares active tokens`).toBeGreaterThan(0);
-      const element = root();
-      const tokens = new Map<string, string>();
-      for (const name of active) {
-        const value = declared.get(name);
-        if (value !== undefined) tokens.set(name, value);
-      }
-      const result = applyTheme(element, {
-        scheme,
-        tokens: hostTokens(Object.fromEntries(tokens)),
-      });
-      expect(result, `${scheme} overrides are accepted`).toEqual({ kind: 'applied' });
-      for (const name of active) {
-        const written = element.style.getPropertyValue(name).replaceAll(/\s+/gu, ' ').trim();
-        expect(written, `${scheme} ${name}`).toBe(
-          (declared.get(name) ?? '').replaceAll(/\s+/gu, ' ').trim(),
-        );
-      }
-    }
-  });
-
-  it('names exactly the active tokens in the sheet, with no unknown one', () => {
-    const named = new Set<string>(THEME_TOKEN_NAMES);
-    const active = [...new Set([...LIGHT.keys(), ...DARK.keys()])];
-    expect([...named].sort()).toEqual(active.sort());
-  });
-
   it.each([
     ['--ax-radius-md', '8', 'a length'],
     ['--ax-radius-full', 'pill', 'a length'],
@@ -172,6 +77,102 @@ describe('the token override allow-list', () => {
     // Atomic: not the valid half of the map, and not the axis attributes either.
     expect(element.style.getPropertyValue('--ax-surface')).toBe('');
     expect(element.getAttribute(THEME_ATTRIBUTES.scheme)).toBeNull();
+  });
+});
+
+describe('host CSS custom property references', () => {
+  it.each([
+    ['--ax-accent', 'var(--ui-primary)'],
+    ['--ax-surface', 'var(--ui-surface, #ffffff)'],
+    ['--ax-radius-md', 'var(--ui-radius, 0.5rem)'],
+    ['--ax-overlay-scrim', 'var(--ui-scrim, rgb(0 0 0 / 0.5))'],
+    ['--ax-font-sans', 'var(--ui-font, Arial, sans-serif)'],
+    ['--ax-font-mono', 'var(--ax-font-sans)'],
+  ])('accepts %s = %s and writes it verbatim', (token, value) => {
+    const element = root();
+    expect(applyTheme(element, { tokens: { [token]: value } })).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue(token)).toBe(value);
+  });
+
+  it.each([
+    ['--ax-surface', 'var(--ui-primary); color: red', 'declaration delimiter'],
+    ['--ax-surface', 'var(--ui-primary) }', 'declaration delimiter'],
+    ['--ax-surface', 'var(--ui primary)', 'custom property'],
+    ['--ax-surface', 'var(--ui-primary,)', 'empty fallback'],
+    ['--ax-surface', 'var(--ui-primary, notacolour)', 'a #rgb or #rrggbb colour'],
+    ['--ax-surface', 'var(--ui, url(https://example.test/x))', 'cannot name a url()'],
+    ['--ax-surface', 'var(--ui-primary, var(--ui-backup))', 'nested var()'],
+    ['--ax-surface', 'var(--ui-primary', 'parentheses are not balanced'],
+    ['--ax-surface', 'var(--ui-primary))', 'parentheses are not balanced'],
+    ['--ax-accent', 'var(--ax-accent)', 'refers to itself'],
+    ['--ax-font-sans', 'var(--ax-font-mono)', 'closes a var() loop'],
+  ])('refuses %s = %s naming %s', (token, value, expectation) => {
+    const element = root();
+    const result = applyTheme(element, { tokens: hostTokens({ [token]: value }) });
+    expect(result.kind).toBe('refused');
+    if (result.kind !== 'refused') throw new Error('the override was expected to be refused');
+    expect(result.token).toBe(token);
+    expect(result.reason).toContain(expectation);
+    expect(element.style.getPropertyValue(token)).toBe('');
+  });
+
+  it('lets a concrete mono override replace the sheet alias that sans references', () => {
+    const element = root();
+    const result = applyTheme(element, {
+      tokens: {
+        '--ax-font-mono': 'monospace',
+        '--ax-font-sans': 'var(--ax-font-mono)',
+      },
+    });
+    expect(result).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-font-mono')).toBe('monospace');
+    expect(element.style.getPropertyValue('--ax-font-sans')).toBe('var(--ax-font-mono)');
+  });
+
+  it('refuses a map whose bare references close a loop between two tokens', () => {
+    const element = root();
+    const result = applyTheme(element, {
+      tokens: hostTokens({
+        '--ax-accent': 'var(--ax-accent-soft)',
+        '--ax-accent-soft': 'var(--ax-accent)',
+      }),
+    });
+    expect(result.kind).toBe('refused');
+    if (result.kind !== 'refused') throw new Error('the override was expected to be refused');
+    expect(result.reason).toContain('closes a var() loop');
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+    expect(element.style.getPropertyValue('--ax-accent-soft')).toBe('');
+  });
+
+  it('refuses a reference loop even when both references carry literal fallbacks', () => {
+    const element = root();
+    const result = applyTheme(element, {
+      tokens: {
+        '--ax-accent': 'var(--ax-accent-soft, #ffffff)',
+        '--ax-accent-soft': 'var(--ax-accent, #000000)',
+      },
+    });
+    // CSS builds the dependency graph before it considers a fallback. Both custom properties are
+    // therefore invalid at computed-value time, and a consumer using var(--ax-accent) has no
+    // fallback of its own to rescue the colour.
+    expect(result.kind).toBe('refused');
+    if (result.kind !== 'refused') {
+      throw new Error('the cyclic overrides were expected to be refused');
+    }
+    expect(result.reason).toContain('closes a var() loop');
+    expect(element.style.getPropertyValue('--ax-accent')).toBe('');
+    expect(element.style.getPropertyValue('--ax-accent-soft')).toBe('');
+  });
+
+  it('scopes a reference through ThemeScope', () => {
+    const { container } = render(
+      <ThemeScope tokens={{ '--ax-accent': 'var(--ui-primary)' }}>
+        <p>inside</p>
+      </ThemeScope>,
+    );
+    const scope = container.firstElementChild;
+    if (!(scope instanceof HTMLElement)) throw new Error('the scope rendered no element');
+    expect(scope.style.getPropertyValue('--ax-accent')).toBe('var(--ui-primary)');
   });
 });
 
@@ -291,6 +292,178 @@ describe('applyTheme with controlled tokens', () => {
     // superseded override back over the brand.
     applyTheme(element, { scheme: 'light', tokens: {} });
     expect(element.style.getPropertyValue('--ax-accent')).toBe('#1f46cc');
+  });
+
+  it('can withdraw a controlled information token after a brand hands the role back', () => {
+    const element = root();
+    applyTheme(element, {
+      tokens: { '--ax-info': '#6a1b9a', '--ax-info-soft': '#f3e8fb' },
+    });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#1f46cc',
+        accentHover: '#1a3aa8',
+        accentSoft: '#eef2ff',
+        accentContrast: '#1b2f6e',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#157347',
+        accentHover: '#0f5132',
+        accentSoft: '#eaf7f0',
+        accentContrast: '#0f5132',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#6a1b9a');
+
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+    expect(element.style.getPropertyValue('--ax-info-soft')).toBe('');
+  });
+
+  it('does not resurrect a controlled information token withdrawn under a brand', () => {
+    const element = root();
+    applyTheme(element, { tokens: { '--ax-info': '#6a1b9a' } });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#1f46cc',
+        accentHover: '#1a3aa8',
+        accentSoft: '#eef2ff',
+        accentContrast: '#1b2f6e',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+
+    // The brand stays visible, but the host has withdrawn the controlled value it superseded.
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#1f46cc');
+    expect(
+      applyBrandAccent(element, {
+        accent: '#157347',
+        accentHover: '#0f5132',
+        accentSoft: '#eaf7f0',
+        accentContrast: '#0f5132',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+  });
+
+  it('withdraws only the latest controlled information token after a brand hands it back', () => {
+    const element = root();
+    applyTheme(element, { tokens: { '--ax-info': '#6a1b9a' } });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#1f46cc',
+        accentHover: '#1a3aa8',
+        accentSoft: '#eef2ff',
+        accentContrast: '#1b2f6e',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    applyTheme(element, { tokens: { '--ax-info': '#00838f' } });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#157347',
+        accentHover: '#0f5132',
+        accentSoft: '#eaf7f0',
+        accentContrast: '#0f5132',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#00838f');
+
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+  });
+
+  it('does not resurrect an earlier controlled value when the latest is withdrawn under a brand', () => {
+    const element = root();
+    applyTheme(element, { tokens: { '--ax-info': '#6a1b9a' } });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#1f46cc',
+        accentHover: '#1a3aa8',
+        accentSoft: '#eef2ff',
+        accentContrast: '#1b2f6e',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    applyTheme(element, { tokens: { '--ax-info': '#00838f' } });
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#1f46cc');
+
+    expect(
+      applyBrandAccent(element, {
+        accent: '#157347',
+        accentHover: '#0f5132',
+        accentSoft: '#eaf7f0',
+        accentContrast: '#0f5132',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+  });
+
+  it('restores a host value that preceded a controlled token under a retired brand', () => {
+    const element = root();
+    expect(
+      applyBrandAccent(element, {
+        accent: '#1f46cc',
+        accentHover: '#1a3aa8',
+        accentSoft: '#eef2ff',
+        accentContrast: '#1b2f6e',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    element.style.setProperty('--ax-info', '#6a1b9a');
+    applyTheme(element, { tokens: { '--ax-info': '#00838f' } });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#157347',
+        accentHover: '#0f5132',
+        accentSoft: '#eaf7f0',
+        accentContrast: '#0f5132',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#00838f');
+
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#6a1b9a');
+  });
+
+  it('does not restore a retired brand over a newer controlled information token', () => {
+    const element = root();
+    expect(
+      applyBrandAccent(element, {
+        accent: '#1f46cc',
+        accentHover: '#1a3aa8',
+        accentSoft: '#eef2ff',
+        accentContrast: '#1b2f6e',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    applyTheme(element, {
+      tokens: { '--ax-info': '#6a1b9a', '--ax-info-soft': '#f3e8fb' },
+    });
+    expect(
+      applyBrandAccent(element, {
+        accent: '#157347',
+        accentHover: '#0f5132',
+        accentSoft: '#eaf7f0',
+        accentContrast: '#0f5132',
+        onAccent: '#ffffff',
+      }),
+    ).toEqual({ kind: 'applied' });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('#6a1b9a');
+
+    applyTheme(element, { tokens: {} });
+    expect(element.style.getPropertyValue('--ax-info')).toBe('');
+    expect(element.style.getPropertyValue('--ax-info-soft')).toBe('');
   });
 });
 

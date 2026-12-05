@@ -120,15 +120,12 @@ import type { SizeLimitConfig } from 'size-limit';
  *    plain-string `content` fallback beside it for the browsers that cannot parse alternative
  *    text. Every other door measured inside its 1% band, so its earlier exact seed stands.
  *    Ceilings derive from the new measurements as always.
- * 22. Client-safe dataset reader: re-measured `runtime-root` (142,557 to 145,346 B), the
- *    `runtime-lookup` door that now admits every document through the same reader (28,186 to
- *    31,792 B), and `axiom-root` (181,979 to 184,810 B), which carries the runtime root. A browser
- *    or Hermes host parses a lookup table without the compiler, so the closed contract's reader
- *    is device cost on the root entry; the store it feeds stays on `./lookup`. Every other door
- *    measured inside its 1% band. Ceilings derive from the new measurements as always.
- * 23. Downstream API and preview pass: re-measured `native-root` (84,518 to 82,654 B) on the
- *    assembled tree; its ceiling derives from the new measurement as always. Every other door
- *    measured inside its 1% band.
+ * 22. Client-safe dataset reader and downstream runtime/React preview APIs: re-measured
+ *    `runtime-root` (142,557 to 145,346 B), `runtime-lookup` (28,186 to 31,792 B), `axiom-root`
+ *    (181,979 to 184,810 B), and `native-root` (84,518 to 82,654 B).
+ * 23. Web scheduler overhaul and downstream contract/accessibility fixes: re-measured `web-root`
+ *    (177,453 to 181,114 B) and `web-styles` (10,732 to 11,353 B). Every other door measured
+ *    inside its 1% band; ceilings derive from the new measurements as always.
  */
 
 /**
@@ -248,8 +245,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'web-root',
     path: 'packages/web/dist/index.js',
-    measuredBytes: 177_453,
-    limitKb: 182.8,
+    measuredBytes: 181_114,
+    limitKb: 186.6,
   },
   {
     name: 'web-format',
@@ -304,8 +301,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'web-styles',
     path: 'packages/web/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 10_732,
-    limitKb: 11.1,
+    measuredBytes: 11_353,
+    limitKb: 11.7,
   },
   {
     name: 'web-tokens',

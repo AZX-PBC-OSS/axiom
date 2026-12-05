@@ -26,14 +26,25 @@ import type {
   CompiledSchema,
   WireRecord,
 } from '@azx-pbc/axiom-runtime';
-import { FormCopyContext, HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
+import {
+  FormCopyContext,
+  HostActionsContext,
+  ErrorSummary,
+  RenderedForm,
+  formCopy,
+} from '@azx-pbc/axiom-web';
 import type { HostActions } from '@azx-pbc/axiom-web';
 
 declare const hostActions: HostActions;
 
 function FormBody(props: { readonly fields: readonly CompiledField[] }): ReactElement {
   const translate = useFormatMessage('en');
-  return <RenderedForm fields={props.fields} translate={translate} />;
+  return (
+    <>
+      <ErrorSummary fields={props.fields} translate={translate} />
+      <RenderedForm fields={props.fields} translate={translate} />
+    </>
+  );
 }
 
 export function Page(props: {
@@ -61,11 +72,15 @@ export function Page(props: {
 
 `RenderedForm` renders only the form body (no built-in submit button or `<form>` transport). Connect your submit button to `useForm().handleSubmit(save)`, which checks readiness and resolves when your save callback completes.
 
+`ErrorSummary` is the companion to `RenderedForm`. Mount it above the form: it announces blocking failures as an alert once a failure is decided, links each item to its control, includes any host-stated `extraItems`, and moves focus to the first invalid control (or the summary itself) after a refused submit. A custom `LayoutTree` composition that includes an `error_summary` node already paints a summary inside the tree; mount only one, and note that the layout node alone does not perform the refused-submit focus handoff.
+
 ## Key exports
 
 - **Form rendering**: `RenderedForm`, `LayoutTree` (renders the layout tree directly inside custom page chrome), and `ErrorSummary` (accessible jump-link list of blocking errors).
 - **Render-error fallback**: `renderWebFormError` is the localized alert `RenderedForm` installs when the enclosing `FormProvider` states no `renderError` of its own; pass it explicitly to `FormProvider renderError` for a Web host painting a subtree outside `<RenderedForm>`.
-- **Theming**: `applyTheme(root?, options)` sets color scheme (`light`, `dark`, `auto`), density, and validated token overrides on any subtree (returning `skipped` during SSR when no root exists). `ThemeScope` provides the same controlled contract as a scoped React element. `applyBrandAccent(root, brand)` applies a brand palette only when every text-bearing pair meets at least 4.5:1 contrast.
+- **Theming**: `applyTheme(root?, options)` sets color scheme (`light`, `dark`, `auto`), density, and validated token overrides on any subtree (returning `skipped` during SSR when no root exists). A token may be a literal or a reference to your own custom property, such as `'--ax-accent': 'var(--ui-primary)'` or `'--ax-radius-md': 'var(--ui-radius, 0.5rem)'`; the reference grammar rejects nesting, delimiters, invalid fallbacks, and cycles. `ThemeScope` provides the same controlled contract as a scoped React element. `applyBrandAccent(root, brand)` applies a brand palette only when every text-bearing pair meets at least 4.5:1 contrast.
+- **Media lines**: `mediaLine` and `mediaDisplayLine` state a reference's host-supplied name, friendly type, and human size. The closed `media_ref` wire shape carries no display name, so a stored reference shows only the type and size: the internal storage `id` never reaches visible text, a `title`, or an accessible label. A reference your app names before it crosses the wire shows that name; the stored record itself cannot carry one.
+- **Countries**: `ALPHA2_COUNTRY_CODES` is the frozen, alphabetically sorted ISO 3166-1 alpha-2 table the reference address control offers, for a custom address control that does not want to restate it.
 - **Capture panels**: `MediaCapture` and `SignatureCapture` provide interactive browser capture UI that emits typed metadata while keeping file uploads and binary storage in your app.
 - **Inline audio playback**: when you supply a preview URI through `HostActions.mediaSrc`, audio references (`audio/*`) render an inline `<audio controls>` player so recordings play back in place. A recording the browser cannot decode is replaced by the neutral type glyph and a link to the same URL, so a missing codec never leaves a silent control. A `media_ref[]` list keys its rows by the session's own row identity, so attaching or removing one file leaves the players of the others mounted and whatever was playing keeps playing. That also holds when the list holds the same reference twice and only one of them is removed.
 - **Scheduling helpers**: `ScheduleField`, `SchedulePicker`, `slotOf`, and `rangeLabel` render `timeslot` fields and format civil slot ranges deterministically.

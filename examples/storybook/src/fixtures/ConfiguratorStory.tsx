@@ -1,7 +1,7 @@
 import { FormProvider, useFormState, useWizard } from '@azx-pbc/axiom-react';
 import type { OptionLoader } from '@azx-pbc/axiom-react';
 import { Configurator, useConfirmationStage } from '@azx-pbc/example-shared/configurator';
-import { ErrorSummary, RenderedForm } from '@azx-pbc/axiom-web';
+import { ErrorSummary, RenderedForm, browserDefer } from '@azx-pbc/axiom-web';
 import { assertNever } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, EvaluationEnv, WireRecord } from '@azx-pbc/axiom-runtime';
 import type { ReactElement, ReactNode } from 'react';
@@ -43,6 +43,7 @@ export function ConfiguratorStory(props: ConfiguratorStoryProps): ReactElement {
       idPrefix="configurator"
       access={editableAccess(props.schema)}
       showErrors="always"
+      defer={browserDefer}
       onWriteProposed={stage.onWriteProposed}
       {...(props.optionSources === undefined ? {} : { optionSources: props.optionSources })}
       {...(props.env === undefined ? {} : { env: props.env })}

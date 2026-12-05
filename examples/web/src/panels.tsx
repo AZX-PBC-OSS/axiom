@@ -11,15 +11,16 @@ import type { MessageFormatter } from '@azx-pbc/axiom-react';
 import { useHostCopy } from '@azx-pbc/axiom-web';
 import type { HostCopy } from '@azx-pbc/axiom-web';
 import type { ReactElement } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { expressionText, readReportView } from './inspect';
 import type { ReportView } from './inspect';
 import { labelKeysOf, liveStateOutcomeOf, offlineReportOf, visitFields } from './form-support';
+import { chromeFor } from './host-copy';
 import { describeRule, translatedMessage } from './rule-sentence';
 import type { RuleContext } from './rule-sentence';
 import { humanise } from './showcase';
 import { loadAccessMatrix, loadRecord, loadRecords, reportServed } from './served';
-import type { AccessMatrix, RecordDetail, RecordSummary } from './served';
+import type { AccessMatrix, RecordDetail, RecordSummary, RecordsLoad } from './served';
 import type { ReportOrigin, SessionFacts, ShownReport } from './view-types';
 
 /**
@@ -1126,60 +1127,54 @@ export function BuilderPanel({ facts }: { readonly facts: SessionFacts }): React
 
 /* ------------------------------------------------------------------------- records */
 
-export function RecordsPanel({
-  facts,
+/** The list's frame: the request before its answer, and the answer itself. */
+type RecordsView = RecordsLoad | { readonly kind: 'loading' };
+
+/** What the records tab paints for one answer, distinct from the empty and static states. */
+function RecordsBody({
+  state,
+  opening,
   onOpen,
+  onRetry,
+  failureLabel,
+  retryLabel,
 }: {
-  readonly facts: SessionFacts;
-  readonly onOpen: (record: RecordDetail) => void;
+  readonly state: RecordsView;
+  readonly opening: string | undefined;
+  readonly onOpen: (record: RecordSummary) => void;
+  readonly onRetry: () => void;
+  readonly failureLabel: string;
+  readonly retryLabel: string;
 }): ReactElement {
-  const [records, setRecords] = useState<readonly RecordSummary[] | undefined>(undefined);
-  const [failure, setFailure] = useState<string | undefined>(undefined);
-  const [opening, setOpening] = useState<string | undefined>(undefined);
-  useEffect(() => {
-    if (!facts.online) return;
-    let cancelled = false;
-    void loadRecords(facts.principal).then((list) => {
-      if (cancelled) return;
-      setRecords(list);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [facts.online, facts.principal]);
-  const visibleRecords = facts.online ? records : [];
-  const open = async (summary: RecordSummary): Promise<void> => {
-    setOpening(summary.id);
-    setFailure(undefined);
-    const detail = await loadRecord(summary.id, facts.principal);
-    setOpening(undefined);
-    if (detail === undefined) setFailure('That record could not be read by this principal.');
-    else onOpen(detail);
-  };
-  return (
-    <section aria-labelledby="records-title" data-records-view="">
-      <h2 id="records-title">Records</h2>
-      <p className="lede">
-        This list lives in the server process&rsquo;s memory. Restarting the server forgets every
-        record; the report it returned is the only sealed copy.
-      </p>
-      {!facts.online ? (
+  switch (state.kind) {
+    case 'static':
+      return (
         <p className="notice">
           Offline: this device evaluates the record but has no server on which to keep it.
         </p>
-      ) : null}
-      {failure === undefined ? null : (
-        <p role="alert" className="notice notice--danger">
-          {failure}
-        </p>
-      )}
-      {visibleRecords === undefined ? (
-        <p>Reading this process&rsquo;s records&hellip;</p>
-      ) : visibleRecords.length === 0 ? (
+      );
+    case 'loading':
+      return <p>Reading this process&rsquo;s records&hellip;</p>;
+    case 'failed':
+      return (
+        <div
+          role="alert"
+          className="notice notice--danger"
+          data-records-failure=""
+          data-failure-detail={state.detail}
+        >
+          <p>{failureLabel}</p>
+          <button type="button" data-records-retry="" onClick={onRetry}>
+            {retryLabel}
+          </button>
+        </div>
+      );
+    case 'loaded':
+      return state.records.length === 0 ? (
         <p data-records-empty="">No records yet. Submit a form to seal one.</p>
       ) : (
         <ul className="records" data-record-list="">
-          {visibleRecords.map((record) => (
+          {state.records.map((record) => (
             <li key={record.id}>
               <button
                 type="button"
@@ -1187,7 +1182,7 @@ export function RecordsPanel({
                 data-record={record.id}
                 disabled={opening === record.id}
                 onClick={() => {
-                  void open(record);
+                  onOpen(record);
                 }}
               >
                 <span className="chip" data-record-status={record.status}>
@@ -1201,7 +1196,84 @@ export function RecordsPanel({
             </li>
           ))}
         </ul>
+      );
+    default:
+      return assertNever(state);
+  }
+}
+
+export function RecordsPanel({
+  facts,
+  onOpen,
+}: {
+  readonly facts: SessionFacts;
+  readonly onOpen: (record: RecordDetail) => void;
+}): ReactElement {
+  const [attempt, setAttempt] = useState(0);
+  const key = `${facts.online ? 'online' : 'static'}|${facts.principal}|${String(attempt)}`;
+  const [state, setState] = useState<{ readonly key: string; readonly load: RecordsView }>(() => ({
+    key,
+    load: facts.online ? { kind: 'loading' } : { kind: 'static' },
+  }));
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const [opening, setOpening] = useState<string | undefined>(undefined);
+  const openAttempt = useRef(0);
+  const chrome = chromeFor(facts.locale);
+  useEffect(() => {
+    if (!facts.online) return;
+    let cancelled = false;
+    void loadRecords(facts.principal).then((load) => {
+      if (!cancelled) setState({ key, load });
+    });
+    return () => {
+      cancelled = true;
+      // A detail answer belongs to the list and principal that asked for it. Leaving the panel
+      // or changing that context supersedes it before it can navigate the workspace.
+      openAttempt.current += 1;
+    };
+  }, [facts.online, facts.principal, key]);
+  const stateNow: RecordsView = !facts.online
+    ? { kind: 'static' }
+    : state.key === key
+      ? state.load
+      : { kind: 'loading' };
+  const retry = (): void => {
+    setFailure(undefined);
+    setAttempt((value) => value + 1);
+  };
+  const open = async (summary: RecordSummary): Promise<void> => {
+    const attempt = openAttempt.current + 1;
+    openAttempt.current = attempt;
+    setOpening(summary.id);
+    setFailure(undefined);
+    const detail = await loadRecord(summary.id, facts.principal);
+    if (attempt !== openAttempt.current) return;
+    setOpening(undefined);
+    if (detail === undefined) setFailure('That record could not be read by this principal.');
+    else onOpen(detail);
+  };
+  return (
+    <section aria-labelledby="records-title" data-records-view="">
+      <h2 id="records-title">Records</h2>
+      <p className="lede">
+        This list lives in the server process&rsquo;s memory. Restarting the server forgets every
+        record; the report it returned is the only sealed copy.
+      </p>
+      {failure === undefined ? null : (
+        <p role="alert" className="notice notice--danger">
+          {failure}
+        </p>
       )}
+      <RecordsBody
+        state={stateNow}
+        opening={opening}
+        onOpen={(record) => {
+          void open(record);
+        }}
+        onRetry={retry}
+        failureLabel={chrome.recordsFailed}
+        retryLabel={chrome.retry}
+      />
     </section>
   );
 }

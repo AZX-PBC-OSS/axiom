@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormWidth } from './app-bar';
 import { Landing } from './landing';
 import type { LandingAction } from './landing';
+import { queryAddress, replaceQuery } from './query';
 import { showcaseOf } from './showcase';
 import { useTheme } from './theme';
 import { Workspace } from './workspace';
@@ -57,21 +58,6 @@ function routeFromLocation(): Route | undefined {
     name,
     tab: tabs.find((entry) => entry === tab) ?? 'form',
   };
-}
-
-function addressFor(
-  route: Route | undefined,
-  principal: string | undefined,
-  width: FormWidth,
-): string {
-  const query = new URLSearchParams();
-  if (principal !== undefined) query.set('principal', principal);
-  if (route !== undefined) {
-    query.set('fixture', route.name);
-    query.set('tab', route.tab);
-  }
-  query.set('width', width);
-  return `${window.location.pathname}?${query.toString()}`;
 }
 
 /** The tab a card's action opens. */
@@ -172,17 +158,29 @@ export function App({ principal }: { readonly principal?: string } = {}): ReactE
       }
     }
     setRoute(next);
-    window.history.pushState(
-      next === undefined ? {} : next,
-      '',
-      addressFor(next, principal, width),
-    );
+    const url = queryAddress((query) => {
+      // A receipt belongs to the record being left, not to the page being opened.
+      query.delete('receipt');
+      if (next === undefined) {
+        query.delete('fixture');
+        query.delete('tab');
+      } else {
+        query.set('fixture', next.name);
+        query.set('tab', next.tab);
+      }
+      query.set('width', width);
+      // A principal the reader switched to is a fact of the open session; the mount-time prop
+      // is only the fallback for a page whose address states none.
+      if (principal !== undefined && !query.has('principal')) query.set('principal', principal);
+    });
+    window.history.pushState(next === undefined ? {} : next, '', url);
   };
   const changeWidth = (next: FormWidth): void => {
     setWidth(next);
     // The width is a view of the same page, not a navigation: replace so Back still leaves the
-    // workspace for the gallery rather than stepping through each width.
-    window.history.replaceState({}, '', addressFor(route, principal, next));
+    // workspace for the gallery rather than stepping through each width. Only the width moves;
+    // the tab, principal and receipt the page is showing stay in the address bar.
+    replaceQuery((query) => query.set('width', next));
   };
   const open = (name: string, action: LandingAction): void => {
     go({ name, tab: tabOf(action) });

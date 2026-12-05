@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleContext, SignatureCapture, captureMessages } from '@azx-pbc/axiom-web';
 import type { WireRecord } from '@azx-pbc/axiom-runtime';
@@ -31,7 +31,15 @@ const context = {
   fillRect: vi.fn(),
   fillText: vi.fn(),
   drawImage: vi.fn(),
+  beginPath: vi.fn(),
+  moveTo: vi.fn(),
+  lineTo: vi.fn(),
+  stroke: vi.fn(),
+  closePath: vi.fn(),
+  arc: vi.fn(),
+  fill: vi.fn(),
   fillStyle: '',
+  strokeStyle: '',
   font: '',
   textAlign: 'start',
   textBaseline: 'alphabetic',
@@ -59,6 +67,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
     configurable: true,
     value: originalGetContext,
@@ -70,6 +79,25 @@ afterEach(() => {
   Reflect.deleteProperty(URL, 'createObjectURL');
   Reflect.deleteProperty(URL, 'revokeObjectURL');
 });
+
+/** One stroke whose movement exceeds the pad's minimum path length. */
+function drawStroke(canvas: HTMLCanvasElement): void {
+  Object.defineProperty(canvas, 'setPointerCapture', {
+    configurable: true,
+    value: () => undefined,
+  });
+  Object.defineProperty(canvas, 'releasePointerCapture', {
+    configurable: true,
+    value: () => undefined,
+  });
+  Object.defineProperty(canvas, 'hasPointerCapture', { configurable: true, value: () => false });
+  fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, pointerId: 1, buttons: 1 });
+  for (const step of [30, 50, 70, 90]) {
+    vi.advanceTimersByTime(20);
+    fireEvent.pointerMove(canvas, { clientX: step, clientY: step, pointerId: 1, buttons: 1 });
+  }
+  fireEvent.pointerUp(canvas, { clientX: 90, clientY: 90, pointerId: 1, buttons: 0 });
+}
 
 describe('an empty pad', () => {
   it('refuses to produce a signature and says what to do instead', async () => {
@@ -159,6 +187,263 @@ describe('a host refusal', () => {
     expect(paragraphs[0]?.textContent).toBe('The signature was not stored.');
     expect(paragraphs[1]?.textContent).toBe('the store is offline');
     expect(screen.getByRole('button', { name: 'Use this signature' })).not.toBeNull();
+  });
+});
+
+describe('a press that a newer gesture supersedes', () => {
+  it('stores one PNG when Use is pressed twice before the encoder answers', async () => {
+    const encoders: BlobCallback[] = [];
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+      configurable: true,
+      value: (callback: BlobCallback) => {
+        encoders.push(callback);
+      },
+    });
+    const store = vi.fn(async () => MEDIA);
+    const captured = vi.fn();
+    render(<SignatureCapture name="Signature" store={store} onCaptured={captured} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Type your name' }));
+    fireEvent.change(screen.getByLabelText('Type your full name'), {
+      target: { value: 'Alex Morgan' },
+    });
+    const use = screen.getByRole('button', { name: 'Use this signature' });
+    // Two presses in one task: the button has not repainted disabled yet, so only the synchronous
+    // in-flight guard can keep the second press from starting a second store.
+    act(() => {
+      use.click();
+      use.click();
+    });
+    expect(encoders).toHaveLength(1);
+    await act(async () => {
+      encoders[0]?.(new Blob(['signature'], { type: 'image/png' }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(store).toHaveBeenCalledTimes(1);
+    expect(captured).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not commit a signature abandoned by switching mode', async () => {
+    const stored = Promise.withResolvers<WireRecord | undefined>();
+    const signals: AbortSignal[] = [];
+    const store = vi.fn((_image: Blob, signal: AbortSignal) => {
+      signals.push(signal);
+      return stored.promise;
+    });
+    const captured = vi.fn();
+    render(<SignatureCapture name="Signature" store={store} onCaptured={captured} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Type your name' }));
+    fireEvent.change(screen.getByLabelText('Type your full name'), {
+      target: { value: 'Alex Morgan' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this signature' }));
+    await waitFor(() => expect(store).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('radio', { name: 'Upload an image of your signature' }));
+    await act(async () => {
+      stored.resolve(MEDIA);
+      await Promise.resolve();
+    });
+    expect(captured).not.toHaveBeenCalled();
+    // The pad is the reader's new, empty surface: not a saved signature over a blank canvas.
+    expect(screen.getByRole('status').textContent).toBe('Draw your signature above.');
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('does not store a signature cleared while its encoder is pending', async () => {
+    const encoders: BlobCallback[] = [];
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+      configurable: true,
+      value: (callback: BlobCallback) => {
+        encoders.push(callback);
+      },
+    });
+    const store = vi.fn(async () => MEDIA);
+    const captured = vi.fn();
+    render(<SignatureCapture name="Signature" store={store} onCaptured={captured} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Type your name' }));
+    fireEvent.change(screen.getByLabelText('Type your full name'), {
+      target: { value: 'Alex Morgan' },
+    });
+    const use = screen.getByRole('button', { name: 'Use this signature' });
+    const clear = screen.getByRole('button', { name: 'Clear' });
+
+    // Both gestures arrive before the saving repaint disables Clear. The cleared canvas owns the
+    // next answer, so the abandoned encoder must not reach the host.
+    act(() => {
+      use.click();
+      clear.click();
+    });
+    expect(encoders).toHaveLength(1);
+    await act(async () => {
+      encoders[0]?.(new Blob(['signature'], { type: 'image/png' }));
+      await Promise.resolve();
+    });
+
+    expect(store).not.toHaveBeenCalled();
+    expect(captured).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toBe('Draw your signature above.');
+  });
+
+  it('does not commit a signature dismissed by cancel', async () => {
+    const stored = Promise.withResolvers<WireRecord | undefined>();
+    const signals: AbortSignal[] = [];
+    const store = vi.fn((_image: Blob, signal: AbortSignal) => {
+      signals.push(signal);
+      return stored.promise;
+    });
+    const onCaptured = vi.fn();
+    const onCancel = vi.fn();
+    render(
+      <SignatureCapture
+        name="Signature"
+        store={store}
+        onCaptured={onCaptured}
+        onCancel={onCancel}
+      />,
+    );
+    fireEvent.click(screen.getByRole('radio', { name: 'Type your name' }));
+    fireEvent.change(screen.getByLabelText('Type your full name'), {
+      target: { value: 'Alex Morgan' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this signature' }));
+    await waitFor(() => expect(store).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      stored.resolve(MEDIA);
+      await Promise.resolve();
+    });
+    expect(onCaptured).not.toHaveBeenCalled();
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('does not commit the old PNG after the reader edits the typed name', async () => {
+    const stored = Promise.withResolvers<WireRecord | undefined>();
+    const signals: AbortSignal[] = [];
+    const store = vi.fn((_image: Blob, signal: AbortSignal) => {
+      signals.push(signal);
+      return stored.promise;
+    });
+    const captured = vi.fn();
+    render(<SignatureCapture name="Signature" store={store} onCaptured={captured} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Type your name' }));
+    const typed = screen.getByLabelText('Type your full name');
+    fireEvent.change(typed, { target: { value: 'Alex Morgan' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this signature' }));
+    await waitFor(() => expect(store).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(typed, { target: { value: 'Alexandra Morgan' } });
+    await act(async () => {
+      stored.resolve(MEDIA);
+      await Promise.resolve();
+    });
+
+    expect(captured).not.toHaveBeenCalled();
+    expect(signals[0]?.aborted).toBe(true);
+    expect(typed).toHaveProperty('value', 'Alexandra Morgan');
+    expect(screen.getByRole('status').textContent).toBe('Signature drawn.');
+    expect(screen.getByRole('button', { name: 'Use this signature' })).toHaveProperty(
+      'disabled',
+      false,
+    );
+  });
+
+  it('does not commit the old PNG after the reader chooses a replacement image', async () => {
+    class FakeImage {
+      public naturalWidth = 100;
+      public naturalHeight = 40;
+      public onload: (() => void) | null = null;
+      public onerror: (() => void) | null = null;
+      public set src(_value: string) {
+        this.onload?.();
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+    const stored = Promise.withResolvers<WireRecord | undefined>();
+    const signals: AbortSignal[] = [];
+    const store = vi.fn((_image: Blob, signal: AbortSignal) => {
+      signals.push(signal);
+      return stored.promise;
+    });
+    const captured = vi.fn();
+    render(<SignatureCapture name="Signature" store={store} onCaptured={captured} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Upload an image of your signature' }));
+    const input = screen.getByLabelText('Choose an image of your signature');
+    fireEvent.change(input, {
+      target: { files: [new File(['first'], 'first.png', { type: 'image/png' })] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this signature' }));
+    await waitFor(() => expect(store).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(input, {
+      target: { files: [new File(['second'], 'second.png', { type: 'image/png' })] },
+    });
+    await act(async () => {
+      stored.resolve(MEDIA);
+      await Promise.resolve();
+    });
+
+    expect(captured).not.toHaveBeenCalled();
+    expect(signals[0]?.aborted).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe('Signature drawn.');
+    expect(screen.getByRole('button', { name: 'Use this signature' })).toHaveProperty(
+      'disabled',
+      false,
+    );
+  });
+
+  it('does not commit the old PNG after the reader starts new ink', async () => {
+    vi.useFakeTimers();
+    const stored = Promise.withResolvers<WireRecord | undefined>();
+    const signals: AbortSignal[] = [];
+    const store = vi.fn((_image: Blob, signal: AbortSignal) => {
+      signals.push(signal);
+      return stored.promise;
+    });
+    const captured = vi.fn();
+    const { container } = render(
+      <SignatureCapture name="Signature" store={store} onCaptured={captured} />,
+    );
+    const canvas = container.querySelector('canvas');
+    if (canvas === null) throw new Error('the signature pad rendered no canvas');
+    drawStroke(canvas);
+    fireEvent.click(screen.getByRole('button', { name: 'Use this signature' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(store).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerDown(canvas, { clientX: 100, clientY: 100, pointerId: 2, buttons: 1 });
+    await act(async () => {
+      stored.resolve(MEDIA);
+      await Promise.resolve();
+    });
+
+    expect(captured).not.toHaveBeenCalled();
+    expect(signals[0]?.aborted).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe('Signature drawn.');
+    expect(screen.getByRole('button', { name: 'Use this signature' })).toHaveProperty(
+      'disabled',
+      false,
+    );
+  });
+
+  it('stops the store request when the pad is left', async () => {
+    const signals: AbortSignal[] = [];
+    const store = vi.fn((_image: Blob, signal: AbortSignal): Promise<WireRecord | undefined> => {
+      signals.push(signal);
+      return new Promise<WireRecord | undefined>(() => undefined);
+    });
+    const { unmount } = render(<SignatureCapture name="Signature" store={store} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Type your name' }));
+    fireEvent.change(screen.getByLabelText('Type your full name'), {
+      target: { value: 'Alex Morgan' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this signature' }));
+    await waitFor(() => expect(store).toHaveBeenCalledTimes(1));
+    unmount();
+    expect(signals[0]?.aborted).toBe(true);
   });
 });
 

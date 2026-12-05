@@ -362,8 +362,8 @@
 }
 
 .ax-stepper__button:focus-visible {
-  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
-  outline-offset: calc(-1 * var(--ax-focus-ring-width));
+  /* The group paints the one ring; a second outline on the pressed cell would cross its text. */
+  outline: none;
 }
 
 .ax-stepper:has(.ax-stepper__button:focus-visible) {
@@ -418,6 +418,13 @@
   border-color: var(--ax-danger);
 }
 
+/* A choice or ranking group is the invalid control, but it has no `.ax-control` box. Give that
+ * semantic target the same visible danger boundary without marking any of its options. */
+.ax-form fieldset[aria-invalid="true"] {
+  padding-inline-start: var(--ax-space-3);
+  border-inline-start: 2px solid var(--ax-danger);
+}
+
 .ax-control[aria-busy="true"] {
   border-color: var(--ax-accent);
   cursor: progress;
@@ -434,10 +441,13 @@
 }
 
 /* A choice mark is an 18px box with a 2px corner, in the accent only when it is checked. The row
- * is 44px whether the label sits beside it (standalone boolean, checkbox group) or above it. */
+ * is 44px whether the label sits beside it (standalone boolean, checkbox group) or above it. A
+ * switch is a `input[type="checkbox"]` with its own track, so these marks exclude it: without the
+ * `:not()`, the descendant selector outranks `input.ax-control--switch` and squeezes the track
+ * to the 18px mark. */
 input.ax-control--checkbox,
 input.ax-control--radio,
-.ax-choice input[type="checkbox"],
+.ax-choice input[type="checkbox"]:not(.ax-control--switch),
 .ax-choice input[type="radio"],
 .ax-check input[type="checkbox"] {
   appearance: none;
@@ -457,7 +467,7 @@ input.ax-control--radio,
 }
 
 input.ax-control--checkbox::after,
-.ax-choice input[type="checkbox"]::after,
+.ax-choice input[type="checkbox"]:not(.ax-control--switch)::after,
 .ax-check input[type="checkbox"]::after {
   content: "";
   inline-size: 0.5rem;
@@ -469,14 +479,14 @@ input.ax-control--checkbox::after,
 }
 
 input.ax-control--checkbox:checked,
-.ax-choice input[type="checkbox"]:checked,
+.ax-choice input[type="checkbox"]:not(.ax-control--switch):checked,
 .ax-check input[type="checkbox"]:checked {
   border-color: var(--ax-accent);
   background: var(--ax-accent);
 }
 
 input.ax-control--checkbox:checked::after,
-.ax-choice input[type="checkbox"]:checked::after,
+.ax-choice input[type="checkbox"]:not(.ax-control--switch):checked::after,
 .ax-check input[type="checkbox"]:checked::after {
   opacity: 1;
 }
@@ -974,50 +984,19 @@ output.ax-control {
   padding-inline: var(--ax-space-2);
 }
 
+/* The popover is a calendar column, not a paragraph: `20rem` gives seven day cells and their
+ * captions room on wider screens, and the viewport bound keeps a 320 CSS-pixel page from
+ * scrolling sideways when the calendar opens. The table inside is the shared one below. */
 .ax-date-popover {
   position: absolute;
   z-index: 20;
   inset-block-start: calc(100% + var(--ax-space-1));
   inset-inline-start: 0;
+  inline-size: min(20rem, calc(100vw - 2 * var(--ax-space-4)));
   padding: var(--ax-space-2);
   border: 1px solid var(--ax-border);
   border-radius: var(--ax-radius-md);
   background: var(--ax-surface);
-}
-
-.ax-date-popover .rdp-root {
-  --rdp-accent-color: var(--ax-accent);
-  --rdp-accent-background-color: var(--ax-accent-soft);
-  color: var(--ax-fg);
-  font-family: var(--ax-font-sans);
-  font-size: var(--ax-text-body);
-}
-
-.ax-date-popover .rdp-day_button {
-  min-block-size: var(--ax-control-height);
-  border: 1px solid transparent;
-  border-radius: var(--ax-radius-sm);
-  background: transparent;
-  color: var(--ax-fg);
-  font: inherit;
-  cursor: pointer;
-}
-
-.ax-date-popover .rdp-selected .rdp-day_button {
-  border-color: var(--ax-accent);
-  background: var(--ax-accent);
-  color: var(--ax-fg-on-accent);
-}
-
-.ax-date-popover .rdp-today .rdp-day_button {
-  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
-  outline-offset: calc(-1 * var(--ax-focus-ring-width));
-}
-
-.ax-date-popover .rdp-disabled .rdp-day_button {
-  color: var(--ax-fg-subtle);
-  cursor: not-allowed;
-  text-decoration: line-through;
 }
 
 .ax-duration {
@@ -1184,7 +1163,7 @@ output.ax-control {
 }
 
 /* ------------------------------------------------------------------------------------------
- * Schedule: a month grid and a proportional day column
+ * Schedule: a month grid and a chronological stack of day cards
  * ---------------------------------------------------------------------------------------- */
 
 .ax-schedule {
@@ -1200,17 +1179,18 @@ output.ax-control {
   min-inline-size: 0;
 }
 
-.ax-schedule .rdp-root {
-  --rdp-accent-color: var(--ax-accent);
-  --rdp-accent-background-color: var(--ax-accent-soft);
-  --rdp-today-color: var(--ax-accent);
+/* The month the schedule composes and the month the date entry opens are one table with one set
+ * of day rules: the popover is the same seven-column grid inside a narrower box, so a change to a
+ * day's shape cannot land on one surface and miss the other. `--rdp-*` custom properties are not
+ * part of that set; they are read only by the react-day-picker stylesheet this package replaces. */
+:is(.ax-schedule, .ax-date-popover) .rdp-root {
   color: var(--ax-fg);
   font-family: var(--ax-font-sans);
   font-size: var(--ax-text-body);
 }
 
-.ax-schedule .rdp-months,
-.ax-schedule .rdp-month {
+:is(.ax-schedule, .ax-date-popover) .rdp-months,
+:is(.ax-schedule, .ax-date-popover) .rdp-month {
   inline-size: 100%;
 }
 
@@ -1237,7 +1217,9 @@ output.ax-control {
   font-weight: var(--ax-weight-semibold);
 }
 
-.ax-schedule .rdp-month_grid {
+/* A fixed layout with a full width is what keeps seven day cells inside the popover at 320 CSS
+ * pixels: the table takes the column's width instead of asking for its widest content. */
+:is(.ax-schedule, .ax-date-popover) .rdp-month_grid {
   inline-size: 100%;
   border-collapse: collapse;
   table-layout: fixed;
@@ -1250,13 +1232,19 @@ output.ax-control {
   font-weight: var(--ax-weight-medium);
 }
 
-.ax-schedule .rdp-day {
+:is(.ax-schedule, .ax-date-popover) .rdp-day {
   padding: 2px;
   text-align: center;
 }
 
-.ax-schedule .rdp-day_button {
+:is(.ax-schedule, .ax-date-popover) .rdp-day_button {
+  /* A fixed table divides the column; a host that gives every button a minimum width would
+   * push the seven day cells past the grid and make the calendar scroll sideways. */
   inline-size: 100%;
+  min-inline-size: 0;
+  /* The cell is the target, so the button's own padding would only squeeze the digits inside
+   * a column that is already divided seven ways. */
+  padding-inline: 0;
   min-block-size: var(--ax-control-height);
   border: 1px solid transparent;
   border-radius: var(--ax-radius-sm);
@@ -1271,18 +1259,18 @@ output.ax-control {
   background: var(--ax-surface-2);
 }
 
-.ax-schedule .rdp-selected .rdp-day_button {
+:is(.ax-schedule, .ax-date-popover) .rdp-selected .rdp-day_button {
   border-color: var(--ax-accent);
   background: var(--ax-accent);
   color: var(--ax-fg-on-accent);
 }
 
-.ax-schedule .rdp-today .rdp-day_button {
+:is(.ax-schedule, .ax-date-popover) .rdp-today .rdp-day_button {
   outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
   outline-offset: calc(-1 * var(--ax-focus-ring-width));
 }
 
-.ax-schedule .rdp-disabled .rdp-day_button {
+:is(.ax-schedule, .ax-date-popover) .rdp-disabled .rdp-day_button {
   color: var(--ax-fg-subtle);
   cursor: not-allowed;
   text-decoration: line-through;
@@ -1305,22 +1293,19 @@ output.ax-control {
 }
 
 .ax-schedule-slots {
-  /* The axis labels live in a gutter of the list's own box, sized to the longest label the
-   * clock prints ("12:00 PM"), not in whatever margin happened to sit beside the timeline. A
-   * label painted outside a reserved gutter is off the left edge of a phone. */
-  position: relative;
-  block-size: 22rem;
+  /* A window is a card in a chronological stack, so two windows can never paint over one
+   * another: a nine-hour day, an overnight arrival and a window ending at midnight each take
+   * the block space their own content asks for. No fixed height and no proportional placement,
+   * because either one clips a long day or forces a short one to overlap its neighbours. */
+  display: grid;
+  gap: var(--ax-space-2);
+  min-inline-size: 0;
   max-inline-size: 100%;
-  margin-inline-start: calc(var(--ax-space-7) + var(--ax-space-2));
-  border-inline-start: 1px solid var(--ax-divider);
 }
 
 .ax-schedule-slot {
-  position: absolute;
-  inset-inline: 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: 2px;
   min-block-size: var(--ax-control-height);
   padding: var(--ax-space-1) var(--ax-space-2);
@@ -1329,7 +1314,7 @@ output.ax-control {
   background: var(--ax-surface);
   color: var(--ax-fg);
   cursor: pointer;
-  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .ax-schedule-slot:hover {
@@ -1347,6 +1332,12 @@ output.ax-control {
   outline-offset: var(--ax-focus-ring-offset);
 }
 
+/* A refused window keeps its reason in words, so the muted ink is never the only sign. */
+.ax-schedule-slot[data-option-state="unavailable"] {
+  color: var(--ax-fg-subtle);
+  cursor: not-allowed;
+}
+
 .ax-schedule-slot-time {
   font-size: var(--ax-text-hint);
   font-weight: var(--ax-weight-medium);
@@ -1358,34 +1349,10 @@ output.ax-control {
   font-size: var(--ax-text-xs);
 }
 
-.ax-schedule-axis {
-  position: absolute;
-  /* The reserved gutter above is the label's box: no negative margin and no -100% mirror, both
-   * of which place the text outside the list instead of inside the space made for it. */
-  inset-inline-start: calc(-1 * calc(var(--ax-space-7) + var(--ax-space-2)));
-  inline-size: calc(calc(var(--ax-space-7) + var(--ax-space-2)) - var(--ax-space-1));
-  color: var(--ax-fg-subtle);
-  font-size: var(--ax-text-xs);
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
-
-.ax-schedule-axis--start {
-  inset-block-start: 0;
-}
-
-.ax-schedule-axis--end {
-  inset-block-end: 0;
-}
-
-.ax-schedule-skeleton {
-  block-size: 22rem;
-  border-radius: var(--ax-radius-md);
-  background: repeating-linear-gradient(
-    180deg,
-    var(--ax-surface-2) 0 2.75rem,
-    var(--ax-surface) 2.75rem 3.5rem
-  );
+.ax-schedule-slot-reason {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-hint);
+  line-height: var(--ax-leading-body);
 }
 
 .ax-schedule-error {
@@ -1405,12 +1372,6 @@ output.ax-control {
 @media (max-width: 34rem) {
   .ax-schedule {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .ax-schedule-slots {
-    block-size: 20rem;
-    /* The gutter is the label's box, so it must not shrink below the label's measure. */
-    margin-inline-start: calc(var(--ax-space-7) + var(--ax-space-2));
   }
 }
 
@@ -1611,7 +1572,7 @@ a.ax-media-link {
 
 .ax-rank-list [role="option"][data-active] {
   border-radius: var(--ax-radius-xs);
-  outline: var(--ax-focus-ring-width) solid var(--ax-accent);
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
   outline-offset: calc(-1 * var(--ax-focus-ring-width));
 }
 
@@ -1794,7 +1755,8 @@ button.ax-checkpoint__item:focus-visible {
  * ---------------------------------------------------------------------------------------- */
 
 .ax-summary {
-  padding: 0 0 0 var(--ax-space-3);
+  padding: 0;
+  padding-inline-start: var(--ax-space-3);
   border: 0;
   border-inline-start: 2px solid var(--ax-danger);
   border-radius: var(--ax-radius-md);
@@ -2063,8 +2025,19 @@ button.ax-checkpoint__item:focus-visible {
   border: 0;
 }
 
-.ax-form
-  :is(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+/* The fallback ring for anything the sheet has not styled itself. Both the root and element
+ * lists use `:where()`, so only `:focus-visible` carries specificity and every component's own
+ * ring or suppression wins without depending on source order. */
+:where(.ax-form)
+  :where(
+    a,
+    button,
+    input,
+    select,
+    textarea,
+    summary,
+    [tabindex]:not([tabindex="-1"])
+  ):focus-visible {
   outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
   outline-offset: var(--ax-focus-ring-offset);
 }
@@ -2086,6 +2059,12 @@ button.ax-checkpoint__item:focus-visible {
 @media (max-width: 34rem) {
   .ax-form .ax-grid {
     grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  /* A member that spanned two columns would otherwise create a second implicit track inside the
+   * single-column grid, so it is pinned to the one track the grid now has. */
+  .ax-form .ax-grid > .axiom-grid-item {
+    grid-column: 1 / -1 !important;
   }
 
   /* At 390 px two 183 px address or coordinate columns would leave no room for a 44 px target
@@ -2117,14 +2096,13 @@ button.ax-checkpoint__item:focus-visible {
  * change can take away. */
 @media (forced-colors: active) {
   /* Decorative layers are dropped so the platform owns every pixel. */
-  .ax-control.ax-control--signature_capture,
-  .ax-schedule-skeleton {
+  .ax-control.ax-control--signature_capture {
     forced-color-adjust: auto;
     background: Canvas;
   }
 
-  .ax-form
-    :is(
+  :where(.ax-form)
+    :where(
       a,
       button,
       input,

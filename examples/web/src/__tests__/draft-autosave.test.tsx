@@ -3,7 +3,11 @@ import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { readDraft, writeReceipt } from '../draft';
+import { connectReceipts } from '../offline/receipt';
 import { clearHostState, openFixture } from './open-fixture';
+import { recordingQueue } from './recording-queue';
+import { markServed, servedSignup } from './served-api';
 
 /**
  * An autosave that the browser refused is not a save.
@@ -17,6 +21,10 @@ import { clearHostState, openFixture } from './open-fixture';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  // A case that served an API stub leaves it global and leaves the page marked as served; the
+  // static-build cases must not inherit either.
+  vi.unstubAllGlobals();
+  document.querySelector('meta[name="axiom-api"]')?.remove();
   clearHostState();
 });
 
@@ -127,5 +135,82 @@ describe('the web draft autosave', () => {
     });
     expect(document.querySelector('[data-draft="save-failed"]')).toBeNull();
     expect(emailInput().value).toBe('katherine@example.com');
+  });
+});
+
+describe('a draft the browser refused to store', () => {
+  it('queues the answers the reader typed rather than the fixture seed', async () => {
+    markServed();
+    servedSignup(() => Promise.reject(new TypeError('Failed to fetch')));
+    const { queue, held } = recordingQueue();
+    const bridge = connectReceipts({
+      queue,
+      apiBase: '/api',
+      isOnline: () => false,
+      now: () => new Date('2026-09-12T10:00:00.000Z'),
+      createClientId: () => 'client-quota-1',
+    });
+    const originalSetItem = Storage.prototype.setItem;
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (this === window.localStorage) {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      }
+      originalSetItem.call(this, key, value);
+    });
+    try {
+      render(<App />);
+      openFixture('signup');
+      await screen.findAllByText('Budget');
+
+      const name = screen.getByLabelText(/Full name/u);
+      fireEvent.change(name, { target: { value: 'Edited Offline Applicant' } });
+      fireEvent.blur(name);
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+      await waitFor(() => {
+        expect(held).toHaveLength(1);
+      });
+      // Browser draft storage rejected the write, yet the queue carries what the reader typed:
+      // substituting the seed here would submit a record nobody wrote.
+      expect(readDraft('signup')).toBeUndefined();
+      expect(held[0]?.values['f_full_name']).toBe('Edited Offline Applicant');
+    } finally {
+      setItemSpy.mockRestore();
+      bridge.disconnect();
+    }
+  });
+
+  it('keeps the unpersisted-draft flag and the principal across a reload', async () => {
+    const receiptHash = 'deadbeef00000000000000000000000000000000000000000000000000000001';
+    expect(
+      writeReceipt('signup', receiptHash, {
+        origin: 'offline',
+        offlineMode: 'queued',
+        draftPersisted: false,
+        principal: 'auditor',
+        text: JSON.stringify({
+          schemaId: 's_signup',
+          schemaVersion: 1,
+          status: 'PASS',
+          reportHash: receiptHash,
+          rules: [],
+          diagnostics: [],
+        }),
+        recordedAt: '2026-09-12T10:00:00.000Z',
+        recordId: 'deadbeef',
+      }),
+    ).toBe(true);
+    window.history.replaceState({}, '', `/?fixture=signup&receipt=${receiptHash}`);
+
+    render(<App />);
+    await waitFor(() => {
+      const receipt = document.querySelector<HTMLElement>('section[data-receipt]');
+      expect(receipt?.getAttribute('data-draft-persisted')).toBe('false');
+      expect(receipt?.getAttribute('data-receipt-principal')).toBe('auditor');
+    });
   });
 });

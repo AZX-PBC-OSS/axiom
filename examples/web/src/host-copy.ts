@@ -1,9 +1,9 @@
 import type { HostCopy } from '@azx-pbc/axiom-web';
-import { clockMinutes, formCopy, timeLabel } from '@azx-pbc/axiom-web';
+import { formCopy, rangeLabel, slotOf } from '@azx-pbc/axiom-web';
 import {
+  dateTimeGlue,
   formatCivilDate,
   formatInstant,
-  isCivilDateString,
   isInstantString,
   resolveLocale,
 } from '@azx-pbc/axiom-web/format';
@@ -13,6 +13,7 @@ import type { CompiledField, CompiledMessageEntry, CompiledSchema } from '@azx-p
 import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { PluralCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { ValueDisplay } from '@azx-pbc/axiom-react';
+import { isServiceDay, serviceClockMinutes } from './service-zone';
 
 /**
  * The host's words and value formatting for the demo's nine locales.
@@ -132,6 +133,10 @@ export interface HostChrome {
   readonly openBundledOffline: string;
   readonly recordMismatchTitle: string;
   readonly recordMismatchHint: string;
+  /** Server-owned lists the host could not read, and the action that asks again. */
+  readonly principalsFailed: string;
+  readonly recordsFailed: string;
+  readonly retry: string;
   readonly submitRefused: string;
   readonly submitFailedFallback: string;
   /** Served signature capture error copy, mapped from transport and HTTP outcomes. */
@@ -831,6 +836,9 @@ const EN: HostChrome = {
   openBundledOffline: 'Open the bundled record offline',
   recordMismatchTitle: 'The saved answers do not fit this form',
   recordMismatchHint: 'Open the newest version and fill in what it asks for.',
+  principalsFailed: 'The principal list could not be read.',
+  recordsFailed: 'The record list could not be read.',
+  retry: 'Try again',
   submitRefused:
     'The server refused the submission, so nothing was sent. Check your answers and submit again.',
   submitFailedFallback: 'The form could not be submitted.',
@@ -1011,6 +1019,9 @@ const ES: HostChrome = {
   openBundledOffline: 'Abrir el registro incluido sin conexión',
   recordMismatchTitle: 'Las respuestas guardadas no encajan con este formulario',
   recordMismatchHint: 'Abre la versión más reciente y completa lo que solicita.',
+  principalsFailed: 'No se pudo leer la lista de principales.',
+  recordsFailed: 'No se pudo leer la lista de registros.',
+  retry: 'Inténtalo de nuevo',
   submitRefused:
     'El servidor rechazó el envío, así que no se envió nada. Revisa tus respuestas y vuelve a enviarlo.',
   submitFailedFallback: 'No se pudo enviar el formulario.',
@@ -1193,6 +1204,9 @@ const PT: HostChrome = {
   openBundledOffline: 'Abrir o registo incluído sem ligação',
   recordMismatchTitle: 'As respostas guardadas não correspondem a este formulário',
   recordMismatchHint: 'Abra a versão mais recente e preencha o que é pedido.',
+  principalsFailed: 'Não foi possível ler a lista de principais.',
+  recordsFailed: 'Não foi possível ler a lista de registos.',
+  retry: 'Tentar novamente',
   submitRefused:
     'O servidor recusou o envio, por isso nada foi enviado. Verifique as suas respostas e envie novamente.',
   submitFailedFallback: 'Não foi possível enviar o formulário.',
@@ -1375,6 +1389,9 @@ const FR: HostChrome = {
   openBundledOffline: 'Ouvrir l’enregistrement inclus hors ligne',
   recordMismatchTitle: 'Les réponses enregistrées ne correspondent pas à ce formulaire',
   recordMismatchHint: 'Ouvrez la dernière version et renseignez ce qu’elle demande.',
+  principalsFailed: 'La liste des profils n’a pas pu être lue.',
+  recordsFailed: 'La liste des enregistrements n’a pas pu être lue.',
+  retry: 'Réessayer',
   submitRefused:
     'Le serveur a refusé l’envoi, rien n’a donc été transmis. Vérifiez vos réponses et réessayez.',
   submitFailedFallback: 'Le formulaire n’a pas pu être envoyé.',
@@ -1554,6 +1571,9 @@ const AR: HostChrome = {
   openBundledOffline: 'فتح السجل المضمّن دون اتصال',
   recordMismatchTitle: 'لا تتوافق الإجابات المحفوظة مع هذا النموذج',
   recordMismatchHint: 'افتح أحدث إصدار وأكمل ما يطلبه.',
+  principalsFailed: 'تعذرت قراءة قائمة المسؤولين.',
+  recordsFailed: 'تعذرت قراءة قائمة السجلات.',
+  retry: 'إعادة المحاولة',
   submitRefused: 'رفض الخادم الإرسال، لذلك لم يُرسل شيء. راجع إجاباتك وأرسل مجدداً.',
   submitFailedFallback: 'تعذر إرسال النموذج.',
   signatureUnreachable: 'تعذر الوصول إلى خدمة التوقيع. تحقق من الاتصال وحاول مرة أخرى.',
@@ -1746,6 +1766,9 @@ const DE: HostChrome = {
   openBundledOffline: 'Mitgelieferten Datensatz offline öffnen',
   recordMismatchTitle: 'Die gespeicherten Antworten passen nicht zu diesem Formular',
   recordMismatchHint: 'Öffnen Sie die neueste Version und füllen Sie sie aus.',
+  principalsFailed: 'Die Liste der Prinzipale konnte nicht gelesen werden.',
+  recordsFailed: 'Die Liste der Datensätze konnte nicht gelesen werden.',
+  retry: 'Erneut versuchen',
   submitRefused:
     'Der Server hat das Absenden abgelehnt, deshalb wurde nichts gesendet. Prüfen Sie Ihre Antworten und senden Sie erneut.',
   submitFailedFallback: 'Das Formular konnte nicht abgesendet werden.',
@@ -1947,6 +1970,9 @@ const IT: HostChrome = {
   openBundledOffline: 'Apri la registrazione inclusa senza connessione',
   recordMismatchTitle: 'Le risposte salvate non corrispondono a questo modulo',
   recordMismatchHint: 'Apri la versione più recente e compila ciò che richiede.',
+  principalsFailed: 'Non è stato possibile leggere l’elenco dei profili.',
+  recordsFailed: 'Non è stato possibile leggere l’elenco dei record.',
+  retry: 'Riprova',
   submitRefused:
     'Il server ha rifiutato l’invio, quindi non è stato inviato nulla. Controlla le risposte e invia di nuovo.',
   submitFailedFallback: 'Impossibile inviare il modulo.',
@@ -2149,6 +2175,9 @@ const RU: HostChrome = {
   openBundledOffline: 'Открыть встроенную запись без сети',
   recordMismatchTitle: 'Сохранённые ответы не подходят к этой форме',
   recordMismatchHint: 'Откройте последнюю версию и заполните нужные поля.',
+  principalsFailed: 'Не удалось прочитать список субъектов.',
+  recordsFailed: 'Не удалось прочитать список записей.',
+  retry: 'Повторить',
   submitRefused:
     'Сервер отклонил отправку, поэтому ничего не отправлено. Проверьте ответы и отправьте снова.',
   submitFailedFallback: 'Не удалось отправить форму.',
@@ -2326,6 +2355,9 @@ const ZH: HostChrome = {
   openBundledOffline: '离线打开内置记录',
   recordMismatchTitle: '已保存的回答与此表单不匹配',
   recordMismatchHint: '请打开最新版本并按要求填写。',
+  principalsFailed: '无法读取主体列表。',
+  recordsFailed: '无法读取记录列表。',
+  retry: '重试',
   submitRefused: '服务器拒绝了此次提交，因此未发送任何内容。请检查回答后重试。',
   submitFailedFallback: '无法提交此表单。',
   signatureUnreachable: '无法连接到签名服务。请检查网络连接后重试。',
@@ -2416,6 +2448,34 @@ export function chromeFor(locale: string | undefined): HostChrome {
   return CHROME[resolveLocale(locale).language];
 }
 
+/**
+ * Why a submission painted no receipt.
+ *
+ * A server refusal is a fact the reader can act on; a `failed` submission is a transport, wire or
+ * runtime fault whose own text is an English diagnostic rather than a sentence. Keeping them as
+ * two arms lets the sentence be chosen when it is painted, so switching language re-reads the
+ * same fact instead of leaving the previous language on screen.
+ */
+export type SubmitFailure =
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'failed'; readonly detail?: string };
+
+/**
+ * The sentence a submission failure states, and the diagnostic that travels beside it.
+ *
+ * The painted text is always the locale's own sentence. The diagnostic is not painted, for the
+ * same reason the failed reload and the record mismatch do not paint theirs: it is a wire or
+ * runtime string in English, and `data-failure-detail` is where a developer reads it.
+ */
+export function submitFailureCopy(
+  failure: SubmitFailure,
+  chrome: HostChrome,
+): { readonly text: string; readonly detail: string | undefined } {
+  return failure.kind === 'refused'
+    ? { text: chrome.submitRefused, detail: undefined }
+    : { text: chrome.submitFailedFallback, detail: failure.detail };
+}
+
 function fieldWalk(fields: readonly CompiledField[], visit: (field: CompiledField) => void): void {
   for (const field of fields) {
     visit(field);
@@ -2456,13 +2516,16 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 }
 
 /**
- * A timeslot as “1. September 2026, 9:00 AM–11:00 AM”, treating its clock as service-local.
+ * A timeslot as the service reads it: “1. September 2026, 9:00 AM–11:00 AM”.
  *
  * The shipped display reads a value, or a record shaped as money, address or coordinate. A
- * timeslot is a host value whose date and window no shipped port owns, so this overlay survives.
- * Its date part is the shipped civil-date table and its clock is the shipped `timeLabel`, so a
- * device's ICU release cannot move either, and the demo's `9:00 AM` / `9:00 ص` agrees with the
- * schedule picker's.
+ * timeslot is a host value whose date and window no shipped port owns, so this overlay answers
+ * it from the host's own service clock (`service-zone.ts`): the wire's instants are UTC, and
+ * their digits are not the service's wall time. The day comes from the value's `localDate`, which
+ * the model defines as the service date the window belongs to, and each clock reading is the
+ * instant moved onto that clock. The date table, the clock words and the punctuation between
+ * them are the shipped ones, so a reader gets the same bytes from a slot card, a summary cell
+ * and an instant readout, and no locale-specific formatter is consulted.
  */
 export function formatTimeslotValue(
   value: unknown,
@@ -2470,16 +2533,15 @@ export function formatTimeslotValue(
 ): string | undefined {
   if (!isRecord(value)) return undefined;
   const localDate = value['localDate'];
-  const start = value['start'];
-  const end = value['end'];
-  if (typeof localDate !== 'string' || typeof start !== 'string' || typeof end !== 'string') {
-    return undefined;
-  }
-  if (!isCivilDateString(localDate)) return undefined;
-  const from = clockMinutes(start);
-  const to = clockMinutes(end);
+  if (!isServiceDay(localDate)) return undefined;
+  const slot = slotOf(value);
+  if (slot === undefined) return undefined;
+  const from = serviceClockMinutes(slot.value.start);
+  const to = serviceClockMinutes(slot.value.end);
   if (from === undefined || to === undefined) return undefined;
-  return `${formatCivilDate(localDate, resolveLocale(locale).language)}, ${timeLabel(from, locale)}–${timeLabel(to, locale)}`;
+  const language = resolveLocale(locale).language;
+  const range = rangeLabel({ ...slot, startMinutes: from, endMinutes: to }, locale);
+  return `${formatCivilDate(localDate, language)}${dateTimeGlue(language)}${range}`;
 }
 
 /**

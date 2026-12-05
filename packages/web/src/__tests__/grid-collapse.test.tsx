@@ -1,32 +1,23 @@
 // @vitest-environment jsdom
-/// <reference types="node" />
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CompiledMessage, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { FormProvider, useForm } from '@azx-pbc/axiom-react';
 import type { FormHandle } from '@azx-pbc/axiom-react';
 import type { ReactElement } from 'react';
 import { RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message.js';
 
 /**
  * Authored columns are a hint, not a commitment.
  *
- * WCAG 1.4.10: at 390 px a two-column section must not stay two 183 px columns. The adapter
- * emits the authored count inline; `base.css` overrides it below 34 rem. jsdom does not evaluate
- * media queries, so this test proves the committed rule and the breakpoint arithmetic against
- * both widths, and separately proves the renderer still emits the authored count for wide
- * viewports and changes no value.
+ * The adapter emits the authored count inline and nothing else; the sheet is what narrows it.
+ * This case owns the adapter's half of that contract, that the declared count reaches the DOM
+ * unchanged and the record is untouched. The collapse itself is measured where a layout engine
+ * exists (`examples/web/e2e/theme-contract.spec.ts`), because jsdom evaluates no media query.
  */
 
 afterEach(cleanup);
-
-const BASE = readFileSync(path.resolve(process.cwd(), 'packages/web/src/theme/base.css'), 'utf8');
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const DOCUMENT: CompiledSchema = {
   schemaId: 'shared_grid_collapse',
@@ -69,28 +60,6 @@ const ACCESS = [
   { fieldId: 'f_b', access: 'read_write' as const },
 ];
 
-/** The collapse rule the sheet commits: its breakpoint and the declaration it applies. */
-function collapseRule(): { readonly breakpointRem: number; readonly declaration: string } {
-  // Several breakpoints can exist (a picker may stack below the same width); the grid collapse
-  // is the one whose body names `.ax-form .ax-grid`, not simply the first media block.
-  const blocks = BASE.matchAll(/@media\s*\(max-width:\s*([\d.]+)rem\)\s*\{([\s\S]*?)\n\}/gu);
-  for (const match of blocks) {
-    const body = match[2] ?? '';
-    if (!body.includes('.ax-form .ax-grid')) continue;
-    if (!/grid-template-columns:\s*minmax\(0,\s*1fr\)\s*!important/u.test(body)) {
-      throw new Error('the breakpoint does not collapse the grid to one column');
-    }
-    return { breakpointRem: Number(match[1]), declaration: body };
-  }
-  throw new Error('base.css has no breakpoint that targets the form grid');
-}
-
-/** The columns a grid paints at one viewport width, from the committed rule. */
-function columnsAt(widthPx: number, authored: number): number {
-  const { breakpointRem } = collapseRule();
-  return widthPx <= breakpointRem * 16 ? 1 : authored;
-}
-
 function mount(): { readonly handle: () => FormHandle } {
   let handle: FormHandle | undefined;
   function Capture(): ReactElement {
@@ -111,18 +80,14 @@ function mount(): { readonly handle: () => FormHandle } {
   };
 }
 
-describe('a multi-column grid at a phone width', () => {
-  it('renders the authored count, and the sheet collapses 2 and 4 columns to 1 at 390 px', () => {
+describe('a multi-column grid', () => {
+  it('emits the authored count inline and changes no value', () => {
     const form = mount();
     const grids = [...document.querySelectorAll<HTMLElement>('.ax-grid')];
-    const authored = grids.map((grid) => grid.style.gridTemplateColumns);
-    expect(authored).toEqual(['repeat(2, minmax(0px, 1fr))', 'repeat(4, minmax(0px, 1fr))']);
-
-    expect(columnsAt(390, 2)).toBe(1);
-    expect(columnsAt(390, 4)).toBe(1);
-    // 1024 is above 34 rem, so the authored count stays.
-    expect(columnsAt(1024, 2)).toBe(2);
-    expect(columnsAt(1024, 4)).toBe(4);
+    expect(grids.map((grid) => grid.style.gridTemplateColumns)).toEqual([
+      'repeat(2, minmax(0px, 1fr))',
+      'repeat(4, minmax(0px, 1fr))',
+    ]);
 
     // Presentation only: the artifact and the record are untouched.
     expect(DOCUMENT.layout?.map((node) => ('columns' in node ? node.columns : undefined))).toEqual([

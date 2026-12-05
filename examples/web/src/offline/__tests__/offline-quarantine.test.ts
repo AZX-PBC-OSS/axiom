@@ -102,7 +102,29 @@ afterEach(async () => {
   await closeDatabase();
 });
 
-describe('a queued row this build cannot read', () => {
+describe('the IndexedDB queue store', () => {
+  it('persists structured refusal detail on the terminal row', async () => {
+    const backend = await openQueueBackend();
+    if (backend === undefined) throw new Error('this environment refused IndexedDB');
+    await backend.enqueue(entry('refused'));
+    const claimed = await backend.claimNext({
+      token: 'claim-1',
+      now: '2026-09-12T10:00:00.000Z',
+      leaseMs: 30_000,
+    });
+    expect(claimed?.clientId).toBe('refused');
+
+    const detail = { status: 422, reason: 'write_forbidden', fieldId: 'f_email' } as const;
+    expect(await backend.fail('refused', 'claim-1', 'The server refused it.', detail)).toBe(true);
+
+    const rows = await backend.list();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.status).toBe('failed');
+    expect(rows[0]?.failure).toBe('The server refused it.');
+    expect(rows[0]?.failureDetail).toEqual(detail);
+    expect(await count(QUARANTINE)).toBe(0);
+  });
+
   it('quarantines an unknown version and a broken shape, says so, and keeps sending', async () => {
     const backend = await openQueueBackend();
     if (backend === undefined) throw new Error('this environment refused IndexedDB');

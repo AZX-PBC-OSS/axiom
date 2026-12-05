@@ -14,6 +14,16 @@ export type QueueStatus = 'queued' | 'claimed' | 'failed';
 /** The version of the stored row shape. A reader refuses a version it does not know. */
 export const QUEUED_SUBMISSION_VERSION = 1;
 
+/** What the server stated when it refused one submission, kept beside the reader's sentence. */
+export interface RefusalDetail {
+  /** The HTTP status of the answer that refused the record. */
+  readonly status: number;
+  /** The server's own reason code, when it stated one. */
+  readonly reason?: string;
+  /** The field the refusal names, when it names one. */
+  readonly fieldId?: string;
+}
+
 /** One submission waiting for a server that can accept it. */
 export interface QueuedSubmission {
   /**
@@ -59,12 +69,23 @@ export interface QueuedSubmission {
   readonly claimedAt: string | null;
   /** The server's refusal when `status` is `failed`. */
   readonly failure: string | null;
+  /**
+   * The server's own refusal detail, beside the sentence the reader sees.
+   *
+   * Optional because a row this device wrote before the member existed carries only the
+   * sentence; a reader treats that as a refusal whose detail is no longer known.
+   */
+  readonly failureDetail?: RefusalDetail | null;
 }
 
 /** What the server said about one attempt. */
 export type SendOutcome =
   | { readonly kind: 'accepted'; readonly report: string }
-  | { readonly kind: 'refused'; readonly reason: string }
+  | {
+      readonly kind: 'refused';
+      readonly reason: string;
+      readonly detail: RefusalDetail;
+    }
   | { readonly kind: 'retry'; readonly reason: string };
 
 /** One in-flight claim, as the store records it. */
@@ -107,7 +128,7 @@ export interface QueueBackend {
   /** Removes a record claimed under `token`, answering `false` when the token owns none. */
   complete(clientId: string, token: string): Promise<boolean>;
   /** Marks a record refused, clearing its claim. A terminal state; never retried. */
-  fail(clientId: string, token: string, reason: string): Promise<boolean>;
+  fail(clientId: string, token: string, reason: string, detail: RefusalDetail): Promise<boolean>;
   /** Returns a record to `queued` with the next permitted attempt. */
   retry(clientId: string, token: string, nextAttemptAt: string): Promise<boolean>;
   /** Clears transient backoff so an `online` event attempts immediately. */

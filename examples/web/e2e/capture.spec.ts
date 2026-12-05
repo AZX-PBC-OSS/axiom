@@ -85,6 +85,32 @@ test.describe('a granted camera', () => {
       'JPEG',
     );
   });
+
+  test('paints the live preview as a recess, not as the page ink in the dark scheme', async ({
+    page,
+  }) => {
+    await openPhotoDialog(page);
+    const dialog = page.locator('dialog[data-capture-dialog="media"]');
+    await dialog.getByRole('button', { name: 'Use camera', exact: true }).click();
+    const video = dialog.locator('video.ax-capture__live');
+    await expect(video).toBeVisible();
+
+    const painted = await page.evaluate(() => {
+      document.documentElement.setAttribute('data-ax-scheme', 'dark');
+      const preview = document.querySelector('video.ax-capture__live');
+      const root = getComputedStyle(document.documentElement);
+      return {
+        background: preview === null ? '' : getComputedStyle(preview).backgroundColor,
+        ink: root.getPropertyValue('--ax-fg').trim(),
+        surface2: root.getPropertyValue('--ax-surface-2').trim(),
+      };
+    });
+    // A preview painted with the page ink is a white rectangle flashing in the dark scheme: the
+    // frame is a recess the video draws over, so it takes the second surface step.
+    expect(painted.background).not.toBe('rgb(255, 255, 255)');
+    expect(painted.ink).not.toBe(painted.surface2);
+    expect(painted.background).toBe('rgb(29, 29, 32)');
+  });
 });
 
 test.describe('a denied camera', () => {

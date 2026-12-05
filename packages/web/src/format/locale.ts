@@ -1,12 +1,28 @@
+import type { CountryLocale } from './country-names.js';
+
 /**
- * The nine locales the chrome's mechanics are written for.
+ * The nine locales the chrome's mechanics are written for, in the order the tables state them.
  *
- * The order here is the order the tables state, and this list is their only authority: adding a
- * language makes every `Record<Locale, ...>` in this module fail to compile until it has a number
- * table, a date pattern and a calendar locale. No host locale database is consulted; an unknown
- * tag reads English, the same fallback the copy catalogue already takes.
+ * This list is their only authority: adding a language makes every `Record<Locale, ...>` in this
+ * module, the copy catalogue and the byte table fail to compile until it has a number table, a
+ * date pattern and a calendar locale. The annotation is one half of that gate: the generated
+ * region table (`country-names.ts`, from a pinned ICU release) carries the same nine languages,
+ * and a language it does not carry is refused here rather than shipped with copy that names no
+ * region, while a language the generator gains without this list fails in reverse, at the first
+ * `Record<CountryLocale, ...>` table that has no entry for it. No host locale database is
+ * consulted; an unknown tag reads English, the same fallback the copy catalogue takes.
  */
-export const LOCALES = ['en', 'es', 'fr', 'de', 'ru', 'it', 'zh', 'ar', 'pt'] as const;
+export const LOCALES: readonly CountryLocale[] = [
+  'en',
+  'es',
+  'pt',
+  'fr',
+  'ar',
+  'de',
+  'it',
+  'ru',
+  'zh',
+] as const;
 
 /** One of the languages this module can present. */
 export type Locale = (typeof LOCALES)[number];

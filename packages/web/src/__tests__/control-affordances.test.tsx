@@ -3,7 +3,6 @@ import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
-  CompiledMessage,
   CompiledRule,
   CompiledSchema,
   ExprNode,
@@ -16,6 +15,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { FormCopyContext, HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import type { FormCopy, HostActions } from '@azx-pbc/axiom-web';
+import { messagesOf } from './compiled-message.js';
 
 /**
  * The control-level findings from the adapter audit, one case each.
@@ -28,19 +28,6 @@ import type { FormCopy, HostActions } from '@azx-pbc/axiom-web';
 afterEach(cleanup);
 
 const TRUE: ExprNode = { kind: 'literal', domain: 'boolean', value: true };
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
-
-function messagesOf(
-  labels: Readonly<Record<string, string>>,
-): Readonly<Record<string, Readonly<Record<string, CompiledMessage>>>> {
-  const messages: Record<string, Readonly<Record<string, CompiledMessage>>> = {};
-  for (const [key, text] of Object.entries(labels)) messages[key] = { en: message(text) };
-  messages['l.section'] = { en: message('Record') };
-  return messages;
-}
 
 function schemaOf(
   field: CompiledField,
@@ -61,7 +48,7 @@ function schemaOf(
         children: [{ kind: 'field', fieldId: field.fieldId, colSpan: 1 }],
       },
     ],
-    messages: messagesOf(labels),
+    messages: messagesOf({ ...labels, 'l.section': 'Record' }),
   };
 }
 
@@ -902,6 +889,42 @@ describe('an integer percentage names the percent', () => {
     expect(input.value).toBe('25.5');
     expect((input.getAttribute('aria-describedby') ?? '').split(' ')).toContain(refusal.id);
     expect(stored(container, 'f_share')).toBe(25);
+  });
+});
+
+describe('a time of day carried by the stored value', () => {
+  const TIME: CompiledField = {
+    fieldId: 'f_time',
+    primitive: 'time',
+    control: 'time',
+    labelKey: 'l.time',
+  };
+
+  it('shows a seconds segment only when the stored reading carries non-zero seconds', () => {
+    mount({ field: TIME, initial: '09:30:45', labels: { 'l.time': 'Start time' } });
+    const seconds = screen.getByRole('spinbutton', { name: 'Seconds' });
+    expect(seconds.getAttribute('aria-valuenow')).toBe('45');
+  });
+
+  it('keeps the stored seconds when another segment changes', () => {
+    const container = mount({
+      field: TIME,
+      initial: '09:30:45',
+      labels: { 'l.time': 'Start time' },
+    });
+    fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Minutes' }), { key: 'ArrowUp' });
+    expect(stored(container, 'f_time')).toBe('09:31:45');
+  });
+
+  it('paints no seconds segment for a reading whose seconds are zero', () => {
+    const container = mount({
+      field: TIME,
+      initial: '09:30',
+      labels: { 'l.time': 'Start time' },
+    });
+    expect(screen.queryByRole('spinbutton', { name: 'Seconds' })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Minutes' }), { key: 'ArrowUp' });
+    expect(stored(container, 'f_time')).toBe('09:31');
   });
 });
 

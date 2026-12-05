@@ -20,11 +20,11 @@ import type {
   FieldProps,
   RenderControlNode,
   RenderTranslate,
+  ValueDisplay,
 } from '@azx-pbc/axiom-react';
 import {
   AxiomError,
   WriteRefusedError,
-  assertNever,
   canonicalizeRestricted,
   isRecord,
   mediaAcceptMatches,
@@ -41,9 +41,13 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, Context, KeyboardEvent, ReactElement } from 'react';
+import { useBindingAttempt } from './async-binding.js';
 import { formCopy, useHostCopy } from './copy.js';
 import type { FormCopy, HostCopy, WebBufferReason } from './copy.js';
+import { valueDirection } from './direction.js';
+import { unavailableOptionReason, useValueDisplay } from './display.js';
 import { useHostActions, useLocale } from './host.js';
+import { OptionsMore } from './options-more.js';
 import { AddressEditor } from './address.js';
 import { CoordinateEditor } from './coordinate.js';
 import { DatePicker } from './pickers/DatePicker.js';
@@ -157,16 +161,16 @@ type ControlPlan =
 /**
  * The control-to-affordance table, keyed by the primitive and the hint together.
  *
- * The hint alone is not enough: the wire refuses a value of the wrong shape, and `writeTo`
- * absorbs that refusal as the documented "the record would not take it" case. A plan keyed only
- * by `control` therefore loses data silently for the two pairs where the hint's affordance and
- * the primitive disagree — an integer `percentage` and a boolean `select`/`radio`. Each branch
- * below states the wire type its affordance writes.
+ * The hint alone is not enough: the wire refuses a value of the wrong shape, and a refused write
+ * is surfaced rather than silently absorbed. A plan keyed only by `control` therefore writes a
+ * value the wire cannot hold for the two pairs where the hint's affordance and the primitive
+ * disagree: an integer `percentage` and a boolean `select`/`radio`. Each branch below states the
+ * wire type its affordance writes.
  *
  * A hint the compiler admits on a primitive it cannot write (a `checkbox` on a string) falls back
  * to the primitive's own entry rather than an affordance that would be refused. `datetime`,
- * `media_capture` and `timeslot` stay static/paged because the reference host has no capture
- * provider for them; that is a documented capability limit, not a silent refusal.
+ * `media_capture` and `timeslot` paint their own interactive controls: a local date and clock, the
+ * host's capture port, and the host-loaded schedule respectively.
  */
 function planOf(node: RenderControlNode): ControlPlan {
   const { primitive } = node.declaration;
@@ -257,6 +261,15 @@ function assertNeverControl(value: never): never {
   throw new Error(`unreachable control: ${JSON.stringify(value)}`);
 }
 
+/** How one write a control attempted ended, with the session's own reason when it refused. */
+type WriteAttempt =
+  | { readonly kind: 'accepted' }
+  | {
+      readonly kind: 'refused';
+      /** The engine's sentence: the refusal code and the repair it names, never the value. */
+      readonly detail: string | undefined;
+    };
+
 /**
  * One write a control attempts, with the session's refusal kept out of the event handler.
  *
@@ -265,56 +278,84 @@ function assertNeverControl(value: never): never {
  * write because access can be revoked between the render and the click, and the engine's
  * structured refusal must never escape a DOM handler: a browser reports an uncaught handler error
  * to the console and continues, leaving the control showing a value the record does not hold.
- * A write refusal the session states as an `AxiomError` (a row identity that cannot be cleared,
- * for one) is a refusal too: it is reported to the control rather than thrown, so the reader sees
- * why the value returned and nobody sees a console error.
+ * The attempt keeps the engine's own reason so the field that paints the refusal can state it
+ * beside the host's localized sentence rather than discarding it.
  */
-function writeTo(
-  field: FieldProps,
-  value: WireValue,
-  onRefusal?: (message: string | undefined) => void,
-): boolean {
-  if (!field.enabled) return false;
-  try {
+function writeTo(field: FieldProps, value: WireValue): WriteAttempt {
+  if (!field.enabled) return { kind: 'refused', detail: undefined };
+  return absorbWrite(() => {
     field.setValue(value);
-    onRefusal?.(undefined);
-    return true;
-  } catch (error) {
-    if (error instanceof WriteRefusedError) {
-      onRefusal?.(undefined);
-      return false;
-    }
-    if (error instanceof AxiomError) {
-      onRefusal?.(error.message);
-      return false;
-    }
-    throw error;
-  }
+  });
 }
-
-/** How one direct binding write ended when a control calls the session outside `writeTo`. */
-type WriteAttempt = { readonly kind: 'accepted' } | { readonly kind: 'refused' };
 
 /**
  * A write a control makes by handing the binding straight to a hook, caught before it escapes.
  *
  * `useBufferedInput` calls `field.setValue` itself, so its `setText`/`onBlur` callbacks are the
- * one write path in this adapter that does not pass through `writeTo`. Access may still be
- * revoked between the render that offered the control and the keystroke that answers it, and the
- * engine's `WriteRefusedError` must become a sentence beside the control rather than an uncaught
- * handler error the browser reports and then continues past. An `AxiomError` is the session's
- * structured refusal too; a programmer error is not caught here.
+ * one write path this adapter does not route through `writeTo`. Access may still be revoked
+ * between the render that offered the control and the keystroke that answers it, and the engine's
+ * refusal must become a sentence beside the control rather than an uncaught handler error the
+ * browser reports and then continues past. An `AxiomError` is the session's structured refusal
+ * too; a programmer error is not caught here.
  */
 function absorbWrite(run: () => void): WriteAttempt {
   try {
     run();
     return { kind: 'accepted' };
   } catch (error) {
-    if (error instanceof WriteRefusedError || error instanceof AxiomError) {
-      return { kind: 'refused' };
+    if (error instanceof WriteRefusedError) {
+      return { kind: 'refused', detail: refusalDetailOf(error.message) };
+    }
+    if (error instanceof AxiomError) {
+      return { kind: 'refused', detail: refusalDetailOf(error.detail) };
     }
     throw error;
   }
+}
+
+/** A refusal's own sentence, or `undefined` when the error stated none. */
+function refusalDetailOf(text: string): string | undefined {
+  return text.trim() === '' ? undefined : text;
+}
+
+/** Reports one write attempt to the field region that paints its refusal. */
+type WriteReporter = (attempt: WriteAttempt) => void;
+
+/**
+ * The field's refusal region, supplied by the one `Control` that paints this binding.
+ *
+ * One region per binding is the contract: a field with several affordances (an amount and its
+ * unit, a ranking and its add picker) states one refusal where the reader will look, and an
+ * accepted write clears the refusal it answered. A control is only ever rendered inside
+ * `Control`, so the reporter is the binding's own; the absent answer covers a direct render of a
+ * control outside that wrapper, where there is no field to report to.
+ */
+const WriteRefusalContext: Context<WriteReporter | undefined> = createContext<
+  WriteReporter | undefined
+>(undefined);
+
+/** The reporter one control uses when its write is made inside a buffered hook. */
+function useWriteReporter(): WriteReporter {
+  return useContext(WriteRefusalContext) ?? ignoreWriteAttempt;
+}
+
+/** A control painted outside `Control` has no field region to report to. */
+function ignoreWriteAttempt(): void {}
+
+/**
+ * The write one control offers, reporting the session's answer to its field's refusal region.
+ *
+ * Every family that reports through the field region writes through this rather than through
+ * `writeTo` directly, so a refusal is never silently absorbed and the engine's reason reaches the
+ * reader.
+ */
+function useFieldWrite(field: FieldProps): (value: WireValue) => WriteAttempt {
+  const report = useWriteReporter();
+  return (value: WireValue) => {
+    const attempt = writeTo(field, value);
+    report(attempt);
+    return attempt;
+  };
 }
 
 /**
@@ -410,16 +451,35 @@ function ControlLabel({
   );
 }
 
-export function Control({
-  node,
-  rowKey,
-  translate,
-}: {
+interface ControlProps {
   readonly node: RenderControlNode;
   readonly rowKey?: string | number;
   readonly translate: RenderTranslate;
-}): ReactElement {
+}
+
+type ControlField = FieldProps & Pick<ControlComponentProps, 'trySetValue'>;
+
+export function Control({ node, rowKey, translate }: ControlProps): ReactElement {
   const field = useField(node.fieldId, rowKey);
+  return (
+    <ControlBinding
+      // A binding's local drafts and refusal belong to its control id. Reusing the public Control
+      // for another field or row starts a fresh subtree instead of reviving them on a later visit.
+      key={field.a11y.controlId}
+      node={node}
+      field={field}
+      {...(rowKey === undefined ? {} : { rowKey })}
+      translate={translate}
+    />
+  );
+}
+
+function ControlBinding({
+  node,
+  field,
+  rowKey,
+  translate,
+}: ControlProps & { readonly field: ControlField }): ReactElement {
   const copy = useHostCopy();
   const locale = useLocale();
   const components = useContext(ControlComponentsContext);
@@ -431,11 +491,7 @@ export function Control({
         ? components?.media
         : undefined);
   const canCustom =
-    Custom !== undefined &&
-    field.computation.kind === 'none' &&
-    field.withheldReason !== 'masked' &&
-    field.withheldReason !== 'write_only' &&
-    field.access !== 'masked';
+    Custom !== undefined && field.computation.kind === 'none' && !withheldIsStatic(field);
   // The binding owns the ids: the control, its failure and its description are three elements
   // the session already names, so a row cannot collide with its sibling and this adapter invents
   // no convention of its own.
@@ -450,6 +506,23 @@ export function Control({
   // told the record holds a value the server chose not to send rather than that nobody answered.
   const deferredId = `${id}-deferred`;
   const hasVisibleErrors = visibleErrorsOf(field).length > 0;
+  const [refusal, setRefusal] = useState<
+    | {
+        readonly detail: string | undefined;
+        readonly writer: ControlField['setValue'];
+      }
+    | undefined
+  >(undefined);
+  // Reset retires the binding's writers. A refusal from that session must not paint over the fresh
+  // record, while ordinary renders keep the same writer and leave the refusal in place.
+  const shownRefusal =
+    refusal !== undefined && refusal.writer === field.setValue ? refusal : undefined;
+  const refusalId = `${id}-write-refusal`;
+  const reportWrite: WriteReporter = (attempt) => {
+    setRefusal(
+      attempt.kind === 'refused' ? { detail: attempt.detail, writer: field.setValue } : undefined,
+    );
+  };
   // A visible failure and the hint are both reasons the control cannot be used as it stands, so
   // the control is described by the concatenation rather than by whichever one wins: swapping
   // the hint out on failure removes the help text exactly when the reader needs it.
@@ -457,6 +530,7 @@ export function Control({
     hasVisibleErrors ? errorId : undefined,
     node.description === undefined ? undefined : descriptionId,
     showDeferred ? deferredId : undefined,
+    shownRefusal === undefined ? undefined : refusalId,
   ]
     .filter((entry) => entry !== undefined)
     .join(' ');
@@ -472,10 +546,11 @@ export function Control({
   // The states belong on the field wrapper so the label, hint and failure can react to them; the
   // control itself still carries `aria-invalid`/`aria-required`, which is what assistive
   // technology reads. A value this device may not write is read-only in every branch below.
-  // A masked or stored `write_only` value has no editable control at all; a redacted value the
-  // access answer still permits a write keeps an ordinary control and states the handoff beside
-  // it. The wrapper's read-only marker follows the same answer.
-  const settled = field.withheldReason === 'masked' || field.withheldReason === 'write_only';
+  // A masked or unfillable stored `write_only` value has no editable control at all; a redacted
+  // value the access answer still permits a write, and a fillable stored `write_only` value the
+  // reader may replace blind, keep an ordinary control and state the handoff beside it. The
+  // wrapper's read-only marker follows the same answer.
+  const settled = withheldIsStatic(field);
   const readOnlyLike = field.computation.kind !== 'none' || settled || field.readOnly;
   // A standalone boolean is one row: the mark and its label side by side. Its label is the
   // choice's own `<label>`, so no second label above it is painted unless the entry is read-only
@@ -503,12 +578,13 @@ export function Control({
       className="ax-field"
       data-control={node.control}
       data-binding={node.fieldId}
-      {...(field.a11y.invalid ? { 'data-invalid': '' } : {})}
+      {...(field.a11y.invalid || shownRefusal !== undefined ? { 'data-invalid': '' } : {})}
       {...(field.a11y.required ? { 'data-required': '' } : {})}
       {...(readOnlyLike ? { 'data-readonly': '' } : {})}
       {...(field.withheld === true ? { 'data-deferred': node.fieldId } : {})}
     >
-      {(labelBeside || labelInGroup) && !customPaint ? null : (
+      {(labelBeside && !customPaint) ||
+      (labelInGroup && (!customPaint || node.control === 'address')) ? null : (
         <label className="ax-label" htmlFor={id} id={`${id}-label`}>
           <ControlLabel node={node} field={field} copy={copy} />
         </label>
@@ -542,15 +618,18 @@ export function Control({
           }}
         />
       ) : (
-        <Entry
-          node={node}
-          field={field}
-          plan={plan}
-          id={id}
-          {...(rowKey === undefined ? {} : { rowKey })}
-          {...(describedBy === '' ? {} : { describedBy })}
-          translate={translate}
-        />
+        <WriteRefusalContext.Provider value={reportWrite}>
+          <Entry
+            node={node}
+            field={field}
+            plan={plan}
+            id={id}
+            refused={shownRefusal !== undefined}
+            {...(rowKey === undefined ? {} : { rowKey })}
+            {...(describedBy === '' ? {} : { describedBy })}
+            translate={translate}
+          />
+        </WriteRefusalContext.Provider>
       )}
       {node.description === undefined ? null : (
         <p className="ax-hint" id={descriptionId}>
@@ -562,8 +641,32 @@ export function Control({
           {copy.deferredValue()}
         </p>
       ) : null}
+      {shownRefusal === undefined ? null : (
+        <div className="ax-error" role="alert" id={refusalId} data-write="refused">
+          <p>{copy.writeRefused()}</p>
+          {shownRefusal.detail === undefined ? null : (
+            <p className="ax-hint" data-write-detail="">
+              {shownRefusal.detail}
+            </p>
+          )}
+        </div>
+      )}
       <Errors id={errorId} field={field} translate={translate} copy={copy} />
     </div>
+  );
+}
+
+/**
+ * Whether a withheld value has no control this device may use.
+ *
+ * A masked value has no readable text at all, and a stored `write_only` value is one the record
+ * holds but will not deliver. When the access answer still permits a write, a stored `write_only`
+ * binding is the reader's to replace blind, so it keeps its control; only a binding the runtime
+ * reports unfillable paints the record's static answer.
+ */
+function withheldIsStatic(field: FieldProps): boolean {
+  return (
+    field.withheldReason === 'masked' || (field.withheldReason === 'write_only' && !field.mayWrite)
   );
 }
 
@@ -578,11 +681,13 @@ function Errors({
   readonly field: FieldProps;
   readonly translate: RenderTranslate;
   readonly copy: HostCopy;
-}): ReactElement | null {
+}): ReactElement {
   const errors = visibleErrorsOf(field);
-  if (errors.length === 0) return null;
+  // The region is mounted before its first message. Assistive technology does not reliably
+  // announce text inserted together with a newly mounted live region, so a null body here would
+  // swallow the first inline failure; an always-present polite region announces every one.
   return (
-    <div id={id}>
+    <div id={id} aria-live="polite">
       {errors.map((error) => (
         <p
           className="ax-error"
@@ -594,26 +699,6 @@ function Errors({
       ))}
     </div>
   );
-}
-
-/**
- * The direction a value's own script runs in, independent of the sentence around it.
- *
- * Digits, a decimal point and a sign are a left-to-right run even in an Arabic paragraph. A
- * numeric value is therefore stated `ltr` inside its `<bdi>` isolation; a string, a date's own
- * text or a host-formatted value keeps the container's direction.
- */
-function valueDirection(primitive: string): 'ltr' | undefined {
-  switch (primitive) {
-    case 'integer':
-    case 'decimal':
-    case 'money':
-    case 'instant':
-    case 'coordinate':
-      return 'ltr';
-    default:
-      return undefined;
-  }
 }
 
 /**
@@ -635,6 +720,7 @@ function FreeformListEntry({
   readonly shared: SharedProps;
 }): ReactElement {
   const copy = useHostCopy();
+  const write = useFieldWrite(field);
   const committed = Array.isArray(field.value)
     ? field.value
         .map((entry) => renderValueText(entry, copy.display, field.descriptor.items?.primitive))
@@ -656,7 +742,7 @@ function FreeformListEntry({
       .split(',')
       .map((entry) => entry.trim())
       .filter((entry) => entry !== '');
-    writeTo(field, entries.length === 0 ? null : entries);
+    write(entries.length === 0 ? null : entries);
     setDraft(undefined);
     setAnnouncement(copy.freeformTagsCount(entries.length));
   };
@@ -709,6 +795,7 @@ function ReadOnlyValue({
   readonly extraDescribedBy?: string;
 }): ReactElement {
   const copy = useHostCopy();
+  const display = useValueDisplay();
   // The same relation `Control` computes: the hint, the visible failure and the deferral are
   // three answers to "why is this what it is", so the control is described by all of them.
   // See `Control`: the note describes a withheld value, not a control the reader has answered.
@@ -722,7 +809,7 @@ function ReadOnlyValue({
   ]
     .filter((entry) => entry !== undefined && entry !== '')
     .join(' ');
-  const text = renderFieldText(field, copy.display);
+  const text = renderFieldText(field, display);
   // A computed value the engine cannot decide has no text. A blank cell reads as "this value
   // does not exist"; the shared dash says the same without the empty box.
   // A value this record holds and the device may not read was never entered here, so the
@@ -742,7 +829,11 @@ function ReadOnlyValue({
       {/* A value may be a number, a date, a money amount or a Latin identifier inside an RTL
           sentence. Isolating the run keeps its own direction and stops the punctuation around
           it from being reordered. */}
-      <bdi {...(valueDirection(field.descriptor.primitive) === undefined ? {} : { dir: 'ltr' })}>
+      <bdi
+        {...(valueDirection(field.value, field.descriptor.primitive) === undefined
+          ? {}
+          : { dir: 'ltr' })}
+      >
         {shown}
         {/* A percentage's canonical number is a ratio of one hundred; without its sign the
             reader cannot tell it from an ordinary decimal. */}
@@ -775,6 +866,7 @@ function Entry({
   field,
   plan,
   id,
+  refused,
   rowKey,
   describedBy,
   translate,
@@ -783,6 +875,8 @@ function Entry({
   readonly field: FieldProps;
   readonly plan: ControlPlan;
   readonly id: string;
+  /** The field is currently stating a refused write, so its control is invalid too. */
+  readonly refused: boolean;
   readonly rowKey?: string | number;
   readonly describedBy?: string;
   readonly translate: RenderTranslate;
@@ -790,20 +884,23 @@ function Entry({
   const copy = useHostCopy();
   const locale = useLocale();
   const { nativeTimeslot } = useHostActions();
+  const write = useFieldWrite(field);
   // A writer owns this value. Painting its control would offer a write the session must refuse.
   if (field.computation.kind !== 'none')
     return <ReadOnlyValue field={field} id={id} control={node.control} />;
   // A value the record withholds is delivered as `undefined` on purpose: for a masked binding the
   // host's stand-in (`field.text`) is the only text the page may show, and a stored `write_only`
-  // one has no readable text at all. Both paint as the static answer the record gives, and the
-  // note beside them says the value is settled elsewhere.
-  if (field.withheldReason === 'masked' || field.withheldReason === 'write_only')
+  // one has no readable text at all. A masked or unfillable stored `write_only` binding paints the
+  // static answer, with a note that the value is settled elsewhere. A fillable stored `write_only`
+  // binding keeps its control: the reader can replace the value blind without the page ever showing
+  // what it replaces.
+  if (withheldIsStatic(field))
     return <ReadOnlyValue field={field} id={id} control={node.control} />;
   const shared: SharedProps = {
     className: controlClassName(node.control),
     id,
     'aria-required': field.a11y.required,
-    'aria-invalid': field.a11y.invalid,
+    'aria-invalid': field.a11y.invalid || refused,
     'aria-describedby': describedBy,
     'aria-busy': field.a11y.busy ? true : undefined,
     disabled: field.disabled,
@@ -847,6 +944,7 @@ function Entry({
           node={node}
           field={field}
           id={id}
+          refused={refused}
           {...(rowKey === undefined ? {} : { rowKey })}
           {...(describedBy === undefined ? {} : { describedBy })}
           format={plan.format}
@@ -877,9 +975,7 @@ function Entry({
             type="checkbox"
             {...(node.control === 'switch' ? { role: 'switch' } : {})}
             checked={field.value === true}
-            onChange={(event: ChangeEvent<HTMLInputElement>) =>
-              writeTo(field, event.target.checked)
-            }
+            onChange={(event: ChangeEvent<HTMLInputElement>) => write(event.target.checked)}
           />
           <span>
             {node.label}
@@ -905,26 +1001,29 @@ function Entry({
       // Nor does a `<select>`: an option is still selectable under a `readonly` attribute, so
       // the same refusal would be thrown out of `onChange`. Paint the read-only answer instead.
       if (field.readOnly) return <ReadOnlyValue field={field} id={id} control={node.control} />;
-      if (node.control === 'timeslot' && nativeTimeslot !== true) {
+      // An unsourced timeslot takes the configuration refusal in either presentation.
+      if (
+        node.control === 'timeslot' &&
+        (nativeTimeslot !== true || node.declaration.optionSource === undefined)
+      ) {
         return (
           <ScheduleField
             fieldId={node.fieldId}
             label={node.label}
             value={field.value}
             hasHostSource={node.declaration.optionSource !== undefined}
-            {...(node.declaration.options === undefined
-              ? {}
-              : { declaredOptions: node.declaration.options })}
             controlId={id}
             describedBy={describedBy}
             required={field.a11y.required}
-            invalid={field.a11y.invalid}
+            invalid={field.a11y.invalid || refused}
             busy={field.a11y.busy}
             disabled={field.disabled}
             readOnly={field.readOnly}
+            translate={translate}
             {...(rowKey === undefined ? {} : { rowKey })}
             onBlur={field.onBlur}
-            onChange={(value) => writeTo(field, value)}
+            onChange={(value) => write(value)}
+            sessionWriter={field.setValue}
           />
         );
       }
@@ -963,12 +1062,12 @@ function Entry({
               // The placeholder is the "no choice" entry: choosing it writes `null`, exactly as
               // emptying a text input does. Reading it as an index would select the first option.
               if (value === '') {
-                writeTo(field, null);
+                write(null);
                 return;
               }
               const chosen = options.find((option) => String(option.code) === value);
               if (chosen !== undefined) {
-                writeTo(field, optionCodeValue(node.declaration, chosen.code));
+                write(optionCodeValue(node.declaration, chosen.code));
               }
             }}
           >
@@ -1056,13 +1155,13 @@ function Entry({
       return (
         <DatePicker
           controlId={id}
-          descriptionId={field.a11y.descriptionId}
-          errorId={field.a11y.errorId}
+          descriptionId={describedBy}
+          errorId={visibleErrorsOf(field).length > 0 ? field.a11y.errorId : ''}
           label={node.label}
           value={typeof field.value === 'string' ? field.value : undefined}
-          setValue={(value) => writeTo(field, value)}
+          setValue={(value) => write(value)}
           required={field.a11y.required}
-          invalid={field.a11y.invalid}
+          invalid={field.a11y.invalid || refused}
           disabled={field.disabled}
           readOnly={field.readOnly}
           locale={locale}
@@ -1072,9 +1171,25 @@ function Entry({
         />
       );
     case 'datetime':
-      return <DateTimeEntry node={node} field={field} id={id} describedBy={describedBy} />;
+      return (
+        <DateTimeEntry
+          node={node}
+          field={field}
+          id={id}
+          describedBy={describedBy}
+          invalid={field.a11y.invalid || refused}
+        />
+      );
     case 'time':
-      return <TimeEntry node={node} field={field} id={id} describedBy={describedBy} />;
+      return (
+        <TimeEntry
+          node={node}
+          field={field}
+          id={id}
+          describedBy={describedBy}
+          invalid={field.a11y.invalid || refused}
+        />
+      );
     case 'duration':
       return <DurationEntry node={node} field={field} shared={shared} />;
     case 'media':
@@ -1097,12 +1212,21 @@ function Entry({
           node={node}
           field={field}
           id={id}
+          refused={refused}
           {...(rowKey === undefined ? {} : { rowKey })}
           {...(describedBy === undefined ? {} : { describedBy })}
         />
       );
     case 'slider':
-      return <SliderEntry node={node} field={field} shared={shared} translate={translate} />;
+      return (
+        <SliderEntry
+          node={node}
+          field={field}
+          shared={shared}
+          refused={refused}
+          translate={translate}
+        />
+      );
     case 'address':
       // A read-only address is a value, not six disabled boxes: the static reading states the
       // whole address through the host's display formatter and offers no write at all.
@@ -1113,10 +1237,10 @@ function Entry({
           legend={<ControlLabel node={node} field={field} copy={copy} />}
           label={node.label}
           value={field.value}
-          setValue={(value) => writeTo(field, value)}
+          setValue={(value) => write(value)}
           describedBy={describedBy}
           required={field.a11y.required}
-          invalid={field.a11y.invalid}
+          invalid={field.a11y.invalid || refused}
           disabled={field.disabled}
           onBlur={field.onBlur}
         />
@@ -1130,10 +1254,11 @@ function Entry({
           legend={<ControlLabel node={node} field={field} copy={copy} />}
           label={node.label}
           value={field.value}
-          setValue={(value) => writeTo(field, value)}
+          setValue={(value) => write(value).kind === 'accepted'}
+          sessionWriter={field.setValue}
           describedBy={describedBy}
           required={field.a11y.required}
-          invalid={field.a11y.invalid}
+          invalid={field.a11y.invalid || refused}
           disabled={field.disabled}
           onBlur={field.onBlur}
         />
@@ -1292,8 +1417,8 @@ function SignatureEntry({
  *
  * The compiler admits `select`/`radio` on a boolean and states its two codes as the strings
  * `"true"` and `"false"` — a code is the value the control writes, and a boolean's wire value is
- * a JSON boolean. This converts the selected code back to one; writing the code itself would be
- * refused by the wire and, because `writeTo` absorbs that refusal, would look like a dead control.
+ * a JSON boolean. This converts the selected code back to one; writing the code itself would leave
+ * the record unchanged and paint the engine's refusal.
  */
 function BooleanChoice({
   node,
@@ -1307,6 +1432,7 @@ function BooleanChoice({
   readonly translate: RenderTranslate;
 }): ReactElement {
   const copy = useHostCopy();
+  const write = useFieldWrite(field);
   const declared = node.declaration.options;
   const options: readonly FieldOption[] =
     declared === undefined
@@ -1344,7 +1470,7 @@ function BooleanChoice({
                 checked={value === code}
                 disabled={shared.disabled}
                 aria-required={shared['aria-required']}
-                onChange={() => writeTo(field, code === 'true')}
+                onChange={() => write(code === 'true')}
               />
               <span>
                 {option.labelKey === ''
@@ -1365,10 +1491,10 @@ function BooleanChoice({
       onChange={(event: ChangeEvent<HTMLSelectElement>) => {
         const next = event.target.value;
         if (next === '') {
-          writeTo(field, null);
+          write(null);
           return;
         }
-        writeTo(field, next === 'true');
+        write(next === 'true');
       }}
     >
       <option value="">{copy.selectPlaceholder()}</option>
@@ -1412,6 +1538,7 @@ function ChoiceRadioGroup({
   readonly variant: 'plain' | 'rating';
 }): ReactElement {
   const copy = useHostCopy();
+  const write = useFieldWrite(field);
   const options = node.declaration.options ?? [];
   // A held code no option matches is stated beside the group rather than as another radio: a
   // radio for it would be a second selectable answer, while the record's value is not one.
@@ -1448,7 +1575,7 @@ function ChoiceRadioGroup({
               checked={sameWireValue(field.value, value)}
               disabled={shared.disabled}
               aria-required={shared['aria-required']}
-              onChange={() => writeTo(field, value)}
+              onChange={() => write(value)}
             />
             <span>
               {variant === 'rating' ? (
@@ -1576,10 +1703,11 @@ function hostChoiceEntries(
   fieldLabel: string,
   translate: RenderTranslate,
   copy: HostCopy,
+  display: ValueDisplay,
 ): readonly ChoiceEntry[] {
   return items.map((item, index) => {
     const label =
-      item.labelKey === '' ? renderValueText(item.value, copy.display) : translate(item.labelKey);
+      item.labelKey === '' ? renderValueText(item.value, display) : translate(item.labelKey);
     const answer = answers.find((entry) => sameWireValue(entry.code, item.value));
     return {
       value: item.value,
@@ -1700,6 +1828,7 @@ function ChoiceList({
   readonly onFocus?: () => void;
 }): ReactElement {
   const copy = useHostCopy();
+  const write = useFieldWrite(field);
   const labelId = `${shared.id}-label`;
   // The entry the list focuses when a reader tabs to it, and the one the arrows move from. It is
   // the record's own choice until the reader moves it, so the list opens where the answer is.
@@ -1743,7 +1872,7 @@ function ChoiceList({
   };
   const activate = (entry: ChoiceEntry): void => {
     if (!multiple) {
-      writeTo(field, entry.value);
+      write(entry.value);
       return;
     }
     // A multiple selection writes the entries in the order they are painted, never in the order
@@ -1754,8 +1883,7 @@ function ChoiceList({
     const token = canonicalizeRestricted(entry.value);
     if (next.has(token)) next.delete(token);
     else next.add(token);
-    writeTo(
-      field,
+    write(
       withUnpaintedHeldValues(
         heldValues,
         options.map((option) => option.value),
@@ -1894,6 +2022,7 @@ function ComboboxEntry({
   readonly translate: RenderTranslate;
 }): ReactElement {
   const copy = useHostCopy();
+  const write = useFieldWrite(field);
   const options = node.declaration.options ?? [];
   const listId = `${shared.id}-listbox`;
   const hintId = `${shared.id}-combobox-hint`;
@@ -1934,7 +2063,7 @@ function ComboboxEntry({
     .filter((entry) => entry !== undefined && entry !== '')
     .join(' ');
   const choose = (option: FieldOption): void => {
-    writeTo(field, optionCodeValue(node.declaration, option.code));
+    write(optionCodeValue(node.declaration, option.code));
     setQuery(undefined);
     setOpen(false);
     setActiveIndex(0);
@@ -1966,7 +2095,7 @@ function ComboboxEntry({
           setActiveIndex(0);
           // Emptying the entry is a clear, exactly as it is in a text field; a prefix still
           // being typed writes nothing until it names an option.
-          if (next === '') writeTo(field, null);
+          if (next === '') write(null);
         }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown') {
@@ -2206,9 +2335,13 @@ function mediaBlockersOf(
   blockers: readonly FormBlocker[],
   fieldId: string,
   index: number | undefined,
+  rowKey: string | number | undefined,
 ): readonly Extract<FormBlocker, { readonly kind: 'media' }>[] {
   return blockers.flatMap((blocker) =>
-    blocker.kind === 'media' && blocker.fieldId === fieldId && blocker.index === index
+    blocker.kind === 'media' &&
+    blocker.fieldId === fieldId &&
+    blocker.index === index &&
+    blocker.rowKey === rowKey
       ? [blocker]
       : [],
   );
@@ -2369,13 +2502,11 @@ function MediaEntry({
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlight.current = false;
+    setPending(false);
+    setFailure(undefined);
+  });
   const value = field.value;
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const hasValue = value !== undefined && value !== null;
@@ -2384,13 +2515,14 @@ function MediaEntry({
   // against `read_write` hid.
   const canCapture = captureMedia !== undefined && field.mayWrite;
   const src = value === undefined || value === null ? undefined : mediaSrcOf(mediaSrc, value);
-  const blockers = mediaBlockersOf(summary.visibleBlockers, field.fieldId, undefined);
+  const blockers = mediaBlockersOf(summary.visibleBlockers, field.fieldId, undefined, field.rowKey);
   const bounds: MediaBounds = { accept, minBytes, maxBytes };
   const capture = (): void => {
     if (captureMedia === undefined || inFlight.current) return;
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
+    const attempt = asyncBinding.begin();
     try {
       void captureMedia(field.fieldId, {
         label,
@@ -2399,10 +2531,10 @@ function MediaEntry({
         ...(maxBytes === undefined ? {} : { maxBytes }),
       }).then(
         (reference) => {
+          // A picker can outlive the control or record that opened it. Its answer belongs to
+          // neither a later binding nor a reset session.
+          if (!asyncBinding.owns(attempt)) return;
           inFlight.current = false;
-          // A picker can outlive the control that opened it. Its answer belongs to neither a
-          // later binding nor a session record the reader has already left.
-          if (!mounted.current) return;
           setPending(false);
           if (reference === undefined) return;
           const refused = mediaOutsideDeclared(reference, bounds);
@@ -2410,25 +2542,26 @@ function MediaEntry({
             setFailure(refused);
             return;
           }
-          setFailure(writeTo(field, reference) ? undefined : { kind: 'write' });
+          setFailure(writeTo(field, reference).kind === 'accepted' ? undefined : { kind: 'write' });
         },
         (error: unknown) => {
+          if (!asyncBinding.owns(attempt)) return;
           inFlight.current = false;
-          if (!mounted.current) return;
           setPending(false);
           setFailure(mediaCaptureFailure(error, bounds));
         },
       );
     } catch (error) {
+      if (!asyncBinding.owns(attempt)) return;
       inFlight.current = false;
       setPending(false);
       setFailure(mediaCaptureFailure(error, bounds));
     }
   };
   const refusalId = `${id}-media-refusal`;
-  // An id may be stated only when its element is rendered: the field error node appears only when
-  // failures are visible, the description only when declared, the deferral note only when
-  // withheld, and the capture refusal only after a rejected capture.
+  // An id may be stated only when its element is rendered: the persistent error region is named
+  // only when failures are visible, the description only when declared, the deferral note only
+  // when withheld, and the capture refusal only after a rejected capture.
   const describedBy = [
     visibleErrorsOf(field).length > 0 ? field.a11y.errorId : undefined,
     field.a11y.descriptionId,
@@ -2446,6 +2579,8 @@ function MediaEntry({
       {hasValue ? (
         <output
           id={id}
+          // A summary's media-constraint link lands here; programmatic focus must follow it.
+          tabIndex={-1}
           className={`${controlClassName('media_capture')} ax-media`}
           data-readonly={field.fieldId}
           aria-invalid={invalid}
@@ -2474,7 +2609,11 @@ function MediaEntry({
                 <button
                   type="button"
                   className="ax-button ax-button--danger"
-                  onClick={() => setFailure(writeTo(field, null) ? undefined : { kind: 'write' })}
+                  onClick={() =>
+                    setFailure(
+                      writeTo(field, null).kind === 'accepted' ? undefined : { kind: 'write' },
+                    )
+                  }
                 >
                   {copy.removeMedia(label)}
                 </button>
@@ -2489,6 +2628,7 @@ function MediaEntry({
         // does not claim it.
         <output
           id={id}
+          tabIndex={-1}
           className={controlClassName('media_capture')}
           {...(canCapture ? {} : { 'data-readonly': field.fieldId })}
           aria-invalid={invalid}
@@ -2576,13 +2716,11 @@ function MediaListEntryCore({
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlight.current = false;
+    setPending(false);
+    setFailure(undefined);
+  });
   const values: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   // The rows are the session's identities where the container has them, so a removal keeps every
   // surviving row's player. A row-bound or otherwise unaddressed list has no identity to read, so
@@ -2612,7 +2750,8 @@ function MediaListEntryCore({
         // The appended row needs a key, and the rows on screen keep theirs only if the list about to
         // be committed is the one they were keyed for.
         if (sameWireValue(current, values)) unaddressed.expectAppend(reference);
-        if (!writeTo(field, [...current, reference])) setFailure({ kind: 'write' });
+        if (writeTo(field, [...current, reference]).kind === 'refused')
+          setFailure({ kind: 'write' });
       } else {
         array.append(reference);
       }
@@ -2647,10 +2786,10 @@ function MediaListEntryCore({
       if (removeAt === -1) return;
       if (sameWireValue(current, values)) unaddressed.expectRemoval(removeAt);
       if (
-        !writeTo(
+        writeTo(
           field,
           current.filter((_, at) => at !== removeAt),
-        )
+        ).kind === 'refused'
       ) {
         setFailure({ kind: 'write' });
       }
@@ -2671,6 +2810,7 @@ function MediaListEntryCore({
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
+    const attempt = asyncBinding.begin();
     try {
       void captureMedia(field.fieldId, {
         label,
@@ -2679,8 +2819,8 @@ function MediaListEntryCore({
         ...(maxBytes === undefined ? {} : { maxBytes }),
       }).then(
         (reference) => {
+          if (!asyncBinding.owns(attempt)) return;
           inFlight.current = false;
-          if (!mounted.current) return;
           setPending(false);
           if (reference === undefined) return;
           const refused = mediaOutsideDeclared(reference, bounds);
@@ -2691,22 +2831,24 @@ function MediaListEntryCore({
           appendCaptured(reference);
         },
         (error: unknown) => {
+          if (!asyncBinding.owns(attempt)) return;
           inFlight.current = false;
-          if (!mounted.current) return;
           setPending(false);
           setFailure(mediaCaptureFailure(error, bounds));
         },
       );
     } catch (error) {
+      if (!asyncBinding.owns(attempt)) return;
       inFlight.current = false;
       setPending(false);
       setFailure(mediaCaptureFailure(error, bounds));
     }
   };
-  // An id may be stated only when its element is rendered: the error node appears when the
-  // failure is painted, the description only when declared, the deferral note only when
-  // withheld, so an unconditional id is a promise to nothing: axe reports it as incomplete and a
-  // screen reader reads no description, or whatever later takes the id.
+  // An id may be stated only when its element is rendered: the persistent error region is named
+  // only when the failure is painted, the description only when declared, and the deferral note
+  // only when withheld. An unconditional relation to either conditional node would promise
+  // nothing: axe reports it as incomplete and a screen reader reads no description, or whatever
+  // later takes the id.
   const describedBy = [
     field.showError ? field.a11y.errorId : undefined,
     field.a11y.descriptionId,
@@ -2737,7 +2879,12 @@ function MediaListEntryCore({
         <ul id={`${id}-list`} className="ax-rows ax-media-list">
           {rows.map(({ value, key }, index) => {
             const name = `${label} ${String(index + 1)}`;
-            const blockers = mediaBlockersOf(summary.visibleBlockers, field.fieldId, index);
+            const blockers = mediaBlockersOf(
+              summary.visibleBlockers,
+              field.fieldId,
+              index,
+              field.rowKey,
+            );
             let removed = false;
             return (
               <li key={key} className="ax-row ax-media-item">
@@ -2821,6 +2968,8 @@ function AsyncChoice({
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
+  const display = useValueDisplay();
+  const write = useFieldWrite(field);
   // The query belongs to the host-choice composite, not to one affordance it can temporarily
   // replace: an unreadable basis or an availability list must not revive an invisible filter.
   const [query, setQuery] = useState<string | undefined>(undefined);
@@ -2848,6 +2997,7 @@ function AsyncChoice({
             node.label,
             translate,
             copy,
+            display,
           )}
           multiple={false}
           allowClear={node.control !== 'radio'}
@@ -2903,22 +3053,31 @@ function AsyncChoice({
           // `Number('')` is `0`, so the placeholder would otherwise read as "choose the first
           // slot". The placeholder is the no-choice entry and writes `null`.
           if (value === '') {
-            writeTo(field, null);
+            write(null);
             return;
           }
           const item = pages.items[Number(value)];
-          if (item !== undefined) writeTo(field, item.value);
+          if (item !== undefined && item.available !== false) write(item.value);
         }}
       >
         <option value="">{copy.selectPlaceholder()}</option>
-        {pages.items.map((item, index) => (
-          <option key={canonicalizeRestricted(item.value)} value={String(index)}>
-            {item.labelKey === ''
-              ? renderValueText(item.value, copy.display)
-              : translate(item.labelKey)}
-            {item.deprecated === true ? copy.deprecatedSuffix() : null}
-          </option>
-        ))}
+        {pages.items.map((item, index) => {
+          const label =
+            item.labelKey === '' ? renderValueText(item.value, display) : translate(item.labelKey);
+          const reason = unavailableOptionReason(item, label, translate, copy);
+          return (
+            <option
+              key={canonicalizeRestricted(item.value)}
+              value={String(index)}
+              disabled={reason !== undefined}
+              aria-disabled={reason === undefined ? undefined : true}
+            >
+              {label}
+              {item.deprecated === true ? copy.deprecatedSuffix() : null}
+              {reason === undefined ? null : ` (${reason})`}
+            </option>
+          );
+        })}
       </select>
       <OptionsStatus pages={pages} copy={copy} controlId={shared.id} />
     </>
@@ -2964,6 +3123,8 @@ function SearchableChoice({
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
+  const display = useValueDisplay();
+  const write = useFieldWrite(field);
   const listId = `${shared.id}-listbox`;
   const hintId = `${shared.id}-combobox-hint`;
   const [open, setOpen] = useState(false);
@@ -2971,7 +3132,7 @@ function SearchableChoice({
   const list = useRef<HTMLUListElement | null>(null);
   // A page that marks a code unavailable paints the choice list instead of this search (see
   // `choiceListSource`), so this list states no availability answer and no entry is refused.
-  const entries = hostChoiceEntries(pages.items, [], node.label, translate, copy);
+  const entries = hostChoiceEntries(pages.items, [], node.label, translate, copy, display);
   const held = field.value === undefined || field.value === null ? undefined : field.value;
   const committedItem =
     held === undefined ? undefined : pages.offered.find((item) => sameWireValue(item.value, held));
@@ -2979,7 +3140,7 @@ function SearchableChoice({
     held === undefined
       ? ''
       : committedItem === undefined || committedItem.labelKey === ''
-        ? renderValueText(held, copy.display)
+        ? renderValueText(held, display)
         : translate(committedItem.labelKey);
   const text = query ?? committed;
   const busy = pages.readable && pages.loading;
@@ -3017,7 +3178,7 @@ function SearchableChoice({
     pages.search('');
   };
   const choose = (entry: ChoiceEntry): void => {
-    writeTo(field, entry.value);
+    write(entry.value);
     resetSearch();
   };
   /** Moves the active entry, clamped to the list the current page paints. */
@@ -3182,90 +3343,46 @@ function TextEntry({
   readonly field: FieldProps;
   readonly shared: SharedProps;
 }): ReactElement {
-  const copy = useHostCopy();
-  // A write the session refuses (a row identity that may not be cleared, for one) leaves the
-  // value as it was; without a sentence beside the control the page that snaps back reads as a
-  // dead input. The refusal is local to this entry and cleared by the next accepted write.
-  const [refusal, setRefusal] = useState<string | undefined>(undefined);
-  const refusalId = `${shared.id}-refusal`;
-  const describedBy = [shared['aria-describedby'], refusal === undefined ? undefined : refusalId]
-    .filter((id) => id !== undefined)
-    .join(' ');
-  const relations = {
-    ...shared,
-    'aria-invalid': shared['aria-invalid'] || refusal !== undefined,
-    ...(describedBy === '' ? {} : { 'aria-describedby': describedBy }),
-  };
-  const write = (value: WireValue): void => {
-    writeTo(field, value, (message) => {
-      setRefusal(message === undefined ? undefined : copy.writeRefused());
-    });
-  };
-  const message =
-    refusal === undefined ? null : (
-      <p className="ax-error" role="alert" id={refusalId}>
-        {refusal}
-      </p>
-    );
+  // A refused write leaves the value as it was; the field's refusal region says so beside the
+  // control, so the page that snaps back never reads as a dead input.
+  const write = useFieldWrite(field);
   const text = typeof field.value === 'string' ? field.value : '';
   if (node.control === 'textarea') {
     return (
-      <>
-        <textarea
-          {...relations}
-          placeholder={node.placeholder}
-          value={text}
-          onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
-            write(event.target.value === '' ? null : event.target.value)
-          }
-        />
-        {message}
-      </>
-    );
-  }
-  return (
-    <>
-      <input
-        {...relations}
-        // A string field carrying the `checkbox`/`switch` hint is painted as text (a boolean is
-        // the only wire value a checkbox can write), so the hint's own `type="checkbox"` would
-        // turn the entry into a control that never carries the text the user types.
-        type={
-          node.control === 'checkbox' || node.control === 'switch' ? 'text' : node.hints.web.type
-        }
-        inputMode={node.hints.web.inputMode}
-        autoComplete={node.hints.web.autoComplete}
-        // A password entry is never autocorrected or autocapitalised: the platform's suggestion
-        // bubble would show fragments of a secret beside the field it belongs to.
-        autoCorrect={node.hints.web.autoCorrect}
-        autoCapitalize={node.hints.web.autoCapitalize}
+      <textarea
+        {...shared}
         placeholder={node.placeholder}
         value={text}
-        onChange={(event: ChangeEvent<HTMLInputElement>) =>
+        onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
           write(event.target.value === '' ? null : event.target.value)
         }
       />
-      {message}
-    </>
+    );
+  }
+  return (
+    <input
+      {...shared}
+      // A string field carrying the `checkbox`/`switch` hint is painted as text (a boolean is
+      // the only wire value a checkbox can write), so the hint's own `type="checkbox"` would
+      // turn the entry into a control that never carries the text the user types.
+      type={node.control === 'checkbox' || node.control === 'switch' ? 'text' : node.hints.web.type}
+      inputMode={node.hints.web.inputMode}
+      autoComplete={node.hints.web.autoComplete}
+      // A password entry is never autocorrected or autocapitalised: the platform's suggestion
+      // bubble would show fragments of a secret beside the field it belongs to.
+      autoCorrect={node.hints.web.autoCorrect}
+      autoCapitalize={node.hints.web.autoCapitalize}
+      placeholder={node.placeholder}
+      value={text}
+      onChange={(event: ChangeEvent<HTMLInputElement>) =>
+        write(event.target.value === '' ? null : event.target.value)
+      }
+    />
   );
 }
 
-/** A failed scan or refused write, plus the host's own scan reason when it stated one. */
-type BarcodeFailure =
-  | { readonly kind: 'scan'; readonly detail?: string }
-  | { readonly kind: 'write' };
-
-/** The current locale states a failure that may have settled before the latest render. */
-function barcodeFailureSentence(failure: BarcodeFailure, copy: HostCopy): string {
-  switch (failure.kind) {
-    case 'scan':
-      return copy.barcodeFailed();
-    case 'write':
-      return copy.writeRefused();
-    default:
-      return assertNever(failure);
-  }
-}
+/** A scan the host could not complete, with its own reason when it stated one. */
+type BarcodeFailure = { readonly kind: 'scan'; readonly detail?: string };
 
 /**
  * A barcode entry: the manual code, plus the host's scan action when the host has one.
@@ -3294,17 +3411,17 @@ function BarcodeEntry({
 }): ReactElement {
   const { scanBarcode } = useHostActions();
   const copy = useHostCopy();
+  const write = useFieldWrite(field);
   const [failure, setFailure] = useState<BarcodeFailure | undefined>(undefined);
   const [scanning, setScanning] = useState(false);
   const inFlight = useRef(false);
   const manualEditVersion = useRef(0);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlight.current = false;
+    manualEditVersion.current += 1;
+    setScanning(false);
+    setFailure(undefined);
+  });
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   // A scan is a write, so it is offered exactly where a write would be accepted: `mayWrite`,
   // which admits an empty `write_only` value that an equality against `read_write` hid.
@@ -3313,21 +3430,22 @@ function BarcodeEntry({
   const described = [shared['aria-describedby'], failure === undefined ? undefined : failureId]
     .filter((entry) => entry !== undefined && entry !== '')
     .join(' ');
-  // One sentence answers both ways the reader fills the field: a scan that failed and a write
-  // the session refused both leave the control showing a value the record does not hold, so
-  // neither may pass as success. An accepted write, by scan or by hand, clears it.
+  // A scan that failed leaves the control showing a value the record does not hold, so the
+  // failure is stated here; a refused write is the field's own refusal and is reported to the
+  // region `Control` paints. An accepted write, by scan or by hand, clears the scan failure.
   const commit = (value: WireValue): void => {
-    setFailure(writeTo(field, value) ? undefined : { kind: 'write' });
+    setFailure(undefined);
+    write(value);
   };
-  const settle = (scanned: unknown, editVersion: number): void => {
+  const settle = (scanned: unknown, editVersion: number, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
     // The host is a runtime boundary too: JavaScript can answer outside the Promise's type. Only
     // a string is a decoded code; in particular, null must not become the authored empty value.
     if (scanned !== undefined && typeof scanned !== 'string') {
-      fail(scanned, editVersion);
+      fail(scanned, editVersion, attempt);
       return;
     }
     inFlight.current = false;
-    if (!mounted.current) return;
     setScanning(false);
     // The reader's newer manual answer owns the field. The old scan still clears its pending
     // state, but neither its value nor its failure may replace what the reader has since typed.
@@ -3336,9 +3454,9 @@ function BarcodeEntry({
     if (scanned === undefined || scanned === '') return;
     commit(scanned);
   };
-  const fail = (error: unknown, editVersion: number): void => {
+  const fail = (error: unknown, editVersion: number, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
     inFlight.current = false;
-    if (!mounted.current) return;
     setScanning(false);
     if (editVersion !== manualEditVersion.current) return;
     setFailure({
@@ -3351,13 +3469,14 @@ function BarcodeEntry({
     inFlight.current = true;
     setScanning(true);
     const editVersion = manualEditVersion.current;
+    const attempt = asyncBinding.begin();
     try {
       void scanBarcode(field.fieldId, { label }).then(
-        (scanned) => settle(scanned, editVersion),
-        (error: unknown) => fail(error, editVersion),
+        (scanned) => settle(scanned, editVersion, attempt),
+        (error: unknown) => fail(error, editVersion, attempt),
       );
     } catch (error) {
-      fail(error, editVersion);
+      fail(error, editVersion, attempt);
     }
   };
   const entry = (
@@ -3407,10 +3526,8 @@ function BarcodeEntry({
       ) : null}
       {failure === undefined ? null : (
         <div className="ax-error" role="alert" id={failureId}>
-          <p>{barcodeFailureSentence(failure, copy)}</p>
-          {failure.kind === 'scan' && failure.detail !== undefined ? (
-            <p className="ax-hint">{failure.detail}</p>
-          ) : null}
+          <p>{copy.barcodeFailed()}</p>
+          {failure.detail === undefined ? null : <p className="ax-hint">{failure.detail}</p>}
         </div>
       )}
     </>
@@ -3448,6 +3565,7 @@ function CheckboxGroup({
   readonly choices: readonly CheckboxChoice[];
 }): ReactElement {
   const copy = useHostCopy();
+  const write = useFieldWrite(field);
   const heldValues = Array.isArray(field.value) ? field.value : [];
   const selected = new Set(heldValues.map((value) => canonicalizeRestricted(value)));
   const labelId = `${shared.id}-label`;
@@ -3456,8 +3574,7 @@ function CheckboxGroup({
     const token = canonicalizeRestricted(choice.value);
     if (checked) next.add(token);
     else next.delete(token);
-    writeTo(
-      field,
+    write(
       withUnpaintedHeldValues(
         heldValues,
         choices.map((choice) => choice.value),
@@ -3538,6 +3655,7 @@ function ListEntry({
 }): ReactElement {
   const copy = useHostCopy();
   const { nativeMultiSelect } = useHostActions();
+  const write = useFieldWrite(field);
   const options = node.declaration.options;
   const source = node.declaration.optionSource;
   if (node.declaration.items?.primitive === 'media_ref') {
@@ -3647,8 +3765,7 @@ function ListEntry({
           for (const option of event.target.options) {
             if (option.selected) selected.add(option.value);
           }
-          writeTo(
-            field,
+          write(
             withUnpaintedHeldValues(
               heldValues,
               choices.map((choice) => choice.value),
@@ -3696,7 +3813,9 @@ function HostListEntry({
 }): ReactElement {
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
+  const display = useValueDisplay();
   const { nativeMultiSelect } = useHostActions();
+  const write = useFieldWrite(field);
   const handoff = useChoiceListFocusHandoff(shared);
   const chosen = Array.isArray(field.value) ? field.value : [];
   const selected = pages.items.flatMap((item, index) =>
@@ -3719,6 +3838,7 @@ function HostListEntry({
             node.label,
             translate,
             copy,
+            display,
           )}
           multiple
           allowClear={false}
@@ -3774,8 +3894,7 @@ function HostListEntry({
             const item = pages.items[Number(option.value)];
             if (item !== undefined) picked.push(item.value);
           }
-          writeTo(
-            field,
+          write(
             withUnpaintedHeldValues(
               chosen,
               pages.items.map((item) => item.value),
@@ -3856,70 +3975,11 @@ function OptionsStatus({
       )}
       <OptionsMore
         pages={pages}
-        copy={copy}
         controlId={controlId}
+        label={copy.loadMoreOptions()}
         {...(onLeave === undefined ? {} : { onLeave })}
       />
     </>
-  );
-}
-
-/**
- * The action that asks a paginated domain for its next page.
- *
- * A page list is bounded and cancellable, so the consumer advances it: the reader asks, the
- * machine loads one more page and the control re-reads the merged domain — including the
- * availability answers the new page carries. The action stays painted while a page is in flight,
- * so the keyboard rests on it across the load, and a press while one is loading is the machine's
- * to refuse rather than a second request.
- */
-function OptionsMore({
-  pages,
-  copy,
-  controlId,
-  onLeave,
-}: {
-  readonly pages: AsyncOptionList;
-  readonly copy: HostCopy;
-  readonly controlId: string;
-  readonly onLeave?: (destination: EventTarget | null) => void;
-}): ReactElement | null {
-  const [asked, setAsked] = useState(false);
-  const complete = !pages.loading && !pages.hasMore;
-  useEffect(() => {
-    if (!asked || !complete) return;
-    // The action that was pressed is gone, and the domain may have published an availability
-    // answer that replaces the affordance in a later commit, so the keyboard is handed over once
-    // both have settled. A reader who moved on during the load keeps where they went.
-    const handoff = setTimeout(() => {
-      setAsked(false);
-      if (document.activeElement === null || document.activeElement === document.body) {
-        document.getElementById(controlId)?.focus();
-      }
-    }, 0);
-    return () => {
-      clearTimeout(handoff);
-    };
-  }, [asked, complete, controlId]);
-  if (!pages.readable || !pages.hasMore || pages.error !== undefined) return null;
-  return (
-    <div
-      className="ax-actions"
-      data-options-more={controlId}
-      onBlur={(event) => onLeave?.(event.relatedTarget)}
-    >
-      <button
-        type="button"
-        className="ax-button ax-button--secondary"
-        aria-busy={pages.loading ? true : undefined}
-        onClick={() => {
-          setAsked(true);
-          pages.loadMore();
-        }}
-      >
-        {copy.loadMoreOptions()}
-      </button>
-    </div>
   );
 }
 
@@ -3951,6 +4011,7 @@ function FieldListEntry({
   const source = useField(sourceFieldId);
   const copy = useHostCopy();
   const { nativeMultiSelect } = useHostActions();
+  const write = useFieldWrite(field);
   const items: readonly WireValue[] = Array.isArray(source.value) ? source.value : [];
   const chosen: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   const selected = items.flatMap((value, index) =>
@@ -3997,7 +4058,7 @@ function FieldListEntry({
             const value = items[Number(option.value)];
             if (value !== undefined) picked.push(value);
           }
-          writeTo(field, withUnpaintedHeldValues(chosen, items, picked));
+          write(withUnpaintedHeldValues(chosen, items, picked));
         }}
       >
         {items.map((value, index) => (
@@ -4029,7 +4090,9 @@ function StaticRankEntry({
 }): ReactElement {
   const domain: readonly RankItem[] = (node.declaration.options ?? []).map((option) => ({
     key: String(option.code),
-    value: option.code,
+    // The runtime owns the code-to-wire mapping: a duration ranking holds `{ amount, unit }`, not
+    // the source code, so writing the code would be refused and match no held item.
+    value: optionCodeValue(node.declaration, option.code),
     label: translate(option.labelKey),
   }));
   return (
@@ -4142,6 +4205,7 @@ function RankEditor({
   readonly failureDetail?: string | undefined;
 }): ReactElement {
   const copy = useHostCopy();
+  const write = useFieldWrite(field);
   const values: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   const entries: readonly RankItem[] = values.map((value) => {
     const match = domain.find((item) => sameWireValue(item.value, value));
@@ -4157,7 +4221,7 @@ function RankEditor({
     (item) => !values.some((value) => sameWireValue(value, item.value)),
   );
   const commit = (next: readonly WireValue[]): void => {
-    writeTo(field, next);
+    write(next);
   };
   return (
     <RankOrder
@@ -4405,21 +4469,32 @@ function SliderEntry({
   node,
   field,
   shared,
+  refused,
   translate,
 }: {
   readonly node: RenderControlNode;
   readonly field: FieldProps;
   readonly shared: SharedProps;
+  readonly refused: boolean;
   readonly translate: RenderTranslate;
 }): ReactElement {
   const copy = useHostCopy();
+  const write = useFieldWrite(field);
   if (field.readOnly) return <ReadOnlyValue field={field} id={shared.id} control={node.control} />;
   const minimum = node.declaration.minimum;
   const maximum = node.declaration.maximum;
   if (minimum === undefined || maximum === undefined) {
     // A slider without a whole range has no track; until the declaration carries one, the value
     // is still editable as a number rather than painted by a control that cannot move.
-    return <BufferedEntry node={node} field={field} id={shared.id} format={{ kind: 'decimal' }} />;
+    return (
+      <BufferedEntry
+        node={node}
+        field={field}
+        id={shared.id}
+        refused={refused}
+        format={{ kind: 'decimal' }}
+      />
+    );
   }
   const step = node.declaration.step;
   const value = field.value;
@@ -4452,7 +4527,7 @@ function SliderEntry({
         {...(unansweredText === undefined ? {} : { 'aria-valuetext': unansweredText })}
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
           const next = event.target.value;
-          writeTo(field, node.declaration.primitive === 'integer' ? Number(next) : next);
+          write(node.declaration.primitive === 'integer' ? Number(next) : next);
         }}
       />
       {options.length === 0 ? null : (
@@ -4468,15 +4543,25 @@ function SliderEntry({
   );
 }
 
-/** Whether the declaration asks for seconds on a time or date-time control. */
-function wantsSeconds(node: RenderControlNode): boolean {
-  return node.declaration.annotations?.['seconds'] === true;
+/**
+ * Whether a stored time of day carries seconds an edit must not erase.
+ *
+ * The closed annotation schema has no `seconds` member, so the affordance is derived from the
+ * value the record holds: a clock reading `09:30:45` keeps its third segment, and hiding it would
+ * silently zero the seconds on the first edit of any other segment. A reading whose seconds are
+ * zero needs no segment, because the reconstructed value keeps the same instant.
+ */
+function carriesSeconds(value: FieldProps['value']): boolean {
+  if (typeof value !== 'string') return false;
+  const match = /^\d{2}:\d{2}:(\d{2})$/u.exec(value);
+  const seconds = match?.[1];
+  return seconds !== undefined && Number(seconds) !== 0;
 }
 
 /** The local civil date and clock of a stored instant, when it is one. */
 function localPartsOf(
   iso: string | undefined,
-): { readonly date: string; readonly time: string } | undefined {
+): { readonly date: string; readonly time: string; readonly milliseconds: number } | undefined {
   if (iso === undefined) return undefined;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return undefined;
@@ -4484,6 +4569,7 @@ function localPartsOf(
   return {
     date: `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
     time: `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`,
+    milliseconds: date.getMilliseconds(),
   };
 }
 
@@ -4538,6 +4624,7 @@ function DurationEntry({
   readonly shared: SharedProps;
 }): ReactElement {
   const copy = useHostCopy();
+  const report = useWriteReporter();
   const record = isRecord(field.value) ? field.value : undefined;
   const committed =
     record !== undefined && typeof record['amount'] === 'number' ? String(record['amount']) : '';
@@ -4545,29 +4632,25 @@ function DurationEntry({
   const [draft, setDraft] = useState<{ readonly id: string; readonly text: string } | undefined>(
     undefined,
   );
-  const [writeRefusal, setWriteRefusal] = useState<string | undefined>(undefined);
   const text = draft !== undefined && draft.id === shared.id ? draft.text : committed;
   const parsed = parseDurationAmount(text);
   const parseError = parsed.kind === 'invalid' ? parsed : undefined;
   const unitId = `${shared.id}-unit`;
   const refusalId = `${shared.id}-refusal`;
-  const writeRefusalId = `${shared.id}-write-refusal`;
   const described = [
     shared['aria-describedby'],
     unitId,
     parseError === undefined ? undefined : refusalId,
-    writeRefusal === undefined ? undefined : writeRefusalId,
   ]
     .filter((entry) => entry !== undefined && entry !== '')
     .join(' ');
   const commitValue = (next: WireValue, canonicalText: string, raw: string): void => {
     const result = absorbWrite(() => field.setValue(next));
+    report(result);
     if (result.kind === 'accepted') {
-      setWriteRefusal(undefined);
       setDraft(raw === canonicalText ? undefined : { id: shared.id, text: raw });
       return;
     }
-    setWriteRefusal(copy.writeRefused());
     setDraft({ id: shared.id, text: raw });
   };
   return (
@@ -4581,9 +4664,7 @@ function DurationEntry({
           autoCorrect={node.hints.web.autoCorrect}
           autoCapitalize={node.hints.web.autoCapitalize}
           placeholder={node.placeholder}
-          aria-invalid={
-            shared['aria-invalid'] || parseError !== undefined || writeRefusal !== undefined
-          }
+          aria-invalid={shared['aria-invalid'] || parseError !== undefined}
           aria-describedby={described === '' ? undefined : described}
           value={text}
           onChange={(event: ChangeEvent<HTMLInputElement>) => {
@@ -4597,13 +4678,11 @@ function DurationEntry({
               commitValue({ amount: next.amount, unit }, String(next.amount), raw);
               return;
             }
-            setWriteRefusal(undefined);
             setDraft({ id: shared.id, text: raw });
           }}
           onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
             if (event.key !== 'Escape') return;
             setDraft(undefined);
-            setWriteRefusal(undefined);
           }}
           onBlur={() => {
             if (parsed.kind === 'empty') {
@@ -4632,11 +4711,6 @@ function DurationEntry({
           {copy.buffer(parseError.reason, parseError.params)}
         </p>
       )}
-      {writeRefusal === undefined ? null : (
-        <p className="ax-error" role="alert" id={writeRefusalId} data-write="refused">
-          {writeRefusal}
-        </p>
-      )}
     </>
   );
 }
@@ -4647,25 +4721,28 @@ function TimeEntry({
   field,
   id,
   describedBy,
+  invalid,
 }: {
   readonly node: RenderControlNode;
   readonly field: FieldProps;
   readonly id: string;
   readonly describedBy: string | undefined;
+  readonly invalid: boolean;
 }): ReactElement {
   const locale = useLocale();
+  const write = useFieldWrite(field);
   return (
     <TimeSegments
       controlId={id}
       value={typeof field.value === 'string' ? field.value : undefined}
-      onChange={(text) => writeTo(field, text)}
-      seconds={wantsSeconds(node)}
+      onChange={(text) => write(text)}
+      seconds={carriesSeconds(field.value)}
       locale={locale}
       disabled={field.disabled}
       readOnly={field.readOnly}
       label={node.label}
       describedBy={describedBy}
-      invalid={field.a11y.invalid}
+      invalid={invalid}
       required={field.a11y.required}
       onBlur={field.onBlur}
     />
@@ -4690,17 +4767,21 @@ function DateTimeEntry({
   field,
   id,
   describedBy,
+  invalid,
 }: {
   readonly node: RenderControlNode;
   readonly field: FieldProps;
   readonly id: string;
   readonly describedBy: string | undefined;
+  readonly invalid: boolean;
 }): ReactElement {
   const locale = useLocale();
+  const write = useFieldWrite(field);
   const stored = typeof field.value === 'string' ? field.value : undefined;
   const local = localPartsOf(stored);
   const date = local?.date;
   const time = local?.time ?? '09:00:00';
+  const seconds = carriesSeconds(local?.time);
   const dateFirstId = `${id}-date-first`;
   // The reason is the calendar's own word for the gesture, so a reader who lands on a disabled
   // segment hears the action that would enable it rather than a sentence invented here. A field
@@ -4711,10 +4792,10 @@ function DateTimeEntry({
   const timeDescribed = [describedBy, dateFirst === undefined ? undefined : dateFirstId]
     .filter((entry) => entry !== undefined && entry !== '')
     .join(' ');
-  const write = (nextDate: string | undefined, nextTime: string): void => {
+  const writeInstant = (nextDate: string | undefined, nextTime: string): void => {
     if (nextDate === undefined) return;
     const [year, month, day] = nextDate.split('-').map(Number);
-    const [hours, minutes, seconds] = nextTime.split(':').map(Number);
+    const [hours, minutes, secondsPart] = nextTime.split(':').map(Number);
     if (
       year === undefined ||
       month === undefined ||
@@ -4724,21 +4805,29 @@ function DateTimeEntry({
     ) {
       return;
     }
-    const instant = new Date(year, month - 1, day, hours, minutes, seconds ?? 0);
+    const instant = new Date(
+      year,
+      month - 1,
+      day,
+      hours,
+      minutes,
+      secondsPart ?? 0,
+      local?.milliseconds ?? 0,
+    );
     if (Number.isNaN(instant.getTime())) return;
-    writeTo(field, instant.toISOString());
+    write(instant.toISOString());
   };
   return (
     <div className="ax-datetime">
       <DatePicker
         controlId={id}
-        descriptionId={field.a11y.descriptionId}
-        errorId={field.a11y.errorId}
+        descriptionId={describedBy}
+        errorId={visibleErrorsOf(field).length > 0 ? field.a11y.errorId : ''}
         label={node.label}
         value={date}
-        setValue={(next) => write(next, time)}
+        setValue={(next) => writeInstant(next, time)}
         required={field.a11y.required}
-        invalid={field.a11y.invalid}
+        invalid={invalid}
         disabled={field.disabled}
         readOnly={field.readOnly}
         locale={locale}
@@ -4749,14 +4838,14 @@ function DateTimeEntry({
       <TimeSegments
         controlId={`${id}-time`}
         value={time}
-        onChange={(next) => write(date, next)}
-        seconds={wantsSeconds(node)}
+        onChange={(next) => writeInstant(date, next)}
+        seconds={seconds}
         locale={locale}
         disabled={field.disabled || date === undefined}
         readOnly={field.readOnly}
         label={node.label}
         describedBy={timeDescribed === '' ? undefined : timeDescribed}
-        invalid={field.a11y.invalid}
+        invalid={invalid}
         required={field.a11y.required}
         onBlur={field.onBlur}
       />
@@ -4919,6 +5008,7 @@ function BufferedEntry({
   node,
   field,
   id,
+  refused,
   rowKey,
   describedBy,
   format,
@@ -4926,6 +5016,7 @@ function BufferedEntry({
   readonly node: RenderControlNode;
   readonly field: FieldProps;
   readonly id: string;
+  readonly refused: boolean;
   readonly rowKey?: string | number;
   readonly describedBy?: string;
   readonly format: BufferedFormat;
@@ -4939,6 +5030,7 @@ function BufferedEntry({
     locale === undefined ? undefined : { locale },
   );
   const copy = useHostCopy();
+  const report = useWriteReporter();
   const currency = format.kind === 'money' ? node.declaration.currency : undefined;
   // The value and the sign are the host's copy. The marker and its side come from the same copy
   // when its display exposes placement. A custom display that does not is still paired with the
@@ -4982,12 +5074,10 @@ function BufferedEntry({
   // A refusal is about this control, so it is described by it: an invalid input whose description
   // omits the reason it is invalid leaves a reader who returns to the field without the answer.
   const refusalId = `${id}-refusal`;
-  // The buffer writes through `field.setValue` itself, so a session refusal is caught here and
-  // painted as this control's second failure rather than escaping the keystroke handler.
-  const [writeRefusal, setWriteRefusal] = useState<string | undefined>(undefined);
-  const writeRefusalId = `${id}-write-refusal`;
+  // The buffer writes through `field.setValue` itself, so its answer is reported to the field's
+  // refusal region rather than escaping the keystroke handler.
   const attempt = (run: () => void): void => {
-    setWriteRefusal(absorbWrite(run).kind === 'accepted' ? undefined : copy.writeRefused());
+    report(absorbWrite(run));
   };
   // A whole number is a quantity a reader adjusts as often as types: the stepper is the mouse and
   // arrow-key path, while the input keeps the buffered parse contract untouched.
@@ -5016,7 +5106,6 @@ function BufferedEntry({
   const described = [
     describedBy,
     shownParseError === undefined ? undefined : refusalId,
-    writeRefusal === undefined ? undefined : writeRefusalId,
     boundsText === undefined ? undefined : boundsId,
     stepSentence === undefined ? undefined : stepId,
     domainId,
@@ -5035,11 +5124,8 @@ function BufferedEntry({
   };
   const blur = (): void => {
     const result = absorbWrite(() => buffer.onBlur());
-    if (result.kind === 'accepted') {
-      setWriteRefusal(undefined);
-      return;
-    }
-    setWriteRefusal(copy.writeRefused());
+    report(result);
+    if (result.kind === 'accepted') return;
     // The buffer's handler stopped before recording the visit; a refused commit is still the
     // reader leaving the field, so the host's reveal rule must still see it.
     field.onBlur();
@@ -5059,9 +5145,7 @@ function BufferedEntry({
       autoCapitalize={node.hints.web.autoCapitalize}
       placeholder={node.placeholder}
       aria-required={field.a11y.required}
-      aria-invalid={
-        field.a11y.invalid || buffer.parseKind === 'invalid' || writeRefusal !== undefined
-      }
+      aria-invalid={field.a11y.invalid || refused || buffer.parseKind === 'invalid'}
       aria-describedby={described}
       // A buffered entry builds its own attributes rather than sharing `SharedProps`; without
       // this line a submission that settles a server-tier check leaves the control silent.
@@ -5170,11 +5254,6 @@ function BufferedEntry({
           {copy.buffer(shownParseError, buffer.parseErrorParams)}
         </p>
       )}
-      {writeRefusal === undefined ? null : (
-        <p className="ax-error" role="alert" id={writeRefusalId} data-write="refused">
-          {writeRefusal}
-        </p>
-      )}
     </>
   );
 }
@@ -5206,27 +5285,37 @@ function QuantityEntry({
   node,
   field,
   id,
+  refused,
   rowKey,
   describedBy,
 }: {
   readonly node: RenderControlNode;
   readonly field: FieldProps;
   readonly id: string;
+  readonly refused: boolean;
   readonly rowKey?: string | number;
   readonly describedBy?: string;
 }): ReactElement {
   const locale = useLocale();
   const language = resolveLocale(locale).language;
   const copy = useHostCopy();
+  const report = useWriteReporter();
+  const write = useFieldWrite(field);
   const units = node.declaration.units ?? [];
+  const storedAmount = quantityAmountOf(field.value);
   const committedUnit = quantityUnitOf(field.value);
   const [chosenUnit, setChosenUnit] = useState<string | undefined>(undefined);
+  // A committed measurement owns its unit: after a reset or a re-baseline the record's unit wins
+  // over a local choice, and the local choice only carries the next keystroke while the record
+  // holds no amount. Otherwise a reset would silently rewrite the unit on the next edit.
   const unit =
-    chosenUnit !== undefined && units.includes(chosenUnit)
-      ? chosenUnit
-      : committedUnit !== undefined && units.includes(committedUnit)
-        ? committedUnit
-        : (units[0] ?? '');
+    storedAmount !== undefined && committedUnit !== undefined && units.includes(committedUnit)
+      ? committedUnit
+      : chosenUnit !== undefined && units.includes(chosenUnit)
+        ? chosenUnit
+        : committedUnit !== undefined && units.includes(committedUnit)
+          ? committedUnit
+          : (units[0] ?? '');
   const integer = (node.declaration.scale ?? 0) === 0;
   const buffer = useBufferedInput(
     node.fieldId,
@@ -5235,14 +5324,12 @@ function QuantityEntry({
     locale === undefined ? undefined : { locale },
   );
   const refusalId = `${id}-refusal`;
-  // Same contract as `BufferedEntry`: the buffer writes through the binding itself, so a session
-  // refusal is caught and painted here instead of escaping the amount entry or its blur.
-  const [writeRefusal, setWriteRefusal] = useState<string | undefined>(undefined);
-  const writeRefusalId = `${id}-write-refusal`;
+  // Same contract as `BufferedEntry`: the buffer writes through the binding itself, so its answer
+  // is reported to the field's refusal region instead of escaping the amount entry or its blur.
   const attempt = (run: () => void): void => {
-    setWriteRefusal(absorbWrite(run).kind === 'accepted' ? undefined : copy.writeRefused());
+    report(absorbWrite(run));
   };
-  const committedAmount = buffer.dirty ? undefined : quantityAmountOf(field.value);
+  const committedAmount = buffer.dirty ? undefined : storedAmount;
   const amountText =
     committedAmount === undefined ? undefined : localeNumberText(committedAmount, language);
   const display = amountText === undefined ? undefined : `${amountText} ${unit}`;
@@ -5255,25 +5342,22 @@ function QuantityEntry({
   const described = [
     describedBy,
     shownParseError === undefined ? undefined : refusalId,
-    writeRefusal === undefined ? undefined : writeRefusalId,
     display === undefined ? undefined : displayId,
   ]
     .filter((entry) => entry !== undefined)
     .join(' ');
   const changeUnit = (next: string): void => {
     setChosenUnit(next);
-    const amount = quantityAmountOf(field.value);
     // With no committed amount the picker only chooses what the next keystroke will write.
-    if (amount === undefined) return;
-    writeTo(field, { value: amount, unit: next });
+    if (storedAmount === undefined) return;
+    write({ value: storedAmount, unit: next });
   };
   const step = (delta: 1 | -1): void => {
-    const amount = quantityAmountOf(field.value);
-    if (amount === undefined) return;
-    const current = Number(amount);
+    if (storedAmount === undefined) return;
+    const current = Number(storedAmount);
     const next = current + delta;
     if (!Number.isSafeInteger(current) || !Number.isSafeInteger(next)) return;
-    writeTo(field, { value: String(next), unit });
+    write({ value: String(next), unit });
   };
   return (
     <>
@@ -5300,9 +5384,7 @@ function QuantityEntry({
           // "Area, unit" are two names, where the field label twice was one name for both.
           aria-label={copy.quantityAmount(node.label)}
           aria-required={field.a11y.required}
-          aria-invalid={
-            field.a11y.invalid || buffer.parseKind === 'invalid' || writeRefusal !== undefined
-          }
+          aria-invalid={field.a11y.invalid || refused || buffer.parseKind === 'invalid'}
           aria-describedby={described}
           aria-busy={field.a11y.busy ? true : undefined}
           disabled={field.disabled}
@@ -5313,11 +5395,8 @@ function QuantityEntry({
           }
           onBlur={() => {
             const result = absorbWrite(() => buffer.onBlur());
-            if (result.kind === 'accepted') {
-              setWriteRefusal(undefined);
-              return;
-            }
-            setWriteRefusal(copy.writeRefused());
+            report(result);
+            if (result.kind === 'accepted') return;
             field.onBlur();
           }}
         />
@@ -5355,11 +5434,6 @@ function QuantityEntry({
       {shownParseError === undefined ? null : (
         <p className="ax-error" role="alert" id={refusalId} data-buffer="refused">
           {copy.buffer(shownParseError, buffer.parseErrorParams)}
-        </p>
-      )}
-      {writeRefusal === undefined ? null : (
-        <p className="ax-error" role="alert" id={writeRefusalId} data-write="refused">
-          {writeRefusal}
         </p>
       )}
     </>

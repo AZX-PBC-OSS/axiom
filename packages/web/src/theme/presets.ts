@@ -142,6 +142,19 @@ export function applyTheme(
     if (prior === null) target.style.removeProperty(property);
     else target.style.setProperty(property, prior);
   }
+  const branded = BRAND_OVERRIDES.get(target);
+  if (branded !== undefined) {
+    for (const [property, write] of branded) {
+      if (property in properties || owned.has(property) || write.themePrior === undefined) continue;
+      // Withdrawing a controlled value hidden by a brand must survive the brand's retirement.
+      // Rebase the brand to what preceded that controlled value, not to the withdrawn value.
+      branded.set(property, {
+        prior: write.themePrior.prior,
+        written: write.written,
+        themePrior: undefined,
+      });
+    }
+  }
   return { kind: 'applied' };
 }
 
@@ -150,9 +163,11 @@ export function applyTheme(
  *
  * The brand is one accent, so the information role follows it: it is the accent under another
  * name in the sheet, and a brand that left the reference blue behind in notices would paint two
- * accents. Success does not follow it: `--ax-ok` and `--ax-ok-soft` stay a distinct semantic
- * green so a branded form keeps a success state distinct from the accent. The shape, the type,
- * and the danger role are not members either; they stay independent tokens.
+ * accents. The one exception is a brand that would read as the success role itself; information
+ * keeps the sheet's own hue there, so a green brand never collapses notices onto `--ax-ok` (see
+ * `applyBrandAccent`). Success does not follow the brand either way: `--ax-ok` and `--ax-ok-soft`
+ * stay a distinct semantic green. The shape, the type, and the danger role are not members; they
+ * stay independent tokens.
  */
 export interface AccentBrand {
   /** The one accent: text, borders and fills on the surface. */
@@ -195,6 +210,34 @@ const BRAND_SURFACE_FALLBACK = {
   dark: '#161618',
 } as const;
 
+/**
+ * The success ink a brand is compared against when no stylesheet is loaded.
+ *
+ * Mirrors `tokens.css` for the same reason the surface fallback does: a brand applied from a
+ * script before the sheet paints, or in a test without one, must still be judged against the
+ * semantic green the form will use. The brand test pins both spellings to the sheet.
+ */
+const BRAND_SUCCESS_FALLBACK = {
+  light: '#157347',
+  dark: '#4ade80',
+} as const;
+
+/**
+ * How far apart, in degrees on the colour wheel, two colours may sit and still read as one family.
+ *
+ * An eighth of the wheel is the span that holds greens, teals and spring greens together while
+ * leaving the blues, purples, ambers and reds the system also uses clearly outside it.
+ */
+const BRAND_HUE_TOLERANCE = 45;
+
+/**
+ * The chroma below which a colour has no hue a reader can name, on a 0 to 1 sRGB scale.
+ *
+ * A grey accent is information in neutral ink, not an information role wearing a green; giving it
+ * a family would be an artefact of how round channels happen to fall.
+ */
+const BRAND_NEUTRAL_CHROMA = 0.1;
+
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && HEX_COLOR_PATTERN.test(value);
@@ -231,6 +274,39 @@ function brandContrast(foreground: string, background: string): number {
   const lighter = ordered[0] ?? 0;
   const darker = ordered[1] ?? 0;
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+/**
+ * The hue angle of a colour, in degrees, or `undefined` when it is too near-grey to have one.
+ *
+ * Hue is the colour family, and a family is what a reader names when they see one: a green accent
+ * beside the success green says the same thing twice, whichever of the two is lighter.
+ */
+function brandHue(hex: string): number | undefined {
+  const digits = normalizeHex(hex).slice(1);
+  const [red = 0, green = 0, blue = 0] = [0, 2, 4].map(
+    (at) => Number.parseInt(digits.slice(at, at + 2), 16) / 255,
+  );
+  const max = Math.max(red, green, blue);
+  const min = Math.min(red, green, blue);
+  const chroma = max - min;
+  if (chroma < BRAND_NEUTRAL_CHROMA) return undefined;
+  const sector =
+    max === red
+      ? ((green - blue) / chroma + 6) % 6
+      : max === green
+        ? (blue - red) / chroma + 2
+        : (red - green) / chroma + 4;
+  return sector * 60;
+}
+
+/** Whether a brand accent reads as the same colour family as the success ink it will sit beside. */
+function brandCollidesWithSuccess(accent: string, successInk: string): boolean {
+  const accentHue = brandHue(accent);
+  const successHue = brandHue(successInk);
+  if (accentHue === undefined || successHue === undefined) return false;
+  const distance = Math.abs(accentHue - successHue);
+  return Math.min(distance, 360 - distance) <= BRAND_HUE_TOLERANCE;
 }
 
 /**
@@ -287,6 +363,86 @@ interface BrandPair {
 }
 
 /**
+ * The inline custom properties each target's last `applyBrandAccent` call wrote, what stood there
+ * before it, and the value it wrote.
+ *
+ * A brand is replaced, not only applied: a host that switches from a blue to a green brand calls
+ * with the same shape a second time, and every role the new brand stops restating has to return
+ * to what the target held before the first brand wrote it. Information is the role that moves,
+ * because the sheet owns it again once a green brand collides with success. The written value is
+ * kept so a host that wrote its own token after the brand keeps it.
+ */
+interface BrandWrite {
+  readonly prior: string | null;
+  readonly written: string;
+  /** The controlled-theme write the brand superseded, including what that write must restore. */
+  readonly themePrior: { readonly prior: string | null } | undefined;
+}
+
+const BRAND_OVERRIDES = new WeakMap<HTMLElement, Map<string, BrandWrite>>();
+
+function brandOverridesOf(target: HTMLElement): Map<string, BrandWrite> {
+  const existing = BRAND_OVERRIDES.get(target);
+  if (existing !== undefined) return existing;
+  const created = new Map<string, BrandWrite>();
+  BRAND_OVERRIDES.set(target, created);
+  return created;
+}
+
+/**
+ * Write a brand's roles on the target and retire the ones it no longer restates.
+ *
+ * The prior value is recorded before the first write so a later call can put back what the brand
+ * found, which is a host's own inline token or the sheet's own value when nothing was inline. A
+ * controlled value withdrawn while the brand owns the role is removed from that restoration
+ * chain. A property a host has since overwritten is theirs: the brand leaves it alone rather than
+ * erasing a value it no longer owns.
+ */
+function writeBrandRoles(root: HTMLElement, properties: Readonly<Record<string, string>>): void {
+  const owned = brandOverridesOf(root);
+  for (const [name, written] of Object.entries(properties)) {
+    const existing = owned.get(name);
+    if (existing === undefined) {
+      const theme = OWNED_OVERRIDES.get(root);
+      const themePrior = theme?.has(name) === true ? { prior: theme.get(name) ?? null } : undefined;
+      owned.set(name, { prior: previousInline(root, name), written, themePrior });
+    } else {
+      owned.set(name, {
+        prior: existing.prior,
+        written,
+        themePrior: existing.themePrior,
+      });
+    }
+    root.style.setProperty(name, written);
+  }
+  for (const [name, write] of [...owned]) {
+    if (name in properties) continue;
+    owned.delete(name);
+    const current = previousInline(root, name);
+    const theme = OWNED_OVERRIDES.get(root);
+    if (theme?.has(name) === true) {
+      // A controlled value written after the brand survives. Withdrawal returns to the host value
+      // that controlled write found. If it found the brand now being retired, skip back to what
+      // preceded the brand instead of resurrecting the retired value.
+      let restoration = theme.get(name) ?? null;
+      if (restoration === write.written) {
+        restoration = write.themePrior === undefined ? write.prior : write.themePrior.prior;
+      }
+      theme.set(name, restoration);
+      continue;
+    }
+    if (current !== write.written) continue;
+    if (write.themePrior !== undefined) {
+      // The brand displaced a controlled value. Handing the role back restores both that value
+      // and its ownership record, so a later empty token map can still withdraw it.
+      ownedOverridesOf(root).set(name, write.themePrior.prior);
+    }
+    if (write.prior === null) root.style.removeProperty(name);
+    else root.style.setProperty(name, write.prior);
+  }
+}
+
+/**
  * Restate the accent role on one subtree, or refuse with the measured ratio.
  *
  * The overrides are scoped custom properties on `root`, so two forms on one page can carry
@@ -294,6 +450,13 @@ interface BrandPair {
  * measured before anything is written: a pair below the AA minimum refuses the whole brand
  * and the target is left exactly as it was. Call this after `applyTheme`, so the scheme the
  * surface is read under is the one the subtree paints.
+ *
+ * Information follows the accent, because a notice painted in the reference blue would put a
+ * second accent beside a branded form. It does not follow an accent that reads as success: a
+ * green brand would otherwise paint information and success the same colour, and the words
+ * (`Information`, `Saved`) would be the only thing telling a reader which is which. The sheet's
+ * own information role is a distinct hue that clears AA on its surface and its soft fill, so a
+ * colliding brand leaves those two properties alone and the sheet keeps owning them.
  */
 export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBrandResult {
   // The brand crosses from host code, so the spellings are read as unknown and the guard
@@ -317,6 +480,10 @@ export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBr
   }
   const accent = normalizeHex(brand.accent);
   const soft = normalizeHex(brand.accentSoft);
+  const informationFollowsAccent = !brandCollidesWithSuccess(
+    accent,
+    brandColour(root, '--ax-ok', BRAND_SUCCESS_FALLBACK.light, BRAND_SUCCESS_FALLBACK.dark),
+  );
   const pairs: readonly BrandPair[] = [
     { foreground: accent, background: brandSurface(root), use: 'accent text on the surface' },
     {
@@ -354,7 +521,10 @@ export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBr
       use: `${property} on the soft fill`,
     })),
     // Information ink is the accent under another name, so its own soft fill is a text pair too.
-    { foreground: accent, background: soft, use: 'information text on the soft fill' },
+    // A colliding brand leaves both properties to the sheet, whose own pairing is the contract.
+    ...(informationFollowsAccent
+      ? [{ foreground: accent, background: soft, use: 'information text on the soft fill' }]
+      : []),
   ];
   for (const pair of pairs) {
     const ratio = brandContrast(pair.foreground, pair.background);
@@ -375,13 +545,9 @@ export function applyBrandAccent(root: HTMLElement, brand: AccentBrand): ApplyBr
     '--ax-accent-contrast': normalizeHex(brand.accentContrast),
     '--ax-fg-on-accent': normalizeHex(brand.onAccent),
     '--ax-focus-ring': focusRing,
-    '--ax-info': accent,
-    '--ax-info-soft': soft,
+    ...(informationFollowsAccent ? { '--ax-info': accent, '--ax-info-soft': soft } : {}),
   };
-  for (const name of Object.keys(properties)) {
-    const value = properties[name];
-    if (value !== undefined) root.style.setProperty(name, value);
-  }
+  writeBrandRoles(root, properties);
   // A brand written now is the newer statement of these roles: `applyTheme` must not restore an
   // older override over it on a later call that stops restating them.
   const owned = OWNED_OVERRIDES.get(root);

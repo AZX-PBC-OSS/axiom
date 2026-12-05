@@ -130,6 +130,16 @@ const INSTANT_DATE_TIME_GLUE: Readonly<Record<Locale, string>> = Object.freeze({
 });
 
 /**
+ * The separator one locale places between a civil date and a clock reading.
+ *
+ * A schedule labels a window the service clock cannot name as `<date><glue><clock> UTC`, so it
+ * joins the two with the same punctuation an instant readout uses rather than a second table.
+ */
+export function dateTimeGlue(locale: Locale): string {
+  return INSTANT_DATE_TIME_GLUE[locale];
+}
+
+/**
  * A civil date as the locale writes it, in the digits the policy asks for.
  *
  * The default is Western digits for every locale, Arabic included; a host that wants the

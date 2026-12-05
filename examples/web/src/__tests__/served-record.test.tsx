@@ -3,8 +3,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { clearHostState, openFixture } from './open-fixture';
-import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
-import { readVector } from '@azx-pbc/example-shared/fixtures';
+import { markServed } from './served-api';
+import { FIXTURES, readVector } from '@azx-pbc/example-shared/fixtures';
 
 /**
  * The served record is untrusted input in two ways: a value it omits may be one the server
@@ -25,13 +25,6 @@ afterEach(() => {
   document.querySelector('meta[name="axiom-api"]')?.remove();
   clearHostState();
 });
-
-function markServed(): void {
-  const marker = document.createElement('meta');
-  marker.setAttribute('name', 'axiom-api');
-  marker.setAttribute('content', '/api');
-  document.head.append(marker);
-}
 
 function signupFixture(): (typeof FIXTURES)[number] {
   const source = FIXTURES.find((fixture) => fixture.name === 'signup');

@@ -49,6 +49,7 @@ import {
   FormCopyContext,
   LocaleContext,
   RenderedForm,
+  browserDefer,
   useHostCopy,
   useIssueList,
 } from '@azx-pbc/axiom-web';
@@ -64,6 +65,7 @@ import {
   clearReceipt,
   readDraft,
   readReceipt,
+  sweepExpiredReceipts,
   writeDraft,
   writeReceipt,
 } from './draft';
@@ -84,9 +86,11 @@ import {
 } from './form-support';
 import type { EvaluationBase } from './form-support';
 import { CapabilitiesPanel } from './capabilities';
-import { chromeFor, formatInstantValue, hostCopyWithDisplay } from './host-copy';
+import { chromeFor, formatInstantValue, hostCopyWithDisplay, submitFailureCopy } from './host-copy';
+import type { SubmitFailure } from './host-copy';
 import { readReportView } from './inspect';
 import { LocaleShell } from './locale-shell';
+import { replaceQuery } from './query';
 import { showcaseOf } from './showcase';
 import { BranchTryIt, branchDemoOf } from './try-it';
 import type { Theme } from './theme';
@@ -98,7 +102,13 @@ import {
   servedOptionLoader,
   submitServed,
 } from './served';
-import type { RecordDetail, RecordSummary, ServedLoad, ServedRecord } from './served';
+import type {
+  PrincipalsLoad,
+  RecordDetail,
+  RecordSummary,
+  ServedLoad,
+  ServedRecord,
+} from './served';
 import {
   AccessPanel,
   BuilderPanel,
@@ -164,6 +174,12 @@ export function Workspace({
   // One admission per fixture. The source never changes under this mount: the application
   // re-keys the workspace by name, so a stale session cannot be reused for another document.
   const admission = useMemo(() => admitFixture(source), [source]);
+  // A long-lived device keeps one receipt key per submission, and only the named key is read
+  // when the page opens. The documented retention window is real only if the workspace also
+  // sweeps the rest, including when this document is refused before it paints a form.
+  useEffect(() => {
+    sweepExpiredReceipts();
+  }, []);
   if (admission.kind === 'refused') {
     return <StaleScreen admission={admission} onBack={onBack} />;
   }
@@ -246,20 +262,46 @@ function useServedRecord(
   return state.key === key ? state.load : { kind: 'loading' };
 }
 
-/** The principals the server names, or an empty list on a static build. */
-function usePrincipals(offline: boolean, online: boolean): readonly string[] {
-  const [principals, setPrincipals] = useState<readonly string[]>([]);
+/** The principals list's answer, including the frame before the server has answered. */
+type PrincipalsView = PrincipalsLoad | { readonly kind: 'loading' };
+
+/**
+ * The principals the server names, and one retry when it could not answer.
+ *
+ * A failed read is its own answer: an empty list here would paint the server's fault as a page
+ * with one principal. The key is the attempt as well as the connection, so a retry re-runs the
+ * load and a response for an older attempt cannot land on the newer one; a frame between the
+ * retry and its answer derives its loading state from that key rather than rendering state.
+ */
+function usePrincipals(
+  offline: boolean,
+  online: boolean,
+): { readonly load: PrincipalsView; readonly retry: () => void } {
+  const [attempt, setAttempt] = useState(0);
+  const enabled = online && !offline;
+  const key = `${enabled ? 'online' : 'static'}|${String(attempt)}`;
+  const [state, setState] = useState<{ readonly key: string; readonly load: PrincipalsView }>(
+    () => ({
+      key,
+      load: enabled ? { kind: 'loading' } : { kind: 'static' },
+    }),
+  );
   useEffect(() => {
-    if (!online || offline) return;
+    if (!enabled) return;
     let cancelled = false;
-    void loadPrincipals().then((list) => {
-      if (!cancelled) setPrincipals(list);
+    void loadPrincipals().then((load) => {
+      if (!cancelled) setState({ key, load });
     });
     return () => {
       cancelled = true;
     };
-  }, [online, offline]);
-  return online && !offline ? principals : [];
+  }, [enabled, key]);
+  return {
+    load: !enabled ? { kind: 'static' } : state.key === key ? state.load : { kind: 'loading' },
+    retry: () => {
+      setAttempt((value) => value + 1);
+    },
+  };
 }
 
 /**
@@ -337,6 +379,12 @@ function useQueueUnavailable(): boolean {
 /** How the workspace is running offline: not offline, fallback after load failure, or simulated. */
 type OfflineMode = 'none' | 'fallback' | 'simulated';
 
+/** The principal the address bar names, so a reopened workspace keeps its session. */
+function principalFromLocation(): string | undefined {
+  const name = new URLSearchParams(window.location.search).get('principal');
+  return name === null || name === '' ? undefined : name;
+}
+
 function documentLocale(): string | undefined {
   if (typeof document === 'undefined') return undefined;
   const lang = document.documentElement.getAttribute('lang');
@@ -371,7 +419,7 @@ function ReadyWorkspace({
   const artifact = fixture.artifact;
   const online = servedApiBase() !== undefined;
   const [tab, setTab] = useState<TabId>(initialTab);
-  const [principal, setPrincipal] = useState(principalProp ?? 'default');
+  const [principal, setPrincipal] = useState(principalFromLocation() ?? principalProp ?? 'default');
   const [offlineMode, setOfflineMode] = useState<OfflineMode>('none');
   const offline = offlineMode !== 'none';
   const [resetNonce, setResetNonce] = useState(0);
@@ -382,7 +430,8 @@ function ReadyWorkspace({
   const wide = useMediaQuery('(min-width: 68.75rem)');
   const phone = useMediaQuery('(max-width: 47.999rem)');
   const served = useServedRecord(fixture.name, principal, offline, online);
-  const principals = usePrincipals(offline, online);
+  const { load: principalsLoad, retry: retryPrincipals } = usePrincipals(offline, online);
+  const principals = principalsLoad.kind === 'loaded' ? principalsLoad.principals : [];
   useChromeMetrics(served.kind);
   // A route change focuses the view it opened. When the record is still loading the first
   // frame has no `#main-content` yet, so the focus lands here once the real view commits —
@@ -476,9 +525,8 @@ function ReadyWorkspace({
   if (served.kind === 'failed') {
     return (
       <Frame title={showcaseOf(fixture.name).title} chrome={chrome} locale={locale} onBack={onBack}>
-        <section role="alert" data-served="failed">
+        <section role="alert" data-served="failed" data-failure-detail={served.detail}>
           <h2>{chrome.loadFailedTitle}</h2>
-          <p>{served.detail}</p>
           <p>{chrome.loadFailedHint}</p>
           <button
             type="button"
@@ -504,9 +552,8 @@ function ReadyWorkspace({
   if (starting.kind === 'refused') {
     return (
       <Frame title={showcaseOf(fixture.name).title} chrome={chrome} locale={locale} onBack={onBack}>
-        <section role="alert" data-served="failed">
+        <section role="alert" data-served="failed" data-failure-detail={starting.detail}>
           <h2>{chrome.recordMismatchTitle}</h2>
-          <p>{starting.detail}</p>
           <p>{chrome.recordMismatchHint}</p>
         </section>
       </Frame>
@@ -593,8 +640,9 @@ function ReadyWorkspace({
             fixtureNames={fixtureNames}
             onSwitchFixture={onSwitchFixture}
             principal={principal}
-            principals={principals}
+            principals={principalsLoad}
             onPrincipal={changePrincipal}
+            onRetryPrincipals={retryPrincipals}
             locales={locales}
             locale={locale}
             onLocale={setLocaleRequest}
@@ -618,6 +666,7 @@ function ReadyWorkspace({
         valueDisplay={copy.display}
         maskedDisplay={maskedDisplay}
         optionSources={optionSources}
+        defer={browserDefer}
         onWriteProposed={stage.onWriteProposed}
         showErrors="touched"
       >
@@ -700,7 +749,7 @@ function ReadyWorkspace({
                     facts={facts}
                     onOpen={(detail) => {
                       setSelected(detail);
-                      setTab('report');
+                      selectTab('report');
                     }}
                   />
                 ) : null}
@@ -963,18 +1012,30 @@ function shownReportOf(
   };
 }
 
-/** Writes one page state back to the address bar without adding a history entry. */
-function replaceQuery(update: (query: URLSearchParams) => void): void {
-  const query = new URLSearchParams(window.location.search);
-  update(query);
-  try {
-    window.history.replaceState({}, '', `${window.location.pathname}?${query.toString()}`);
-  } catch {
-    // Sandboxed origins can refuse history updates; React state remains authoritative.
+/* -------------------------------------------------------------------- control bar */
+
+/** The principal picker's choices and the failure it reports, one arm per list answer. */
+function principalPicker(
+  state: PrincipalsView,
+  current: string,
+): { readonly choices: readonly string[]; readonly failure: string | undefined } {
+  switch (state.kind) {
+    case 'loaded':
+      return {
+        choices: state.principals.includes(current)
+          ? state.principals
+          : [current, ...state.principals],
+        failure: undefined,
+      };
+    case 'loading':
+    case 'static':
+      return { choices: [current], failure: undefined };
+    case 'failed':
+      return { choices: [current], failure: state.detail };
+    default:
+      return assertNever(state);
   }
 }
-
-/* -------------------------------------------------------------------- control bar */
 
 function ControlBar({
   chrome,
@@ -984,6 +1045,7 @@ function ControlBar({
   principal,
   principals,
   onPrincipal,
+  onRetryPrincipals,
   locales,
   locale,
   onLocale,
@@ -997,8 +1059,9 @@ function ControlBar({
   readonly fixtureNames: readonly string[];
   readonly onSwitchFixture: (name: string) => void;
   readonly principal: string;
-  readonly principals: readonly string[];
+  readonly principals: PrincipalsView;
   readonly onPrincipal: (name: string) => void;
+  readonly onRetryPrincipals: () => void;
   readonly locales: readonly string[];
   readonly locale: string | undefined;
   readonly onLocale: (locale: string) => void;
@@ -1007,7 +1070,10 @@ function ControlBar({
   readonly onOffline: (offline: boolean) => void;
   readonly onReset: () => void;
 }): ReactElement {
-  const principalChoices = principals.includes(principal) ? principals : [principal, ...principals];
+  const { choices: principalChoices, failure: principalsFailure } = principalPicker(
+    principals,
+    principal,
+  );
   return (
     <section
       className="controls"
@@ -1036,7 +1102,7 @@ function ControlBar({
         <select
           id="principal-select"
           value={principal}
-          disabled={!online || offline || principalChoices.length === 0}
+          disabled={!online || offline || principals.kind !== 'loaded'}
           onChange={(event) => {
             onPrincipal(event.target.value);
           }}
@@ -1047,6 +1113,19 @@ function ControlBar({
             </option>
           ))}
         </select>
+        {principalsFailure === undefined ? null : (
+          <div
+            role="alert"
+            className="notice notice--danger"
+            data-principals-failure=""
+            data-failure-detail={principalsFailure}
+          >
+            <p>{chrome.principalsFailed}</p>
+            <button type="button" data-principals-retry="" onClick={onRetryPrincipals}>
+              {chrome.retry}
+            </button>
+          </div>
+        )}
       </div>
       <div className="control">
         <span className="control__label" id="locale-label">
@@ -1460,7 +1539,9 @@ function SubmitPanel({
   const previousStep = (): void => {
     wizard.previous();
   };
-  const [submissionError, setSubmissionError] = useState<string | undefined>(undefined);
+  const [submissionError, setSubmissionError] = useState<SubmitFailure | undefined>(undefined);
+  const submitFailure =
+    submissionError === undefined ? undefined : submitFailureCopy(submissionError, chrome);
   const saveTimer = useRef<number | undefined>(undefined);
   const queueUnavailable = useQueueUnavailable();
   const submitted = report !== undefined;
@@ -1574,7 +1655,7 @@ function SubmitPanel({
                 });
                 publish(shown);
               } else {
-                setSubmissionError(outcome.detail);
+                setSubmissionError({ kind: 'failed', detail: outcome.detail });
               }
               return;
             }
@@ -1583,7 +1664,7 @@ function SubmitPanel({
               publish(shownReportOf('server', answer.report, answer.record));
               clearDraft(fixture.name);
             } else if (answer.kind === 'refused') {
-              setSubmissionError(chrome.submitRefused);
+              setSubmissionError({ kind: 'refused' });
             } else {
               // The record is served, but the network did not carry the submission (or the
               // server could not answer). Seal the same record on this device and queue it when
@@ -1609,13 +1690,15 @@ function SubmitPanel({
                 });
                 publish(shown);
               } else {
-                setSubmissionError(answer.detail);
+                setSubmissionError({ kind: 'failed', detail: answer.detail });
               }
             }
           })
           .catch((error: unknown) => {
             setSubmissionError(
-              error instanceof Error ? error.message : chrome.submitFailedFallback,
+              error instanceof Error
+                ? { kind: 'failed', detail: error.message }
+                : { kind: 'failed' },
             );
           });
       }}
@@ -1665,9 +1748,9 @@ function SubmitPanel({
                   effectiveReport.offlineMode,
                 )}
           </p>
-          {submissionError === undefined ? null : (
-            <p role="alert" id="submission-error">
-              {submissionError}
+          {submitFailure === undefined ? null : (
+            <p role="alert" id="submission-error" data-failure-detail={submitFailure.detail}>
+              {submitFailure.text}
             </p>
           )}
           <ActionBar

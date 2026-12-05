@@ -2,6 +2,7 @@ import type { CompiledField } from '@azx-pbc/axiom-runtime';
 import { admitFixture, FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import { clearDraft, clearReceipt, readDraft, writeReceipt } from '../draft';
 import { chromeFor } from '../host-copy';
+import { replaceQuery } from '../query';
 import { retryDelayMs } from './queue';
 import type { SubmissionQueue } from './queue';
 import type { QueuedSubmission } from './types';
@@ -429,14 +430,8 @@ function persistServerReceipt(upgrade: Upgrade): boolean {
   if (stored) {
     clearDraft(entry.fixture);
     forgetOfflineSubmission(entry.fixture, entry.reportHash);
-    const query = new URLSearchParams(window.location.search);
-    if (query.get('receipt') !== newHash) {
-      query.set('receipt', newHash);
-      try {
-        window.history.replaceState({}, '', `${window.location.pathname}?${query.toString()}`);
-      } catch {
-        // Sandboxed origins can refuse history updates; the server receipt is already persisted.
-      }
+    if (new URLSearchParams(window.location.search).get('receipt') !== newHash) {
+      replaceQuery((query) => query.set('receipt', newHash));
     }
     return true;
   }
@@ -553,6 +548,7 @@ export function connectReceipts(options: ReceiptBridgeOptions): ReceiptBridge {
         claimToken: null,
         claimedAt: null,
         failure: null,
+        failureDetail: null,
       };
       const held = await queue.enqueue(entry);
       represented.add(held.clientId);

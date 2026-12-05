@@ -81,6 +81,32 @@ test.describe('the theme panel', () => {
   });
 });
 
+test.describe('the token a component state paints with', () => {
+  test('outlines the active candidate with --ax-focus-ring, not the accent', async ({ page }) => {
+    // The catalog probe is the page that paints a searched listbox; the arrow key is what puts a
+    // candidate under the active marker.
+    await page.goto('/?probe=catalog');
+    await expect(page.locator('[data-render-tree]')).toBeVisible();
+    const field = page.locator('[data-binding="f_measure"]');
+    await field.getByRole('combobox').click();
+    await page.keyboard.press('ArrowDown');
+
+    const active = field.locator('[role="option"][data-active]');
+    await expect(active).toBeVisible();
+    // The two roles share a value in the shipped sheet, so the probe restates the ring alone and
+    // reads it back: a rule painted from `--ax-accent` would not move.
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--ax-focus-ring', '#b42318');
+    });
+    const ring = await active.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { color: style.outlineColor, outlineStyle: style.outlineStyle };
+    });
+    expect(ring.outlineStyle).toBe('solid');
+    expect(ring.color).toBe('rgb(180, 35, 24)');
+  });
+});
+
 test.describe('the workspace at 390 px', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

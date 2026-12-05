@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { FormProvider, seededIdFactory } from '@azx-pbc/axiom-react';
-import type { CompiledMessage, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FIXTURES } from '@azx-pbc/example-shared/fixtures';
 import { admitFixture } from '@azx-pbc/example-shared/fixtures';
 import { RenderedForm } from '@azx-pbc/axiom-web';
+import { message } from './compiled-message';
 
 /**
  * A value the page may not offer as an editable control.
@@ -18,10 +19,6 @@ import { RenderedForm } from '@azx-pbc/axiom-web';
  */
 
 afterEach(cleanup);
-
-function message(text: string): CompiledMessage {
-  return { source: text, nodes: [{ kind: 'content', value: text }], locale: 'en' };
-}
 
 const MASKED: CompiledSchema = {
   schemaId: 's_masked',
