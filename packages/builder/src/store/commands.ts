@@ -22,6 +22,7 @@ export type {
   AddRuleCommand,
   AddRuleSpec,
   AddRuleTestCaseCommand,
+  AuthoredMessage,
   AuthoringCommand,
   AuthoringRuleKind,
   ContextRootSpec,

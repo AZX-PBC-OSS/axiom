@@ -1,14 +1,21 @@
 import { printExpr } from '@azx-pbc/axiom-compiler';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   buildDocument,
   createAuthoringStore,
   createEmptySchema,
+  parseCommand,
   readDocument,
   serializeDocument,
 } from '@azx-pbc/axiom-builder';
-import type { AuthoringDocument, AuthoringStore, DispatchOutcome } from '@azx-pbc/axiom-builder';
+import type {
+  AuthoredMessage,
+  AuthoringDocument,
+  AuthoringStore,
+  DispatchOutcome,
+  OptionAvailabilitySpec,
+} from '@azx-pbc/axiom-builder';
 import { optionAvailabilityMessageKey, suggestionMessageKey } from '../schema/document.js';
 
 /**
@@ -71,6 +78,16 @@ function buildArtifact(document: ReturnType<typeof documentOf>): CompiledSchema 
 }
 
 describe('authoring an option’s availability', () => {
+  it('states a sentence as text or as a key, never both', () => {
+    expectTypeOf<string>().toExtend<AuthoredMessage>();
+    expectTypeOf<{ readonly text: string }>().toExtend<AuthoredMessage>();
+    expectTypeOf<{ readonly key: string }>().toExtend<AuthoredMessage>();
+    expectTypeOf<{
+      readonly text: string;
+      readonly key: string;
+    }>().not.toExtend<AuthoredMessage>();
+  });
+
   it('writes, reloads and compiles the condition, the reason and the alternative', () => {
     const authoring = store();
     commit(
@@ -81,11 +98,11 @@ describe('authoring an option’s availability', () => {
         code: 'c24',
         availability: {
           availableWhen: 'f_cpu != "c40"',
-          reason: 'The {selected} processor does not support this.',
+          reason: { text: 'The {selected} processor does not support this.' },
           params: { selected: 'f_cpu' },
           suggests: [
             {
-              label: 'Switch to the 40-core processor',
+              label: { text: 'Switch to the 40-core processor' },
               operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
             },
           ],
@@ -125,7 +142,10 @@ describe('authoring an option’s availability', () => {
         kind: 'setOptionAvailability',
         fieldId: CPU,
         code: 'c24',
-        availability: { availableWhen: 'f_cpu != "c40"', reason: 'Only the small machine.' },
+        availability: {
+          availableWhen: 'f_cpu != "c40"',
+          reason: { text: 'Only the small machine.' },
+        },
       }),
     );
     const edited = serializeDocument(documentOf(authoring));
@@ -196,6 +216,205 @@ describe('authoring an option’s availability', () => {
     expect(refused.refusal.detail).toContain('`reason`');
   });
 
+  it('keeps a reason slot and its arguments when no text is written in this language yet', () => {
+    const initial = documentOf(store());
+    const custom: AuthoringDocument = {
+      ...initial,
+      locales: ['en', 'es'],
+      fields: initial.fields.map((field) => ({
+        ...field,
+        ...(field.options === undefined
+          ? {}
+          : {
+              options: field.options.map((option) =>
+                option.code === 'c24'
+                  ? {
+                      ...option,
+                      availableWhen: 'true',
+                      unavailableMessageKey: 'suggest.unavailable',
+                    }
+                  : option,
+              ),
+            }),
+      })),
+      messages: { ...initial.messages, 'suggest.unavailable': { es: 'No con este procesador' } },
+    };
+    const authoring = createAuthoringStore(custom);
+
+    commit(
+      authoring,
+      authoring.dispatch({
+        kind: 'setOptionAvailability',
+        fieldId: CPU,
+        code: 'c24',
+        availability: {
+          availableWhen: 'false',
+          reason: { key: 'suggest.unavailable' },
+          params: { selected: CPU },
+        },
+      }),
+    );
+
+    const edited = documentOf(authoring)
+      .fields.find((field) => field.fieldId === CPU)
+      ?.options?.find((declared) => declared.code === 'c24');
+    expect(edited?.unavailableMessageKey).toBe('suggest.unavailable');
+    expect(edited?.unavailableParams).toEqual({ selected: CPU });
+    // The slot keeps the sentence it holds and gains nothing the author did not write.
+    expect(documentOf(authoring).messages['suggest.unavailable']).toEqual({
+      es: 'No con este procesador',
+    });
+  });
+
+  it('continues to accept literal reason and alternative text from existing callers', () => {
+    const availability = {
+      availableWhen: 'f_cpu != "c40"',
+      reason: 'Only the large processor supports this.',
+      suggests: [
+        {
+          label: 'Switch to the 40-core processor',
+          operations: [{ kind: 'value' as const, ref: { fieldId: CPU }, value: '"c40"' }],
+        },
+      ],
+    } satisfies OptionAvailabilitySpec;
+    const authoring = store();
+
+    commit(
+      authoring,
+      authoring.dispatch({
+        kind: 'setOptionAvailability',
+        fieldId: CPU,
+        code: 'c24',
+        availability,
+      }),
+    );
+
+    const option = documentOf(authoring)
+      .fields.find((field) => field.fieldId === CPU)
+      ?.options?.find((declared) => declared.code === 'c24');
+    expect(documentOf(authoring).messages[String(option?.unavailableMessageKey)]?.['en']).toBe(
+      'Only the large processor supports this.',
+    );
+    expect(documentOf(authoring).messages[String(option?.suggests?.[0]?.labelKey)]?.['en']).toBe(
+      'Switch to the 40-core processor',
+    );
+  });
+
+  it('refuses two key-only alternatives that claim one message slot', () => {
+    const authoring = store();
+    const before = serializeDocument(documentOf(authoring));
+    const label = { key: 'suggest.shared' } as const;
+
+    const refused = authoring.dispatch({
+      kind: 'setOptionAvailability',
+      fieldId: CPU,
+      code: 'c24',
+      availability: {
+        availableWhen: 'false',
+        suggests: [
+          {
+            label,
+            operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
+          },
+          {
+            label,
+            operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c24"' }],
+          },
+        ],
+      },
+    });
+
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.refusal.code).toBe('DUPLICATE_ID');
+    expect(serializeDocument(documentOf(authoring))).toBe(before);
+  });
+
+  it('refuses an alternative that claims the reason text written by the same command', () => {
+    const authoring = store();
+    const reasonKey = optionAvailabilityMessageKey([CPU], 'c24');
+
+    const refused = authoring.dispatch({
+      kind: 'setOptionAvailability',
+      fieldId: CPU,
+      code: 'c24',
+      availability: {
+        availableWhen: 'false',
+        reason: { text: 'Not with this processor.' },
+        suggests: [
+          {
+            label: { key: reasonKey },
+            operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
+          },
+        ],
+      },
+    });
+
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.refusal.code).toBe('DUPLICATE_ID');
+    expect(documentOf(authoring).messages[reasonKey]).toBeUndefined();
+  });
+
+  it('refuses a reason key another member already states', () => {
+    const authoring = store();
+    const refused = authoring.dispatch({
+      kind: 'setOptionAvailability',
+      fieldId: CPU,
+      code: 'c24',
+      availability: { availableWhen: 'false', reason: { key: 'option.f_cpu.c40' } },
+    });
+
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.refusal.code).toBe('DUPLICATE_ID');
+    expect(refused.refusal.path).toBe('$.fields');
+  });
+
+  it.each([
+    ['a text and a key', { text: 'Not with this processor', key: 'suggest.unavailable' }],
+    ['neither', {}],
+  ])('refuses a reason that states %s', (_case, reason) => {
+    const parsed = parseCommand({
+      kind: 'setOptionAvailability',
+      fieldId: CPU,
+      code: 'c24',
+      availability: { availableWhen: 'false', reason },
+    });
+
+    expect(parsed.ok).toBe(false);
+    if (parsed.ok) return;
+    expect(parsed.refusal.code).toBe('MALFORMED_COMMAND');
+    expect(parsed.refusal.path).toBe('#.availability.reason');
+  });
+
+  it('keys an alternative without inventing the sentence it does not have', () => {
+    const authoring = store();
+    commit(
+      authoring,
+      authoring.dispatch({
+        kind: 'setOptionAvailability',
+        fieldId: CPU,
+        code: 'c24',
+        availability: {
+          availableWhen: 'false',
+          suggests: [
+            {
+              label: { key: 'suggest.switch' },
+              operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
+            },
+          ],
+        },
+      }),
+    );
+
+    const option = documentOf(authoring)
+      .fields.find((declared) => declared.fieldId === CPU)
+      ?.options?.find((declared) => declared.code === 'c24');
+    expect(option?.suggests?.[0]?.labelKey).toBe('suggest.switch');
+    expect(documentOf(authoring).messages['suggest.switch']).toBeUndefined();
+  });
+
   it('keeps imported reason and alternative keys and translations when the condition changes', () => {
     const initial = documentOf(store());
     const custom: AuthoringDocument = {
@@ -239,10 +458,10 @@ describe('authoring an option’s availability', () => {
         code: 'c24',
         availability: {
           availableWhen: 'false',
-          reason: 'Not with this processor',
+          reason: { text: 'Not with this processor' },
           suggests: [
             {
-              label: 'Switch the processor',
+              label: { text: 'Switch the processor' },
               operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
             },
           ],
@@ -314,7 +533,7 @@ describe('authoring an option’s availability', () => {
         kind: 'setOptionAvailability',
         fieldId: CPU,
         code: 'c24',
-        availability: { availableWhen: 'f_cpu != "c40"', reason },
+        availability: { availableWhen: 'f_cpu != "c40"', reason: { text: reason } },
       }),
     );
 
@@ -341,10 +560,10 @@ describe('authoring an option’s availability', () => {
         code: 'c24',
         availability: {
           availableWhen: 'f_cpu != "c40"',
-          reason: 'Only the small machine.',
+          reason: { text: 'Only the small machine.' },
           suggests: [
             {
-              label: 'Switch to the 40-core processor',
+              label: { text: 'Switch to the 40-core processor' },
               operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
             },
           ],

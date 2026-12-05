@@ -4,6 +4,7 @@ import type {
   FieldPrimitiveSpec,
   MemberFieldSpec,
 } from '@azx-pbc/axiom-builder';
+import type { GeneratedNames } from '../copy.js';
 
 /**
  * The vocabulary a table of rows is authored with.
@@ -28,15 +29,12 @@ export interface TableColumnDraft {
 }
 
 /** The column kinds, in the order the sheet lists them. */
-export const TABLE_COLUMN_TYPES: readonly {
-  readonly id: TableColumnType;
-  readonly label: string;
-}[] = [
-  { id: 'text', label: 'Text' },
-  { id: 'number', label: 'Number' },
-  { id: 'money', label: 'Money' },
-  { id: 'date', label: 'Date' },
-  { id: 'boolean', label: 'Yes / No' },
+export const TABLE_COLUMN_TYPES: readonly TableColumnType[] = [
+  'text',
+  'number',
+  'money',
+  'date',
+  'boolean',
 ];
 
 /** A module counter for draft identities; it never reaches the document. */
@@ -49,9 +47,18 @@ export function freshColumnId(): string {
   return id;
 }
 
-/** A new column row with the default sentence the author replaces. */
-export function newColumn(index: number, type: TableColumnType = 'text'): TableColumnDraft {
-  return { id: freshColumnId(), name: `Column ${String(index)}`, type };
+/**
+ * A new column row, named in the document's own language.
+ *
+ * The name becomes the column's label text, and the store files a minted label under the
+ * document's default language, so `names` is the document's, never the page's.
+ */
+export function newColumn(
+  index: number,
+  names: Pick<GeneratedNames, 'column'>,
+  type: TableColumnType = 'text',
+): TableColumnDraft {
+  return { id: freshColumnId(), name: names.column(index), type };
 }
 
 /**

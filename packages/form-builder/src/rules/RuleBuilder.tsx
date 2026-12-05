@@ -7,6 +7,7 @@ import { ConditionEditor } from './ConditionEditor.js';
 import type { ConditionEditorLabels } from './ConditionEditor.js';
 import { defaultConditionDraft } from './condition.js';
 import { rowContext } from './expression.js';
+import { HOST_MESSAGE_KEY } from './host-message.js';
 import {
   DEFAULT_RULE_SENTENCE_LABELS,
   deriveRuleSentence,
@@ -33,15 +34,6 @@ import type {
 import type { RuleContext, RuleField } from './types.js';
 import { ValidationEditor } from './ValidationEditor.js';
 import type { ValidationEditorLabels } from './ValidationEditor.js';
-
-/**
- * The key the builder emits while the host owns the message text.
- *
- * The message the respondent reads lives in the host's own control, so nothing here writes human
- * text into a draft. The emitted rule still has to state that a message exists; a non-empty
- * sentinel keeps the store's message-bearing shape without pretending it is a catalogue key.
- */
-const HOST_MESSAGE_KEY = 'host.message';
 
 /** The overridable chrome the rule builder uses. */
 export interface RuleBuilderLabels {
@@ -96,7 +88,8 @@ export interface RuleBuilderLabels {
   readonly problem: (problem: RuleProblem) => string;
 }
 
-const DEFAULT_LABELS: RuleBuilderLabels = {
+/** The English chrome a host starts from and overrides key by key. */
+export const DEFAULT_RULE_BUILDER_LABELS: RuleBuilderLabels = {
   template: 'What it does',
   ruleId: 'Check name (optional)',
   ruleIdHelp: 'A short name you can use to find this check again.',
@@ -242,7 +235,7 @@ export type RuleBuilderProps = RuleBuilderBaseProps & HostMessageProps;
  * that is not ready still renders its sentence and the reason it is not ready.
  */
 export function RuleBuilder(props: RuleBuilderProps): ReactElement {
-  const labels: RuleBuilderLabels = { ...DEFAULT_LABELS, ...props.labels };
+  const labels: RuleBuilderLabels = { ...DEFAULT_RULE_BUILDER_LABELS, ...props.labels };
   const reactId = useId();
   const baseId = props.id ?? `axb-rule-builder-${reactId}`;
   const requirement = ruleTemplateMessageRequirement(props.value.template);
@@ -502,7 +495,11 @@ function effectiveDraft(
   requirement: RuleMessageRequirement,
 ): RuleTemplateDraft {
   if (props.onMessageChange === undefined) {
-    if (props.messageKey !== undefined) return withMessageKey(props.value, props.messageKey);
+    if (props.messageKey !== undefined) {
+      // The legacy fixed prop follows the same visibility rule as a key typed into the standalone
+      // editor: an optional-message template has no key field, so it emits no invisible slot.
+      return withMessageKey(props.value, requirement === 'required' ? props.messageKey : undefined);
+    }
     if (requirement === 'required' && props.value.messageKey?.trim() === '') {
       // The standalone field treats whitespace as no key, so readiness must reach the same
       // missing-key problem its blur verdict reports. The legacy prop above stays unchanged.
@@ -532,10 +529,15 @@ function withMessageKey(
 
 /** A fresh draft of a new template that keeps the identity the author already typed. */
 function withIdentity(next: RuleTemplateDraft, previous: RuleTemplateDraft): RuleTemplateDraft {
+  const previousKey = previous.messageKey;
   return {
     ...next,
     ...(previous.ruleId === undefined ? {} : { ruleId: previous.ruleId }),
-    ...(previous.messageKey === undefined ? {} : { messageKey: previous.messageKey }),
+    // The key editor belongs to a message-requiring template. Carrying the key into a template
+    // whose editor is not rendered would persist a slot no field names, so the switch drops it.
+    ...(previousKey === undefined || ruleTemplateMessageRequirement(next.template) !== 'required'
+      ? {}
+      : { messageKey: previousKey }),
   };
 }
 

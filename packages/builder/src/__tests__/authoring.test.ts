@@ -15,6 +15,7 @@ import {
 import type {
   AddFieldSpec,
   AddOptionSpec,
+  AddRuleSpec,
   AuthoringCommand,
   AuthoringDocument,
   AuthoringField,
@@ -24,6 +25,7 @@ import type {
   AuthoringRuleKind,
   AuthoringStore,
   FieldPaletteEntry,
+  GateEditSpec,
   MemberSpec,
 } from '@azx-pbc/axiom-builder';
 import {
@@ -751,6 +753,17 @@ describe('hard refusals', () => {
         messageKey: 'field.f_measure',
         locale: 'de',
         text: 'Maß',
+      },
+    },
+    {
+      label: 'a text in a locale tag the author mistyped',
+      code: 'INVALID_LOCALE',
+      arrange: () => storeWithMeasure(),
+      command: {
+        kind: 'setMessageText',
+        messageKey: 'field.f_measure',
+        locale: 'Spanish',
+        text: 'Medida',
       },
     },
     {
@@ -1505,6 +1518,39 @@ describe('a group column change', () => {
 });
 
 describe('the rule a command states', () => {
+  /** The measure field's positive check, spelling only the message members a case is about. */
+  function positiveRule(messages: Pick<AddRuleSpec, 'message' | 'messageKey'>): AddRuleSpec {
+    return {
+      ruleId: 'r_positive',
+      kind: 'validate',
+      scope: 'field',
+      fieldId: 'f_measure',
+      expression: { mode: 'advanced', source: 'f_measure > 0' },
+      ...messages,
+    };
+  }
+
+  /** A gate whose rule and single item name one author-supplied message slot. */
+  function keyOnlyGate(): AddRuleSpec {
+    return {
+      ruleId: 'r_gate',
+      kind: 'gate',
+      scope: 'record',
+      expression: { mode: 'advanced', source: 'true' },
+      messageKey: 'check.submit',
+      gate: {
+        hard: true,
+        items: [
+          {
+            itemId: 'i_one',
+            messageKey: 'check.submit',
+            expression: { mode: 'advanced', source: 'f_measure > 0' },
+          },
+        ],
+      },
+    };
+  }
+
   it('commits the minimal validate rule, with severity defaulted to block', () => {
     const store = cleanMeasureStore();
 
@@ -1573,6 +1619,301 @@ describe('the rule a command states', () => {
     expect(outcome.ok ? undefined : outcome.refusal).toMatchObject({
       code: 'MALFORMED_COMMAND',
       path: '#.rule.message',
+    });
+    expect(store.getState()).toBe(before);
+  });
+
+  it('files an author-named message key with its text where the author said', () => {
+    const store = cleanMeasureStore();
+
+    const outcome = store.dispatch({
+      kind: 'addRule',
+      rule: positiveRule({ message: 'Must be positive', messageKey: 'check.amount.positive' }),
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal.detail).toBeUndefined();
+    expect(store.getState().document.rules?.[0]?.messageKey).toBe('check.amount.positive');
+    expect(store.getState().document.messages['check.amount.positive']).toEqual({
+      en: 'Must be positive',
+    });
+    // Nothing is filed under the key the store would have minted from the rule id.
+    expect(store.getState().document.messages).not.toHaveProperty('rule.r_positive');
+  });
+
+  it('declares an author-named slot with no text, and a later write lands there', () => {
+    const store = cleanMeasureStore();
+
+    const added = store.dispatch({
+      kind: 'addRule',
+      rule: positiveRule({ messageKey: 'check.amount.positive' }),
+    });
+
+    expect(added.ok ? undefined : added.refusal.detail).toBeUndefined();
+    expect(store.getState().document.rules?.[0]?.messageKey).toBe('check.amount.positive');
+    // The rule declares the slot; no sentence is written into it, so the host's own editor does.
+    expect(store.getState().document.messages).not.toHaveProperty('check.amount.positive');
+
+    const written = store.dispatch({
+      kind: 'setMessageText',
+      messageKey: 'check.amount.positive',
+      locale: 'en',
+      text: 'Must be positive',
+    });
+
+    expect(written.ok ? undefined : written.refusal.detail).toBeUndefined();
+    expect(store.getState().document.messages['check.amount.positive']).toEqual({
+      en: 'Must be positive',
+    });
+  });
+
+  it('edits and removes an author-named slot rather than the key the id would mint', () => {
+    const store = cleanMeasureStore();
+    store.dispatch({
+      kind: 'addRule',
+      rule: positiveRule({ message: 'Must be positive', messageKey: 'check.amount.positive' }),
+    });
+
+    const edited = store.dispatch({
+      kind: 'editRule',
+      ruleId: 'r_positive',
+      rule: { message: 'Must be greater than zero' },
+    });
+
+    expect(edited.ok ? undefined : edited.refusal.detail).toBeUndefined();
+    expect(store.getState().document.messages['check.amount.positive']).toEqual({
+      en: 'Must be greater than zero',
+    });
+    expect(store.getState().document.messages).not.toHaveProperty('rule.r_positive');
+
+    expect(store.dispatch({ kind: 'removeRule', ruleId: 'r_positive' }).ok).toBe(true);
+    // The rule's own key leaves the catalogue with it; no orphan text is left behind.
+    expect(store.getState().document.messages).not.toHaveProperty('check.amount.positive');
+  });
+
+  it('declares a gate item under the key it names, and a later write lands there', () => {
+    const store = cleanMeasureStore();
+
+    const added = store.dispatch({ kind: 'addRule', rule: keyOnlyGate() });
+
+    expect(added.ok ? undefined : added.refusal.detail).toBeUndefined();
+    expect(store.getState().document.rules?.[0]?.gate?.items[0]?.messageKey).toBe('check.submit');
+    expect(store.getState().document.messages).not.toHaveProperty('gate.r_gate.i_one');
+
+    store.dispatch({
+      kind: 'setMessageText',
+      messageKey: 'check.submit',
+      locale: 'en',
+      text: 'Finish the check first.',
+    });
+
+    expect(store.getState().document.messages['check.submit']).toEqual({
+      en: 'Finish the check first.',
+    });
+  });
+
+  it('keeps a key-only gate editable when its rule and item name one slot', () => {
+    const store = cleanMeasureStore();
+    store.dispatch({ kind: 'addRule', rule: keyOnlyGate() });
+    const gate: GateEditSpec = {
+      hard: true,
+      items: [
+        {
+          itemId: 'i_one',
+          message: 'Finish the check first.',
+          expression: { mode: 'advanced', source: 'f_measure > 0' },
+        },
+      ],
+    };
+
+    const first = store.dispatch({ kind: 'editRule', ruleId: 'r_gate', rule: { gate } });
+    // The edit now rewrites the one sentence the author named for the rule and its item, so
+    // restating the same item is the same edit rather than a claim on another member's slot.
+    const second = store.dispatch({ kind: 'editRule', ruleId: 'r_gate', rule: { gate } });
+
+    expect(first.ok ? undefined : first.refusal.detail).toBeUndefined();
+    expect(second.ok ? undefined : second.refusal.detail).toBeUndefined();
+    expect(store.getState().document.messages['check.submit']).toEqual({
+      en: 'Finish the check first.',
+    });
+  });
+
+  it('keeps a rule with no message and no key keyless', () => {
+    const store = cleanMeasureStore();
+
+    const outcome = store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_required',
+        kind: 'required',
+        scope: 'field',
+        fieldId: 'f_measure',
+        expression: { mode: 'advanced', source: 'true' },
+      },
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal.detail).toBeUndefined();
+    expect(store.getState().document.rules?.[0]).not.toHaveProperty('messageKey');
+  });
+
+  it('refuses an author-named key another member already owns', () => {
+    const store = cleanMeasureStore();
+    const before = store.getState();
+
+    const outcome = store.dispatch({
+      kind: 'addRule',
+      rule: positiveRule({ messageKey: 'field.f_measure' }),
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal).toMatchObject({
+      code: 'DUPLICATE_ID',
+      path: '$.rules',
+    });
+    // The refusal names which kind of ownership it found, so an author can tell a slot the
+    // catalogue already files from one another member merely names.
+    expect(outcome.ok ? '' : outcome.refusal.detail).toContain('already in the catalogue');
+    expect(store.getState()).toBe(before);
+
+    // A member that names the slot before any text is written owns it just the same.
+    const unwritten = createAuthoringStore({
+      ...emptyFourLocale(),
+      fields: [
+        { fieldId: 'f_name', primitive: 'string', control: 'text', labelKey: 'field.f_name' },
+      ],
+      layout: [{ kind: 'field', fieldId: 'f_name' }],
+    });
+    const adopted = unwritten.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_name',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_name',
+        expression: { mode: 'advanced', source: 'f_name != ""' },
+        messageKey: 'field.f_name',
+      },
+    });
+    expect(adopted.ok ? undefined : adopted.refusal).toMatchObject({ code: 'DUPLICATE_ID' });
+    expect(adopted.ok ? '' : adopted.refusal.detail).toContain('already named by another member');
+  });
+
+  it('refuses literal text under an author-named key another member names without text', () => {
+    const store = createAuthoringStore({
+      ...emptyFourLocale(),
+      fields: [
+        { fieldId: 'f_name', primitive: 'string', control: 'text', labelKey: 'field.f_name' },
+      ],
+      layout: [{ kind: 'field', fieldId: 'f_name' }],
+    });
+    const before = store.getState();
+
+    const outcome = store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_name',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_name',
+        expression: { mode: 'advanced', source: 'f_name != ""' },
+        messageKey: 'field.f_name',
+        message: 'Write your name.',
+      },
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal).toMatchObject({
+      code: 'DUPLICATE_ID',
+      path: '$.rules',
+    });
+    expect(store.getState()).toBe(before);
+  });
+
+  it('refuses a key-only gate item added under another member’s catalogue slot', () => {
+    const store = cleanMeasureStore();
+    store.dispatch({ kind: 'addRule', rule: keyOnlyGate() });
+    const before = store.getState();
+
+    const outcome = store.dispatch({
+      kind: 'editRule',
+      ruleId: 'r_gate',
+      rule: {
+        gate: {
+          hard: true,
+          items: [
+            {
+              itemId: 'i_one',
+              messageKey: 'check.submit',
+              expression: { mode: 'advanced', source: 'f_measure > 0' },
+            },
+            {
+              itemId: 'i_two',
+              messageKey: 'field.f_measure',
+              expression: { mode: 'advanced', source: 'f_measure < 0' },
+            },
+          ],
+        },
+      },
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal).toMatchObject({
+      code: 'DUPLICATE_ID',
+      path: '$.rules',
+    });
+    expect(store.getState()).toBe(before);
+  });
+
+  it('refuses a minted rule key that an existing key-only rule already names', () => {
+    const store = cleanMeasureStore();
+    store.dispatch({
+      kind: 'addRule',
+      rule: { ...positiveRule({ messageKey: 'rule.r_default' }), ruleId: 'r_holder' },
+    });
+    const before = store.getState();
+
+    const outcome = store.dispatch({
+      kind: 'addRule',
+      rule: { ...positiveRule({ message: 'Must be positive' }), ruleId: 'r_default' },
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal).toMatchObject({
+      code: 'DUPLICATE_ID',
+      path: '$.rules',
+    });
+    expect(store.getState()).toBe(before);
+  });
+
+  it('refuses a minted gate item key that an existing key-only rule already names', () => {
+    const store = cleanMeasureStore();
+    store.dispatch({
+      kind: 'addRule',
+      rule: { ...positiveRule({ messageKey: 'gate.r_gate.i_two' }), ruleId: 'r_holder' },
+    });
+    store.dispatch({ kind: 'addRule', rule: keyOnlyGate() });
+    const before = store.getState();
+
+    const outcome = store.dispatch({
+      kind: 'editRule',
+      ruleId: 'r_gate',
+      rule: {
+        gate: {
+          hard: true,
+          items: [
+            {
+              itemId: 'i_one',
+              messageKey: 'check.submit',
+              expression: { mode: 'advanced', source: 'f_measure > 0' },
+            },
+            {
+              itemId: 'i_two',
+              message: 'Finish the second check first.',
+              expression: { mode: 'advanced', source: 'f_measure < 0' },
+            },
+          ],
+        },
+      },
+    });
+
+    expect(outcome.ok ? undefined : outcome.refusal).toMatchObject({
+      code: 'DUPLICATE_ID',
+      path: '$.rules',
     });
     expect(store.getState()).toBe(before);
   });
@@ -2354,7 +2695,7 @@ describe('the locale policy', () => {
     // A catalogue key is compared as an exact string against `locales`, so `pt-br` and `pt-BR`
     // are two keys and nothing selects one of them: the command refuses the spelling instead of
     // storing a policy with a locale that can never be shown.
-    expect(outcome.ok ? undefined : outcome.refusal.code).toBe('MALFORMED_COMMAND');
+    expect(outcome.ok ? undefined : outcome.refusal.code).toBe('INVALID_LOCALE');
     expect(outcome.ok ? '' : outcome.refusal.detail).toContain('`pt-BR`');
     expect(store.getState()).toBe(before);
   });

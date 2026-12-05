@@ -31,7 +31,7 @@ import { OPTION_ARRAY_ITEMS, fieldsControls } from '../../schema/palette.js';
 import type { RuleExpression } from '../../visual/vocabulary.js';
 import { parseVisual } from '../../visual/parse.js';
 import { authoringRefusal } from '../refusals.js';
-import type { AuthoringRefusal } from '../refusals.js';
+import type { AuthoringRefusal, AuthoringRefusalCode } from '../refusals.js';
 import type { AuthoringRuleKind, LayoutPath } from './shapes.js';
 
 /**
@@ -51,9 +51,14 @@ export function draft(): ParseDraft {
   return { refusal: undefined };
 }
 
-export function fail(draftIn: ParseDraft, path: string, detail: string): undefined {
+export function fail(
+  draftIn: ParseDraft,
+  path: string,
+  detail: string,
+  code: AuthoringRefusalCode = 'MALFORMED_COMMAND',
+): undefined {
   if (draftIn.refusal === undefined) {
-    draftIn.refusal = authoringRefusal('MALFORMED_COMMAND', path, detail);
+    draftIn.refusal = authoringRefusal(code, path, detail);
   }
   return undefined;
 }
@@ -272,7 +277,12 @@ export function narrowLocale(
   path: string,
 ): string | undefined {
   if (typeof value !== 'string') {
-    return fail(draftIn, path, `a locale tag is text; received ${describe(value)}`);
+    return fail(
+      draftIn,
+      path,
+      `a locale tag is text; received ${describe(value)}`,
+      'INVALID_LOCALE',
+    );
   }
   if (isCanonicalLocale(value)) return value;
   const canonical = isLocaleTag(value) ? canonicalLocale(value) : undefined;
@@ -282,6 +292,7 @@ export function narrowLocale(
     canonical === undefined
       ? `\`${value}\` is not a locale tag; write a locale tag such as \`en\`, \`pt-BR\` or \`es-419\``
       : `\`${value}\` is not the canonical form; write \`${canonical}\``,
+    'INVALID_LOCALE',
   );
 }
 

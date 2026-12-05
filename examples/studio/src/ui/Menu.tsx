@@ -24,6 +24,13 @@ export type MenuEntry =
   | { readonly kind: 'label'; readonly label: string }
   | {
       readonly kind: 'checkbox';
+      /**
+       * The entry's own identity, which its checked state is held against.
+       *
+       * A caller may reorder or insert entries between renders: a label may be localized and a
+       * position is only a position, so neither can carry state from one entry to another.
+       */
+      readonly id: string;
       readonly label: string;
       readonly defaultChecked?: boolean;
       readonly disabled?: boolean;
@@ -98,17 +105,13 @@ export function Menu({
   align = 'end',
   className,
 }: MenuProps): ReactElement {
-  // Keyed by list position, which survives a host localizing an entry's visible label; the label
-  // itself does not. A caller that reorders or inserts entries moves the checked state with them,
-  // so `items` must keep its order and length for the life of the menu.
-  const [checkedItems, setCheckedItems] = useState<Readonly<Record<number, boolean>>>(() =>
-    Object.fromEntries(
-      items.map((entry, index) => [
-        index,
-        entry.kind === 'checkbox' && entry.defaultChecked === true,
-      ]),
-    ),
-  );
+  /**
+   * The checks this menu has adopted, by entry id.
+   *
+   * An id with no entry here still reads as the entry's own `defaultChecked`, so an entry a host
+   * inserts after the menu mounted starts from its declared state instead of from a neighbour's.
+   */
+  const [checkedItems, setCheckedItems] = useState<Readonly<Record<string, boolean>>>({});
 
   return (
     <PortalRoot>
@@ -139,7 +142,10 @@ export function Menu({
           <DropdownMenu.Portal container={container ?? undefined}>
             <DropdownMenu.Content className="ui-menu-content" align={align} sideOffset={4}>
               {items.map((entry, index) => {
-                const key = `${entry.kind}-${index}`;
+                // A checkbox is keyed by the identity its state is held against; the other kinds
+                // hold no state, so their position is the only identity they have.
+                const key =
+                  entry.kind === 'checkbox' ? `checkbox-${entry.id}` : `${entry.kind}-${index}`;
 
                 if (entry.kind === 'separator') {
                   return <DropdownMenu.Separator key={key} className="ui-menu-separator" />;
@@ -158,9 +164,9 @@ export function Menu({
                     <MenuCheckbox
                       key={key}
                       entry={entry}
-                      checked={checkedItems[index] === true}
+                      checked={checkedItems[entry.id] ?? entry.defaultChecked === true}
                       onCheckedChange={(checked) => {
-                        setCheckedItems((current) => ({ ...current, [index]: checked }));
+                        setCheckedItems((current) => ({ ...current, [entry.id]: checked }));
                       }}
                     />
                   );

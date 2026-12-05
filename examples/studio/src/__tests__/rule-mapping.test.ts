@@ -9,10 +9,10 @@ import { commandForEmittedRule, ruleContextOf } from '../studio/rule-context.js'
 /**
  * Every rule template's emitted command is one the store accepts.
  *
- * The audit found a mapping that sent a `messageKey` member the `addRule` union does not state, so
- * the builder refused every committed rule at the store door. The mapping now sends the message
- * text and lets the store mint the key; this case dispatches one rule per template into a real
- * store, so a template whose mapping regresses fails by name.
+ * A committed rule names the message slot it expects the host to fill, so the mapping forwards that
+ * key to `addRule` and each template here names its own: two rules filing text under one key is a
+ * refusal, and that refusal is what a shared key would hide. This case dispatches one rule per
+ * template into a real store, so a template whose mapping regresses fails by name.
  */
 
 const document: AuthoringDocument = {
@@ -113,10 +113,11 @@ describe('the emitted-rule mapping', () => {
   it('dispatches every template into a real store', () => {
     const store = createAuthoringStore(document);
     for (const template of RULE_TEMPLATES) {
+      const ruleId = `r_${template.id.replaceAll('-', '_')}`;
       const rule = {
         ...EMITTED[template.id],
-        ruleId: `r_${template.id.replaceAll('-', '_')}`,
-        messageKey: 'rule.message',
+        ruleId,
+        messageKey: `rule.${ruleId}`,
       };
       const outcome = store.dispatch(commandForEmittedRule(rule, `The ${template.id} check.`));
       expect(outcome, template.id).toMatchObject({ ok: true });

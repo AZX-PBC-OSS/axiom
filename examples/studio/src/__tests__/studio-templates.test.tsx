@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App.js';
 import { STUDIO_TEMPLATES, STUDIO_TEMPLATE_ISSUES, corpusOutcome } from '../templates.js';
+import { sourceEditorText } from './support/source-editor.js';
 
 /**
  * The gallery is the first open, and each card opens a real document.
@@ -42,7 +43,7 @@ describe('the template gallery', () => {
       fireEvent.click(card as Element);
 
       expect(container.querySelector(`article[aria-label]`)).not.toBeNull();
-      expect(container.textContent).toContain(template.document.schemaId);
+      expect(sourceEditorText()).toContain(template.document.schemaId);
       const rendered = [...container.querySelectorAll('[data-rule]')].map((rule) =>
         rule.getAttribute('data-rule'),
       );

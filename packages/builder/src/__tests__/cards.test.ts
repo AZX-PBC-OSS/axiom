@@ -5,6 +5,7 @@ import {
   createAuthoringStore,
   diagnosticCardField,
   fieldCards,
+  messageCardFieldIds,
   serializeDocument,
   unattachedDiagnostics,
 } from '@azx-pbc/axiom-builder';
@@ -214,6 +215,29 @@ describe('the field cards', () => {
     expect(cards[0]?.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
       'EXPR_PARSE_ERROR',
     ]);
+  });
+
+  it('indexes declaration and rule message owners for copied-text projections', () => {
+    const store = twoFieldStore();
+    store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_positive',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_measure',
+        expression: { mode: 'advanced', source: 'f_measure > 0' },
+        severity: 'block',
+        message: 'Must be positive',
+      },
+    });
+
+    const owners = messageCardFieldIds(store.getState().document);
+
+    expect(owners.get('field.f_measure')).toBe('f_measure');
+    expect(owners.get('field.f_note')).toBe('f_note');
+    expect(owners.get('rule.r_positive')).toBe('f_measure');
+    expect(owners.get('form.title')).toBeUndefined();
   });
 
   it('places a locale gap on the card whose label is missing it', () => {
@@ -518,10 +542,10 @@ describe('the field cards', () => {
       code: 'r128',
       availability: {
         availableWhen: 'false',
-        reason: 'This memory is unavailable',
+        reason: { text: 'This memory is unavailable' },
         suggests: [
           {
-            label: 'Use 64 GB',
+            label: { text: 'Use 64 GB' },
             operations: [{ kind: 'value', ref: { fieldId: 'f_ram' }, value: '"r64"' }],
           },
         ],
@@ -532,7 +556,7 @@ describe('the field cards', () => {
       ruleId: 'r_ram',
       suggests: [
         {
-          label: 'Use 64 GB',
+          label: { text: 'Use 64 GB' },
           operations: [{ kind: 'value', ref: { fieldId: 'f_ram' }, value: '"r64"' }],
         },
       ],

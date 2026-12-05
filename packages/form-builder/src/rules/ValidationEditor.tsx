@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { ReactElement } from 'react';
+import { assertNever } from '@azx-pbc/axiom-runtime';
 import { ReferencePicker } from '../reference/ReferencePicker.js';
 import type { ReferencePickerLabels } from '../reference/ReferencePicker.js';
 import { compileSource, operandNode } from './expression.js';
@@ -53,7 +54,8 @@ export interface ValidationEditorLabels {
   readonly operators: Readonly<Partial<Record<ValidationOperator, string>>>;
 }
 
-const DEFAULT_LABELS: ValidationEditorLabels = {
+/** The English chrome a host starts from and overrides key by key. */
+export const DEFAULT_VALIDATION_EDITOR_LABELS: ValidationEditorLabels = {
   field: 'Question',
   operator: 'Is',
   operandMode: 'Compare with',
@@ -133,7 +135,7 @@ function operatorLabel(labels: ValidationEditorLabels, operator: ValidationOpera
  * rather than typing `f_total_area_sqm`.
  */
 export function ValidationEditor(props: ValidationEditorProps): ReactElement {
-  const labels: ValidationEditorLabels = { ...DEFAULT_LABELS, ...props.labels };
+  const labels: ValidationEditorLabels = { ...DEFAULT_VALIDATION_EDITOR_LABELS, ...props.labels };
   const reactId = useId();
   const baseId = props.id ?? `axb-validation-${reactId}`;
   const field = props.context.fields.find((candidate) => candidate.fieldId === props.value.fieldId);
@@ -673,7 +675,7 @@ function ListOperandEditor(props: {
       />
       {props.operand.kind === 'list' ? (
         props.field === undefined ? null : (
-          <div className="axb-list-editor" aria-invalid={props.listInvalid ? true : undefined}>
+          <div className="axb-list-editor">
             {props.operand.items.map((item, index) => (
               <div key={String(index)} className="axb-list-editor__row">
                 <ValueTextInput
@@ -714,10 +716,18 @@ function ListOperandEditor(props: {
                 </button>
               </div>
             ))}
+            {/*
+              The add button is the control whose blur records the touch and whose action fills
+              the list, so it carries the description that turns an empty list from a hint into
+              a perceivable error the screen reader announces with the control.
+            */}
             <button
               type="button"
               className="axb-button"
               disabled={props.disabled}
+              aria-describedby={
+                props.operand.items.length === 0 ? `${props.baseId}-list-error` : undefined
+              }
               onBlur={() => props.onTouched('list')}
               onClick={() => {
                 const items = props.operand.kind === 'list' ? [...props.operand.items] : [];
@@ -727,7 +737,12 @@ function ListOperandEditor(props: {
               {props.labels.addValue}
             </button>
             {props.operand.items.length === 0 ? (
-              <p className="axb-hint">{props.labels.emptyList}</p>
+              <p
+                id={`${props.baseId}-list-error`}
+                className={props.listInvalid ? 'axb-field__error' : 'axb-hint'}
+              >
+                {props.labels.emptyList}
+              </p>
             ) : null}
           </div>
         )
@@ -822,8 +837,14 @@ function operandInvalid(
     case 'missing-operand':
     case 'unsupported-primitive':
       return true;
-    default:
+    case 'missing-table':
+    case 'empty-list':
+    case 'unprintable':
+      // The list's own emptiness and a table or printer problem are reported by the summary,
+      // not by the single-value control the author just left.
       return false;
+    default:
+      return assertNever(built.problem);
   }
 }
 

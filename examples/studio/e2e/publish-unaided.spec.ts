@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addBlock, card, pageTab, ruleBuilder } from './journeys.js';
+import { addBlock, card, pageTab, ruleBuilder, sourceText } from './journeys.js';
 
 /**
  * **An administrator publishes unaided** — template, two questions, one check, one translation,
@@ -116,10 +116,11 @@ test.describe('publishing unaided', () => {
 
     // A page after a question exists: the palette's composition states which command a draft
     // takes, and a wizard that is already there is a step, not a second wizard.
-    await addBlock(page, /^Page/, 'Add page', { Title: 'Supervisor review' });
+    await addBlock(page, /^Page/, { Title: 'Supervisor review' });
     await pageTab(page, 'Source').click();
-    await expect(page.locator('#source-text')).toHaveValue(/"stepId":\s*"s_page_1"/u);
-    await expect(page.locator('#source-text')).toHaveValue(/Supervisor review|step\.page_1/u);
+    const withPage = await sourceText(page);
+    expect(withPage).toMatch(/"stepId":\s*"s_page_1"/u);
+    expect(withPage).toMatch(/Supervisor review|step\.page_1/u);
 
     // The check lands as a rule with its message, and the draft still builds.
     await pageTab(page, 'Checks').click();
@@ -135,6 +136,6 @@ test.describe('publishing unaided', () => {
     await expect(page.locator('[data-rule-list] [data-rule]')).not.toHaveCount(0);
 
     await pageTab(page, 'Source').click();
-    await expect(page.locator('#source-text')).toHaveValue(/f_request_title/u);
+    expect(await sourceText(page)).toMatch(/f_request_title/u);
   });
 });

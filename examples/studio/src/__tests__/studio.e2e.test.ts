@@ -25,6 +25,7 @@ import {
 } from '../editor/commands.js';
 import { TRAY_ITEMS } from '../editor/tray-items.js';
 import type { TrayContainerItem, TrayFieldItem } from '../editor/tray-items.js';
+import { studioCopy } from '../copy.js';
 import { STUDIO_FIXTURES } from '../fixtures/index.js';
 import type { StudioFixture } from '../fixtures/index.js';
 import { STUDIO_TABLES, STUDIO_LOOKUP, STUDIO_TABLE_DOCUMENTS } from '../fixtures/tables.js';
@@ -35,6 +36,8 @@ import { previewDraft } from '../studio/preview.js';
 import { readableRulesOf } from '../studio/rule-context.js';
 import { capture, importCsvSuite, importJsonSuite, replay } from '../studio/scenarios.js';
 import { outstandingCount } from '../studio/translations.js';
+
+const FIELD_TYPES = studioCopy('en').editor.canvas.fieldTypes;
 
 const SHORT_TEXT_TILE: TrayFieldItem = (() => {
   const item = TRAY_ITEMS.find(
@@ -244,7 +247,7 @@ describe('the media tray tiles', () => {
     const field = store.getState().document.fields.find((entry) => entry.fieldId === added.fieldId);
     expect(field?.primitive).toBe('string');
     expect(field?.control).toBe('barcode');
-    expect(field === undefined ? '' : fieldTypeLabel(field)).toBe('Barcode');
+    expect(field === undefined ? '' : fieldTypeLabel(field, FIELD_TYPES)).toBe('Barcode');
   });
 
   it('adds an audio recording whose capture admits only audio', () => {
@@ -272,7 +275,7 @@ describe('the media tray tiles', () => {
     const declared = store
       .getState()
       .document.fields.find((entry) => entry.fieldId === added.fieldId);
-    expect(declared === undefined ? '' : fieldTypeLabel(declared)).toBe('Audio');
+    expect(declared === undefined ? '' : fieldTypeLabel(declared, FIELD_TYPES)).toBe('Audio');
 
     expect(
       store.dispatch({
@@ -284,7 +287,9 @@ describe('the media tray tiles', () => {
     const extensionDeclared = store
       .getState()
       .document.fields.find((entry) => entry.fieldId === added.fieldId);
-    expect(extensionDeclared === undefined ? '' : fieldTypeLabel(extensionDeclared)).toBe('Audio');
+    expect(
+      extensionDeclared === undefined ? '' : fieldTypeLabel(extensionDeclared, FIELD_TYPES),
+    ).toBe('Audio');
   });
 
   it.each([
@@ -323,7 +328,7 @@ describe('the media tray tiles', () => {
       // The draft keeps the author's spelling and the compiler canonicalises it later. A valid
       // declaration must not change from Audio to Photo merely because it was imported mixed-case
       // or captures a list rather than one reference.
-      expect(fieldTypeLabel(field)).toBe('Audio');
+      expect(fieldTypeLabel(field, FIELD_TYPES)).toBe('Audio');
     },
   );
 });

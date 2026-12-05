@@ -91,3 +91,29 @@ describe('a document’s artifact', () => {
     );
   });
 });
+
+describe('the one artifact a session holds', () => {
+  const other: AuthoringDocument = {
+    ...document,
+    schemaId: 'review_identity_other',
+    messages: { 'field.f_name': { en: 'Other name' } },
+  };
+
+  it('is the newest answer, so an older document compiles again instead of being retained', () => {
+    const first = buildDraft(document);
+    buildDraft(other);
+    // The store keeps up to two hundred undo steps, so a map keyed by document would retain an
+    // artifact per step. One slot means the older document is compiled again on demand.
+    expect(buildDraft(document)).not.toBe(first);
+    const last = buildDraft(document);
+    expect(buildDraft(document)).toBe(last);
+  });
+
+  it('holds one review, so the history cannot retain one per step', () => {
+    const first = reviewedDocument(document);
+    reviewedDocument(other);
+    expect(reviewedDocument(document)).not.toBe(first);
+    const last = reviewedDocument(document);
+    expect(reviewedDocument(document)).toBe(last);
+  });
+});

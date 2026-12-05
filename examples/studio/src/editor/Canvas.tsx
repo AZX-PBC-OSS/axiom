@@ -17,15 +17,19 @@ import type { ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
 import type { CommandHandler } from '../studio/authoring.js';
 import { useStudioCopy } from '../copy.js';
+import type { StudioCopy } from '../copy.js';
+import type { CanvasWords } from './editor-copy.js';
+import type { TrayWords } from './tray-copy.js';
 import { Chip } from '../ui/Chip.js';
 import { EmptyState } from '../ui/EmptyState.js';
 import { Icon } from '../ui/Icon.js';
 import { Menu } from '../ui/Menu.js';
 import type { MenuEntry } from '../ui/Menu.js';
 import {
+  admitsQuestion,
+  collapseKey,
   containerLabel,
   containerTypeLabel,
-  duplicateField,
   fieldById,
   fieldLabel,
   fieldTypeLabel,
@@ -35,13 +39,13 @@ import {
   moveField,
   moveFieldTo,
   pathKey,
-  collapseKey,
   removeContainer,
   removeField,
 } from './commands.js';
+import { canDuplicate, duplicateField } from './duplicate.js';
 import type { EditorSelection } from './selection.js';
-import { TRAY_ITEMS } from './tray-items.js';
-import type { TrayFieldItem } from './tray-items.js';
+import { TRAY_GROUPS, itemsOf } from './tray-items.js';
+import type { TrayFieldItem, TrayGroup } from './tray-items.js';
 
 /**
  * The canvas: the document's structure as one 40px row per thing.
@@ -56,20 +60,21 @@ import type { TrayFieldItem } from './tray-items.js';
  * insertion rule is the hover state the previous canvas kept.
  */
 
-/** The quick shapes the end-of-list "Add question" menu offers. */
-const QUICK_ADD = [
-  'short_text',
-  'long_text',
-  'yes_no',
-  'number',
-  'date',
-  'single_choice',
-  'photo',
-] as const;
-
-const QUICK_ITEMS: readonly TrayFieldItem[] = QUICK_ADD.flatMap((id) => {
-  const item = TRAY_ITEMS.find((entry) => entry.id === id && entry.kind === 'field');
-  return item !== undefined && item.kind === 'field' ? [item] : [];
+/**
+ * The end-of-list "Add question" menu's entries: the tray's own field tiles, grouped as the tray
+ * groups them.
+ *
+ * Below the compact breakpoint this menu is the only surface that adds a question, because the
+ * tray column is not mounted. A hand-kept list of seven shapes here once made eleven of the
+ * eighteen unreachable on a narrow viewport; reading the tray's vocabulary means a tile added
+ * there is offered here, and neither surface can drift from the other.
+ */
+const FIELD_TILE_GROUPS: readonly {
+  readonly group: TrayGroup;
+  readonly items: readonly TrayFieldItem[];
+}[] = TRAY_GROUPS.flatMap((group) => {
+  const items = itemsOf(group).filter((entry): entry is TrayFieldItem => entry.kind === 'field');
+  return items.length === 0 ? [] : [{ group, items }];
 });
 
 export interface CanvasProps {
@@ -90,8 +95,10 @@ export interface CanvasProps {
 /** The rows Actions menu for one question. */
 function fieldMenu(
   document: AuthoringDocument,
-  node: IndexedLayoutNode,
   fieldId: string,
+  locale: string,
+  canvas: CanvasWords,
+  moves: StudioCopy['fields'],
   onCommand: CommandHandler,
   onSelect: (selection: EditorSelection | undefined) => void,
 ): readonly MenuEntry[] {
@@ -101,17 +108,16 @@ function fieldMenu(
       ? document.layout.length
       : (layoutIndex(document).nodeAt(placement.node.parent)?.children.length ?? 0);
   const index = placement?.node.index ?? 0;
-  const destinations = moveDestinations(document).filter(
+  const destinations = moveDestinations(document, locale, canvas).filter(
     (destination) =>
       pathKey(destination.path) !==
       (placement?.node.parent === undefined ? '' : pathKey(placement.node.parent)),
   );
-  const duplicate = duplicateField(document, fieldId);
   const entries: MenuEntry[] = [
-    { kind: 'label', label: 'Question' },
+    { kind: 'label', label: canvas.blocks.field },
     {
       kind: 'item',
-      label: 'Move up',
+      label: moves.moveUp,
       icon: ArrowUp,
       disabled: index <= 0,
       onSelect: () => {
@@ -121,7 +127,7 @@ function fieldMenu(
     },
     {
       kind: 'item',
-      label: 'Move down',
+      label: moves.moveDown,
       icon: ArrowDown,
       disabled: index >= siblings - 1,
       onSelect: () => {
@@ -131,7 +137,7 @@ function fieldMenu(
     },
   ];
   if (destinations.length > 0) {
-    entries.push({ kind: 'separator' }, { kind: 'label', label: 'Move to' });
+    entries.push({ kind: 'separator' }, { kind: 'label', label: canvas.moveTo });
     for (const destination of destinations) {
       entries.push({
         kind: 'item',
@@ -147,7 +153,7 @@ function fieldMenu(
   if (placement?.node.parent !== undefined) {
     entries.push({
       kind: 'item',
-      label: 'Top level',
+      label: canvas.topLevel,
       icon: CornerDownRight,
       onSelect: () => {
         const command = moveFieldTo(document, fieldId, undefined);
@@ -159,10 +165,13 @@ function fieldMenu(
     { kind: 'separator' },
     {
       kind: 'item',
-      label: 'Duplicate',
+      label: canvas.duplicate,
       icon: Copy,
-      disabled: duplicate === undefined,
+      disabled: !canDuplicate(document, fieldId),
       onSelect: () => {
+        // The plan is a whole document read, so it is built when the author asks for it rather
+        // than on every render of every row.
+        const duplicate = duplicateField(document, fieldId);
         if (duplicate === undefined) return;
         for (const command of duplicate.commands) onCommand(command);
         // The copy is what the author asked for; leaving the selection on the source makes the
@@ -172,7 +181,7 @@ function fieldMenu(
     },
     {
       kind: 'item',
-      label: 'Remove',
+      label: canvas.remove,
       icon: Trash2,
       tone: 'danger',
       onSelect: () => onCommand(removeField(fieldId)),
@@ -185,6 +194,8 @@ function fieldMenu(
 function containerMenu(
   document: AuthoringDocument,
   node: IndexedLayoutNode,
+  words: CanvasWords,
+  moves: StudioCopy['fields'],
   onCommand: CommandHandler,
 ): readonly MenuEntry[] {
   const siblings =
@@ -192,10 +203,10 @@ function containerMenu(
       ? document.layout.length
       : (layoutIndex(document).nodeAt(node.parent)?.children.length ?? 0);
   return [
-    { kind: 'label', label: containerTypeLabel(node) },
+    { kind: 'label', label: containerTypeLabel(node, words) },
     {
       kind: 'item',
-      label: 'Move up',
+      label: moves.moveUp,
       icon: ArrowUp,
       disabled: node.index <= 0,
       onSelect: () => {
@@ -205,7 +216,7 @@ function containerMenu(
     },
     {
       kind: 'item',
-      label: 'Move down',
+      label: moves.moveDown,
       icon: ArrowDown,
       disabled: node.index >= siblings - 1,
       onSelect: () => {
@@ -216,7 +227,7 @@ function containerMenu(
     { kind: 'separator' },
     {
       kind: 'item',
-      label: 'Remove',
+      label: words.remove,
       icon: Trash2,
       tone: 'danger',
       onSelect: () => onCommand(removeContainer(node)),
@@ -228,13 +239,20 @@ function containerMenu(
 function quickAddItems(
   onAddField: (item: TrayFieldItem, parent: LayoutPath | undefined) => void,
   parent: LayoutPath | undefined,
+  tray: TrayWords,
 ): readonly MenuEntry[] {
-  return QUICK_ITEMS.map((item) => ({
-    kind: 'item' as const,
-    label: item.label,
-    icon: item.icon,
-    onSelect: () => onAddField(item, parent),
-  }));
+  return FIELD_TILE_GROUPS.flatMap(({ group, items }, index) => [
+    ...(index === 0 ? [] : [{ kind: 'separator' as const }]),
+    { kind: 'label' as const, label: tray.groups[group] },
+    ...items.map(
+      (item): MenuEntry => ({
+        kind: 'item',
+        label: tray.items[item.id].label,
+        icon: item.icon,
+        onSelect: () => onAddField(item, parent),
+      }),
+    ),
+  ]);
 }
 
 /** The end-of-list add control. */
@@ -256,7 +274,7 @@ function AddRow(props: {
         icon={Plus}
         variant="ghost"
         align="start"
-        items={quickAddItems(props.onAddField, props.parent)}
+        items={quickAddItems(props.onAddField, props.parent, copy.tray)}
         className="studio-add-row__trigger"
       />
     </li>
@@ -281,10 +299,12 @@ function ContainerRow(props: {
   readonly setOver: (key: string | undefined) => void;
 }): ReactElement {
   const { document, locale, node } = props;
+  const copy = useStudioCopy();
+  const words = copy.editor.canvas;
   const path = pathKey(node.path);
   const key = collapseKey(node);
   const open = !props.collapsed.has(key);
-  const label = containerLabel(document, node, locale);
+  const label = containerLabel(document, node, locale, words);
   const selected = props.selection?.kind === 'container' && pathKey(props.selection.path) === path;
   const depth = node.depth;
   return (
@@ -315,7 +335,7 @@ function ContainerRow(props: {
           <button
             type="button"
             className="studio-row__caret"
-            aria-label={open ? `Collapse ${label}` : `Expand ${label}`}
+            aria-label={open ? words.collapse(label) : words.expand(label)}
             aria-expanded={open}
             onClick={() => props.onToggleCollapse(key)}
           >
@@ -334,19 +354,19 @@ function ContainerRow(props: {
         >
           {label}
         </button>
-        <span
-          className="studio-row__count"
-          aria-label={`${String(node.children.length)} inside this group`}
-        >
-          {node.children.length}
+        {/* The count is decoration; its sentence is the row's, so it is read from a visually
+            hidden span rather than an `aria-label` a generic element cannot carry. */}
+        <span className="studio-row__count">
+          <span className="ax-sr-only">{words.childCount(node.children.length)}</span>
+          <span aria-hidden="true">{node.children.length}</span>
         </span>
-        <Chip>{containerTypeLabel(node)}</Chip>
+        <Chip>{containerTypeLabel(node, words)}</Chip>
         <Menu
           iconOnly
-          label={`Actions for ${label}`}
+          label={words.actionsFor(label)}
           icon={MoreHorizontal}
           variant="ghost"
-          items={containerMenu(document, node, props.onCommand)}
+          items={containerMenu(document, node, words, copy.fields, props.onCommand)}
           align="end"
         />
       </div>
@@ -371,7 +391,10 @@ function ContainerRow(props: {
               setOver={props.setOver}
             />
           ))}
-          <AddRow parent={node.path} parentLabel={label} onAddField={props.onAddField} />
+          {/* A wizard holds only steps, so it offers no place for a question of its own. */}
+          {admitsQuestion(node.kind) ? (
+            <AddRow parent={node.path} parentLabel={label} onAddField={props.onAddField} />
+          ) : null}
         </ul>
       ) : null}
     </li>
@@ -392,9 +415,13 @@ function FieldRow(props: {
   readonly setOver: (key: string | undefined) => void;
 }): ReactElement {
   const { document, locale, node } = props;
+  const copy = useStudioCopy();
+  const words = copy.editor.canvas;
   const field = node.fieldId === undefined ? undefined : fieldById(document, node.fieldId);
   const label =
-    field === undefined ? (node.fieldId ?? 'Question') : fieldLabel(document, field, locale);
+    field === undefined
+      ? (node.fieldId ?? words.blocks.field)
+      : fieldLabel(document, field, locale);
   const selected = props.selection?.kind === 'field' && props.selection.fieldId === node.fieldId;
   return (
     <li className="studio-node">
@@ -419,7 +446,7 @@ function FieldRow(props: {
         }}
       >
         <span className="studio-row__caret-gap" aria-hidden="true" />
-        <span className="studio-row__grip" aria-hidden="true" title="Drag to move">
+        <span className="studio-row__grip" aria-hidden="true" title={words.dragToMove}>
           <Icon icon={GripVertical} className="studio-row__grip-icon" />
         </span>
         <button
@@ -435,15 +462,27 @@ function FieldRow(props: {
         >
           {label}
         </button>
-        {field?.required === true ? <Chip className="studio-row__required">Required</Chip> : null}
-        <Chip>{field === undefined ? 'Question' : fieldTypeLabel(field)}</Chip>
+        {field?.required === true ? (
+          <Chip className="studio-row__required">{copy.rail.required}</Chip>
+        ) : null}
+        <Chip>
+          {field === undefined ? words.blocks.field : fieldTypeLabel(field, words.fieldTypes)}
+        </Chip>
         {node.fieldId === undefined ? null : (
           <Menu
             iconOnly
-            label={`Actions for ${label}`}
+            label={words.actionsFor(label)}
             icon={MoreHorizontal}
             variant="ghost"
-            items={fieldMenu(document, node, node.fieldId, props.onCommand, props.onSelect)}
+            items={fieldMenu(
+              document,
+              node.fieldId,
+              locale,
+              words,
+              copy.fields,
+              props.onCommand,
+              props.onSelect,
+            )}
             align="end"
           />
         )}
@@ -466,7 +505,8 @@ function LeafRow(props: {
   readonly setOver: (key: string | undefined) => void;
 }): ReactElement {
   const { document, locale, node } = props;
-  const label = containerLabel(document, node, locale);
+  const words = useStudioCopy().editor.canvas;
+  const label = containerLabel(document, node, locale, words);
   const selected =
     props.selection?.kind === 'container' && pathKey(props.selection.path) === pathKey(node.path);
   return (
@@ -503,7 +543,7 @@ function LeafRow(props: {
         >
           {label}
         </button>
-        <Chip>{containerTypeLabel(node)}</Chip>
+        <Chip>{containerTypeLabel(node, words)}</Chip>
       </div>
     </li>
   );
@@ -592,7 +632,7 @@ export function Canvas(props: CanvasProps): ReactElement {
     const moving = nodeAt(dragged);
     if (moving === undefined) return;
     const target = onto;
-    const intoContainer = isContainerKind(target.kind) && target.kind !== 'wizard';
+    const intoContainer = admitsQuestion(target.kind);
     if (intoContainer) {
       props.onCommand({
         kind: 'moveLayoutNode',
@@ -643,7 +683,7 @@ export function Canvas(props: CanvasProps): ReactElement {
             </ul>
           </div>
         ) : (
-          <ul className="studio-nodes" aria-label="Form structure">
+          <ul className="studio-nodes" aria-label={copy.editor.canvas.structure}>
             {roots.map((node) => (
               <Row
                 key={pathKey(node.path)}

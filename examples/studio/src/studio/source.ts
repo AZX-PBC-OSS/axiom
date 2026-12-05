@@ -1,23 +1,38 @@
 import { readDocument, serializeDocument } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument, AuthoringRefusal } from '@azx-pbc/axiom-builder';
-import { inspectSchemaDocument, inspectYamlDocument } from '@azx-pbc/axiom-compiler';
+import {
+  inspectSchemaDocument,
+  inspectYamlDocument,
+  isEmptyDraftFields,
+  schemaDiagnosticRepair,
+} from '@azx-pbc/axiom-compiler';
 import type { SchemaDiagnostic, SchemaDiagnosticCode } from '@azx-pbc/axiom-compiler';
-import { assertNever } from '@azx-pbc/axiom-runtime';
+import { stringify as stringifyYaml } from 'yaml';
 import type { DraftSession } from './session.js';
+import { classifyBuildDiagnostics } from './translation-work.js';
 
 /**
  * The source door: a document written as JSON or as YAML, read through the compiler's front door
  * and narrowed through the builder's reader.
  *
- * The two stages are deliberate. The compiler ingests the text and runs the checks no JSON Schema
- * keyword can express — the closed metaschema, every declaration, rule and message — so a
- * document is admitted only if the compiler would build it; the builder's `readDocument` then
- * turns that validated tree into the authored shape, refusing the parsed-expression and compiled
- * message forms a draft never stores. Nothing here parses YAML twice: the compiler owns that
- * front door, resolving anchors and refusing what JSON cannot express, and the studio only reads
- * the value it produced.
+ * The two stages are deliberate. The compiler ingests the text and walks the closed metaschema,
+ * so a document is admitted only when it is a well-formed document; the builder's `readDocument`
+ * then turns that validated tree into the authored shape, refusing the parsed-expression and
+ * compiled-message forms a draft never stores. Both stages narrow the one tree the compiler
+ * ingested: a refused inspection hands back the tree it walked, so no spelling is parsed twice and
+ * the bytes admitted are the bytes checked.
  *
- * A document the compiler refuses is not saved, and says why at the path it names.
+ * The walk runs in the compiler's `'draft'` scope, because that is what the text is. A draft may
+ * legitimately exist that the strict build refuses: a language awaiting its translation, an
+ * expression mid-edit, or a store started empty with no declaration yet. The studio is built
+ * around a draft that is not yet publishable. The build verdict belongs to the surface that owns
+ * it, and the source panel states it beside the text rather than turning an incomplete draft into
+ * a refused paste. So a finding refuses here only when it is not authoring work the compiler
+ * itself named: a completeness note, or the empty declaration list a started draft opens in. The
+ * classifier the publish gate already uses decides the first; the compiler's own
+ * `isEmptyDraftFields` decides the second.
+ *
+ * A document this gate refuses is not saved, and says why at the path it names.
  */
 
 /** The two authoring spellings a source editor offers. */
@@ -35,9 +50,13 @@ export interface SourceProblem {
   readonly expected?: string;
   /** Bounded candidate spellings the compiler offers for a refused name. */
   readonly suggestions?: readonly string[];
-  /** The code-unit offset the compiler stopped at, when it names one. */
-  readonly offset?: number;
-  /** The one-based line the offset falls on, computed against the text that was read. */
+  /**
+   * The one-based line the refusal falls on, computed against the text that was read.
+   *
+   * It is fixed when the text is read, so an edit after the refusal cannot move the line under
+   * the reader. Only a document offset becomes a line: an expression offset indexes one slot's
+   * source, not the submitted text, so a line for it would point somewhere unrelated.
+   */
   readonly line?: number;
 }
 
@@ -47,106 +66,37 @@ export type SourceRead =
   | { readonly ok: false; readonly problems: readonly SourceProblem[] };
 
 /**
- * The repair a compiler diagnostic implies, as one sentence.
- *
- * The compiler states a cause at a path; the repair is the host's sentence about what to write
- * instead. Every code of the closed set is listed, so a code the compiler adds is a typecheck
- * failure here rather than a refusal with no repair beside it.
- */
-export function repairFor(code: SchemaDiagnosticCode): string {
-  switch (code) {
-    case 'JSON_INGEST_ERROR':
-      return 'write restricted JSON: no duplicate member names, no leading BOM, and whole numbers only — decimals and money minors are canonical decimal strings';
-    case 'YAML_INGEST_ERROR':
-      return 'write the JSON-safe core YAML subset: no custom tags, no merge keys and one document';
-    case 'SCHEMA_INVALID':
-      return 'correct the member the path names so the document matches the closed metaschema';
-    case 'DUPLICATE_IDENTIFIER':
-      return 'give every declaration, rule, option and step one unique id';
-    case 'DUPLICATE_WRITER':
-      return 'name one field each computed value writes; two rules may not write one field';
-    case 'CYCLE_DETECTED':
-      return 'break the cycle between computed fields so every value can be evaluated';
-    case 'INVALID_ROW_KEY':
-      return 'name a declared field the key is read from, or state the natural key a row already carries';
-    case 'INVALID_CONTROL':
-      return 'choose a control the field’s primitive admits, or omit the control';
-    case 'INVALID_RULE_SCOPE':
-      return 'state a scope the rule kind admits for the field it addresses';
-    case 'SIGNATURE_COVERAGE':
-      return 'list the declared fields the signature binds, in order, excluding the signature itself and its container';
-    case 'INVALID_TEST_VALUE':
-      return 'supply a case value the field’s declaration admits';
-    case 'UNRESOLVED_MESSAGE_KEY':
-      return 'state a text for the key the declaration or rule names, or point it at an entry the catalogue holds';
-    case 'MESSAGE_LOCALE':
-      return 'declare the locale in `locales` before filing text under it, or remove the text';
-    case 'DATASET_DECLARATION_MISSING':
-      return 'supply a compiled declaration for the table the document pins, at the pinned version';
-    case 'MESSAGE_COMPILE_ERROR':
-      return 'write ICU MessageFormat 1 the compiler can compile';
-    case 'MESSAGE_BINDING':
-      return 'bind the message’s arguments with the rule or layout node that raises it';
-    case 'RULE_REFERENCE':
-      return 'name a declared field, rule or context root, in the spelling the document declares';
-    case 'PRIMARY_SELECTION':
-      return 'designate a gate or screen the document declares, or clear the designation';
-    case 'LAYOUT_STRUCTURE':
-      return 'place each node where the layout grammar admits it and keep each field placed once';
-    case 'EXPR_PARSE_ERROR':
-      return 'write Expr v1 source the compiler can parse';
-    case 'TYPE_MISMATCH':
-      return 'state an expression whose operand types agree, as the referenced declarations state them';
-    case 'UNKNOWN_IDENTIFIER':
-      return 'name a field or context root the document declares';
-    case 'MONEY_ARITHMETIC':
-      return 'keep money in its minor units: compare and combine amounts of one currency only';
-    case 'PATTERN_UNSUPPORTED':
-      return 'use the supported pattern form, as `matches(field, "...")` with a supported expression';
-    case 'COST_BUDGET_EXCEEDED':
-      return 'state a smaller expression; the evaluation budget counts every node it visits';
-    case 'TABLE_NOT_DECLARED':
-      return 'declare the table in `datasets` before a rule reads it';
-    case 'UNKNOWN_OPTION':
-      return 'spell an option code the field declares, or declare the code on the field';
-    case 'INVALID_CONSTANT_EXPRESSION':
-      return 'write a constant expression the evaluator can fold: check the divisor, the date and the units';
-    case 'OVERLAY_REFUSED':
-      return 'change the overlay so it adds rather than removes or renames a published field, and so its domain still admits every value the base admitted';
-    default:
-      return assertNever(code);
-  }
-}
-
-/** One compiler diagnostic as the source panel states it. */
-function problemOf(diagnostic: SchemaDiagnostic): SourceProblem {
-  return {
-    code: diagnostic.code,
-    path: diagnostic.path,
-    detail: diagnostic.detail,
-    repair: repairFor(diagnostic.code),
-    ...(diagnostic.expected === undefined ? {} : { expected: diagnostic.expected }),
-    ...(diagnostic.suggestions === undefined ? {} : { suggestions: diagnostic.suggestions }),
-    ...(diagnostic.offset === undefined ? {} : { offset: diagnostic.offset }),
-  };
-}
-
-/**
  * The one-based line a code-unit offset falls on, or `undefined` when the offset is not one.
  *
- * The source editor shows line numbers, so a refusal that carries an offset can name the line an
- * author fixes rather than only the JSON path above it. An offset outside the text is not a line:
- * the text may have changed since it was read, and a guessed line would point at the wrong place.
+ * An offset outside the text is not a line: the text may have changed since it was read, and a
+ * guessed line would point at the wrong place.
  */
-export function lineOfOffset(text: string, offset: number | undefined): number | undefined {
-  if (offset === undefined || !Number.isSafeInteger(offset) || offset < 0 || offset > text.length) {
-    return undefined;
-  }
+function lineOfOffset(text: string, offset: number): number | undefined {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > text.length) return undefined;
   let line = 1;
   for (let index = 0; index < offset; index += 1) {
     if (text.charCodeAt(index) === 10) line += 1;
   }
   return line;
+}
+
+/** One compiler diagnostic as the source panel states it, anchored to the text it was read from. */
+function problemOf(diagnostic: SchemaDiagnostic, text: string): SourceProblem {
+  // Only a document offset indexes the submitted text; a diagnostic that carries an expression
+  // offset says which slot it came from, and its offset is not a position in this file.
+  const line =
+    diagnostic.offset === undefined || diagnostic.offsetSource !== 'document'
+      ? undefined
+      : lineOfOffset(text, diagnostic.offset);
+  return {
+    code: diagnostic.code,
+    path: diagnostic.path,
+    detail: diagnostic.detail,
+    repair: schemaDiagnosticRepair(diagnostic.code).repair,
+    ...(diagnostic.expected === undefined ? {} : { expected: diagnostic.expected }),
+    ...(diagnostic.suggestions === undefined ? {} : { suggestions: diagnostic.suggestions }),
+    ...(line === undefined ? {} : { line }),
+  };
 }
 
 /** One builder refusal as the source panel states it. */
@@ -161,22 +111,36 @@ function problemOfRefusal(refusal: AuthoringRefusal): SourceProblem {
 
 /** Reads source text into the draft's own shape, or states every reason it cannot. */
 export function readSource(text: string, format: SourceFormat): SourceRead {
-  const inspection = format === 'yaml' ? inspectYamlDocument(text) : inspectSchemaDocument(text);
-  if (!inspection.ok) {
-    return { ok: false, problems: inspection.diagnostics.map(problemOf) };
+  const inspection =
+    format === 'yaml' ? inspectYamlDocument(text, 'draft') : inspectSchemaDocument(text, 'draft');
+  if (inspection.ok) return draftOf(inspection.document);
+  const { diagnostics } = inspection;
+  const refusal = (entries: readonly SchemaDiagnostic[]): SourceRead => ({
+    ok: false,
+    problems: entries.map((entry) => problemOf(entry, text)),
+  });
+  // The draft's own empty declaration list is authoring state, not a statement about what the
+  // document says; everything else the walk reports is sorted by what an author can do about it.
+  const findings = diagnostics.filter((entry) => !isEmptyDraftFields(entry));
+  // Only findings that can leave a draft admissible reach the tree the walk read: the empty list
+  // above, and a completeness finding the classifier may call translator work. Anything else is
+  // refused as the walk stated it, and text that may not even be a document is never narrowed.
+  if (findings.length > 0 && !findings.some((entry) => entry.code === 'MESSAGE_LOCALE')) {
+    return refusal(diagnostics);
   }
-  // The compiler's inspection is the validation; its returned tree is a normalised view and can
-  // drop a node the author wrote (a field under a step). For JSON the original parse is still in
-  // hand, so narrow that instead: the compiler already accepted the same bytes.
-  let candidate: unknown = inspection.document;
-  if (format === 'json') {
-    try {
-      candidate = JSON.parse(text);
-    } catch {
-      candidate = inspection.document;
-    }
-  }
-  const read = readDocument(candidate);
+  // Ingestion refused the text, so there is no tree to narrow: its own findings are the statement.
+  if (inspection.tree === undefined) return refusal(diagnostics);
+  const read = draftOf(inspection.tree);
+  // The reader's refusal is the statement when it refuses: the walk's own findings were authoring
+  // work, and a translator gap painted as the reason a paste failed would name the wrong thing.
+  if (!read.ok) return read;
+  const split = classifyBuildDiagnostics(read.document, findings);
+  return split.errors.length === 0 ? read : refusal(split.errors);
+}
+
+/** The draft a tree states, or the refusal its one authored slot earns. */
+function draftOf(tree: unknown): SourceRead {
+  const read = readDocument(tree);
   return read.ok
     ? { ok: true, document: read.document }
     : { ok: false, problems: [problemOfRefusal(read.refusal)] };
@@ -191,7 +155,7 @@ export type SourceApply =
  * Reads source text and, where it is a document, opens it as the draft in one undo step.
  *
  * The text is read first and nothing is written when it is refused, so an invalid paste leaves
- * the draft exactly as it was — byte for byte, because no command ran. A valid one is a single
+ * the draft exactly as it was, byte for byte, because no command ran. A valid one is a single
  * history boundary: one undo returns to the state the author was looking at.
  */
 export function applySource(
@@ -205,7 +169,17 @@ export function applySource(
   return replaced.ok ? { ok: true } : { ok: false, problems: [problemOfRefusal(replaced.refusal)] };
 }
 
-/** The draft as source text, the spelling the JSON editor loads. */
-export function draftSource(document: AuthoringDocument): string {
-  return serializeDocument(document);
+/**
+ * The draft as an author reads it, in one presentation spelling.
+ *
+ * Identity stays `serializeDocument`'s canonical RFC 8785 text: hashes, revisions and digests are
+ * taken over those bytes and must never move because a panel prettified them. This is the other
+ * question, what a person looks at, and it is derived from the canonical text, which is the one
+ * ordered view of a document: JSON is that tree indented two spaces with a closing newline, and
+ * YAML is the `yaml` package's own rendering of the same tree, so both spellings carry the same
+ * member order on every run.
+ */
+export function sourceText(document: AuthoringDocument, format: SourceFormat): string {
+  const value: unknown = JSON.parse(serializeDocument(document));
+  return format === 'json' ? `${JSON.stringify(value, null, 2)}\n` : stringifyYaml(value);
 }

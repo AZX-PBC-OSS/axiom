@@ -379,6 +379,7 @@ const refusalCoverage = {
   MISSING_OPTION_DOMAIN: 'schema',
   UNKNOWN_MESSAGE: 'schema',
   UNDECLARED_LOCALE: 'schema',
+  INVALID_LOCALE: 'schema',
   UNKNOWN_RULE: 'schema',
   UNKNOWN_GATE: 'schema',
   UNKNOWN_SCREEN: 'schema',

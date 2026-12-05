@@ -131,24 +131,40 @@ const FR_SENTENCE_LABELS: Partial<RuleSentenceLabels> = {
   calculateFormula: (field, source) => `Calculer ${field} avec ${source}`,
 };
 
-/** Asserts every rendered form control has an accessible name (associated label or aria-label). */
-function expectAllControlsNamed(container: HTMLElement): void {
-  const controls = container.querySelectorAll('input, select, textarea');
-  expect(controls.length).toBeGreaterThan(0);
-  for (const control of controls) {
-    const id = control.getAttribute('id');
-    const explicitLabel =
-      id !== null && id !== '' ? container.querySelector(`label[for="${CSS.escape(id)}"]`) : null;
-    const wrappingLabel = control.closest('label');
-    const ariaLabel = control.getAttribute('aria-label');
-    const ariaLabelledBy = control.getAttribute('aria-labelledby');
-    const hasName =
-      (explicitLabel?.textContent?.trim() ?? '') !== '' ||
-      (wrappingLabel?.textContent?.trim() ?? '') !== '' ||
-      (ariaLabel?.trim() ?? '') !== '' ||
-      (ariaLabelledBy?.trim() ?? '') !== '';
-    expect(hasName, `control ${control.outerHTML} must have an accessible name`).toBe(true);
+/**
+ * The accessible name a control reads with, in the precedence the name computation applies.
+ *
+ * `aria-labelledby` wins over `aria-label`, which wins over a native label. A `labelled-by`
+ * reference resolves each whitespace-separated id through `document.getElementById`, and the name
+ * stands only when every one of them names an element with non-empty text: a dangling or empty
+ * reference is a name that reads as nothing, not a non-empty attribute value. A broken reference
+ * fails here even when another source would also name the control, because it is the defect this
+ * sweep exists to catch.
+ */
+function accessibleNameOf(control: Element, container: HTMLElement): string {
+  const labelledBy = control.getAttribute('aria-labelledby');
+  if (labelledBy !== null) {
+    const tokens = labelledBy.split(/\s+/u).filter((token) => token !== '');
+    if (tokens.length === 0) return '';
+    const parts = tokens.map((token) => document.getElementById(token)?.textContent?.trim() ?? '');
+    return parts.every((part) => part !== '') ? parts.join(' ') : '';
   }
+  const ariaLabel = control.getAttribute('aria-label')?.trim() ?? '';
+  if (ariaLabel !== '') return ariaLabel;
+  const id = control.getAttribute('id');
+  const explicitLabel =
+    id === null || id === '' ? null : container.querySelector(`label[for="${CSS.escape(id)}"]`);
+  const explicitText = explicitLabel?.textContent?.trim() ?? '';
+  if (explicitText !== '') return explicitText;
+  return control.closest('label')?.textContent?.trim() ?? '';
+}
+
+/** Asserts every rendered form control has a non-empty accessible name. */
+function expectAllControlsNamed(container: HTMLElement): void {
+  const controls = [...container.querySelectorAll('input, select, textarea')];
+  expect(controls.length).toBeGreaterThan(0);
+  const unnamed = controls.filter((control) => accessibleNameOf(control, container) === '');
+  expect(unnamed.map((control) => control.outerHTML)).toEqual([]);
 }
 
 describe('controlled localisation across every form-builder surface', () => {
@@ -659,18 +675,86 @@ describe('touched-aware validation editor errors', () => {
     expect(select.getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('marks the list editor after the author leaves it empty', () => {
-    render(
-      <ValidationEditor
-        value={{ fieldId: 'f_count', operator: 'one_of', operand: { kind: 'list', items: [] } }}
-        context={CONTEXT}
-        onChange={() => undefined}
-      />,
+  it.each(['one_of', 'not_one_of'] as const)(
+    'marks an empty %s list after the author leaves it, with a perceivable linked error',
+    (operator) => {
+      render(
+        <ValidationEditor
+          value={{ fieldId: 'f_count', operator, operand: { kind: 'list', items: [] } }}
+          context={CONTEXT}
+          onChange={() => undefined}
+        />,
+      );
+      const add = screen.getByRole('button', { name: 'Add another value' });
+      const errorId = add.getAttribute('aria-describedby');
+      expect(errorId).not.toBeNull();
+      expect(document.getElementById(errorId ?? '')?.className).toBe('axb-hint');
+      expect(document.querySelector('.axb-field__error')).toBeNull();
+      expect(document.querySelector('.axb-list-editor')?.getAttribute('aria-invalid')).toBeNull();
+
+      fireEvent.blur(add);
+      const error = document.getElementById(errorId ?? '');
+      expect(error?.className).toBe('axb-field__error');
+      expect(error?.textContent).toBe('Add at least one value.');
+      expect(add.getAttribute('aria-describedby')).toBe(errorId);
+      expect(document.querySelector('.axb-list-editor')?.getAttribute('aria-invalid')).toBeNull();
+    },
+  );
+
+  it('clears the empty-list error and description after the author adds a value', () => {
+    function ListHarness(): ReactElement {
+      const [value, setValue] = useState<ValidationDraft>({
+        fieldId: 'f_count',
+        operator: 'one_of',
+        operand: { kind: 'list', items: [] },
+      });
+      return <ValidationEditor value={value} context={CONTEXT} onChange={setValue} />;
+    }
+    render(<ListHarness />);
+    const add = screen.getByRole('button', { name: 'Add another value' });
+    const errorId = add.getAttribute('aria-describedby');
+    fireEvent.blur(add);
+    expect(document.getElementById(errorId ?? '')?.className).toBe('axb-field__error');
+
+    fireEvent.click(add);
+    expect(screen.getByLabelText('Value 1')).toHaveProperty('value', '');
+    expect(add.getAttribute('aria-describedby')).toBeNull();
+    expect(document.getElementById(errorId ?? '')).toBeNull();
+    expect(document.querySelector('.axb-field__error')).toBeNull();
+  });
+});
+
+describe('the accessible-name sweep', () => {
+  it('fails a control when any aria-labelledby token names no element', () => {
+    const { container } = render(
+      <>
+        <span id="present-name">Message</span>
+        <input aria-labelledby="present-name no-such-name" />
+      </>,
     );
-    const editor = document.querySelector('.axb-list-editor');
-    expect(editor?.getAttribute('aria-invalid')).toBeNull();
-    fireEvent.blur(screen.getByRole('button', { name: 'Add another value' }));
-    expect(document.querySelector('.axb-list-editor')?.getAttribute('aria-invalid')).toBe('true');
+    expect(() => expectAllControlsNamed(container)).toThrow();
+  });
+
+  it('fails a control when any aria-labelledby token names an element with no text', () => {
+    const { container } = render(
+      <>
+        <span id="present-name">Message</span>
+        <span id="nameless-heading"> </span>
+        <input aria-labelledby="present-name nameless-heading" />
+      </>,
+    );
+    expect(() => expectAllControlsNamed(container)).toThrow();
+  });
+
+  it('accepts a control whose whitespace-separated aria-labelledby tokens all resolve to text', () => {
+    const { container } = render(
+      <>
+        <span id="name-first">Message</span>
+        <span id="name-second">name</span>
+        <input aria-labelledby="name-first   name-second" />
+      </>,
+    );
+    expect(() => expectAllControlsNamed(container)).not.toThrow();
   });
 });
 

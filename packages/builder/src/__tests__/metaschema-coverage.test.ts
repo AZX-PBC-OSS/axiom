@@ -160,7 +160,7 @@ function isSuggestionOwner(author: CommandAuthor): author is SuggestionOwner {
  * and symbolic row key.
  */
 const ALTERNATIVE: SuggestionSpec = {
-  label: 'Use 64 GB',
+  label: { text: 'Use 64 GB' },
   operations: [
     { kind: 'value', ref: { fieldId: 'f_cpu', rowKey: 'r1' }, value: '"c40"' },
     { kind: 'null', ref: { fieldId: 'f_cpu' } },

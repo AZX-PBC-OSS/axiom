@@ -5,11 +5,14 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAuthoringStore } from '@azx-pbc/axiom-builder';
 import type { AuthoringCommand, AuthoringDocument, AuthoringStore } from '@azx-pbc/axiom-builder';
+import { readDocument } from '@azx-pbc/axiom-builder';
+import { App } from '../App.js';
+import { documentNames, studioCopy } from '../copy.js';
+import { newColumn } from '../editor/table-columns.js';
+import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 import { Rail } from '../editor/Rail.js';
 import type { CommandOutcome } from '../studio/authoring.js';
 import { addTableFor, fieldTypeLabel } from '../editor/commands.js';
-import { TRAY_ITEMS } from '../editor/tray-items.js';
-import type { TrayTableItem } from '../editor/tray-items.js';
 import { StudioPreview } from '../preview-pane.js';
 import { previewDraft } from '../studio/preview.js';
 import { timeWindowBooking } from '../fixtures/time-window-booking.js';
@@ -29,11 +32,7 @@ beforeEach(() => {
   globalThis.localStorage.clear();
 });
 
-const TABLE_ITEM: TrayTableItem = (() => {
-  const item = TRAY_ITEMS.find((entry) => entry.kind === 'table');
-  if (item === undefined) throw new Error('the tray declares no table tile');
-  return item;
-})();
+const FIELD_TYPES = studioCopy('en').editor.canvas.fieldTypes;
 
 /** The authored table, as the sheet states it. */
 const COLUMNS = [
@@ -43,7 +42,7 @@ const COLUMNS = [
 
 /** A document with the table the sheet adds, before any rule names it. */
 function authored(document: AuthoringDocument): AuthoringDocument {
-  const added = addTableFor(TABLE_ITEM, document, 'Charge lines', COLUMNS, undefined);
+  const added = addTableFor(document, 'Charge lines', COLUMNS, undefined);
   const store = createAuthoringStore(document);
   for (const command of added.commands) {
     const outcome = store.dispatch(command);
@@ -62,13 +61,13 @@ describe('the table of rows command', () => {
     });
     expect(table?.fields?.map((member) => member.fieldId)).toEqual(['f_description', 'f_amount']);
     expect(table?.fields?.map((member) => member.primitive)).toEqual(['string', 'money']);
-    expect(table === undefined ? '' : fieldTypeLabel(table)).toBe('Table · 2 columns');
+    expect(table === undefined ? '' : fieldTypeLabel(table, FIELD_TYPES)).toBe('Table · 2 columns');
   });
 
   it('mints a distinct id when two columns share a name', () => {
     const document = authored(timeWindowBooking);
     const store = createAuthoringStore(document);
-    const added = addTableFor(TABLE_ITEM, document, 'Duplicate names', [
+    const added = addTableFor(document, 'Duplicate names', [
       { id: 'column_1', name: 'Amount', type: 'money' },
       { id: 'column_2', name: 'Amount', type: 'number' },
     ]);
@@ -308,5 +307,83 @@ describe('the preview of a table of rows', () => {
     fireEvent.click(within(second as HTMLElement).getByRole('button', { name: /^Remove row/u }));
     await waitFor(() => expect(records?.querySelectorAll('[data-row]')).toHaveLength(1));
     await waitFor(() => expect(total).toHaveProperty('value', '10.00'));
+  });
+});
+
+describe('the table sheet in a translated page', () => {
+  it('names a new column in the document’s own language', () => {
+    // The column's default name becomes its label text, and the store files a minted label under
+    // the document's default language: a Spanish page over an English document states "Column 1".
+    expect(newColumn(1, documentNames({ defaultLocale: 'es' })).name).toBe('Columna 1');
+    expect(newColumn(2, documentNames({ defaultLocale: 'pt' })).name).toBe('Coluna 2');
+    expect(newColumn(2, documentNames({ defaultLocale: 'fr' })).name).toBe('Colonne 2');
+    expect(newColumn(1, documentNames({ defaultLocale: 'en' })).name).toBe('Column 1');
+  });
+
+  it('uses the new document language after a source edit changes the default locale', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback survey (4 languages)' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }), { button: 0 });
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText('es'));
+    const copy = studioCopy('es');
+
+    // Source replacement does not remount the force-mounted Questions tab. The closed sheet must
+    // not keep the English defaults it captured when that tab first rendered.
+    fireEvent.mouseDown(screen.getByRole('tab', { name: copy.section.source }), { button: 0 });
+    await replaceSourceEditorText(
+      sourceEditorText().replace('"defaultLocale": "en"', '"defaultLocale": "es"'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: copy.source.apply }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: copy.section.fields }), { button: 0 });
+    fireEvent.click(screen.getByRole('button', { name: copy.tray.items.table.label }));
+
+    const sheet = document.querySelector('[data-table-sheet]');
+    expect(sheet).not.toBeNull();
+    const scope = within(sheet as HTMLElement);
+    const generated = documentNames({ defaultLocale: 'es' });
+    expect(scope.getByLabelText(copy.editor.table.name)).toHaveProperty('value', generated.table);
+    expect(scope.getByLabelText(copy.editor.table.columnName(1))).toHaveProperty(
+      'value',
+      generated.column(1),
+    );
+  });
+
+  it('states its chrome in Spanish and writes an English table into the English document', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback survey (4 languages)' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }), { button: 0 });
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText('es'));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preguntas' }), { button: 0 });
+
+    const copy = studioCopy('es');
+    const words = copy.editor.table;
+    // The tile whose sheet this is reads Spanish; the names the sheet starts the document with
+    // are the document's English ones.
+    expect(screen.getByRole('button', { name: copy.tray.items.table.label })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: copy.tray.items.table.label }));
+
+    const sheet = document.querySelector('[data-table-sheet]');
+    expect(sheet).not.toBeNull();
+    const scope = within(sheet as HTMLElement);
+    expect(scope.getByText(words.legend)).toBeDefined();
+    expect(scope.getByText(words.hint)).toBeDefined();
+    expect(scope.getByLabelText(words.name)).toHaveProperty('value', 'Table of rows');
+    expect(scope.getByLabelText(words.columnName(1))).toHaveProperty('value', 'Column 1');
+    const types = [...(scope.getByLabelText(words.columnType(1)) as HTMLSelectElement).options].map(
+      (option) => option.textContent,
+    );
+    expect(types).toEqual(['Texto', 'Número', 'Dinero', 'Fecha', 'Sí / No']);
+    expect(scope.getByRole('button', { name: words.add })).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: words.confirm }));
+
+    const written = readDocument(JSON.parse(sourceEditorText()));
+    if (!written.ok) throw new Error(`the draft is not readable: ${written.refusal.code}`);
+    const table = written.document.fields.at(-1);
+    expect(table?.fields).toHaveLength(1);
+    const tableLabel = written.document.messages[table?.labelKey ?? ''];
+    const columnLabel = written.document.messages[table?.fields?.[0]?.labelKey ?? ''];
+    expect(tableLabel).toEqual({ en: 'Table of rows' });
+    expect(columnLabel).toEqual({ en: 'Column 1' });
   });
 });

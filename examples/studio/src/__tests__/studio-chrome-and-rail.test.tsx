@@ -162,7 +162,7 @@ describe('localized Studio chrome', () => {
     expect(screen.getByRole('button', { name: es.dialog.close })).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: es.dialog.close }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Section' }));
+    fireEvent.click(screen.getByRole('button', { name: es.tray.items.section.label }));
     expect(noted).toBe(es.editor.addQuestionBeforeContainer);
 
     expect(screen.getByRole('region', { name: es.publish.evidenceRepairs })).not.toBeNull();

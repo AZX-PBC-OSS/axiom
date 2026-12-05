@@ -3,6 +3,7 @@ import type {
   AuthoringField,
   PublishedDiffResult,
 } from '@azx-pbc/axiom-builder';
+import { documentLocales } from './translations.js';
 
 /**
  * What publishing the draft would change, in an administrator's nouns.
@@ -60,7 +61,7 @@ function textPair(
   draft: AuthoringDocument,
   key: string,
 ): { readonly from: string; readonly to: string } {
-  const locale = draft.defaultLocale ?? 'en';
+  const locale = draft.defaultLocale ?? documentLocales(draft)[0] ?? 'en';
   return {
     from: localeTexts(published, key)[locale] ?? '',
     to: localeTexts(draft, key)[locale] ?? '',

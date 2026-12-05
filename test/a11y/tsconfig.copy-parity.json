@@ -27,6 +27,17 @@
   "include": [
     "copy-parity.test.ts",
     "../../examples/studio/src/copy.ts",
-    "../../examples/studio/src/template-id.ts"
+    "../../examples/studio/src/template-id.ts",
+    // The Studio catalogue is assembled from one module per surface; the gate compiles the whole
+    // graph it reads, so each module is listed here rather than duplicated above.
+    "../../examples/studio/src/editor/editor-copy.ts",
+    "../../examples/studio/src/editor/table-columns.ts",
+    "../../examples/studio/src/editor/tray-copy.ts",
+    "../../examples/studio/src/editor/tray-items.ts",
+    "../../examples/studio/src/studio/chrome-locales.ts",
+    "../../examples/studio/src/studio/count.ts",
+    "../../examples/studio/src/studio/rule-copy.ts",
+    "../../examples/studio/src/studio/translations.ts",
+    "../../examples/studio/src/studio/validation-problems.ts"
   ]
 }

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App.js';
 import { DRAFT_QUARANTINE_PREFIX, DRAFT_STORAGE_KEY } from '../studio/draft-storage.js';
+import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 
 /**
  * A saved document the studio cannot read, and a second document opened over the first.
@@ -33,11 +34,9 @@ function openTab(name: string): void {
 }
 
 /** Applies one edit through the source door, as the persistence suite does. */
-function editSourceText(replacement: string): void {
+async function editSourceText(replacement: string): Promise<void> {
   openTab('Source');
-  const textarea = document.querySelector<HTMLTextAreaElement>('#source-text');
-  if (textarea === null) throw new Error('the source editor is not mounted');
-  const parsed: unknown = JSON.parse(textarea.value);
+  const parsed: unknown = JSON.parse(sourceEditorText());
   if (typeof parsed !== 'object' || parsed === null) throw new Error('the draft is not an object');
   const document_ = parsed as { messages?: Record<string, Record<string, string>> };
   const messages = document_.messages;
@@ -45,7 +44,7 @@ function editSourceText(replacement: string): void {
   const key = Object.keys(messages)[0];
   if (key === undefined) throw new Error('the draft declares no message key');
   messages[key] = { ...messages[key], en: replacement };
-  fireEvent.change(textarea, { target: { value: JSON.stringify(parsed, null, 2) } });
+  await replaceSourceEditorText(JSON.stringify(parsed, null, 2));
   fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
 }
 
@@ -70,14 +69,14 @@ function draftKeyFor(fragment: string): string {
 }
 
 function sourceText(): string {
-  return document.querySelector<HTMLTextAreaElement>('#source-text')?.value ?? '';
+  return sourceEditorText();
 }
 
 describe('the studio draft store', () => {
   it('keys each document separately, so opening B does not destroy A', async () => {
     render(<App />);
     openTemplate('time_window_booking');
-    editSourceText('A reviewer note');
+    await editSourceText('A reviewer note');
     await waitFor(() => {
       expect(draftKeyFor('time_window_booking')).not.toBe('');
     });
@@ -87,11 +86,10 @@ describe('the studio draft store', () => {
 
     backToTemplates();
     openTemplate('feedback_survey');
-    editSourceText('A different note');
+    await editSourceText('A different note');
     await waitFor(() => {
       expect(draftKeyFor('feedback_survey')).not.toBe('');
     });
-
     // B's write did not reach A's key.
     expect(globalThis.localStorage.getItem(aKey)).toContain('A reviewer note');
     expect(globalThis.localStorage.getItem(aKey)).not.toContain('A different note');
@@ -108,7 +106,7 @@ describe('the studio draft store', () => {
   it('quarantines an unversioned payload and offers to start from the saved work', async () => {
     const first = render(<App />);
     openTemplate('time_window_booking');
-    editSourceText('A reviewer note');
+    await editSourceText('A reviewer note');
     await waitFor(() => {
       expect(draftKeyFor('time_window_booking')).not.toBe('');
     });
@@ -138,5 +136,16 @@ describe('the studio draft store', () => {
     await waitFor(() => {
       expect(sourceText()).toContain('A reviewer note');
     });
+    // Recovery is also the author's choice to continue this draft in the current format. It must
+    // reach the current entry, rather than reopening the same recovery offer on every reload.
+    await waitFor(() => {
+      expect(globalThis.localStorage.getItem(draftKeyFor('time_window_booking'))).toContain(
+        'A reviewer note',
+      );
+    });
+    cleanup();
+    render(<App />);
+    expect(screen.queryByRole('button', { name: 'Start from my saved work' })).toBeNull();
+    expect(sourceText()).toContain('A reviewer note');
   }, 15_000);
 });

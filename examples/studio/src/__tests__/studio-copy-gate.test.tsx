@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AuthoringRefusal } from '@azx-pbc/axiom-builder';
+import { AUTHORING_REFUSAL_CODES } from '@azx-pbc/axiom-builder';
+import { SCHEMA_DIAGNOSTIC_CODES } from '@azx-pbc/axiom-compiler';
 import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import { App } from '../App.js';
+import { StudioCopyContext, studioCopy } from '../copy.js';
 import { DiagnosticList, ProblemList, RefusalNotice } from '../refusal-view.js';
 import type { SourceProblem } from '../studio/source.js';
 import { StudioNavigationContext } from '../studio/navigation.js';
@@ -125,6 +128,15 @@ function expectPlainOpen(label: string, root: Element | null): void {
   expect(root, `${label} did not render`).not.toBeNull();
   const text = visibleText(root as Element, true);
   expect(wireOffence(text), `${label} says: ${text}`).toBeUndefined();
+}
+
+/** Activates one page tab. Radix listens for the press, not the click alone. */
+function openTab(name: string): void {
+  const tab = [...document.querySelectorAll('.studio-tabs .ui-tab')].find(
+    (entry) => entry.textContent?.trim() === name,
+  );
+  expect(tab, `the page has no ${name} tab`).toBeDefined();
+  fireEvent.mouseDown(tab as Element);
 }
 
 /** The navigation a component needs to paint its jump control under test. */
@@ -249,5 +261,102 @@ describe('the studio speaks to an administrator', () => {
     expect(hint).not.toBeNull();
     expect(hint?.textContent).toContain('always offered');
     expect(hint?.closest('[data-developer-surface]')).toBeNull();
+  });
+});
+
+/**
+ * The sentence an administrator reads when the engine refuses, in the page's own language.
+ *
+ * The store and the compiler state their reasons in English because those sentences travel to
+ * logs and issue trackers unchanged. A person reading a Spanish page is owed the action in
+ * Spanish, keyed by the closed code the engine states, with the engine's own words kept for the
+ * developer who opens Advanced. These cases drive the real refusal the Studio can reach, a
+ * language typed as a name, and the compiler's own code behind a publish refusal.
+ */
+describe('the guidance a non-developer surface states', () => {
+  it('answers a mistyped language in the page’s language, not the store’s English', () => {
+    const { container } = render(<App />);
+    // A fixture that declares Spanish, so the page itself can be switched to it.
+    fireEvent.click(screen.getByRole('button', { name: 'Regional rate lookup' }));
+    openTab('Preview');
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText('es'));
+
+    openTab('Traducciones');
+    fireEvent.change(screen.getByLabelText('Añadir un idioma'), { target: { value: 'Spanish' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir' }));
+
+    const notice = container.querySelector('[data-refusal="draft"]');
+    expect(notice).not.toBeNull();
+    // A refusal is a value, not a crash: the page is still the page.
+    expect(container.querySelector('[data-studio-recovery]')).toBeNull();
+    const text = visibleText(notice as Element);
+    expect(text).toContain('Escribe el idioma como una etiqueta corta');
+    // The store's repair is a developer's sentence: it is not what the page says out loud.
+    expect(text).not.toContain('canonical locale tag');
+    expectPlain('the refusal in Spanish', notice);
+
+    // The code and the path the engine named are still there for whoever opens Advanced.
+    const technical = notice?.querySelector('[data-developer-surface]')?.textContent ?? '';
+    expect(technical).toContain('INVALID_LOCALE');
+    expect(technical).toContain('canonical locale tag');
+  });
+
+  it('answers a build problem in the page’s language, with the engine’s detail behind Advanced', () => {
+    const { container } = render(
+      <StudioCopyContext.Provider value={studioCopy('es')}>
+        <StudioNavigationContext.Provider value={navigation}>
+          <DiagnosticList diagnostics={[DIAGNOSTIC]} label="Problemas" />
+        </StudioNavigationContext.Provider>
+      </StudioCopyContext.Provider>,
+    );
+
+    const text = visibleText(container);
+    expect(text).toContain('Corrige la comprobación en la posición indicada.');
+    expect(text).not.toContain(DIAGNOSTIC.detail);
+    expectPlain('the diagnostic in Spanish', container);
+
+    const technical = container.querySelector('[data-developer-surface]')?.textContent ?? '';
+    expect(technical).toContain('EXPR_PARSE_ERROR');
+    expect(technical).toContain(DIAGNOSTIC.detail);
+  });
+});
+
+/**
+ * The guidance every code carries, in every language the chrome speaks.
+ *
+ * A row that was left in English is the failure this catalogue exists to remove, and it is
+ * invisible to every other gate: the record is total by type, so a missing row cannot compile, and
+ * nothing else reads the sentence. The English table is the reference, so a row that still reads
+ * it is reported by name rather than passing as a translation.
+ */
+describe('the guidance in every chrome language', () => {
+  it('states each code’s action in that language rather than repeating the English', () => {
+    const english = studioCopy('en');
+    const rows = [
+      ...AUTHORING_REFUSAL_CODES.map(
+        (code) =>
+          [
+            `refusal:${code}`,
+            english.refusal.guidance[code],
+            (copy: ReturnType<typeof studioCopy>) => copy.refusal.guidance[code],
+          ] as const,
+      ),
+      ...SCHEMA_DIAGNOSTIC_CODES.map(
+        (code) =>
+          [
+            `problem:${code}`,
+            english.diagnostics.guidance[code],
+            (copy: ReturnType<typeof studioCopy>) => copy.diagnostics.guidance[code],
+          ] as const,
+      ),
+    ];
+
+    for (const locale of ['es', 'pt', 'fr'] as const) {
+      const copy = studioCopy(locale);
+      const repeated = rows
+        .filter(([, expected, read]) => read(copy) === expected)
+        .map(([name]) => name);
+      expect(repeated, `${locale} states these actions in English`).toEqual([]);
+    }
   });
 });

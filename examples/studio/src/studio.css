@@ -1,13 +1,20 @@
 /**
  * The Studio's design system.
  *
- * One token contract, two schemes and two densities: the rest of the product states the same
- * `--ax-*` names, so a host adopting the Studio can replace this file with its own sheet and keep
- * every rule below. The layout is a real authoring workspace — outline, editor, preview and
- * readiness — and it stops being one below 1024 pixels, where the outline becomes a drawer.
+ * One cascade, in the order a reader needs it: the scale, the floor, the controls, the gallery, the
+ * surfaces each page paints, the preview, the editor shell and finally the media, container and
+ * state overrides. Every selector owns one rule there, so a spacing or contrast repair lands
+ * where the browser reads it instead of in a later generation that happens to win.
+ *
+ * Two token vocabularies meet here on purpose. The shell and the gallery speak the kit's `--ui-*`
+ * roles, which alias the shared contract; the embedded form and the preview it paints speak the
+ * shared `--ax-*` names directly, because those are the ones a host overrides. Every colour a
+ * rule states comes from one of them, never from a literal.
  *
  * Rules that exist for a reason worth naming:
- * - every interactive control is at least 44px tall, because this page is opened on a tablet;
+ * - the shell's chrome is a dense desktop workspace (32px tray tiles, 40px canvas rows); the 44px
+ *   touch target belongs to the disclosures an author taps in the rail and to the form controls in
+ *   the preview, not to every control on the page;
  * - a grid or flex child carries `min-width: 0`, because an input's intrinsic width is a hint and
  *   a long path is not a word to break on;
  * - a focused jump destination gets an outline even though it has `tabindex="-1"`, because a
@@ -169,7 +176,8 @@ li[tabindex="-1"]:focus,
   outline-offset: var(--ax-focus-ring-offset);
 }
 
-/* The document bar is sticky, so a section scrolled to the top must not hide beneath it. */
+/* The document bar and the tab strip sit above every section, so a section scrolled to the top
+   of its own column keeps its heading clear of them. */
 [id^="studio-section-"],
 [id^="studio-field-"],
 [id^="studio-rule-"] {
@@ -199,6 +207,10 @@ li[tabindex="-1"]:focus,
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ax-fg-subtle);
+  border: 0;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+  box-shadow: none;
 }
 
 .ax-lede {
@@ -215,6 +227,39 @@ li[tabindex="-1"]:focus,
   background: var(--ax-warn-soft);
   color: var(--ax-fg);
   font-size: var(--ax-text-sm);
+}
+
+/* --------------------------------------------------------------- skip link */
+
+/*
+ * The first control in the document, and the one thing a keyboard author reaches before the
+ * masthead or the document bar. It stays in the reading order at all times and sits one height
+ * above the viewport until it takes focus, where it becomes a button floating over the header.
+ */
+.studio-skip-link {
+  position: fixed;
+  inset-block-start: var(--ui-space-2);
+  inset-inline-start: var(--ui-space-2);
+  z-index: calc(var(--ui-z-popover) + 10);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: var(--ui-text-base);
+  text-decoration: none;
+  transform: translateY(calc(-100% - var(--ui-space-3)));
+}
+
+.studio-skip-link:focus-visible {
+  transform: none;
+}
+
+/* The link lands here programmatically, so the region paints no ring: the control that moved focus
+   is the one a keyboard author needs to see. The recovery alert keeps its ring because arrival,
+   rather than the link, moves focus to it. */
+#main-content:not(.studio-recovery):focus {
+  outline: none;
 }
 
 /* --------------------------------------------------------------- controls */
@@ -302,6 +347,7 @@ legend {
 button:not(
   .ax-segment,
   .ax-jump,
+  .ax-template,
   .ui-button,
   .ui-icon-button,
   .studio-row__label,
@@ -320,6 +366,7 @@ button:not(
 button:not(
   .ax-segment,
   .ax-jump,
+  .ax-template,
   .ui-button,
   .ui-icon-button,
   .studio-row__label,
@@ -333,7 +380,7 @@ button:not(
   align-items: center;
   gap: var(--ax-space-3);
   max-width: none;
-  color: var(--ax-fg);
+  color: var(--ui-text);
   font-size: var(--ax-text-sm);
   font-weight: var(--ax-weight-regular);
   cursor: pointer;
@@ -357,6 +404,8 @@ button:not(
   font: inherit;
 }
 
+/* The kit publishes no switch, so the studio's own control borrows the kit's roles rather than
+   the old blue palette: one accent, the same sunken track and the same on-accent thumb. */
 .ax-switch__input[type="checkbox"] {
   appearance: none;
   flex: 0 0 auto;
@@ -364,9 +413,9 @@ button:not(
   height: 1.35rem;
   min-height: 0;
   padding: 0;
-  border: 1px solid var(--ax-border-strong);
+  border: 1px solid var(--ui-control-line);
   border-radius: var(--ax-radius-full);
-  background: var(--ax-surface-3);
+  background: var(--ui-sunken);
   position: relative;
   cursor: pointer;
   transition:
@@ -383,7 +432,7 @@ button:not(
   height: 1rem;
   transform: translateY(-50%);
   border-radius: var(--ax-radius-full);
-  background: var(--ax-surface);
+  background: var(--ui-text-muted);
   transition: left var(--ax-duration-fast) var(--ax-ease);
 }
 
@@ -396,21 +445,28 @@ button:not(
 }
 
 .ax-switch__input[type="checkbox"]:checked {
-  background: var(--ax-accent);
-  border-color: var(--ax-accent);
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
 }
 
 .ax-switch__input[type="checkbox"]:checked::after {
   left: calc(100% - 1rem - 2px);
-  background: var(--ax-fg-on-accent);
+  background: var(--ui-on-accent);
 }
 
 /* ------------------------------------------------------------------- shell */
 
 .studio-app {
-  min-height: 100vh;
-  background:
-    radial-gradient(1200px 500px at 20% -10%, var(--ax-accent-soft), transparent 70%), var(--ax-bg);
+  position: relative;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font-size: var(--ui-text-base);
+  line-height: 1.45;
 }
 
 .studio-main {
@@ -430,7 +486,11 @@ button:not(
   gap: var(--ax-space-3) var(--ax-space-5);
   max-width: 110rem;
   margin: 0 auto;
-  padding: var(--ax-space-4);
+  padding: 16px 24px;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+  box-shadow: none;
 }
 
 .ax-masthead__brand {
@@ -524,12 +584,12 @@ button:not(
   justify-content: center;
   gap: var(--ax-space-2);
   min-height: var(--ax-control-height);
-  padding: 0 var(--ax-space-4);
-  border: 1px solid var(--ax-border);
+  padding: 0 12px;
+  border: 1px solid var(--ui-line);
   border-radius: var(--ax-radius-sm);
-  background: var(--ax-surface);
+  background: transparent;
   color: var(--ax-fg-muted);
-  font-size: var(--ax-text-sm);
+  font-size: var(--ui-text-base);
   font-weight: var(--ax-weight-medium);
   cursor: pointer;
   user-select: none;
@@ -579,6 +639,10 @@ button:not(
   display: grid;
   gap: var(--ax-space-4);
   min-width: 0;
+  padding: var(--ax-space-5);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ax-radius-md);
+  background: var(--ui-surface);
 }
 
 /* The permission card is a form row: each control gets its own column, and the Apply action
@@ -616,27 +680,6 @@ button:not(
   color: var(--ax-fg-muted);
   font-family: var(--ax-font-mono);
   font-size: var(--ax-text-xs);
-}
-
-.ax-publish__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ax-space-2);
-}
-
-.ax-published {
-  display: grid;
-  gap: var(--ax-space-1);
-  padding: var(--ax-space-2) var(--ax-space-3);
-  border-left: 3px solid var(--ax-ok);
-  border-radius: var(--ax-radius-sm);
-  background: var(--ax-ok-soft);
-  color: var(--ax-fg);
-  font-size: var(--ax-text-sm);
-}
-
-.ax-published code {
-  overflow-wrap: anywhere;
 }
 
 /* ------------------------------------------------------------- diagnostics */
@@ -748,9 +791,11 @@ button:not(
   display: grid;
   gap: var(--ax-space-2);
   padding: var(--ax-space-3);
-  border: 1px solid var(--ax-border);
+  border: 0;
+  border-bottom: 1px solid var(--ui-line);
   border-radius: var(--ax-radius-md);
-  background: var(--ax-surface-2);
+  background: var(--ui-surface);
+  box-shadow: none;
 }
 
 .ax-readiness__head {
@@ -811,8 +856,11 @@ button:not(
   display: grid;
   gap: var(--ax-space-2);
   padding: var(--ax-space-3);
-  border: 1px solid var(--ax-border);
+  border: 0;
+  border-bottom: 1px solid var(--ui-line);
   border-radius: var(--ax-radius-md);
+  background: var(--ui-surface);
+  box-shadow: none;
 }
 
 .ax-change-list {
@@ -839,175 +887,6 @@ button:not(
   font-size: var(--ax-text-xs);
 }
 
-/* ------------------------------------------------------------------ fields */
-
-.ax-field-list {
-  display: grid;
-  gap: var(--ax-space-1);
-}
-
-.ax-field-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ax-space-2);
-  min-width: 0;
-  padding: var(--ax-space-2);
-  border: 1px solid transparent;
-  border-radius: var(--ax-radius-sm);
-}
-
-.ax-field-row:hover {
-  background: var(--ax-surface-2);
-}
-
-.ax-field-row.is-selected {
-  border-color: var(--ax-accent);
-  background: var(--ax-accent-soft);
-}
-
-.ax-field-row__id {
-  font-weight: var(--ax-weight-semibold);
-}
-
-.ax-field-row__type,
-.ax-field-row__divider,
-.ax-field-row__control {
-  color: var(--ax-fg-muted);
-  font-size: var(--ax-text-sm);
-}
-
-.ax-field-row select {
-  min-height: var(--ax-control-height);
-}
-
-.ax-field-row__primitive {
-  min-height: var(--ax-control-height);
-}
-
-.ax-field-row__actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--ax-space-1);
-}
-
-.ax-field-row__actions button {
-  min-height: var(--ax-control-height);
-  padding: 0 var(--ax-space-2);
-}
-
-.ax-add-field {
-  display: grid;
-  gap: var(--ax-space-2);
-  margin: var(--ax-space-3) 0;
-  padding: var(--ax-space-3);
-  border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-md);
-  background: var(--ax-surface-2);
-}
-
-.ax-field-row + .ax-field-row {
-  border-top-color: var(--ax-divider);
-}
-
-/* ------------------------------------------------------------------- rules */
-
-.ax-rule-list {
-  display: grid;
-  gap: var(--ax-space-1);
-  margin-bottom: var(--ax-space-3) !important;
-}
-
-.ax-rule-list li {
-  display: flex;
-  align-items: center;
-  gap: var(--ax-space-2);
-  min-width: 0;
-  padding: var(--ax-space-1) var(--ax-space-2);
-  border: 1px solid transparent;
-  border-radius: var(--ax-radius-sm);
-}
-
-.ax-rule-list li.is-selected {
-  border-color: var(--ax-accent);
-  background: var(--ax-accent-soft);
-}
-
-.ax-rule-list button {
-  border: 0;
-  background: transparent;
-  font-family: var(--ax-font-mono);
-  font-size: var(--ax-text-sm);
-  text-align: left;
-}
-
-.ax-rule-list button[aria-pressed="true"] {
-  font-weight: var(--ax-weight-semibold);
-}
-
-.ax-rule-head {
-  font-family: var(--ax-font-mono);
-  font-size: var(--ax-text-sm);
-  color: var(--ax-fg-muted);
-}
-
-.ax-rule-settings {
-  display: grid;
-  gap: var(--ax-space-2);
-  padding: var(--ax-space-3);
-  border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-md);
-  background: var(--ax-surface-2);
-}
-
-.ax-rule-identity {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ax-space-2);
-  margin: 0;
-  color: var(--ax-fg-muted);
-  font-size: var(--ax-text-xs);
-}
-
-.ax-rule-identity dt {
-  font-weight: var(--ax-weight-semibold);
-}
-
-.ax-rule-identity dd {
-  margin: 0;
-}
-
-.ax-gate-item {
-  display: grid;
-  gap: var(--ax-space-1);
-  padding: var(--ax-space-2);
-  border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-sm);
-  background: var(--ax-surface);
-}
-
-.ax-gate-item + .ax-gate-item {
-  margin-top: var(--ax-space-2);
-}
-
-.ax-rule-check {
-  font-family: var(--ax-font-mono);
-  font-size: var(--ax-text-xs);
-  padding: var(--ax-space-1) var(--ax-space-2);
-  border-radius: var(--ax-radius-xs);
-  background: var(--ax-surface-2);
-}
-
-.ax-rule-check.is-error {
-  background: var(--ax-danger-soft);
-  color: var(--ax-danger);
-}
-
-.ax-rule-check.is-ok {
-  background: var(--ax-ok-soft);
-  color: var(--ax-ok);
-}
-
 /* ------------------------------------------------------------------- source */
 
 .ax-source {
@@ -1017,52 +896,18 @@ button:not(
 }
 
 .ax-code-editor {
-  display: flex;
   min-width: 0;
   max-width: 100%;
   border: 1px solid var(--ax-border-strong);
   border-radius: var(--ax-radius-sm);
-  background: var(--ax-surface-2);
-  overflow: hidden;
-}
-
-.ax-code-gutter,
-.ax-code-input {
-  margin: 0;
-  border: 0;
-  /* The gutter, the code area and the frame are one control: only the frame has a corner. */
-  border-radius: 0;
-  font-family: var(--ax-font-mono);
-  font-size: var(--ax-text-sm);
-  line-height: 1.6;
-  tab-size: 2;
-}
-
-.ax-code-gutter {
-  flex: 0 0 auto;
-  min-width: 3rem;
-  padding: var(--ax-space-2) var(--ax-space-2);
-  background: var(--ax-surface-3);
-  color: var(--ax-fg-subtle);
-  text-align: right;
-  overflow: hidden;
-  user-select: none;
-}
-
-.ax-code-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 18rem;
-  padding: var(--ax-space-2) var(--ax-space-3);
   background: var(--ax-surface);
-  white-space: pre;
-  overflow: auto;
-  resize: vertical;
+  /* The editor scrolls inside the frame; the frame itself never grows a second scrollbar. */
+  overflow: hidden;
 }
 
-.ax-code-input:focus-visible {
-  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
-  outline-offset: calc(var(--ax-focus-ring-offset) * -1);
+.ax-code-editor > .cm-editor {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* -------------------------------------------------------------- form layout */
@@ -1079,15 +924,39 @@ button:not(
   margin: 0;
 }
 
-/* The preview paints its own controls; style them as the product's, not the browser's. */
+/* The preview paints its own controls; style them as the product's, not the browser's. One
+   binding is a column, so a control, its hint and its live error stack in reading order. */
 [data-preview-binding] {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--ax-space-1);
-  margin-block-end: var(--ax-space-3);
-  min-inline-size: 0;
+  min-width: 0;
+  margin: 0;
 }
 
-[data-studio-preview] label {
+[data-preview-binding] label {
+  color: var(--ax-fg);
+  font-size: var(--ax-text-sm);
+  font-weight: var(--ax-weight-medium);
+}
+
+[data-preview-binding] > input,
+[data-preview-binding] > select,
+[data-preview-binding] > textarea {
+  width: 100%;
+}
+
+[data-preview-binding] > span {
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-xs);
+}
+
+[data-preview-binding] > span[aria-live] {
+  color: var(--ax-danger);
+}
+
+[data-studio-preview] label,
+[data-studio-preview] .ax-preview-label {
   display: block;
   color: var(--ax-fg);
   font-size: var(--ax-text-label);
@@ -1095,9 +964,9 @@ button:not(
   line-height: var(--ax-leading-body);
 }
 
-[data-studio-preview] input:not([type="checkbox"]):not([type="radio"]),
-[data-studio-preview] select,
-[data-studio-preview] textarea {
+/* `:where()` keeps the structural selector at the preview's own specificity, so the invalid
+   state below wins with one attribute selector instead of a longer chain of negations. */
+[data-studio-preview] :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
   inline-size: 100%;
   min-block-size: var(--ax-control-height);
   padding-inline: var(--ax-space-2);
@@ -1107,6 +976,30 @@ button:not(
   color: var(--ax-fg);
   font: inherit;
   line-height: var(--ax-leading-body);
+}
+
+/* A control the artifact reports as invalid is red in the preview too: the admitted answer and
+   the announced one must agree, or an author publishes a form that looks fine here. */
+[data-studio-preview] [aria-invalid="true"] {
+  border-color: var(--ax-danger);
+}
+
+/* Each failure is its own line; adjacent inline spans would otherwise run sentences together. */
+[data-preview-binding] > span > [data-severity],
+[data-preview-host-control] [data-severity] {
+  display: block;
+}
+
+/* The inline failure text carries its own weight: a warning is a note, a blocking failure is the
+   reason the record cannot be submitted. */
+[data-preview-binding] > span > [data-severity="block"],
+[data-preview-host-control] [data-severity="block"] {
+  color: var(--ax-danger);
+}
+
+[data-preview-binding] > span > [data-severity="warn"],
+[data-preview-host-control] [data-severity="warn"] {
+  color: var(--ax-warn);
 }
 
 [data-studio-preview] textarea {
@@ -1170,35 +1063,6 @@ button:not(
   gap: var(--ax-space-1);
 }
 
-[data-preview-binding] {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ax-space-1);
-  min-width: 0;
-  margin: 0;
-}
-
-[data-preview-binding] label {
-  color: var(--ax-fg);
-  font-size: var(--ax-text-sm);
-  font-weight: var(--ax-weight-medium);
-}
-
-[data-preview-binding] > input,
-[data-preview-binding] > select,
-[data-preview-binding] > textarea {
-  width: 100%;
-}
-
-[data-preview-binding] > span {
-  color: var(--ax-fg-muted);
-  font-size: var(--ax-text-xs);
-}
-
-[data-preview-binding] > span[aria-live] {
-  color: var(--ax-danger);
-}
-
 [data-preview-host-control] {
   margin: 0;
   padding: var(--ax-space-2);
@@ -1206,6 +1070,109 @@ button:not(
   border-radius: var(--ax-radius-md);
   color: var(--ax-fg-muted);
   font-size: var(--ax-text-sm);
+}
+
+/* The announced summary of every reason the record cannot be submitted. It is an alert, not a
+   tint on the status line: a reader must hear it, and its links reach the controls it names. */
+.ax-preview-issues {
+  display: grid;
+  gap: var(--ax-space-2);
+  padding: var(--ax-space-2) var(--ax-space-3);
+  border: 1px solid var(--ax-danger);
+  border-inline-start-width: 4px;
+  border-radius: var(--ax-radius-sm);
+  background: var(--ax-danger-soft);
+  color: var(--ax-fg);
+}
+
+.ax-preview-issues__heading {
+  margin: 0;
+  color: var(--ax-danger);
+  font-weight: var(--ax-weight-semibold);
+}
+
+.ax-preview-issues ul {
+  display: grid;
+  gap: var(--ax-space-1);
+  margin: 0;
+  padding-inline-start: var(--ax-space-4);
+}
+
+.ax-preview-issues__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ax-danger);
+  font: inherit;
+  margin-inline-end: var(--ax-space-2);
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ax-preview-issues__link:focus-visible {
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
+}
+
+/* The preview's actions are the product's, not the browser's: a wizard page, a row action, a
+   capture and the test submission share one control. The announced summary's links are excluded
+   because they are text, not actions. */
+[data-studio-preview] button:not(.ax-preview-issues__link) {
+  min-block-size: var(--ax-control-height);
+  padding-inline: var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-sm);
+  background: var(--ax-surface-2);
+  color: var(--ax-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+[data-studio-preview] button:not(.ax-preview-issues__link):focus-visible {
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
+}
+
+[data-studio-preview] button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* The test-submission action and its answer, kept under the form it acts on. */
+.ax-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ax-space-2);
+}
+
+.ax-preview-actions p {
+  margin: 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+/* A captured-media list and a free-entry list both name their entries and offer one action
+   each; the list is the control, so it is framed like one. */
+[data-preview-binding] ul[data-preview-media-list],
+[data-preview-binding] ul[data-preview-list] {
+  display: grid;
+  gap: var(--ax-space-1);
+  margin: 0;
+  padding: var(--ax-space-2);
+  border: 1px dashed var(--ax-border-strong);
+  border-radius: var(--ax-radius-sm);
+  list-style: none;
+}
+
+[data-preview-binding] ul[data-preview-media-list] li,
+[data-preview-binding] ul[data-preview-list] li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ax-space-2);
 }
 
 [data-preview-ready="true"] {
@@ -1229,11 +1196,28 @@ button:not(
   font-weight: var(--ax-weight-semibold);
 }
 
-aside[role="note"] {
+/* A callout paints the tone the layout declared. One rule per tone, with the logical start
+   border so a right-to-left document keeps the accent on the side the text begins. */
+[data-studio-preview] aside[role="note"] {
   padding: var(--ax-space-2) var(--ax-space-3);
-  border-left: 3px solid var(--ax-info);
+  border-inline-start: 3px solid var(--ax-info);
   border-radius: var(--ax-radius-sm);
   background: var(--ax-info-soft);
+}
+
+[data-studio-preview] aside[role="note"][data-tone="warning"] {
+  border-inline-start-color: var(--ax-warn);
+  background: var(--ax-warn-soft);
+}
+
+[data-studio-preview] aside[role="note"][data-tone="danger"] {
+  border-inline-start-color: var(--ax-danger);
+  background: var(--ax-danger-soft);
+}
+
+[data-studio-preview] aside[role="note"][data-tone="success"] {
+  border-inline-start-color: var(--ax-ok);
+  background: var(--ax-ok-soft);
 }
 
 /* ------------------------------------------------------------------- gallery */
@@ -1241,10 +1225,12 @@ aside[role="note"] {
 .ax-gallery {
   display: grid;
   gap: var(--ax-space-5);
-  padding: var(--ax-space-5);
-  border: 1px solid var(--ax-border);
+  padding: 24px 0 0;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line);
   border-radius: var(--ax-radius-md);
-  background: var(--ax-surface);
+  background: var(--ui-surface);
+  box-shadow: none;
 }
 
 .ax-gallery__head {
@@ -1258,22 +1244,33 @@ aside[role="note"] {
   font-size: var(--ax-text-2xl);
 }
 
+/* One template is one row of the list: its title, its description and its facts, in that order.
+   A phone stacks the three because the three columns need a width a phone does not have. */
 .ax-template-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
-  gap: var(--ax-space-3);
+  display: block;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.ax-template-grid > li {
+  border-top: 1px solid var(--ui-line);
+}
+
+.ax-template-grid > li:last-child {
+  border-bottom: 1px solid var(--ui-line);
 }
 
 .ax-samples {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--ax-space-2);
-  padding: var(--ax-space-3) var(--ax-space-2);
-  border-top: 1px solid var(--ax-divider);
+  justify-content: flex-start;
+  gap: 24px;
+  padding: 16px 0 0;
+  border: 0;
+  border-top: 1px solid var(--ui-line);
+  background: transparent;
 }
 
 .ax-samples p {
@@ -1281,33 +1278,51 @@ aside[role="note"] {
   margin: 0;
 }
 
+/* A fixture reads as a link in a paragraph, not as the segmented control the history filter
+   used: the list is navigation, and an underlined word states that. */
+.ax-samples .ax-segment {
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text);
+  text-decoration: underline;
+}
+
 .ax-template {
   display: grid;
-  gap: var(--ax-space-2);
+  grid-template-columns: minmax(10rem, 16rem) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 20px;
   width: 100%;
-  min-height: 9rem;
-  padding: var(--ax-space-4);
-  border: 1px solid var(--ax-border);
-  border-radius: var(--ax-radius-md);
-  background: var(--ax-surface-2);
-  color: var(--ax-fg);
-  text-align: left;
+  min-height: 0;
+  padding: 14px 4px;
+  border: 0;
+  border-radius: var(--ax-radius-sm);
+  background: transparent;
+  color: var(--ui-text);
+  text-align: start;
   cursor: pointer;
 }
 
 .ax-template:hover {
   border-color: var(--ax-accent);
-  background: var(--ax-accent-soft);
+  background: var(--ui-sunken);
 }
 
 .ax-template__title {
-  font-size: var(--ax-text-lg);
-  font-weight: var(--ax-weight-semibold);
+  font-size: var(--ui-text-md);
+  font-weight: 600;
+  color: var(--ui-text);
 }
 
 .ax-template__description {
-  color: var(--ax-fg-muted);
-  font-size: var(--ax-text-sm);
+  display: block;
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-base);
+  line-height: 1.45;
 }
 
 .ax-template__meta {
@@ -1315,9 +1330,23 @@ aside[role="note"] {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ax-space-2);
-  margin-top: auto;
-  color: var(--ax-fg-subtle);
-  font-size: var(--ax-text-xs);
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-sm);
+  white-space: nowrap;
+}
+
+/* A phone stacks the three columns: the row needs a width a phone does not have. */
+@media (max-width: 640px) {
+  .ax-template {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 12px 0;
+  }
+
+  .ax-template__meta {
+    white-space: normal;
+  }
 }
 
 .ax-gallery-issues {
@@ -1335,10 +1364,11 @@ aside[role="note"] {
   display: grid;
   gap: var(--ax-space-2);
   padding: var(--ax-space-3);
-  border: 1px solid var(--ax-border);
-  border-left: 3px solid var(--ax-warn);
+  border: 0;
+  border-bottom: 1px solid var(--ui-line);
   border-radius: var(--ax-radius-md);
-  background: var(--ax-surface);
+  background: var(--ui-surface);
+  box-shadow: none;
 }
 
 .ax-machine-list {
@@ -1419,10 +1449,6 @@ aside[role="note"] {
     padding: 0 var(--ax-space-2) var(--ax-space-6);
   }
 
-  .ax-masthead {
-    padding: var(--ax-space-3) var(--ax-space-2);
-  }
-
   /* A form's inline label/control pairs are one column on a phone: the label names the control
      below it, and no control is a hint-sized input the thumb cannot hit. */
   form {
@@ -1462,7 +1488,7 @@ aside[role="note"] {
     justify-self: start;
   }
 
-  .ax-code-gutter {
+  .ax-code-editor .cm-lineNumbers .cm-gutterElement {
     min-width: 2.25rem;
   }
 }
@@ -1478,205 +1504,22 @@ aside[role="note"] {
   }
 }
 
-/* The outline is part of the desktop workspace: 18rem, in flow, always visible. The preview is
-   a drawer because the builder's own inspector already spends 20rem of the same width. */
-
-/* ============================================================ editorial flat */
-
-.studio-app {
-  background: var(--ui-bg);
-  color: var(--ui-text);
-  font-size: var(--ui-text-base);
-  line-height: 1.45;
-}
-
-.studio-app h1 {
-  font-size: var(--ui-text-xl);
-  font-weight: 600;
-  letter-spacing: 0;
-}
-
-.studio-app h2,
-.studio-app h3,
-.studio-app h4 {
-  font-size: var(--ui-text-md);
-  font-weight: 600;
-  letter-spacing: 0;
-}
-
-.studio-app p,
-.studio-app li,
-.studio-app label,
-.studio-app input,
-.studio-app select,
-.studio-app textarea,
-.studio-app button {
-  font-size: var(--ui-text-base);
-  line-height: 1.45;
-  letter-spacing: 0;
-}
-
-.studio-app .ax-eyebrow,
-.studio-app .ax-masthead,
-.studio-app .ax-gallery,
-.studio-app .ax-readiness,
-.studio-app .ax-machine-text,
-.studio-app .ax-changes {
-  border: 0;
-  border-bottom: 1px solid var(--ui-line);
-  background: var(--ui-surface);
-  box-shadow: none;
-}
-
-/* A card, not a band: the new-check form and the page-permission form are framed surfaces of
- * their own, so the author reads the two actions as separate things on the page. */
-.studio-app .ax-inline-panel {
-  padding: var(--ax-space-5);
-  border: 1px solid var(--ui-line);
-  border-radius: var(--ax-radius-md);
-  background: var(--ui-surface);
-}
-
-.studio-app .ax-masthead {
-  padding: 16px 24px;
-}
-
-.studio-app .ax-gallery {
-  padding: 24px 0 0;
-}
-
-.studio-app .ax-template-grid {
-  display: block;
-  margin: 0;
-  padding: 0;
-  gap: 0;
-  list-style: none;
-}
-
-.studio-app .ax-template-grid > li {
-  border-top: 1px solid var(--ui-line);
-}
-
-.studio-app .ax-template-grid > li:last-child {
-  border-bottom: 1px solid var(--ui-line);
-}
-
-.studio-app .ax-template {
-  display: grid;
-  grid-template-columns: minmax(10rem, 16rem) minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 20px;
-  inline-size: 100%;
-  min-height: 0;
-  padding: 14px 4px;
-  border: 0;
-  background: transparent;
-  text-align: start;
-  cursor: pointer;
-}
-
-.studio-app .ax-template:hover {
-  background: var(--ui-sunken);
-}
-
-.studio-app .ax-template__title {
-  font-size: var(--ui-text-md);
-  font-weight: 600;
-  color: var(--ui-text);
-}
-
-.studio-app .ax-template__description {
-  display: block;
-  margin: 0;
-  color: var(--ui-text-muted);
-  font-size: var(--ui-text-base);
-  line-height: 1.45;
-}
-
-.studio-app .ax-template__meta {
-  margin: 0;
-  color: var(--ui-text-muted);
-  font-size: var(--ui-text-sm);
-  white-space: nowrap;
-}
-
-.studio-app .ax-samples {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 24px;
-  padding: 16px 0 0;
-  border: 0;
-  border-top: 1px solid var(--ui-line);
-  background: transparent;
-}
-
-.studio-app .ax-samples .ax-segment {
-  min-height: 0;
-  height: auto;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ui-text);
-  text-decoration: underline;
-}
-
-.studio-app .ax-settings__summary {
-  display: inline-flex;
-  align-items: center;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--ui-line);
-  border-radius: var(--ax-radius-sm);
-  background: transparent;
-  font-size: var(--ui-text-base);
-}
-
-@media (max-width: 640px) {
-  .studio-app .ax-template {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-    padding: 12px 0;
-  }
-
-  .studio-app .ax-template__meta {
-    white-space: normal;
-  }
-}
-
-/* Programmatic focus (a skip link, a route change) must not paint the focus ring; the ring is
-   for keyboard navigation, which is what `:focus-visible` means. */
-#main-content:focus,
-[data-main]:focus {
-  outline: none;
-}
-
 /* ========================================================== editor shell */
 
 /*
  * The shell is one viewport with three rows: the 56px header, the 40px tab strip and the one
  * content row that fills what is left. Nothing scrolls the document; each editor column scrolls
  * itself. This is the layout the "scrollable in scrollable" defect could not survive.
+ *
+ * The application is also the positioning context for everything it paints. A fixed or absolute
+ * descendant left to the initial containing block escapes the shell's clipping, and the document
+ * then reports a scroll area the shell does not have.
  */
 
 html,
 body,
 #root {
   height: 100%;
-}
-
-body {
-  overflow: hidden;
-}
-
-.studio-app {
-  height: 100dvh;
-  min-height: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  background: var(--ui-bg);
-  color: var(--ui-text);
 }
 
 .studio-app[data-screen="gallery"] .ax-masthead {
@@ -1703,6 +1546,53 @@ body {
 
 .studio-restored p {
   margin: 0;
+}
+
+/* ---------------------------------------------------------------- recovery */
+
+/*
+ * The page a failed render leaves behind. It replaces the whole application, so it is the only
+ * thing on screen: nothing from the broken tree survives around it, and the three ways out are
+ * the first thing in reading order.
+ */
+.studio-recovery {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 64px 24px;
+  display: grid;
+  gap: var(--ui-space-3);
+  justify-items: start;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+.studio-recovery p {
+  margin: 0;
+}
+
+.studio-recovery__icon {
+  width: 32px;
+  height: 32px;
+  color: var(--ui-danger);
+}
+
+.studio-recovery__title {
+  margin: 0;
+  font-size: var(--ui-text-xl);
+}
+
+.studio-recovery__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+
+.studio-recovery pre {
+  max-height: 24rem;
+  overflow: auto;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .studio-document {
@@ -1782,12 +1672,6 @@ body {
   white-space: nowrap;
 }
 
-.studio-settings {
-  display: grid;
-  gap: var(--ui-space-3);
-  min-width: 220px;
-}
-
 .studio-banner {
   flex: 0 0 auto;
   margin: var(--ui-space-2) var(--ui-space-4);
@@ -1822,7 +1706,18 @@ body {
   min-height: 40px;
 }
 
-.studio-tabs > .ui-tabs-content {
+/* The panels share one row so the active one fills the content row of the shell, and the region
+   around them is what a skip link names: the panel id belongs to the tabs library. */
+.studio-tabs > .ui-tabs-region {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.studio-tabs > .ui-tabs-region > .ui-tabs-content {
+  grid-area: 1 / 1;
   min-height: 0;
   padding-top: 0;
   overflow: hidden;
@@ -2245,10 +2140,16 @@ body {
   margin-top: var(--ui-space-1);
 }
 
-.studio-rail__hint {
+/* The rail's hint and the table sheet's hint are the same sentence in two places: one line of
+   muted help under the control that needs it. */
+.studio-rail__hint,
+.studio-table-sheet__hint {
   margin: 0;
-  color: var(--ui-text-muted);
-  font-size: var(--ui-text-sm);
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+.studio-rail__hint {
   line-height: var(--ui-leading-sm);
 }
 
@@ -2434,6 +2335,9 @@ body {
   }
 }
 
+/* A phone keeps the one publish action and the form's name; the readiness check, the version
+   bump and the published-edition chip are desktop affordances that would otherwise clip the
+   primary action. */
 @media (max-width: 700px) {
   .studio-product {
     display: none;
@@ -2447,9 +2351,8 @@ body {
     display: none;
   }
 
-  /* The header keeps the one action that moves the document forward. The readiness jump and the
-     published-edition chip are summary, and the Publish page still states both. */
   .studio-header__actions [data-readiness],
+  .studio-header__actions [data-bump-publish],
   .studio-published {
     display: none;
   }
@@ -2488,40 +2391,6 @@ body {
   white-space: nowrap;
 }
 
-/* The kit publishes no switch, so the studio's own control borrows the kit's roles rather than
-   the old blue palette: one accent, the same sunken track and the same on-accent thumb. */
-.ax-switch {
-  color: var(--ui-text);
-}
-
-.ax-switch__input[type="checkbox"] {
-  background: var(--ui-sunken);
-  border-color: var(--ui-control-line);
-}
-
-.ax-switch__input[type="checkbox"]::after {
-  background: var(--ui-text-muted);
-}
-
-.ax-switch__input[type="checkbox"]:checked {
-  background: var(--ui-accent);
-  border-color: var(--ui-accent);
-}
-
-.ax-switch__input[type="checkbox"]:checked::after {
-  background: var(--ui-on-accent);
-}
-
-@media (max-width: 700px) {
-  /* A phone keeps the one publish action and the form's name; the readiness check and the
-     version bump are desktop affordances that would otherwise clip the primary. */
-  .studio-header__actions [data-readiness],
-  .studio-header__actions [data-bump-publish],
-  .studio-header__actions .studio-published {
-    display: none;
-  }
-}
-
 /* --------------------------------------------------- tables of rows */
 
 /* The sheet's column list: one name, one type and the three row actions, in order. */
@@ -2541,13 +2410,6 @@ body {
 .studio-table-sheet__legend {
   padding: 0;
   font-weight: var(--ax-weight-medium);
-}
-
-.studio-table-sheet__hint,
-.studio-rail__hint {
-  margin: 0;
-  color: var(--ax-fg-muted);
-  font-size: var(--ax-text-sm);
 }
 
 .studio-table-sheet__list,
@@ -2668,4 +2530,39 @@ body {
   margin: 0;
   color: var(--ax-danger);
   font-size: var(--ax-text-sm);
+}
+
+/* --------------------------------------------------------------------- type */
+
+/*
+ * The application's type scale, stated last on purpose: it is the layer the whole shell speaks,
+ * and an element-level size inside a component (a page heading, a field label) must not quietly
+ * replace it because it happens to be declared later. A component departs from the scale with a
+ * class of its own, which is what the rules above do, rather than by restating an element.
+ */
+.studio-app h1 {
+  font-size: var(--ui-text-xl);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.studio-app h2,
+.studio-app h3,
+.studio-app h4 {
+  font-size: var(--ui-text-md);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* Native controls do not inherit type, so the scale reaches them explicitly. */
+.studio-app p,
+.studio-app li,
+.studio-app label,
+.studio-app input,
+.studio-app select,
+.studio-app textarea,
+.studio-app button {
+  font-size: var(--ui-text-base);
+  line-height: 1.45;
+  letter-spacing: 0;
 }

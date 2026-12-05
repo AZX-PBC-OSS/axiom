@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from '@babel/parser';
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import * as builderRoot from '@azx-pbc/axiom-builder';
 import * as compilerRoot from '@azx-pbc/axiom-compiler';
 import * as formBuilderRoot from '@azx-pbc/axiom-form-builder';
 import type {
@@ -77,7 +78,13 @@ const INSTRUMENTATION = [
  */
 const FORM_BUILDER_EXPORTS = [
   'ConditionEditor',
+  'DEFAULT_CONDITION_EDITOR_LABELS',
+  'DEFAULT_REFERENCE_PICKER_LABELS',
+  'DEFAULT_RULE_BUILDER_LABELS',
+  'DEFAULT_RULE_LIST_LABELS',
+  'DEFAULT_RULE_MESSAGE_LABELS',
   'DEFAULT_RULE_SENTENCE_LABELS',
+  'DEFAULT_VALIDATION_EDITOR_LABELS',
   'RULE_TEMPLATES',
   'ReferencePicker',
   'RuleBuilder',
@@ -377,6 +384,7 @@ const COMPILER_ROOT_EXPORTS = [
   'exportScenarioCsv',
   'inspectSchemaDocument',
   'inspectYamlDocument',
+  'isEmptyDraftFields',
   'isLocaleTag',
   'layoutShapeContext',
   'layoutShapeErrors',
@@ -439,6 +447,28 @@ function unexpectedNames(
   const permitted = new Set(allowed);
   return exported.filter((name) => !permitted.has(name)).sort();
 }
+
+describe('the builder message-key door', () => {
+  it('publishes the canonical key constructors and document text locale at runtime', () => {
+    expect(Object.keys(builderRoot)).toEqual(
+      expect.arrayContaining([
+        'documentTextLocale',
+        'fieldDeclarationMessageKeys',
+        'fieldMessageKey',
+        'gateItemMessageKey',
+        'messageCardFieldIds',
+        'optionAvailabilityMessageKey',
+        'optionMessageKey',
+        'ruleMessageKey',
+        'screenReasonMessageKey',
+        'suggestionMessageKey',
+        'titleMessageKey',
+      ]),
+    );
+    expect(builderRoot.ruleMessageKey('r_check')).toBe('rule.r_check');
+    expect(builderRoot.gateItemMessageKey('r_check', 'i_one')).toBe('gate.r_check.i_one');
+  });
+});
 
 describe('the authoring surfaces door', () => {
   it('publishes the authoring surfaces and exactly the pieces they compose', () => {

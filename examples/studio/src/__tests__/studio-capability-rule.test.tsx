@@ -7,6 +7,7 @@ import { IDENTIFIER_PATTERN } from '@azx-pbc/axiom-runtime';
 import { App } from '../App.js';
 import { studioCopy } from '../copy.js';
 import { capabilityRuleId } from '../studio/rule-context.js';
+import { sourceEditorText } from './support/source-editor.js';
 
 /**
  * "Show a page only to a permission", pressed in the host that mounts it.
@@ -27,10 +28,7 @@ beforeEach(() => {
 
 /** The draft as the source editor holds it, which is the document the store applied. */
 function draft(): AuthoringDocument {
-  const source = document.querySelector<HTMLTextAreaElement>('#source-text');
-  if (source === null) throw new Error('the source panel is not mounted');
-  const parsed: unknown = JSON.parse(source.value);
-  const read = readDocument(parsed);
+  const read = readDocument(JSON.parse(sourceEditorText()));
   if (!read.ok) throw new Error(`the draft is not readable: ${read.refusal.code}`);
   return read.document;
 }

@@ -1,5 +1,8 @@
-import { CONTROLS_BY_PRIMITIVE, closedShapeErrors } from '@azx-pbc/axiom-compiler';
-import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
+import {
+  CONTROLS_BY_PRIMITIVE,
+  closedShapeErrors,
+  isEmptyDraftFields,
+} from '@azx-pbc/axiom-compiler';
 import {
   AxiomError,
   CONTROLS,
@@ -988,11 +991,12 @@ function narrowDocument(source: Record<string, unknown>): DocumentRead {
  * Only that plain tree reaches the narrowing, so a caller holds a document of the declared type
  * rather than a checked `unknown`, which is what keeps every later authoring entry free of casts.
  *
- * One closed-shape reason is admitted rather than refused: the document-level `fields` `minItems`.
- * `createEmptySchema` starts a draft with no declarations — that is the state the store opens on,
- * and its first diagnostics already say it is not a compilable schema — so a draft a host saved
- * before adding its first field has to load back as the document it was saved from. Every other
- * reason, including an empty member list on a record, stays the metaschema's.
+ * One closed-shape reason is admitted rather than refused: the document-level `fields` `minItems`
+ * (`isEmptyDraftFields`). `createEmptySchema` starts a draft with no declarations, which is the
+ * state the store opens on. Its first diagnostics already say it is not a compilable schema, so
+ * a draft a host saved before adding its first field has to load back as the document it was
+ * saved from. Every other reason, including an empty member list on a record, stays the
+ * metaschema's.
  */
 export function readDocument(value: unknown): DocumentRead {
   let canonical: unknown;
@@ -1010,7 +1014,7 @@ export function readDocument(value: unknown): DocumentRead {
     };
   }
   const closed = closedShapeErrors(canonical);
-  const first = closed.find((diagnostic) => !isEmptyFieldList(diagnostic));
+  const first = closed.find((diagnostic) => !isEmptyDraftFields(diagnostic));
   if (first !== undefined) return { ok: false, refusal: closedShapeRefusal(first) };
   const source = record(canonical, 'a document that is not an object');
   const locale = storedLocaleDefect(source);
@@ -1021,18 +1025,6 @@ export function readDocument(value: unknown): DocumentRead {
     };
   }
   return narrowDocument(source);
-}
-
-/**
- * Whether a closed-shape reason is the one a draft's starting state earns.
- *
- * The document's own `fields` list is `minItems: 1` in the metaschema because a compilable schema
- * declares a declaration. An authoring draft is not that artifact yet: `createEmptySchema` returns
- * the same empty list and `createAuthoringStore` reports it as `SCHEMA_INVALID` until the first
- * command adds a field. Only a `field` node's own `fields` keeps the metaschema's bound.
- */
-function isEmptyFieldList(diagnostic: SchemaDiagnostic): boolean {
-  return diagnostic.keyword === 'minItems' && diagnostic.path === '$.fields';
 }
 
 /**

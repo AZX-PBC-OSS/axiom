@@ -109,14 +109,14 @@ export { inspectSchemaDocument } from './schema/validate.js';
 export { inspectYamlDocument } from './schema/validate-yaml.js';
 export { documentFormatOf } from './ingest/document.js';
 export type { DocumentFormat, IngestedDocument } from './ingest/document.js';
-export type { Inspection } from './schema/validate.js';
+export type { Inspection, InspectionScope } from './schema/validate.js';
 /**
  * The closed-shape stage on its own: every reason a document is not one the closed metaschema
  * admits, from the validator the compile already runs. A caller that holds a document tree and no
  * source text refuses it here; a candidate gate that is about to compile the source reads the
  * compile's own inspection instead, so the document is validated once.
  */
-export { closedShapeErrors } from './schema/closed.js';
+export { closedShapeErrors, isEmptyDraftFields } from './schema/closed.js';
 /**
  * Every declared locale a catalogue entry does not state. The completeness check is this
  * derivation rendered as diagnostics, so an authoring store's gap list and a compile's refusal

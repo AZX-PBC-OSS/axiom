@@ -36,39 +36,67 @@ import type { LucideIcon } from 'lucide-react';
  * columns are the author's, so its tile opens the sheet that asks for them and states the whole
  * `addRecordArray` the store accepts.
  *
- * The labels and descriptions are the editor's own words, kept English like the package palette
- * they replace. The studio's copy catalogue follows the preview locale; a builder's block names
- * are product vocabulary, not form content, and translating them would put two names on one
- * control.
+ * A tile states no words. Its name and description are the catalogue's (`TRAY_COPY`), read in the
+ * chrome's language for the tile itself and in the document's own language for the question the
+ * tile adds: the store files a minted label under the document's default language, so a Spanish
+ * page on an English document offers "Texto corto" and adds a question labelled "Short text".
  */
 
 /** One group of tiles, in reading order. */
-export type TrayGroup = 'Text and numbers' | 'Choices' | 'Media' | 'Lists' | 'Layout';
+export type TrayGroup = 'text' | 'choices' | 'media' | 'lists' | 'layout';
 
 /** The order the tray lists its groups. */
-export const TRAY_GROUPS: readonly TrayGroup[] = [
-  'Text and numbers',
-  'Choices',
-  'Media',
-  'Lists',
-  'Layout',
-];
+export const TRAY_GROUPS: readonly TrayGroup[] = ['text', 'choices', 'media', 'lists', 'layout'];
+
+/** Every shape the tray offers, by its stable id: the key its catalogue entry and tests use. */
+export type TrayItemId =
+  | 'short_text'
+  | 'long_text'
+  | 'number'
+  | 'whole_number'
+  | 'percentage'
+  | 'money'
+  | 'yes_no'
+  | 'date'
+  | 'date_time'
+  | 'time_window'
+  | 'rating'
+  | 'single_choice'
+  | 'multiple_choice'
+  | 'photo'
+  | 'photos'
+  | 'barcode'
+  | 'audio_recording'
+  | 'list_text'
+  | 'table'
+  | 'section'
+  | 'group'
+  | 'page';
+
+/**
+ * The words a new question states in the document's own language.
+ *
+ * `option` is the default name of one choice, because a chooser the tray adds starts with two: a
+ * declaration whose choices have no label text cannot compile, so the tray states them rather
+ * than leaving the author a form that refuses.
+ */
+export interface QuestionNaming {
+  readonly label: string;
+  readonly option: (index: number) => string;
+}
 
 interface TrayItemBase {
   /** Stable identity, used as the test hook and the React key. */
-  readonly id: string;
+  readonly id: TrayItemId;
   readonly group: TrayGroup;
-  readonly label: string;
-  /** Read on hover and on keyboard focus only, never printed in the 200px column. */
-  readonly description: string;
-  /** Decorative: the label is the control's name. */
+  /** Decorative: the catalogue's label is the control's name. */
   readonly icon: LucideIcon;
 }
 
 /** A tile that declares one question. `spec` states everything except its id and placement. */
 export interface TrayFieldItem extends TrayItemBase {
   readonly kind: 'field';
-  readonly spec: (label: string) => Omit<AddFieldSpec, 'fieldId' | 'placement' | 'parent'>;
+  readonly spec: (naming: QuestionNaming) => Omit<AddFieldSpec, 'fieldId' | 'placement' | 'parent'>;
   /**
    * Declarations the store states once the field exists, keyed by the id the tile minted.
    *
@@ -102,37 +130,36 @@ export type TrayItem = TrayFieldItem | TrayContainerItem | TrayTableItem;
 const DEFAULT_CURRENCY = 'AUD';
 const DEFAULT_SCALE = 2;
 
-/** The two choices a chooser starts with; the rail adds or retires them. */
-const DEFAULT_OPTIONS = [
-  { code: 'option_1', label: 'Option 1' },
-  { code: 'option_2', label: 'Option 2' },
-];
-
 /**
  * The five points a rating starts with, stated as an option domain the renderer counts.
  *
  * The codes are integers because the field is an `integer`: the compiler refuses an integer
  * field whose option codes are not safe integers, and a rating is the one control that reads its
- * point count from that domain.
+ * point count from that domain. The label of each point is the number itself, so no language
+ * translates it.
  */
 const RATING_OPTIONS = [1, 2, 3, 4, 5].map((code) => ({ code, label: String(code) }));
 
+/** The two choices a chooser starts with, named in the document's language. */
+function startOptions(naming: QuestionNaming): readonly { code: string; label: string }[] {
+  return [
+    { code: 'option_1', label: naming.option(1) },
+    { code: 'option_2', label: naming.option(2) },
+  ];
+}
+
 /** One question tile. */
 function field(
-  id: string,
+  id: TrayItemId,
   group: TrayGroup,
-  label: string,
-  description: string,
   icon: LucideIcon,
-  spec: (label: string) => Omit<AddFieldSpec, 'fieldId' | 'placement' | 'parent'>,
+  spec: (naming: QuestionNaming) => Omit<AddFieldSpec, 'fieldId' | 'placement' | 'parent'>,
   declare?: (fieldId: string) => readonly AuthoringCommand[],
 ): TrayFieldItem {
   return {
     kind: 'field',
     id,
     group,
-    label,
-    description,
     icon,
     spec,
     ...(declare === undefined ? {} : { declare }),
@@ -141,217 +168,129 @@ function field(
 
 /** One layout tile. */
 function container(
-  id: string,
-  label: string,
-  description: string,
+  id: TrayItemId,
   icon: LucideIcon,
   kind: 'section' | 'group' | 'page',
 ): TrayContainerItem {
-  return { kind: 'container', id, group: 'Layout', label, description, icon, container: kind };
+  return { kind: 'container', id, group: 'layout', icon, container: kind };
 }
 
 /** Every tile, in the order the tray draws them. */
 export const TRAY_ITEMS: readonly TrayItem[] = [
-  field(
-    'short_text',
-    'Text and numbers',
-    'Short text',
-    'One line — a name, a reference, a postcode.',
-    Type,
-    (label) => ({ label, primitive: 'string', control: 'text' }),
-  ),
-  field(
-    'long_text',
-    'Text and numbers',
-    'Long text',
-    'Several lines of writing, for notes or a description.',
-    AlignLeft,
-    (label) => ({ label, primitive: 'string', control: 'textarea' }),
-  ),
-  field(
-    'number',
-    'Text and numbers',
-    'Number',
-    'Can carry decimals, like 12.5.',
-    Hash,
-    (label) => ({
-      label,
-      primitive: 'decimal',
-      control: 'decimal',
-    }),
-  ),
-  field(
-    'whole_number',
-    'Text and numbers',
-    'Whole number',
-    'Whole things only — 3, never 3.5.',
-    Binary,
-    (label) => ({ label, primitive: 'integer', control: 'integer' }),
-  ),
-  field(
-    'percentage',
-    'Text and numbers',
-    'Percentage',
-    'Shown with a % sign; 12.5 means 12.5 per cent.',
-    Percent,
-    (label) => ({ label, primitive: 'decimal', control: 'percentage' }),
-  ),
-  field(
-    'money',
-    'Text and numbers',
-    'Money',
-    'An amount and the currency it is in.',
-    CircleDollarSign,
-    (label) => ({
-      label,
-      primitive: 'money',
-      control: 'money',
-      currency: DEFAULT_CURRENCY,
-      scale: DEFAULT_SCALE,
-    }),
-  ),
-  field(
-    'yes_no',
-    'Text and numbers',
-    'Yes / No',
-    'One tick box, or a switch.',
-    ToggleLeft,
-    (label) => ({
-      label,
-      primitive: 'boolean',
-      control: 'switch',
-    }),
-  ),
-  field('date', 'Text and numbers', 'Date', 'A day with no time of day.', Calendar, (label) => ({
+  field('short_text', 'text', Type, ({ label }) => ({
+    label,
+    primitive: 'string',
+    control: 'text',
+  })),
+  field('long_text', 'text', AlignLeft, ({ label }) => ({
+    label,
+    primitive: 'string',
+    control: 'textarea',
+  })),
+  field('number', 'text', Hash, ({ label }) => ({
+    label,
+    primitive: 'decimal',
+    control: 'decimal',
+  })),
+  field('whole_number', 'text', Binary, ({ label }) => ({
+    label,
+    primitive: 'integer',
+    control: 'integer',
+  })),
+  field('percentage', 'text', Percent, ({ label }) => ({
+    label,
+    primitive: 'decimal',
+    control: 'percentage',
+  })),
+  field('money', 'text', CircleDollarSign, ({ label }) => ({
+    label,
+    primitive: 'money',
+    control: 'money',
+    currency: DEFAULT_CURRENCY,
+    scale: DEFAULT_SCALE,
+  })),
+  field('yes_no', 'text', ToggleLeft, ({ label }) => ({
+    label,
+    primitive: 'boolean',
+    control: 'switch',
+  })),
+  field('date', 'text', Calendar, ({ label }) => ({
     label,
     primitive: 'date',
     control: 'date',
   })),
-  field(
-    'date_time',
-    'Text and numbers',
-    'Date and time',
-    'A day and the moment on it.',
-    CalendarClock,
-    (label) => ({ label, primitive: 'instant', control: 'datetime' }),
-  ),
-  field(
-    'time_window',
-    'Text and numbers',
-    'Time window',
-    'A day, a start time and an end time.',
-    Clock,
-    (label) => ({ label, primitive: 'timeslot', control: 'timeslot' }),
-  ),
-  field(
-    'rating',
-    'Text and numbers',
-    'Rating',
-    'A scale you set, such as one to five.',
-    Star,
-    (label) => ({
-      label,
-      primitive: 'integer',
-      control: 'rating',
-      options: RATING_OPTIONS,
-    }),
-  ),
-  field(
-    'single_choice',
-    'Choices',
-    'Single choice',
-    'You write the options; the answer is one of them.',
-    CircleDot,
-    (label) => ({
-      label,
-      primitive: 'string',
-      control: 'select',
-      options: DEFAULT_OPTIONS,
-    }),
-  ),
-  field(
-    'multiple_choice',
-    'Choices',
-    'Multiple choice',
-    'You write the options; the answer can be several.',
-    ListChecks,
-    (label) => ({
-      label,
-      primitive: 'array',
-      items: 'string',
-      control: 'multiselect',
-      options: DEFAULT_OPTIONS,
-    }),
-  ),
-  field('photo', 'Media', 'Photo', 'One image, from the camera or a file.', ImageIcon, (label) => ({
+  field('date_time', 'text', CalendarClock, ({ label }) => ({
+    label,
+    primitive: 'instant',
+    control: 'datetime',
+  })),
+  field('time_window', 'text', Clock, ({ label }) => ({
+    label,
+    primitive: 'timeslot',
+    control: 'timeslot',
+  })),
+  field('rating', 'text', Star, ({ label }) => ({
+    label,
+    primitive: 'integer',
+    control: 'rating',
+    options: RATING_OPTIONS,
+  })),
+  field('single_choice', 'choices', CircleDot, (naming) => ({
+    label: naming.label,
+    primitive: 'string',
+    control: 'select',
+    options: startOptions(naming),
+  })),
+  field('multiple_choice', 'choices', ListChecks, (naming) => ({
+    label: naming.label,
+    primitive: 'array',
+    items: 'string',
+    control: 'multiselect',
+    options: startOptions(naming),
+  })),
+  field('photo', 'media', ImageIcon, ({ label }) => ({
     label,
     primitive: 'media_ref',
     control: 'media_capture',
   })),
-  field('photos', 'Media', 'Photos', 'Several images, with limits you set.', Images, (label) => ({
+  field('photos', 'media', Images, ({ label }) => ({
     label,
     primitive: 'array',
     items: 'media_ref',
     control: 'tags',
     rowKey: { mode: 'assigned' },
   })),
-  field(
-    'barcode',
-    'Media',
-    'Barcode',
-    'A code from a label, scanned or typed by hand.',
-    ScanBarcode,
-    (label) => ({ label, primitive: 'string', control: 'barcode' }),
-  ),
+  field('barcode', 'media', ScanBarcode, ({ label }) => ({
+    label,
+    primitive: 'string',
+    control: 'barcode',
+  })),
   field(
     'audio_recording',
-    'Media',
-    'Audio recording',
-    'A recording, from the microphone or a file.',
+    'media',
     Mic,
-    (label) => ({ label, primitive: 'media_ref', control: 'media_capture' }),
+    ({ label }) => ({ label, primitive: 'media_ref', control: 'media_capture' }),
     // `addField` states a shape, and the media types a capture admits are a declaration edit, so
     // the tile narrows the new field to audio in the same click rather than leaving a capture
     // that would accept any file.
     (fieldId) => [{ kind: 'setFieldDeclaration', fieldId, declaration: { accept: ['audio/*'] } }],
   ),
-  field(
-    'list_text',
-    'Lists',
-    'List of text',
-    'A free list of short answers, one per row.',
-    List,
-    (label) => ({
-      label,
-      primitive: 'array',
-      items: 'string',
-      control: 'tags',
-      rowKey: { mode: 'assigned' },
-    }),
-  ),
+  field('list_text', 'lists', List, ({ label }) => ({
+    label,
+    primitive: 'array',
+    items: 'string',
+    control: 'tags',
+    rowKey: { mode: 'assigned' },
+  })),
   {
     kind: 'table',
     id: 'table',
-    group: 'Lists',
-    label: 'Table of rows',
-    description: 'A grid with columns you name, one row per record.',
+    group: 'lists',
     icon: Table2,
   },
-  container(
-    'section',
-    'Section',
-    'A titled band that groups the questions beneath it.',
-    Columns3,
-    'section',
-  ),
-  container(
-    'group',
-    'Group',
-    'A band of columns beside each other, with no title of its own.',
-    PanelTop,
-    'group',
-  ),
-  container('page', 'Page', 'A step in a wizard, shown one page at a time.', FileText, 'page'),
+  container('section', Columns3, 'section'),
+  container('group', PanelTop, 'group'),
+  container('page', FileText, 'page'),
 ];
 
 /** The tiles of one group, in order. */

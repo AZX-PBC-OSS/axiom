@@ -276,7 +276,11 @@ describe('freshRuleId and capabilityRuleId', () => {
 
     const secondId = freshRuleId(store.getState().document, 'r_check');
     expect(secondId).toBe('r_check_2');
-    for (const cmd of commandsForRule({ ...firstRule, ruleId: secondId }, 'Still positive.')) {
+    // A second rule is a second identity, so the key the first one claimed cannot be reused.
+    for (const cmd of commandsForRule(
+      { ...firstRule, ruleId: secondId, messageKey: `rule.${secondId}` },
+      'Still positive.',
+    )) {
       expect(store.dispatch(cmd)).toMatchObject({ ok: true });
     }
 
@@ -1364,5 +1368,127 @@ describe('class-level contract matrix: EmittedRule, InspectorChange, freshRuleId
     );
     expect(protoOutcome.commands).toEqual([]);
     expect(protoOutcome.note).toBeTruthy();
+  });
+
+  /** The amount check as `RuleBuilder` emits it, with the message key the case is about. */
+  function amountRule(messageKey: string): EmittedRule {
+    return {
+      ruleId: 'r_amount_min',
+      kind: 'validate',
+      scope: 'field',
+      fieldId: 'f_amount',
+      severity: 'block',
+      expr: 'f_amount >= 10',
+      evaluateOn: 'client',
+      messageKey,
+    };
+  }
+
+  it('adds a key-only rule under the author-named key and lets the message editor fill it', () => {
+    const store = createAuthoringStore(baseDocument());
+
+    const commands = commandsForRule(amountRule('check.amount.min'), '');
+    // The command declares the slot and states no text, so `readLiteral` never sees an empty one.
+    expect(commands).toEqual([
+      {
+        kind: 'addRule',
+        rule: {
+          ruleId: 'r_amount_min',
+          kind: 'validate',
+          scope: 'field',
+          fieldId: 'f_amount',
+          severity: 'block',
+          expression: { mode: 'advanced', source: 'f_amount >= 10' },
+          messageKey: 'check.amount.min',
+        },
+      },
+    ]);
+    dispatchCommands(store, commands);
+
+    expect(store.getState().document.rules?.[0]?.messageKey).toBe('check.amount.min');
+    expect(store.getState().document.messages).not.toHaveProperty('check.amount.min');
+
+    // What `RuleMessageEditor` dispatches: the text under the key the rule declared.
+    const written = store.dispatch({
+      kind: 'setMessageText',
+      messageKey: 'check.amount.min',
+      locale: 'en',
+      text: 'At least 10.',
+    });
+    expect(written.ok, written.ok ? '' : JSON.stringify(written.refusal)).toBe(true);
+    expect(store.getState().document.messages['check.amount.min']).toEqual({ en: 'At least 10.' });
+  });
+
+  it('writes every translation of an author-named key to that key, not to the minted one', () => {
+    const store = createAuthoringStore(baseDocument());
+
+    dispatchCommands(
+      store,
+      commandsForRule(amountRule('check.amount.min'), 'At least 10.', {
+        defaultLocale: 'en',
+        translations: { en: 'At least 10.', fr: 'Au moins 10.' },
+      }),
+    );
+
+    expect(store.getState().document.messages['check.amount.min']).toEqual({
+      en: 'At least 10.',
+      fr: 'Au moins 10.',
+    });
+    expect(store.getState().document.messages).not.toHaveProperty('rule.r_amount_min');
+  });
+
+  it('declares a standalone gate item slot under the key the builder emitted', () => {
+    const store = createAuthoringStore(baseDocument());
+    const rule: EmittedRule = {
+      ruleId: 'r_gate_amount',
+      kind: 'gate',
+      scope: 'record',
+      expr: 'true',
+      evaluateOn: 'client',
+      messageKey: 'check.submit',
+      gate: {
+        hard: true,
+        items: [{ itemId: 'i_1', expr: 'f_amount >= 10', messageKey: 'check.submit' }],
+      },
+    };
+
+    dispatchCommands(
+      store,
+      commandsForRule(rule, '', {
+        defaultLocale: 'en',
+        translations: { en: 'Finish the check first.', fr: 'Terminez le contrôle.' },
+      }),
+    );
+
+    const added = store.getState().document.rules?.[0];
+    expect(added?.messageKey).toBe('check.submit');
+    // A gate item raises the sentence a respondent reads, so the author's key binds it.
+    expect(added?.gate?.items[0]?.messageKey).toBe('check.submit');
+    // Rule and item name one slot, so a translation writes it once and never files a second key.
+    expect(store.getState().document.messages['check.submit']).toEqual({
+      fr: 'Terminez le contrôle.',
+    });
+    expect(store.getState().document.messages).not.toHaveProperty('gate.r_gate_amount.i_1');
+
+    const written = store.dispatch({
+      kind: 'setMessageText',
+      messageKey: 'check.submit',
+      locale: 'en',
+      text: 'Finish the check first.',
+    });
+    expect(written.ok, written.ok ? '' : JSON.stringify(written.refusal)).toBe(true);
+  });
+
+  it('never files the host placeholder key in the document', () => {
+    const store = createAuthoringStore(baseDocument());
+
+    dispatchCommands(store, commandsForRule(amountRule('host.message'), 'At least 10.'));
+
+    const added = store.getState().document.rules?.[0];
+    expect(added?.messageKey).toBe('rule.r_amount_min');
+    expect(store.getState().document.messages).not.toHaveProperty('host.message');
+    expect(store.getState().document.messages['rule.r_amount_min']).toEqual({
+      en: 'At least 10.',
+    });
   });
 });

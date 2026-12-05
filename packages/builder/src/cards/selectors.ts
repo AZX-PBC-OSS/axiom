@@ -230,6 +230,14 @@ export function unattachedDiagnostics(
   );
 }
 
+/**
+ * The top-level field each declaration or rule message belongs to, built once for projections
+ * that resolve many keys. A form title or a record-scoped gate has no owning field and is absent.
+ */
+export function messageCardFieldIds(document: AuthoringDocument): ReadonlyMap<string, string> {
+  return cardIndexOf(document).cardOfMessage;
+}
+
 /** The diagnostics and gaps of one card, grouped by the card that owns them. */
 function grouped<T>(
   items: readonly T[],

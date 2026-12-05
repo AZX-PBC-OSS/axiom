@@ -113,7 +113,7 @@ export function importTranslations(
       return {
         ok: false,
         refusal: authoringRefusal(
-          'MALFORMED_COMMAND',
+          'INVALID_LOCALE',
           path,
           `\`${translation.locale}\` is not a canonical locale tag; write a language, an optional script and an optional region, in canonical spelling`,
         ),

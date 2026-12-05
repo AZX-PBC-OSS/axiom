@@ -104,6 +104,7 @@ describe('the translation surface', () => {
   it('exports a report and nothing that writes a catalogue', () => {
     expect(Object.keys(translations).sort()).toEqual([
       'authoredText',
+      'documentLocales',
       'missingReport',
       'outstandingCount',
     ]);

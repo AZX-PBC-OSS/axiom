@@ -8,10 +8,15 @@ import { cx } from './shared.js';
  * The props a Field hands its control. They are required exactly when the control needs them:
  * the id is always there, `aria-invalid` is a boolean either way, and `aria-describedby` is
  * `undefined` rather than an empty string when nothing describes the field.
+ *
+ * `aria-labelledby` names the label element itself, because `htmlFor` only associates a label
+ * with a labelable element. A contenteditable editor is not one, so it takes this instead of
+ * losing its name.
  */
 export interface FieldControl {
   readonly id: string;
   readonly required: boolean;
+  readonly 'aria-labelledby': string;
   readonly 'aria-describedby': string | undefined;
   readonly 'aria-invalid': boolean;
 }
@@ -49,6 +54,7 @@ export function Field({
 }: FieldProps): ReactElement {
   const generatedId = useId();
   const id = fixedId ?? generatedId;
+  const labelId = `${id}-label`;
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
   const describedBy = [
@@ -60,7 +66,7 @@ export function Field({
 
   return (
     <div className={cx('ui-field', className)} data-ui="field">
-      <label className="ui-field-label" htmlFor={id}>
+      <label className="ui-field-label" id={labelId} htmlFor={id}>
         {label}
         {required ? (
           <span className="ui-field-label__required" aria-hidden="true">
@@ -71,6 +77,7 @@ export function Field({
       {children({
         id,
         required,
+        'aria-labelledby': labelId,
         'aria-describedby': describedBy.length > 0 ? describedBy : undefined,
         'aria-invalid': error !== undefined,
       })}

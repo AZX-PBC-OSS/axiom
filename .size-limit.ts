@@ -127,7 +127,10 @@ import type { SizeLimitConfig } from 'size-limit';
  *    (177,453 to 181,114 B) and `web-styles` (10,732 to 11,353 B).
  * 24. Native hardening, localization, timeslot display, and writable `write_only` pass: re-measured
  *    `native-root` (84,518 to 93,056 B), `native-copy` (36,104 to 37,783 B), and
- *    `native-projection` (896 to 901 B). Ceilings derive from the new measurements as always.
+ *    `native-projection` (896 to 901 B).
+ * 25. Builder and Studio hardening pass: re-measured `builder-root` (329,736 to 330,862 B),
+ *    `form-builder-root` (93,391 to 93,530 B), `compiler-root` (303,989 to 304,051 B), and
+ *    `door-compile` (164,502 to 164,589 B). Ceilings derive from the new measurements as always.
  */
 
 /**
@@ -211,7 +214,7 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'compiler-root',
     path: 'packages/compiler/dist/index.js',
-    measuredBytes: 303_989,
+    measuredBytes: 304_051,
     limitKb: 313.2,
   },
   {
@@ -223,20 +226,20 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'react-root',
     path: 'packages/react/dist/index.js',
-    measuredBytes: 165_888,
+    measuredBytes: 165_887,
     limitKb: 170.9,
   },
   {
     name: 'door-form-provider',
     path: 'packages/react/dist/FormProvider.js',
-    measuredBytes: 156_006,
+    measuredBytes: 156_012,
     limitKb: 160.7,
   },
   {
     name: 'builder-root',
     path: 'packages/builder/dist/index.js',
-    measuredBytes: 329_736,
-    limitKb: 339.7,
+    measuredBytes: 330_862,
+    limitKb: 340.8,
   },
   {
     name: 'door-create-empty',
@@ -259,8 +262,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'form-builder-root',
     path: 'packages/form-builder/dist/index.js',
-    measuredBytes: 93_391,
-    limitKb: 96.2,
+    measuredBytes: 93_530,
+    limitKb: 96.4,
   },
   {
     name: 'axiom-root',
@@ -290,8 +293,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'door-compile',
     path: 'packages/compiler/dist/compile.js',
-    measuredBytes: 164_502,
-    limitKb: 169.5,
+    measuredBytes: 164_589,
+    limitKb: 169.6,
   },
   {
     name: 'door-parse-expr',

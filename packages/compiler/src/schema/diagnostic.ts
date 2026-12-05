@@ -154,8 +154,25 @@ export type Inspection =
        * closed-shape stage *before* the rest of the compile — an authoring store's candidate gate
        * reads it ahead of the layout walk — selects from here instead of validating the same
        * document again.
+       *
+       * A `'draft'` inspection reports the reason a draft's opening state earns here too, and
+       * that reason did not stop its walk: a caller deciding "may this document be walked?" reads
+       * the scope, not this list's length.
        */
       readonly closedShape: readonly SchemaDiagnostic[];
+      /**
+       * The value the walk read, when it read one: present in a `'draft'` inspection whose
+       * ingestion succeeded, absent when ingestion refused the text (there is no tree to hand
+       * back) and absent in the default `'artifact'` reading, whose refusal is the compile's own.
+       *
+       * Its presence is not acceptance: `ok` decides that, and returning a refusal to
+       * `compileInspected` still produces that refusal. It exists so a caller that must still
+       * narrow a refused draft uses the tree this walk validated rather than parsing the text a
+       * second time: the authoring store's
+       * source door reads a draft's own empty declaration list as authoring state, and the
+       * document it admits has to be the one the compiler ingested.
+       */
+      readonly tree?: unknown;
     };
 
 /** Seals an accepted document as an inspection only the compiler's first stage can mint. */

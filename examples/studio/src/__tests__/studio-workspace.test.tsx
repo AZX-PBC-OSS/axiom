@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App.js';
+import { replaceSourceEditorText } from './support/source-editor.js';
 
 /**
  * The promises the host makes that mark-up alone cannot keep.
@@ -111,7 +112,7 @@ describe('announcements', () => {
     expect(statuses.some((status) => status.textContent?.includes('Change saved.'))).toBe(false);
   });
 
-  it('refuses a command the store will not accept, and says so', () => {
+  it('refuses a command the store will not accept, and says so', async () => {
     openFixture('Time-window booking');
     // A field id the document already declares is the one refusal this host can reach in one
     // move: the palette mints a fresh id, so the refusal is driven through the source door.
@@ -119,9 +120,7 @@ describe('announcements', () => {
     fireEvent.change(screen.getByLabelText('Read the text as'), {
       target: { value: 'json' },
     });
-    fireEvent.change(screen.getByLabelText('Form text'), {
-      target: { value: '{"schemaId":"not a document"}' },
-    });
+    await replaceSourceEditorText('{"schemaId":"not a document"}');
     fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
 
     const notice = document.querySelector('[data-source-problems]');

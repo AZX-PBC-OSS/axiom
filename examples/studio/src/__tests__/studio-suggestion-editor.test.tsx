@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildDocument } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument, AuthoringRule, SuggestionSpec } from '@azx-pbc/axiom-builder';
+import { App } from '../App.js';
+import { StudioCopyContext, studioCopy } from '../copy.js';
 import { SuggestionEditor } from '../editor/SuggestionEditor.js';
 
 /**
@@ -16,6 +18,10 @@ import { SuggestionEditor } from '../editor/SuggestionEditor.js';
  */
 
 afterEach(cleanup);
+
+beforeEach(() => {
+  globalThis.localStorage.clear();
+});
 
 /** A form with a text-keyed table, a whole-number-keyed table and one answer a rule produces. */
 const document: AuthoringDocument = {
@@ -188,13 +194,14 @@ function lastCommit(commits: readonly SuggestionSpec[][]): SuggestionSpec {
 }
 
 const WRITE: SuggestionSpec = {
-  label: 'Use A',
+  label: { text: 'Use A' },
   operations: [{ kind: 'value', ref: { fieldId: 'f_answer' }, value: '"a"' }],
 };
 
 /** The committed alternative on the rule whose scope it was authored for, compiled strictly. */
 function expectCompiles(alternative: SuggestionSpec, rule: AuthoringRule): void {
   const labelKey = `test.${rule.ruleId}.suggestion`;
+  const label = alternative.label;
   const candidate: AuthoringDocument = {
     ...document,
     rules: [
@@ -207,7 +214,11 @@ function expectCompiles(alternative: SuggestionSpec, rule: AuthoringRule): void 
     messages: {
       ...document.messages,
       ...(rule.messageKey === undefined ? {} : { [rule.messageKey]: { en: 'The check failed.' } }),
-      [labelKey]: { en: alternative.label },
+      ...(typeof label === 'string'
+        ? { [labelKey]: { en: label } }
+        : 'text' in label
+          ? { [labelKey]: { en: label.text } }
+          : {}),
     },
   };
   const built = buildDocument(candidate);
@@ -245,8 +256,8 @@ describe('one write’s kind', () => {
 describe('adding to an alternative', () => {
   it('uses a label no existing alternative already holds', () => {
     const { view } = editor([
-      { label: 'Alternative 1', operations: WRITE.operations },
-      { label: 'Alternative 2', operations: WRITE.operations },
+      { label: { text: 'Alternative 1' }, operations: WRITE.operations },
+      { label: { text: 'Alternative 2' }, operations: WRITE.operations },
     ]);
 
     const firstRemove = within(view).getAllByRole('button', {
@@ -286,7 +297,7 @@ describe('changing the answer a row write names', () => {
   it('does not carry a key that belongs to another table', () => {
     const { commits, view } = editor([
       {
-        label: 'Move the note',
+        label: { text: 'Move the note' },
         operations: [{ kind: 'value', ref: { fieldId: 'f_point_note', rowKey: 7 }, value: '"x"' }],
       },
     ]);
@@ -356,7 +367,7 @@ describe('a write into one row', () => {
   it('states a whole-number key as the number its table holds', () => {
     const { commits, view } = editor([
       {
-        label: 'Note the first point',
+        label: { text: 'Note the first point' },
         operations: [{ kind: 'value', ref: { fieldId: 'f_point_note' }, value: '"x"' }],
       },
     ]);
@@ -370,7 +381,7 @@ describe('a write into one row', () => {
   it('leaves a text key as the text that was typed', () => {
     const { commits, view } = editor([
       {
-        label: 'Note the first thread',
+        label: { text: 'Note the first thread' },
         operations: [{ kind: 'value', ref: { fieldId: 'f_topic_note' }, value: '"x"' }],
       },
     ]);
@@ -383,7 +394,7 @@ describe('a write into one row', () => {
   it('takes a row back out of the write when its key is cleared', () => {
     const { commits, view } = editor([
       {
-        label: 'Note the first thread',
+        label: { text: 'Note the first thread' },
         operations: [
           { kind: 'value', ref: { fieldId: 'f_topic_note', rowKey: 'current' }, value: '"x"' },
         ],
@@ -399,7 +410,7 @@ describe('a write into one row', () => {
 describe('a list that loses the control it was edited with', () => {
   /** Three writes, each to its own answer, so a removal deletes only the pressed row. */
   const THREE_WRITES: SuggestionSpec = {
-    label: 'Three changes',
+    label: { text: 'Three changes' },
     operations: [
       { kind: 'value', ref: { fieldId: 'f_answer' }, value: '"a"' },
       { kind: 'value', ref: { fieldId: 'f_topic_note' }, value: '"x"' },
@@ -459,11 +470,11 @@ describe('a list that loses the control it was edited with', () => {
   it('moves focus through the remaining alternatives, then to the add action', () => {
     const { announcements, view } = editor([
       {
-        label: 'Use A',
+        label: { text: 'Use A' },
         operations: [{ kind: 'value', ref: { fieldId: 'f_answer' }, value: '"a"' }],
       },
       {
-        label: 'Note the thread',
+        label: { text: 'Note the thread' },
         operations: [{ kind: 'value', ref: { fieldId: 'f_topic_note' }, value: '"x"' }],
       },
     ]);
@@ -559,7 +570,7 @@ describe('a list that loses the control it was edited with', () => {
 
 describe('two writes with one identity', () => {
   const DUPLICATE: SuggestionSpec = {
-    label: 'Write the same answer twice',
+    label: { text: 'Write the same answer twice' },
     operations: [
       { kind: 'value', ref: { fieldId: 'f_answer' }, value: '"a"' },
       { kind: 'value', ref: { fieldId: 'f_answer' }, value: '"b"' },
@@ -587,7 +598,7 @@ describe('two writes with one identity', () => {
 describe('a write this panel cannot state', () => {
   const ALTERNATIVES: readonly SuggestionSpec[] = [
     {
-      label: 'Start a thread and total it',
+      label: { text: 'Start a thread and total it' },
       operations: [
         { kind: 'append', fieldId: 'f_threads', row: { f_topic: '"first"' } },
         { kind: 'removeRow', fieldId: 'f_threads', rowKey: 'second' },
@@ -601,7 +612,7 @@ describe('a write this panel cannot state', () => {
   it('keeps the only write when removing it would leave an empty alternative', () => {
     const { view } = editor([
       {
-        label: 'Start a thread',
+        label: { text: 'Start a thread' },
         operations: [{ kind: 'append', fieldId: 'f_threads', row: { f_topic: '"first"' } }],
       },
     ]);
@@ -627,7 +638,7 @@ describe('a write this panel cannot state', () => {
     const { commits, view } = editor(ALTERNATIVES);
     writeRow(view, 'Name', 'Start a thread');
     const [alternative] = commits.at(-1) ?? [];
-    expect(alternative?.label).toBe('Start a thread');
+    expect(alternative?.label).toEqual({ text: 'Start a thread' });
     expect(alternative?.operations).toEqual(ALTERNATIVES[0]?.operations);
   });
 
@@ -639,5 +650,180 @@ describe('a write this panel cannot state', () => {
       }),
     );
     expect(lastCommit(commits).operations).toEqual(ALTERNATIVES[0]?.operations.slice(1));
+  });
+});
+
+/**
+ * The editor in a language that is not English.
+ *
+ * Keyboard focus restoration is the interesting part: the first version of this editor found the
+ * control to hand focus to by reading the words on it, so translating those words silently broke
+ * the cursor. These cases translate every label and assert that focus still lands where a
+ * keyboard author needs it, by the markup the editor states rather than by its text.
+ */
+describe('the alternatives editor in Spanish', () => {
+  /** Three writes, each to its own answer, so a removal deletes only the pressed row. */
+  const THREE_WRITES: SuggestionSpec = {
+    label: { text: 'Tres cambios' },
+    operations: [
+      { kind: 'value', ref: { fieldId: 'f_answer' }, value: '"a"' },
+      { kind: 'value', ref: { fieldId: 'f_thread_note' }, value: '"x"' },
+      { kind: 'value', ref: { fieldId: 'f_point_note' }, value: '"y"' },
+    ],
+  };
+
+  /** The same editor the application mounts, under the Spanish catalogue. */
+  function spanishEditor(
+    suggestions: readonly SuggestionSpec[],
+    documentValue: AuthoringDocument = document,
+    localeValue = 'en',
+  ): {
+    readonly commits: SuggestionSpec[][];
+    readonly announcements: (string | undefined)[];
+    readonly view: HTMLElement;
+  } {
+    const copy = studioCopy('es');
+    const commits: SuggestionSpec[][] = [];
+    const announcements: (string | undefined)[] = [];
+    const onCommit = (next: readonly SuggestionSpec[], announcement?: string): boolean => {
+      commits.push([...next]);
+      announcements.push(announcement);
+      view.rerender(
+        <StudioCopyContext.Provider value={copy}>
+          <SuggestionEditor
+            document={documentValue}
+            locale={localeValue}
+            suggestions={next}
+            owner="rule.r_check"
+            onCommit={onCommit}
+          />
+        </StudioCopyContext.Provider>,
+      );
+      return true;
+    };
+    const view = render(
+      <StudioCopyContext.Provider value={copy}>
+        <SuggestionEditor
+          document={documentValue}
+          locale={localeValue}
+          suggestions={suggestions}
+          owner="rule.r_check"
+          onCommit={onCommit}
+        />
+      </StudioCopyContext.Provider>,
+    );
+    return { commits, announcements, view: view.container };
+  }
+
+  it('states every control’s words in Spanish', () => {
+    const copy = studioCopy('es').suggestions;
+    const { view } = spanishEditor([WRITE]);
+    const scope = within(view);
+
+    expect(scope.getByRole('group', { name: copy.name(1) })).toBeDefined();
+    expect(scope.getByLabelText(copy.nameLabel)).toHaveProperty('value', 'Use A');
+    expect(scope.getByLabelText(copy.valueLabel)).toHaveProperty('value', '"a"');
+    expect(scope.getByRole('button', { name: copy.addWrite })).toBeDefined();
+    expect(scope.getByRole('button', { name: copy.addAlternative })).toBeDefined();
+    expect(scope.getByRole('button', { name: copy.remove(1) })).toBeDefined();
+    // The kinds the write offers are the host's words, not the package's.
+    const kinds = [...scope.getAllByRole('combobox')][0] as HTMLSelectElement;
+    expect(scope.getAllByLabelText(copy.writeLabel)).toHaveLength(1);
+    expect(scope.getAllByLabelText(copy.answerLabel)).toHaveLength(1);
+    expect([...kinds.options].map((option) => option.textContent)).toEqual([
+      copy.writeKind.value,
+      copy.writeKind.null,
+      copy.writeKind.remove,
+    ]);
+  });
+
+  it('names a new alternative in the document’s English rather than the page’s Spanish', () => {
+    const copy = studioCopy('es').suggestions;
+    const { commits, view } = spanishEditor([WRITE]);
+
+    fireEvent.click(within(view).getByRole('button', { name: copy.addAlternative }));
+
+    expect(commits.at(-1)?.[1]?.label).toEqual({
+      text: studioCopy(document.defaultLocale).suggestions.name(2),
+    });
+  });
+
+  it('does not reuse a default-language name hidden by a translated label', () => {
+    const translated = {
+      ...document,
+      locales: ['en', 'es'],
+      messages: {
+        ...document.messages,
+        'rule.r_check.suggestion.one': { en: 'Alternative 2', es: 'Alternativa 1' },
+      },
+    } satisfies AuthoringDocument;
+    const existing: SuggestionSpec = {
+      label: { key: 'rule.r_check.suggestion.one' },
+      operations: WRITE.operations,
+    };
+    const copy = studioCopy('es').suggestions;
+    const { commits, view } = spanishEditor([existing], translated, 'es');
+
+    fireEvent.click(within(view).getByRole('button', { name: copy.addAlternative }));
+
+    expect(commits.at(-1)?.[1]?.label).toEqual({
+      text: studioCopy('en').suggestions.name(3),
+    });
+  });
+
+  it('wires translated alternatives through the real Spanish rail', () => {
+    const copy = studioCopy('es');
+    const { container } = render(<App />);
+    fireEvent.click(container.querySelector('[data-fixture="multi_locale_feedback"]') as Element);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }), { button: 0 });
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText('es'));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: copy.section.fields }), { button: 0 });
+    fireEvent.click(
+      container.querySelector('[data-question-row="f_score"] .studio-row__label') as Element,
+    );
+
+    const rail = screen.getByRole('complementary', { name: copy.rail.selectedQuestion });
+    const availability = rail.querySelector('[data-availability="5"]');
+    if (availability === null) throw new Error('the score choice has no availability editor');
+    fireEvent.click(availability.querySelector('summary') as Element);
+    const condition = within(availability as HTMLElement).getByLabelText(copy.rail.pickedOnlyWhen);
+    fireEvent.change(condition, { target: { value: 'f_ease >= 4' } });
+    fireEvent.blur(condition);
+    const add = within(availability as HTMLElement).getByRole('button', {
+      name: copy.suggestions.addAlternative,
+    });
+    fireEvent.click(add);
+
+    const name = within(availability as HTMLElement).getByLabelText(copy.suggestions.nameLabel);
+    expect(name).toHaveProperty('value', studioCopy('en').suggestions.name(1));
+    expect(globalThis.document.activeElement).toBe(name);
+  });
+
+  it('hands focus to the next remove control and announces it in Spanish', () => {
+    const copy = studioCopy('es').suggestions;
+    const { announcements, view } = spanishEditor([THREE_WRITES]);
+    fireEvent.click(within(view).getByRole('button', { name: copy.removeItem(1, 1) }));
+
+    const active = globalThis.document.activeElement;
+    expect(active?.hasAttribute('data-suggestion-write-remove')).toBe(true);
+    expect(active?.getAttribute('aria-label')).toBe(copy.removeItem(1, 1));
+    expect(announcements.at(-1)).toBe(copy.writeRemoved(1, 2));
+  });
+
+  it('hands focus to the add action once the last write is gone', () => {
+    const copy = studioCopy('es').suggestions;
+    const { view } = spanishEditor([
+      {
+        label: { text: 'Una escritura' },
+        operations: [{ kind: 'value', ref: { fieldId: 'f_answer' }, value: '"a"' }],
+      },
+    ]);
+    // A single write cannot be removed, so the alternative itself is removed instead: focus goes
+    // to the action that adds the next one, which is the only place left to continue from.
+    fireEvent.click(within(view).getByRole('button', { name: copy.remove(1) }));
+
+    expect(globalThis.document.activeElement).toBe(
+      within(view).getByRole('button', { name: copy.addAlternative }),
+    );
   });
 });

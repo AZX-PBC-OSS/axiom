@@ -2,6 +2,7 @@ import type {
   AuthoringCommand,
   AuthoringDocument,
   AuthoringRefusal,
+  AuthoringRule,
   DispatchOutcome,
 } from '@azx-pbc/axiom-builder';
 import {
@@ -14,7 +15,7 @@ import type { EvidenceSummary, SuggestedCase } from '@azx-pbc/axiom-builder';
 import type { DocumentReview, PublishedDiffResult } from '@azx-pbc/axiom-builder';
 import type { ScenarioSuiteDocument } from '@azx-pbc/axiom-compiler';
 import { verifyPublishReadiness } from '@azx-pbc/axiom-compiler';
-import { assertNever, canonicalHash, evaluate } from '@azx-pbc/axiom-runtime';
+import { assertNever, canonicalHash, evaluate, resolveSchemaLocale } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import { applyTheme } from '@azx-pbc/axiom-web';
 import type { ThemeDensity, ThemeScheme } from '@azx-pbc/axiom-web';
@@ -22,8 +23,12 @@ import { ClipboardCheck, Redo2, Settings, Undo2 } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { StudioCopyContext, studioCopy, useStudioCopy } from './copy.js';
+import { StudioErrorBoundary } from './error-boundary.js';
+import { MAIN_CONTENT_ID, SkipLink } from './studio/skip-link.js';
 import { fieldById, fieldLabel } from './editor/commands.js';
 import { PageFrame } from './editor/PageFrame.js';
+import { CheckEditor } from './editor/CheckEditor.js';
+import type { CheckEditorEdit } from './editor/CheckEditor.js';
 import { QuestionsPage } from './editor/QuestionsPage.js';
 import type { EditorSelection } from './editor/selection.js';
 import { Button } from './ui/Button.js';
@@ -50,10 +55,8 @@ import {
   ruleTemplateMessageRequirement,
 } from '@azx-pbc/axiom-form-builder';
 import type {
-  ConditionEditorLabels,
   EmittedRule,
   InspectorChange,
-  RuleBuilderLabels,
   RuleStatus,
   RuleTemplateDraft,
 } from '@azx-pbc/axiom-form-builder';
@@ -64,11 +67,14 @@ import { SourcePanel } from './source-panel.js';
 import {
   clearDraft,
   discardRecovery,
+  draftIdentity,
+  draftKeyFor,
   loadDraft,
   loadDraftFor,
   quarantineSurface,
   recoverDraft,
   rememberSurface,
+  replaceDraft,
   savedAtClock,
   useDraftAutosave,
 } from './studio/draft-storage.js';
@@ -98,6 +104,7 @@ import {
   resolvePathTarget,
 } from './studio/navigation.js';
 import type { StudioTarget } from './studio/navigation.js';
+import { localeAttributesOf } from './studio/locale-attributes.js';
 import {
   copiedRecords,
   inspectorCopiedRecords,
@@ -113,12 +120,12 @@ import {
   reviewedDocument,
 } from './studio/publish.js';
 import type { PublishAttempt } from './studio/publish.js';
-import { previewDraft } from './studio/preview.js';
+import { lastBuiltSchema, previewDraft } from './studio/preview.js';
 import { readinessFacts } from './studio/readiness.js';
 import { capture, importCsvSuite, importJsonSuite, replay } from './studio/scenarios.js';
 import { translationWork } from './studio/translation-work.js';
 import type { TranslationRow, TranslationWork } from './studio/translation-work.js';
-import { missingReport } from './studio/translations.js';
+import { documentLocales, missingReport } from './studio/translations.js';
 
 /**
  * The reference Admin Studio: author a document, preview it, translate it, prove it and publish.
@@ -186,12 +193,16 @@ function runNoteText(copy: StudioCopy, note: RunNote | undefined): string {
  * restored draft's own document or the blank the gallery minted, never a third copy.
  */
 type Opened =
-  | { readonly kind: 'restored'; readonly draft: StoredDraft }
+  | {
+      readonly kind: 'restored';
+      readonly draft: StoredDraft;
+      readonly entryExisted: boolean;
+    }
   | { readonly kind: 'blank'; readonly document: AuthoringDocument };
 
 /** What the first read of the persisted draft found, and whether the page must offer recovery. */
 interface Boot {
-  readonly draft: StoredDraft | undefined;
+  readonly opened: Opened | undefined;
   readonly recovery: DraftRecovery | undefined;
 }
 
@@ -220,15 +231,22 @@ function readBoot(): Boot {
   const loaded = loadDraft();
   switch (loaded.kind) {
     case 'empty':
-      return { draft: undefined, recovery: undefined };
+      return { opened: undefined, recovery: undefined };
     case 'unreadable':
-      return { draft: undefined, recovery: loaded.recovery };
+      return { opened: undefined, recovery: loaded.recovery };
     case 'restored':
       if (knowsSurface(loaded.draft.surface)) {
-        return { draft: loaded.draft, recovery: undefined };
+        return {
+          opened: {
+            kind: 'restored',
+            draft: loaded.draft,
+            entryExisted: loaded.entryExisted,
+          },
+          recovery: undefined,
+        };
       }
       return {
-        draft: undefined,
+        opened: undefined,
         recovery: quarantineSurface(loaded.draft.surface) ?? undefined,
       };
     default:
@@ -267,11 +285,17 @@ export function App(): ReactElement {
   // teaches a demo rather than offering the product. A template selection is what opens an
   // editor; the fixtures remain one click away in the masthead.
   const [boot] = useState<Boot>(readBoot);
-  const [open, setOpen] = useState<DraftSurface | undefined>(boot.draft?.surface);
-  const [locale, setLocale] = useState<string>(
-    boot.draft?.locale ?? STUDIO_FIXTURES[0]?.document.defaultLocale ?? 'en',
+  const [open, setOpen] = useState<DraftSurface | undefined>(
+    boot.opened?.kind === 'restored' ? boot.opened.draft.surface : undefined,
   );
-  const copy = studioCopy(locale);
+  const [locale, setLocale] = useState<string>(
+    (boot.opened?.kind === 'restored' ? boot.opened.draft.locale : undefined) ??
+      STUDIO_FIXTURES[0]?.document.defaultLocale ??
+      'en',
+  );
+  // One copy object per locale: the tree reads it through context, and the source editor's effect
+  // compares it by identity to reconfigure the library's translated words only when it changes.
+  const copy = useMemo(() => studioCopy(locale), [locale]);
   const fixture =
     open?.kind === 'fixture'
       ? ALL_STUDIO_FIXTURES.find((entry) => entry.id === open.id)
@@ -284,9 +308,10 @@ export function App(): ReactElement {
   // What a fresh open put in front of the editor: a restored session's own facts (the document
   // and the banner it states), or the blank document a "start empty" minted. One state, so the
   // document the editor reads and the restored session it announces cannot be two facts.
-  const [opened, setOpened] = useState<Opened | undefined>(
-    boot.draft === undefined ? undefined : { kind: 'restored', draft: boot.draft },
-  );
+  const [opened, setOpened] = useState<Opened | undefined>(boot.opened);
+  // A session the editor holds in its own store is replaced only by reopening it: adopting another
+  // session's draft keeps the surface, so the generation is what gives the editor a fresh session.
+  const [sessionGeneration, setSessionGeneration] = useState(0);
   const restored = opened?.kind === 'restored' ? opened.draft : undefined;
   const draftDocument =
     opened === undefined
@@ -296,6 +321,7 @@ export function App(): ReactElement {
         : opened.document;
   // A payload this build could not open is kept on disk; this is what the page offers about it.
   const [recovery, setRecovery] = useState<DraftRecovery | undefined>(boot.recovery);
+  const [recoverySaveFailed, setRecoverySaveFailed] = useState(false);
   useEffect(() => {
     const root = globalThis.document.documentElement;
     const previousScheme = root.getAttribute('data-ax-scheme');
@@ -314,6 +340,26 @@ export function App(): ReactElement {
   useEffect(() => {
     applyTheme(globalThis.document.documentElement, { scheme, density });
   }, [scheme, density]);
+  // The page's language and direction follow the chrome catalogue, not the form: a Spanish
+  // administrator is voiced as Spanish in the tabs, the panels and the recovery page, and a
+  // right-to-left language mirrors the chrome around the form it is showing. The provider states
+  // the same two facts for each preview subtree, where the artifact's catalogue decides them; this
+  // is the same answer for the page that holds it, and it is restored on unmount so the studio
+  // stays a guest on the document root.
+  const pageLocale = localeAttributesOf(locale);
+  useEffect(() => {
+    const root = globalThis.document.documentElement;
+    const previousLang = root.getAttribute('lang');
+    const previousDir = root.getAttribute('dir');
+    root.setAttribute('lang', pageLocale.lang);
+    root.setAttribute('dir', pageLocale.dir);
+    return () => {
+      if (previousLang === null) root.removeAttribute('lang');
+      else root.setAttribute('lang', previousLang);
+      if (previousDir === null) root.removeAttribute('dir');
+      else root.setAttribute('dir', previousDir);
+    };
+  }, [pageLocale.lang, pageLocale.dir]);
   const applyScheme = (next: ThemeScheme): void => {
     setScheme(next);
   };
@@ -335,13 +381,18 @@ export function App(): ReactElement {
     const loaded = loadDraftFor(surface);
     setOpen(surface);
     setRecovery(undefined);
+    setRecoverySaveFailed(false);
     setOpened(blank === undefined ? undefined : { kind: 'blank', document: blank });
     setLocale(fallbackLocale);
     switch (loaded.kind) {
       case 'empty':
         return;
       case 'restored':
-        setOpened({ kind: 'restored', draft: loaded.draft });
+        setOpened({
+          kind: 'restored',
+          draft: loaded.draft,
+          entryExisted: loaded.entryExisted,
+        });
         setLocale(loaded.draft.locale);
         return;
       case 'unreadable':
@@ -352,12 +403,17 @@ export function App(): ReactElement {
     }
   };
   const openFixture = (entry: StudioFixture): void => {
-    openSurface({ kind: 'fixture', id: entry.id }, entry.document.defaultLocale ?? 'en');
+    const resolved = resolveSchemaLocale(entry.document);
+    openSurface(
+      { kind: 'fixture', id: entry.id },
+      resolved.ok ? resolved.locale : (entry.document.defaultLocale ?? 'en'),
+    );
   };
   const openTemplate = (templateEntry: StudioTemplate): void => {
+    const resolved = resolveSchemaLocale(templateEntry.document);
     openSurface(
       { kind: 'template', id: templateEntry.id },
-      templateEntry.document.defaultLocale ?? 'en',
+      resolved.ok ? resolved.locale : (templateEntry.document.defaultLocale ?? 'en'),
     );
   };
   const openBlank = (): void => {
@@ -371,10 +427,11 @@ export function App(): ReactElement {
   /** Drops the persisted draft and returns to the gallery: the one destructive "start over". */
   const discardRestored = (): void => {
     if (recovery !== undefined) discardRecovery(recovery);
-    else clearDraft();
+    else clearDraft(open);
     setOpen(undefined);
     setOpened(undefined);
     setRecovery(undefined);
+    setRecoverySaveFailed(false);
   };
   /**
    * Opens the bytes the page kept for an entry it could not read.
@@ -384,16 +441,76 @@ export function App(): ReactElement {
    */
   const startFromRecovery = (): void => {
     if (recovery === undefined) return;
+    setRecoverySaveFailed(false);
     const draft = recoverDraft(recovery);
     if (draft === undefined || !knowsSurface(draft.surface)) {
       setRecovery({ ...recovery, reason: 'malformed' });
       return;
     }
+    // Starting from refused bytes is the author's explicit choice to continue them in the
+    // current format. Promote them now so the guarded autosave opens over a readable entry rather
+    // than reporting a second, unrelated conflict with the payload it was asked to recover. A
+    // legacy offer can outlive that first read, though: if another tab has since created the
+    // current entry, leave it alone so the guarded write states the conflict instead.
+    if (
+      recovery.sourceKey === draftKeyFor(draft.surface) ||
+      loadDraftFor(draft.surface).kind === 'empty'
+    ) {
+      const promoted = replaceDraft({
+        surface: draft.surface,
+        document: draft.document,
+        locale: draft.locale,
+        tab: draft.tab,
+        dirty: draft.dirty,
+        published: draft.published,
+        machineRecords: draft.machineRecords,
+      });
+      if (!promoted.ok) {
+        // Recovery has not opened a new session, so the refused source is still the offer the
+        // author can retry or discard. Opening now would misreport that refusal as a conflict.
+        setRecoverySaveFailed(true);
+        return;
+      }
+    }
     rememberSurface(draft.surface);
     setOpen(draft.surface);
-    setOpened({ kind: 'restored', draft });
+    setOpened({ kind: 'restored', draft, entryExisted: true });
     setLocale(draft.locale);
     setRecovery(undefined);
+    // Recovered bytes are a different session even when the surface and schema id are the ones the
+    // editor already shows, so the editor is reopened over them rather than patched.
+    setSessionGeneration((count) => count + 1);
+  };
+  /**
+   * Replaces this session with the draft another session wrote, after the author chose it.
+   *
+   * The editor holds its document in the builder's store, so adopting is a new session over the
+   * bytes on disk rather than a state patch: the same surface reopens from a fresh read, and the
+   * generation moves so the editor is rebuilt over it.
+   */
+  const adoptStoredDraft = (surface: DraftSurface): void => {
+    const loaded = loadDraftFor(surface);
+    switch (loaded.kind) {
+      case 'restored':
+        setOpened({
+          kind: 'restored',
+          draft: loaded.draft,
+          entryExisted: loaded.entryExisted,
+        });
+        setLocale(loaded.draft.locale);
+        setSessionGeneration((count) => count + 1);
+        return;
+      case 'unreadable':
+        // The other session left bytes this build cannot open: the recovery offer is the only
+        // honest way in, and the author's own draft is still on screen behind it.
+        setRecovery(loaded.recovery);
+        return;
+      case 'empty':
+        // Nothing foreign is left to open, so keeping this session's work is the only choice.
+        return;
+      default:
+        return assertNever(loaded);
+    }
   };
   const openedDocument = draftDocument ?? fixture?.document ?? template?.document;
   const openedTitle =
@@ -410,6 +527,7 @@ export function App(): ReactElement {
   return (
     <StudioCopyContext.Provider value={copy}>
       <div className="studio-app" data-screen={editing ? 'editor' : 'gallery'}>
+        <SkipLink />
         {recovery !== undefined ? (
           <div className="studio-restored" role="alert" data-draft-recovery="">
             <p>{copy.persistence.recoveryKept}</p>
@@ -420,6 +538,15 @@ export function App(): ReactElement {
               {copy.persistence.forgetRecovery}
             </Button>
           </div>
+        ) : null}
+        {recoverySaveFailed ? (
+          <InlineNote
+            tone="error"
+            className="studio-banner"
+            title={copy.persistence.saveFailedTitle}
+          >
+            {copy.persistence.recoverySaveFailed}
+          </InlineNote>
         ) : null}
         {restored !== undefined && open !== undefined ? (
           <div className="studio-restored" role="status" data-restored-draft="">
@@ -434,24 +561,34 @@ export function App(): ReactElement {
           </div>
         ) : null}
         {editing ? (
-          <DraftEditor
-            key={`${open.kind}:${openedDocument.schemaId}`}
-            surface={open}
-            document={openedDocument}
-            title={openedTitle}
+          // Keyed with the session, so opening another document also clears a failure this
+          // boundary caught over the previous one.
+          <StudioErrorBoundary
+            key={`${open.kind}:${openedDocument.schemaId}:${String(sessionGeneration)}`}
             locale={locale}
-            onLocale={setLocale}
-            publishedMode={publishedMode}
-            onPublishedMode={setPublishedMode}
-            scheme={scheme}
-            onScheme={applyScheme}
-            density={density}
-            onDensity={applyDensity}
-            onTemplates={() => setOpen(undefined)}
-            initialMode={restored?.tab ?? 'fields'}
-            initialDirty={restored?.dirty ?? false}
-            restoredPublished={restored?.published}
-          />
+            surface={open}
+          >
+            <DraftEditor
+              surface={open}
+              document={openedDocument}
+              title={openedTitle}
+              locale={locale}
+              onLocale={setLocale}
+              publishedMode={publishedMode}
+              onPublishedMode={setPublishedMode}
+              scheme={scheme}
+              onScheme={applyScheme}
+              density={density}
+              onDensity={applyDensity}
+              onTemplates={() => setOpen(undefined)}
+              initialMode={restored?.tab ?? 'fields'}
+              initialDirty={restored?.dirty ?? false}
+              restoredPublished={restored?.published}
+              initialMachineRecords={restored?.machineRecords ?? []}
+              initialEntryExists={opened?.kind === 'restored' ? opened.entryExisted : false}
+              onAdoptForeign={adoptStoredDraft}
+            />
+          </StudioErrorBoundary>
         ) : (
           <>
             <header className="ax-masthead">
@@ -498,7 +635,7 @@ export function App(): ReactElement {
                 </details>
               </div>
             </header>
-            <main className="studio-main" data-scroll-container>
+            <main className="studio-main" id={MAIN_CONTENT_ID} tabIndex={-1} data-scroll-container>
               <TemplateGallery onOpen={openTemplate} onBlank={openBlank} />
               <nav className="ax-fixtures ax-samples" aria-label={copy.fixturesNav}>
                 <p className="ax-eyebrow">{copy.fixturesNav}</p>
@@ -595,6 +732,12 @@ function DraftEditor(props: {
   readonly initialDirty: boolean;
   /** The revision a restored session had published. */
   readonly restoredPublished: StoredPublished | undefined;
+  /** The copied-text ledger a restored session recorded, so its debt survives the reload. */
+  readonly initialMachineRecords: readonly MachineTextRecord[];
+  /** Whether this surface had a saved entry when the session opened it. */
+  readonly initialEntryExists: boolean;
+  /** Reopens this surface from the draft another session wrote, after the author chose it. */
+  readonly onAdoptForeign: (surface: DraftSurface) => void;
 }): ReactElement {
   const copy = useStudioCopy();
   // The saved session's published revision is rebuilt from its document: the entry stores the
@@ -641,11 +784,12 @@ function DraftEditor(props: {
   const state = useDraft(session);
   const history = useHistory(session);
   const document = state.document;
-  const declared = document.locales ?? [document.defaultLocale ?? 'en'];
-  // The page may be in a locale this draft does not declare; the preview falls back to the
-  // document's own default rather than asking a catalogue for a language it has no text in.
-  const locale = declared.includes(props.locale)
-    ? props.locale
+  const declared = documentLocales(document);
+  // The runtime's resolver also covers the legal single-locale spelling that declares neither
+  // `locales` nor `defaultLocale`: the catalogue's one language answers instead of an invented en.
+  const resolvedLocale = resolveSchemaLocale(document, props.locale);
+  const locale = resolvedLocale.ok
+    ? resolvedLocale.locale
     : (document.defaultLocale ?? declared[0] ?? 'en');
   const refusal = useSessionRefusal(session);
   const [suiteText, setSuiteText] = useState('');
@@ -705,8 +849,17 @@ function DraftEditor(props: {
   // live. The waiver set belongs to the host's approval record, so this surface states the count
   // and records no approver of its own.
   const [machineRecords, setMachineRecords] = useState<ReadonlyMap<string, MachineTextRecord>>(
-    new Map(),
+    () =>
+      new Map(
+        props.initialMachineRecords.map((record) => [
+          machineTextKey(record.messageKey, record.locale),
+          record,
+        ]),
+      ),
   );
+  // The ledger as a stable list for the snapshot: a new array every render would reset the
+  // autosave debounce on every render instead of on every change.
+  const machineLedger = useMemo(() => [...machineRecords.values()], [machineRecords]);
   const [inspectorNote, setInspectorNote] = useState<string | undefined>(undefined);
   // How many palette title texts belong to a node this host answered instead of dispatching.
   // A palette composition is one synchronous run of commands, so a count is the whole state it
@@ -789,6 +942,11 @@ function DraftEditor(props: {
     };
   })();
   const strictSchema = review.build.ok ? review.build.schema : undefined;
+  // What the preview falls back to when the draft no longer builds: the last artifact that did.
+  // The opening baseline is not that answer: an author who adds a question while the draft builds
+  // and then adds a language must still see the question in the stale form, not the fixture they
+  // opened. The published revision is the last resort, for a session whose own draft never built.
+  const previewFallback = lastBuiltSchema(session, strictSchema) ?? publishedSchema;
   const draft = useMemo(
     () => previewDraft(document, { locale, tables: STUDIO_TABLES }, review.build),
     [document, locale, review.build],
@@ -812,14 +970,26 @@ function DraftEditor(props: {
       state: publishIdentity,
     };
   }, [hostPublished, publishIdentity]);
-  const save = useDraftAutosave({
-    surface: props.surface,
-    document,
-    locale: props.locale,
-    tab,
-    dirty,
-    published: storedPublished,
-  });
+  // The identity the store coordinates on: the document, the debt the gate reads and the publish
+  // record, not this session's clock or open tab. A second session that kept the document but
+  // dropped either durable record is not writing over its own work, so its write is a conflict.
+  const snapshotIdentity = useMemo(
+    () => draftIdentity(documentHash, machineLedger, storedPublished),
+    [documentHash, machineLedger, storedPublished],
+  );
+  const save = useDraftAutosave(
+    {
+      surface: props.surface,
+      document,
+      locale: props.locale,
+      tab,
+      dirty,
+      published: storedPublished,
+      machineRecords: machineLedger,
+      draftIdentity: snapshotIdentity,
+    },
+    props.initialEntryExists,
+  );
   // One facts array answers the header check and the checklist rows. A second derivation would
   // let the button say "ready" while a row says "fail", which is the inconsistency this replaces.
   const readinessReport = useMemo(
@@ -1042,7 +1212,9 @@ function DraftEditor(props: {
       Object.fromEntries(
         Object.entries(document.messages).map(([key, entry]) => [
           key,
-          entry[locale] ?? entry[document.defaultLocale ?? 'en'] ?? '',
+          entry[locale] ??
+            entry[document.defaultLocale ?? documentLocales(document)[0] ?? 'en'] ??
+            '',
         ]),
       ),
     [document, locale],
@@ -1068,6 +1240,9 @@ function DraftEditor(props: {
     defaultRuleTemplateDraft('require', ruleContext),
   );
   const [ruleMessage, setRuleMessage] = useState('');
+  // The check the Checks tab is editing; the panel itself owns the text being typed.
+  const [editingRuleId, setEditingRuleId] = useState<string | undefined>(undefined);
+  const ruleList = useRef<HTMLDivElement | null>(null);
 
   const [capabilitySection, setCapabilitySection] = useState('');
   const [capabilityId, setCapabilityId] = useState('supervisor');
@@ -1169,7 +1344,14 @@ function DraftEditor(props: {
         recordedAt: new Date().toISOString(),
       }),
     );
-    const outcome = commandsForInspectorChange(document, change, locale);
+    // Two languages, deliberately: the sentence this edit mints into the draft is written in the
+    // language the declaration is being written in, while the sentence the author reads about a
+    // change that could not be made is the language of the page. One catalogue serves both, so
+    // who speaks which is a decision at this call site rather than a default in a package.
+    const outcome = commandsForInspectorChange(document, change, locale, {
+      generatedText: studioCopy(locale).generatedMessages,
+      notes: copy.inspectorNotes,
+    });
     if (outcome.commands.length === 0) {
       const note = outcome.note ?? copy.editor.changeNotSupported;
       setInspectorNote(note);
@@ -1191,11 +1373,10 @@ function DraftEditor(props: {
       ...rule,
       ruleId: rule.ruleId ?? freshRuleId(document, `r_${rule.kind}`),
     };
-    // Optional messages are genuinely optional: only a template that requires one falls back to
-    // the host's own sentence, and only after trimming, so whitespace never becomes a message key.
-    const written = ruleMessage.trim();
-    const required = ruleTemplateMessageRequirement(ruleDraft.template) === 'required';
-    const message = written === '' ? (required ? copy.rules.defaultCheckFailed : '') : written;
+    // Optional messages are genuinely optional, and a required one is never defaulted here: the
+    // builder allows no commit without the text it needs, so a fallback sentence would be content
+    // the author never wrote, in a language chosen by the page rather than by the document.
+    const message = ruleMessage.trim();
     const outcome = apply(session.dispatch(commandForEmittedRule(identified, message)));
     // A refusal leaves the author's draft in place so its duplicate name or stale reference can
     // be repaired without retyping the rest of the check.
@@ -1206,6 +1387,120 @@ function DraftEditor(props: {
     setRuleDraft(defaultRuleTemplateDraft(ruleDraft.template, ruleContext));
     setRuleMessage('');
     globalThis.document.getElementById('new-rule-template')?.focus();
+  };
+
+  /** The check being edited, while it is still declared, so the panel names its own message key. */
+  const editedRule = (document.rules ?? []).find((rule) => rule.ruleId === editingRuleId);
+
+  /** Opens one declared check in the edit panel. */
+  const startRuleEdit = (ruleId: string): void => {
+    setEditingRuleId(ruleId);
+  };
+
+  /** Closes the edit panel and returns focus to the check list that asked for it. */
+  const endRuleEdit = (): void => {
+    setEditingRuleId(undefined);
+    ruleList.current?.focus();
+  };
+
+  /**
+   * Writes the edited check: its condition, its message, and a gate's items.
+   *
+   * The panel has already validated every expression against the compiler's parser, so this only
+   * dispatches what moved. A refusal leaves the panel open so the author can repair it without
+   * retyping.
+   *
+   * A gate is restated as a whole whenever one of its item conditions moves, because the store
+   * replaces every member an edit states and keeps the rest as they were: the command states the
+   * items with their keys and message arguments, the read-only policy, and the condition that
+   * takes the gate out of force, so a correction of a condition cannot quietly erase the plumbing
+   * around it. Each item's sentence is then filed in the page's language, exactly as the check's
+   * own is, and only after the item that names that slot exists.
+   */
+  const saveRuleEdit = (rule: AuthoringRule, edit: CheckEditorEdit): void => {
+    let changed = false;
+    const declaredItems = rule.gate?.items ?? [];
+    const declaredById = new Map(declaredItems.map((item) => [item.itemId, item]));
+    const editedItems = edit.items;
+    if (editedItems !== undefined && rule.gate !== undefined) {
+      const gate = rule.gate;
+      const conditionsMoved = editedItems.some(
+        (item) => item.source !== (declaredById.get(item.itemId)?.expr ?? ''),
+      );
+      if (conditionsMoved || edit.source !== rule.expr) {
+        const stated = editedItems.map((item) => {
+          const declared = declaredById.get(item.itemId);
+          return {
+            itemId: item.itemId,
+            expression: { mode: 'advanced' as const, source: item.source },
+            ...(declared === undefined ? {} : { messageKey: declared.messageKey }),
+            ...(declared?.params === undefined ? {} : { params: declared.params }),
+          };
+        });
+        const [firstItem, ...restItems] = stated;
+        if (firstItem === undefined) return;
+        const outcome = apply(
+          session.dispatch({
+            kind: 'editRule',
+            ruleId: rule.ruleId,
+            rule: {
+              expression: { mode: 'advanced', source: edit.source },
+              gate: {
+                items: [firstItem, ...restItems],
+                hard: gate.hard,
+                ...(gate.activeWhen === undefined
+                  ? {}
+                  : { activeWhen: { mode: 'advanced', source: gate.activeWhen } }),
+                ...(gate.onReadOnlyError === undefined
+                  ? {}
+                  : { onReadOnlyError: gate.onReadOnlyError }),
+              },
+            },
+          }),
+        );
+        if (!outcome.accepted) return;
+        changed = true;
+      }
+    } else if (edit.source !== rule.expr) {
+      const outcome = apply(
+        session.dispatch({
+          kind: 'editRule',
+          ruleId: rule.ruleId,
+          rule: { expression: { mode: 'advanced', source: edit.source } },
+        }),
+      );
+      if (!outcome.accepted) return;
+      changed = true;
+    }
+    for (const item of editedItems ?? []) {
+      const messageKey = declaredById.get(item.itemId)?.messageKey;
+      if (messageKey === undefined || item.message === (ruleCopy[messageKey] ?? '')) continue;
+      const outcome = apply(
+        session.dispatch({ kind: 'setMessageText', messageKey, locale, text: item.message }),
+      );
+      if (!outcome.accepted) return;
+      changed = true;
+    }
+    if (rule.messageKey !== undefined && edit.message !== (ruleCopy[rule.messageKey] ?? '')) {
+      const outcome = apply(
+        session.dispatch({
+          kind: 'setMessageText',
+          messageKey: rule.messageKey,
+          locale,
+          text: edit.message,
+        }),
+      );
+      if (!outcome.accepted) return;
+      changed = true;
+    }
+    // A save that moved nothing closes the panel without claiming an edit the store never made.
+    if (!changed) {
+      endRuleEdit();
+      return;
+    }
+    session.seal();
+    announceAction(copy.changes.ruleChanged(rule.ruleId));
+    endRuleEdit();
   };
 
   /**
@@ -1244,18 +1539,28 @@ function DraftEditor(props: {
    * The Languages panel is where translation work is listed, so it is also where a language is
    * added: the store's `setLocales` writes the declaration without inventing a text, and every
    * message the new language has no text for becomes a row in the same panel.
+   *
+   * A form with no question cannot hold a declaration at all, because the shape every document
+   * must have asks for at least one; so the prerequisite is answered here, in the words of the
+   * panel that asked for the language, instead of letting the store refuse the whole change with
+   * a structural reason an author cannot act on.
    */
-  const addLocale = (locale: string): void => {
+  const addLocale = (locale: string): LocaleAddition => {
     const tag = locale.trim();
-    if (tag === '' || declared.includes(tag)) return;
+    // The panel submits no empty or already-declared tag, so a value that reaches here is a
+    // declaration nothing was added for. It is answered as one that did not land rather than as a
+    // success the page would then have to contradict.
+    if (tag === '' || declared.includes(tag)) return 'refused';
+    if (document.fields.length === 0) return 'needs-question';
     const defaultLocale = document.defaultLocale ?? declared[0] ?? 'en';
-    apply(
+    const outcome = apply(
       session.dispatch({
         kind: 'setLocales',
         locales: [...declared, tag],
         defaultLocale,
       }),
     );
+    return outcome.accepted ? 'added' : 'refused';
   };
 
   /**
@@ -1414,48 +1719,10 @@ function DraftEditor(props: {
     props.onTemplates();
   };
 
-  const ruleWords = copy.rules.builder;
-  const ruleBuilderLabels: Partial<RuleBuilderLabels> = {
-    template: ruleWords.template,
-    ruleId: ruleWords.ruleId,
-    ruleIdHelp: ruleWords.ruleIdHelp,
-    ruleIdPlaceholder: ruleWords.ruleIdPlaceholder,
-    message: ruleWords.message,
-    messagePlaceholder: ruleWords.messagePlaceholder,
-    messageHelp: ruleWords.messageHelp,
-    messageRequiredError: ruleWords.messageRequiredError,
-    messagePreview: ruleWords.messagePreview,
-    noMessageYet: ruleWords.noMessageYet,
-    visibility: ruleWords.visibility,
-    hard: ruleWords.hard,
-    hardHelp: ruleWords.hardHelp,
-    problemsLabel: ruleWords.problemsLabel,
-    diagnosticsLabel: ruleWords.diagnosticsLabel,
-    noOutputColumn: ruleWords.noOutputColumn,
-    commit: ruleWords.commit,
-    ready: ruleWords.ready,
-    notReady: ruleWords.notReady,
-    condition: ruleWords.condition,
-    expression: copy.rules.whatMustBeTrue,
-    templateLabel: (template) => ruleWords.templates[template.id],
-    templateDescription: (template) => ruleWords.descriptions[template.id],
-    conditionHelp: ruleWords.guidance,
-  };
-  const ruleConditionLabels: Partial<ConditionEditorLabels> = {
-    condition: ruleWords.condition,
-    nested: ruleWords.nested,
-    mode: ruleWords.mode,
-    predicateMode: ruleWords.predicateMode,
-    andMode: ruleWords.andMode,
-    orMode: ruleWords.orMode,
-    notMode: ruleWords.notMode,
-    first: ruleWords.first,
-    second: ruleWords.second,
-  };
-
   const settingsItems: readonly MenuEntry[] = [
     {
       kind: 'checkbox',
+      id: 'published-mode',
       label: copy.publishedMode.toggle,
       defaultChecked: props.publishedMode,
       onCheckedChange: (checked) => {
@@ -1466,6 +1733,7 @@ function DraftEditor(props: {
     },
     {
       kind: 'checkbox',
+      id: 'dark-theme',
       label: copy.workspace.darkThemeSwitch,
       defaultChecked: props.scheme === 'dark',
       // The menu toggles the one binary choice it can state; following the system is the settings
@@ -1474,6 +1742,7 @@ function DraftEditor(props: {
     },
     {
       kind: 'checkbox',
+      id: 'compact-density',
       label: copy.workspace.compactDensitySwitch,
       defaultChecked: props.density === 'compact',
       onCheckedChange: (checked) => props.onDensity(checked === true ? 'compact' : 'comfortable'),
@@ -1526,19 +1795,41 @@ function DraftEditor(props: {
             </Button>
           }
         >
-          <div data-rule-list="">
+          <div data-rule-list="" ref={ruleList} tabIndex={-1}>
             <RuleList
               rules={readableRules}
               context={ruleContext}
               messages={ruleCopy}
               statuses={ruleStatuses}
-              // The package's word for a rule's expression is "condition", which is the engine's
-              // name for a thing this page already calls a check. A host states its own word.
-              labels={{ expression: copy.rules.whatMustBeTrue }}
-              sentenceLabels={{ advanced: copy.rules.cannotShowCheck }}
-              onRemove={(ruleId) => apply(session.dispatch({ kind: 'removeRule', ruleId }))}
+              labels={copy.ruleSurfaces.list}
+              sentenceLabels={copy.ruleSurfaces.sentence}
+              onEdit={startRuleEdit}
+              onRemove={(ruleId) => {
+                const outcome = apply(session.dispatch({ kind: 'removeRule', ruleId }));
+                // A refused removal leaves both the declaration and its in-progress edit intact.
+                if (outcome.accepted && ruleId === editingRuleId) endRuleEdit();
+              }}
             />
           </div>
+          {editedRule === undefined ? null : (
+            <CheckEditor
+              key={editedRule.ruleId}
+              rule={editedRule}
+              message={
+                editedRule.messageKey === undefined ? '' : (ruleCopy[editedRule.messageKey] ?? '')
+              }
+              itemMessages={
+                new Map(
+                  (editedRule.gate?.items ?? []).map((item) => [
+                    item.itemId,
+                    ruleCopy[item.messageKey] ?? '',
+                  ]),
+                )
+              }
+              onSave={(edit) => saveRuleEdit(editedRule, edit)}
+              onCancel={endRuleEdit}
+            />
+          )}
           <div className="ax-inline-panel" data-new-rule>
             <h4>{copy.rules.newRule}</h4>
             <div data-rule-builder="">
@@ -1557,8 +1848,11 @@ function DraftEditor(props: {
                   }
                 }}
                 onCommit={commitRule}
-                labels={ruleBuilderLabels}
-                conditionLabels={ruleConditionLabels}
+                labels={copy.ruleSurfaces.builder}
+                conditionLabels={copy.ruleSurfaces.condition}
+                validationLabels={copy.ruleSurfaces.validation}
+                referencePickerLabels={copy.ruleSurfaces.referencePicker}
+                sentenceLabels={copy.ruleSurfaces.sentence}
               />
             </div>
           </div>
@@ -1677,7 +1971,7 @@ function DraftEditor(props: {
             key={`${draft.draftHash}:${locale}:${String(publishedRevision)}`}
             draft={draft}
             document={document}
-            fallback={publishedSchema}
+            fallback={previewFallback}
             initialValues={previewValues}
             locale={locale}
             onValueChange={recordPreviewValue}
@@ -1696,7 +1990,7 @@ function DraftEditor(props: {
           developer
           notice={<RefusalNotice name="draft" refusal={refusal} />}
         >
-          <SourcePanel document={document} session={session} />
+          <SourcePanel document={document} session={session} build={review.build} />
         </PageFrame>
       ),
     },
@@ -1829,7 +2123,20 @@ function DraftEditor(props: {
             <span key={announcement.id}>{announcement.text}</span>
           )}
         </p>
-        {save.failure === undefined ? null : (
+        {save.state.kind === 'conflict' ? (
+          <InlineNote tone="warn" className="studio-banner" title={copy.persistence.conflictTitle}>
+            <span>{copy.persistence.conflictBody}</span>
+            <span className="studio-banner__actions">
+              <Button data-adopt-foreign="" onClick={() => props.onAdoptForeign(props.surface)}>
+                {copy.persistence.conflictLoad}
+              </Button>
+              <Button data-keep-mine="" onClick={save.overwrite}>
+                {copy.persistence.conflictKeep}
+              </Button>
+            </span>
+          </InlineNote>
+        ) : null}
+        {save.state.kind === 'unsaved' ? (
           <InlineNote
             tone="error"
             className="studio-banner"
@@ -1837,7 +2144,7 @@ function DraftEditor(props: {
           >
             {copy.persistence.saveFailed}
           </InlineNote>
-        )}
+        ) : null}
         {leavePrompt ? (
           <InlineNote tone="warn" className="studio-banner" title={copy.persistence.leaveTitle}>
             <span>{copy.persistence.leaveBody}</span>
@@ -1854,6 +2161,7 @@ function DraftEditor(props: {
         <Tabs
           className="studio-tabs"
           label={copy.workspace.editingMode}
+          panelRegion={{ id: MAIN_CONTENT_ID, label: copy.workspace.content }}
           items={tabItems}
           value={tab}
           onValueChange={(value) => {
@@ -1948,12 +2256,20 @@ function TranslationEntry(props: {
   );
 }
 
+/**
+ * What became of one add-language request.
+ *
+ * The panel states the answer where the language was typed, so a declaration that did not land
+ * never looks like one that did, and the tag the author entered stays put for the second attempt.
+ */
+type LocaleAddition = 'added' | 'needs-question' | 'refused';
+
 function TranslationWorkPanel(props: {
   readonly work: TranslationWork;
   /** Every language the draft declares, in declaration order. */
   readonly locales: readonly string[];
   /** Declares one more language; its missing texts become rows here. */
-  readonly onAddLocale: (locale: string) => void;
+  readonly onAddLocale: (locale: string) => LocaleAddition;
   readonly onCopyFromEnglish: () => void;
   /** Writes one translator's sentence under one declared language. */
   readonly onTranslate: (messageKey: string, locale: string, text: string) => void;
@@ -1961,8 +2277,15 @@ function TranslationWorkPanel(props: {
   const copy = useStudioCopy();
   const { work } = props;
   const [newLocale, setNewLocale] = useState('');
+  const [addition, setAddition] = useState<LocaleAddition | undefined>(undefined);
   const tag = newLocale.trim();
   const canAdd = tag !== '' && !props.locales.includes(tag);
+  const additionProblem =
+    addition === 'needs-question'
+      ? copy.translations.needsQuestion
+      : addition === 'refused'
+        ? copy.translations.notAdded
+        : undefined;
   return (
     <div
       className="ax-inline-panel"
@@ -1995,16 +2318,26 @@ function TranslationWorkPanel(props: {
           onSubmit={(event) => {
             event.preventDefault();
             if (!canAdd) return;
-            props.onAddLocale(tag);
-            setNewLocale('');
+            const outcome = props.onAddLocale(tag);
+            setAddition(outcome === 'added' ? undefined : outcome);
+            // A tag that was not accepted stays in the field: the author's next attempt is one
+            // question away, not a retype.
+            if (outcome === 'added') setNewLocale('');
           }}
         >
-          <Field id="studio-add-language" label={copy.translations.addLanguage}>
+          <Field
+            id="studio-add-language"
+            label={copy.translations.addLanguage}
+            error={additionProblem}
+          >
             {(control) => (
               <Input
                 {...control}
                 value={newLocale}
-                onChange={(event) => setNewLocale(event.currentTarget.value)}
+                onChange={(event) => {
+                  setNewLocale(event.currentTarget.value);
+                  setAddition(undefined);
+                }}
                 placeholder="es"
                 autoComplete="off"
               />

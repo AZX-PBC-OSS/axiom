@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { formCopy } from '@azx-pbc/axiom-web';
-import { STUDIO_CHROME_LOCALES, studioCopy } from '../copy.js';
+import type { ExpressionProblem } from '@azx-pbc/axiom-form-builder';
+import { RULE_TEMPLATES } from '@azx-pbc/axiom-form-builder';
+import { STUDIO_CHROME_LOCALES, documentNames, studioCopy } from '../copy.js';
+import { TRAY_ITEMS } from '../editor/tray-items.js';
 import { ALL_STUDIO_FIXTURES } from '../fixtures/index.js';
 
 /**
@@ -61,31 +64,135 @@ describe('the studio copy', () => {
     }
   });
 
-  it('carries the rule builder’s chrome in every locale it speaks', () => {
-    // The builder renders these strings itself, so an English default in a translated page is the
-    // package's word where the host's should be. Each locale states its own for the parts a
-    // person reads while authoring a check.
+  it('carries every rule surface’s chrome in every locale it speaks', () => {
+    // The package renders these strings itself, so an English default in a translated page is the
+    // package's word where the host's should be. Each surface is stated completely, and the words
+    // a person reads while authoring a check are the host's own.
     const en = studioCopy('en');
+    const template = RULE_TEMPLATES.find((entry) => entry.id === 'check');
+    if (template === undefined) throw new Error('the package declares no check template');
     for (const locale of ['es', 'pt', 'fr']) {
-      const builder = studioCopy(locale).rules.builder;
-      const english = en.rules.builder;
-      expect(builder.messageHelp, `${locale} builder.messageHelp`).not.toBe(english.messageHelp);
-      expect(builder.commit, `${locale} builder.commit`).not.toBe(english.commit);
-      expect(builder.templates.check, `${locale} builder.templates.check`).not.toBe(
-        english.templates.check,
+      const surfaces = studioCopy(locale).ruleSurfaces;
+      const english = en.ruleSurfaces;
+      expect(surfaces.builder.messageHelp, `${locale} builder.messageHelp`).not.toBe(
+        english.builder.messageHelp,
+      );
+      expect(surfaces.builder.commit, `${locale} builder.commit`).not.toBe(english.builder.commit);
+      expect(surfaces.builder.templateLabel(template), `${locale} builder.templateLabel`).not.toBe(
+        english.builder.templateLabel(template),
       );
       expect(
-        builder.descriptions['block-submission'],
-        `${locale} builder.descriptions.block-submission`,
-      ).not.toBe(english.descriptions['block-submission']);
-      expect(builder.guidance.require, `${locale} builder.guidance.require`).not.toBe(
-        english.guidance.require,
+        surfaces.builder.templateDescription(template),
+        `${locale} builder.templateDescription`,
+      ).not.toBe(english.builder.templateDescription(template));
+      expect(surfaces.builder.conditionHelp.require, `${locale} builder.conditionHelp`).not.toBe(
+        english.builder.conditionHelp.require,
       );
+      expect(surfaces.condition.andMode, `${locale} condition.andMode`).not.toBe(
+        english.condition.andMode,
+      );
+      expect(surfaces.validation.operators.equals, `${locale} validation.operators`).not.toBe(
+        english.validation.operators.equals,
+      );
+      expect(surfaces.validation.addValue, `${locale} validation.addValue`).not.toBe(
+        english.validation.addValue,
+      );
+      expect(surfaces.referencePicker.label, `${locale} referencePicker.label`).not.toBe(
+        english.referencePicker.label,
+      );
+      expect(surfaces.list.empty, `${locale} list.empty`).not.toBe(english.list.empty);
+      expect(surfaces.list.status['not-answered'], `${locale} list.status`).not.toBe(
+        english.list.status['not-answered'],
+      );
+      expect(surfaces.list.kind.gate, `${locale} list.kind`).not.toBe(english.list.kind.gate);
+      expect(
+        surfaces.sentence.visibleWhen('Nombre', 'x'),
+        `${locale} sentence.visibleWhen`,
+      ).not.toBe(english.sentence.visibleWhen('Nombre', 'x'));
+      // The two problem functions are what an author reads when a check is not ready; a fault
+      // reaches them through a failed build rather than a fixture, so the catalogue is where a
+      // language that never wrote them is caught.
+      expect(
+        surfaces.builder.problem({ code: 'missing-field', fieldId: 'f_gone' }),
+        `${locale} builder.problem`,
+      ).not.toBe(english.builder.problem({ code: 'missing-field', fieldId: 'f_gone' }));
+      expect(
+        surfaces.validation.problem({ code: 'missing-operand' }),
+        `${locale} validation.problem`,
+      ).not.toBe(english.validation.problem({ code: 'missing-operand' }));
       expect(
         studioCopy(locale).rules.restrictPermissionRequired,
         `${locale} rules.restrictPermissionRequired`,
       ).not.toBe(en.rules.restrictPermissionRequired);
     }
+  });
+
+  it('names every tray shape and table column in every locale it speaks', () => {
+    const en = studioCopy('en');
+    // A cognate is not an untranslated sentence: French says "Date" and Spanish says "Audio".
+    // The words checked here are the ones each language spells differently, over the whole
+    // vocabulary rather than one shape, so a locale that fell back to English is caught.
+    const named = [
+      'short_text',
+      'long_text',
+      'whole_number',
+      'yes_no',
+      'single_choice',
+      'multiple_choice',
+      'audio_recording',
+      'list_text',
+      'money',
+      'table',
+      'group',
+    ] as const;
+    for (const locale of ['es', 'pt', 'fr']) {
+      const copy = studioCopy(locale);
+      for (const item of TRAY_ITEMS) {
+        expect(copy.tray.items[item.id].label, `${locale} tile ${item.id}`).not.toBe('');
+        // A description is a sentence, so every one of them is spelled differently.
+        expect(copy.tray.items[item.id].description, `${locale} tile ${item.id} help`).not.toBe(
+          en.tray.items[item.id].description,
+        );
+      }
+      for (const id of named) {
+        expect(copy.tray.items[id].label, `${locale} tile ${id}`).not.toBe(en.tray.items[id].label);
+      }
+      expect(copy.editor.canvas.fieldTypes.shortText, `${locale} fieldTypes`).not.toBe(
+        en.editor.canvas.fieldTypes.shortText,
+      );
+      expect(copy.editor.table.columnTypes.text, `${locale} columnTypes`).not.toBe(
+        en.editor.table.columnTypes.text,
+      );
+      expect(copy.editor.canvas.structure, `${locale} canvas.structure`).not.toBe(
+        en.editor.canvas.structure,
+      );
+    }
+  });
+
+  it('states a document’s generated names in the language it writes them in', () => {
+    // A minted label has no locale parameter, so the store files it under the document's default
+    // language; the words must therefore come from that language, not from the page's copy.
+    const spanish = { defaultLocale: 'es' };
+    expect(documentNames(spanish).question('short_text')).toBe('Texto corto');
+    expect(documentNames(spanish).column(2)).toBe('Columna 2');
+    expect(documentNames(spanish).copyOf('Nombre')).toBe('Nombre (copia)');
+    expect(documentNames(spanish).alternative(2)).toBe('Alternativa 2');
+    expect(documentNames(spanish).option(1)).toBe('Opción 1');
+    expect(documentNames(spanish).page(1)).toBe('Página 1');
+    expect(documentNames(spanish).section(1)).toBe('Sección 1');
+    expect(documentNames({ defaultLocale: 'en' }).question('short_text')).toBe('Short text');
+    // A document whose language the chrome does not carry states them in English, the same
+    // boundary the chrome catalogue states for a page.
+    expect(documentNames({ defaultLocale: 'de' }).column(1)).toBe('Column 1');
+    expect(documentNames({}).question('money')).toBe('Money');
+  });
+
+  it('uses the sole catalogue locale for generated names when no default is declared', () => {
+    // MODEL-1.1.6 permits a single-locale catalogue with neither locales nor defaultLocale.
+    const spanish = { messages: { 'field.name': { es: 'Nombre' } } } as const;
+    expect(documentNames(spanish).question('short_text')).toBe('Texto corto');
+    expect(documentNames(spanish).option(1)).toBe('Opción 1');
+    expect(documentNames(spanish).column(1)).toBe('Columna 1');
   });
 
   it('carries a chrome language for every language a committed fixture declares', () => {
@@ -140,6 +247,36 @@ describe('the studio copy', () => {
       expect(copy.changes.fallbackQuestion, `${locale} changes.fallbackQuestion`).not.toBe(
         en.changes.fallbackQuestion,
       );
+    }
+  });
+
+  it('states the sentences it mints into a draft in every language it speaks', () => {
+    // A sentence the editor writes into the document is content, not chrome, so an English
+    // sentence under a Spanish tag is the copy defect this catalogue exists to prevent.
+    const en = studioCopy('en');
+    const problems: readonly ExpressionProblem[] = [
+      { code: 'missing-field', fieldId: 'f_gone' },
+      { code: 'missing-operand' },
+      { code: 'empty-list' },
+    ];
+    for (const locale of ['es', 'pt', 'fr']) {
+      const copy = studioCopy(locale);
+      for (const member of ['required', 'minLength', 'maxLength', 'minimum', 'maximum'] as const) {
+        expect(copy.generatedMessages[member], `${locale} generatedMessages.${member}`).not.toBe(
+          en.generatedMessages[member],
+        );
+      }
+      for (const note of ['choiceRemovalRefused', 'unsupportedBound', 'columnsReadOnly'] as const) {
+        expect(copy.inspectorNotes[note], `${locale} inspectorNotes.${note}`).not.toBe(
+          en.inspectorNotes[note],
+        );
+      }
+      for (const problem of problems) {
+        expect(
+          copy.inspectorNotes.validationProblem(problem),
+          `${locale} validationProblem.${problem.code}`,
+        ).not.toBe(en.inspectorNotes.validationProblem(problem));
+      }
     }
   });
 });

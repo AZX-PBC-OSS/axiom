@@ -251,6 +251,12 @@ export function review(
 
 Always render your studio preview from the evaluated layout tree via `renderLayout` (which preserves sections, groups, wizard steps, container `columns`, and field `colSpan`), instead of looping over a flat list of fields. See `examples/studio/src/preview/layout-tree.tsx` for a reference layout preview renderer.
 
+### Edit a draft as JSON or YAML
+
+A source editor is the other door into the draft, and it is two parsing calls rather than two parsers. `inspectSchemaDocument(text)` and `inspectYamlDocument(text)` ingest and check the text once; hand an accepted inspection to `compileInspected` when you also need the strict build, and, when a draft-scope refusal carries `inspection.tree` for authoring work, narrow that tree with `readDocument` when you only need the authored draft. Ask for the `'draft'` scope: it reports the empty declaration list an authoring store opens with, so a draft that is merely unfinished is refused for what it says rather than for being incomplete.
+
+Identity never moves. Hashes, revisions and digests are taken over `serializeDocument(document)`'s canonical text, so presentation is derived from that text: an indented spelling or a YAML rendering of the same tree is what an author reads, and neither one is ever hashed. Apply an edit as one `replace` of the whole document so a single undo returns to the previous draft, and refuse the text without writing anything when it does not read. The reference studio's `src/studio/source.ts` is that door and `src/source-panel.tsx` is the CodeMirror 6 editor over it.
+
 ## 4. Visual rule editing and advanced expression fallback
 
 `projectRule` inspects a rule and returns either a structured visual model (when the expression fits the supported visual vocabulary) or the raw source string (for arithmetic, aggregates, computed writers, or other complex expressions). It never silently negates or rewrites an expression behind the author's back.
@@ -470,7 +476,7 @@ Current v1 limitations:
 
 ## The reference application
 
-[`examples/studio`](../../examples/studio) is a complete Vite + React 19 Admin Studio built on these APIs. Its `src/studio/` directory separates each capability into its own module (store bridge, field and layout editing, rule editor, preview, translations, scenario suites, revision diff, and publish gate), and `src/fixtures/` includes four realistic schemas (a booking window, a multi-column budget request, an offline assessment, and a survey) verified end to end against runtime report hashes.
+[`examples/studio`](../../examples/studio) is a complete Vite + React 19 Admin Studio built on these APIs. Its `src/studio/` directory holds the application services and shared shell helpers: the store session, the rule and inspector bridges, draft storage, the source door, translation work, scenario suites, and the publish gate. `src/editor/` is the structure editor (tray, canvas and selected-row rail), `src/preview/` renders the compiled layout tree, and `src/fixtures/` includes six schemas (a booking window, a multi-column request, an offline assessment, a four-language survey, a regional rate lookup and a site audit) whose strict builds, evidence and runtime report hashes are verified end to end.
 
 Treat the example as a starting template you own and customize. Keep `@azx-pbc/axiom-compiler` and `@azx-pbc/axiom-builder` strictly inside your Admin Studio or authoring backend; end-user form apps should receive precompiled JSON artifacts and never bundle the compiler or builder.
 
