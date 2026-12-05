@@ -23,6 +23,7 @@ In executable documentation examples, assert an expected error with `error(CODE)
 | [`ROW_IDENTITY`](#row_identity) | runtime | block |
 | [`SIGNATURE_COVER_EXCLUDED`](#signature_cover_excluded) | runtime | block |
 | [`LATE_BOUND_TYPE_MISMATCH`](#late_bound_type_mismatch) | runtime | block |
+| [`UNKNOWN_SCHEMA_VERSION`](#unknown_schema_version) | runtime | block |
 | [`EXPR_PARSE_ERROR`](#expr_parse_error) | compile | block |
 | [`TYPE_MISMATCH`](#type_mismatch) | compile | block |
 | [`UNKNOWN_IDENTIFIER`](#unknown_identifier) | compile | block |
@@ -133,6 +134,16 @@ In executable documentation examples, assert an expected error with `error(CODE)
 - **Cause:** Your app supplied a runtime value whose type contradicts the schema declaration (for example, a number for a `string` context root, text in a `decimal` dataset column, or an undeclared option code).
 - **Minimal example:** Passing the number `42` for a context root declared as `string`.
 - **Fix:** Correct your app input to match the declared type, or widen the schema declaration. Treat this as a host bug: the host should log it instead of showing it as a form validation error.
+
+### `UNKNOWN_SCHEMA_VERSION`
+
+- **Stage:** runtime
+- **Default severity:** block
+- **Message key:** `runtime.unknown_schema_version`
+- **Defined by:** [`EXPR-18.1.1`](../../spec/semantics/expr-v1.md)
+- **Cause:** A stored signature records a schema version the host catalogue does not retain, so the declarations that locate its covered values cannot be resolved.
+- **Minimal example:** Verifying a signature recorded at schema version 2 with a catalogue that retains only version 1.
+- **Fix:** Install the published artifact for the recorded schema version in the host catalogue, or retain that version for as long as its signatures must verify.
 
 ## Compile problem codes
 

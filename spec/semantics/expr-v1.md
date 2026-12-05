@@ -1232,9 +1232,12 @@ the requirement is unsatisfied and the configuration needs a decision — `RULES
 `ROW_IDENTITY` (a rule that answers per row met an array whose rows it cannot name: two rows share
 one key, a row states none, or the array has no reconciled identity),
 `SIGNATURE_COVER_EXCLUDED` (the submission projection would withhold a value a signature binds while
-exporting that signature — `CANON-6.1.5`) and `LATE_BOUND_TYPE_MISMATCH` (a host supplied a value
+exporting that signature — `CANON-6.1.5`), `LATE_BOUND_TYPE_MISMATCH` (a host supplied a value
 that contradicts the domain the artifact declares for the slot it is read into; the rule stays
-`UNKNOWN` and the host, not the respondent, repairs the input).
+`UNKNOWN` and the host, not the respondent, repairs the input) and `UNKNOWN_SCHEMA_VERSION`
+(signature verification resolved the signature's recorded `schemaVersion` through the host
+catalogue and found no retained artifact for it, so the declarations that locate the covered values
+cannot be read and the signature is `unverifiable` rather than `tampered`, `CANON-4.1.3`).
 
 [EXPR-18.1.2] The compile problem codes are `EXPR_PARSE_ERROR`, `TYPE_MISMATCH`,
 `UNKNOWN_IDENTIFIER`, `MONEY_ARITHMETIC`, `PATTERN_UNSUPPORTED`, `COST_BUDGET_EXCEEDED`,

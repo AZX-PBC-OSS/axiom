@@ -371,6 +371,7 @@ Expression and runtime diagnostic codes:
 | `ROW_IDENTITY` | runtime | block |
 | `SIGNATURE_COVER_EXCLUDED` | runtime | block |
 | `LATE_BOUND_TYPE_MISMATCH` | runtime | block |
+| `UNKNOWN_SCHEMA_VERSION` | runtime | block |
 | `EXPR_PARSE_ERROR` | compile | block |
 | `TYPE_MISMATCH` | compile | block |
 | `UNKNOWN_IDENTIFIER` | compile | block |

@@ -140,6 +140,12 @@ exportSubmission(compiled.schema, input).f_lines;
 // [{ f_line_id: 'a', f_qty: 2, f_rate: '10', f_extended: '20' }, { ... '30' }]
 ```
 
+A host-assigned array (`rowKey: { mode: 'assigned' }`) carries no key member, so a stateless caller
+passes the session's ids as `exportSubmission(schema, input, env, { assignedRowKeys })`. The same
+manifest drives row-scoped rules, access entries, redactions and signature-coverage checks. Without
+it no row is addressable: row-scoped computed values are omitted and per-row access entries fail
+closed rather than pairing keys by list position.
+
 Per-row outcomes combine with precedence `FAIL > UNKNOWN > DEFERRED > PASS` (empty arrays evaluate to `PASS`), which is what `rule_ok(ruleId)` returns. `report.status` and `no_blocking(kind)` inspect each row result and ignore branch-control `FAIL` results on `visible`, `required`, and `enabled` rules (because a `FAIL` there simply means hidden, optional, or disabled, `RULES-1.1.5` and `RULES-1.1.9`). Reading a field you write causes `CYCLE_DETECTED` at compile time (except for `validate` rules), and multiple writers targeting the same field or overlapping container/member cause `DUPLICATE_WRITER`.
 
 ## Gates and screens

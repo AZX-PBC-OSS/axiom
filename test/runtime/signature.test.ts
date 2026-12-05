@@ -469,8 +469,9 @@ describe('verifying a stored signature', () => {
   it('is unverifiable when the catalogue does not retain the recorded version', () => {
     // The binding hashes the schema version, so a signature recorded at one version names
     // declarations the verifier has to be able to resolve before it compares anything. The refusal
-    // names the version it could not resolve: a host that did not retain a published artifact
-    // (`[EVOL-1.1.3]`) has a different failure, and a different fix, than a corrupt blob.
+    // names the version it could not resolve with its own code: a host that did not retain a
+    // published artifact (`[EVOL-1.1.3]`) has a different failure, and a different fix, than a
+    // corrupt blob or a changed record.
     expect(
       verifySignature(
         catalogueOf(compiled),
@@ -481,9 +482,9 @@ describe('verifying a stored signature', () => {
     ).toEqual({
       kind: 'unverifiable',
       diagnostic: {
-        code: 'ENGINE_ERROR',
+        code: 'UNKNOWN_SCHEMA_VERSION',
         severity: 'block',
-        messageKey: 'runtime.engine_error',
+        messageKey: 'runtime.unknown_schema_version',
         params: { schemaVersion: 2 },
       },
     });
@@ -536,8 +537,11 @@ describe('verifying a stored signature', () => {
         { values: { f_rows: [{ f_row_key: 'r_1', f_qty: 2, f_note: 'ok' }] } },
         'f_rows',
         signature,
-      ).kind,
-    ).toBe('unverifiable');
+      ),
+    ).toMatchObject({
+      kind: 'unverifiable',
+      diagnostic: { code: 'ENGINE_ERROR', fieldId: 'f_rows' },
+    });
   });
 
   it('is unverifiable when the array cannot name a row', () => {
@@ -563,11 +567,9 @@ describe('verifying a stored signature', () => {
   });
 
   it('is unverifiable for a signature that does not parse, naming the member that failed', () => {
-    // `ENGINE_ERROR` is the one code every way a stored signature fails to parse or resolve
-    // reports, so `params` is what distinguishes them. Without it a seven-year replay answers the
-    // same undifferentiated `runtime.engine_error` for a corrupt blob, a version the host did not
-    // retain and an artifact that stopped declaring the signature field — three failures with three
-    // different owners, and the catalogue entry's own remedy promises the refusal names the place.
+    // A stored blob that does not parse reports `ENGINE_ERROR`, so `params` is what distinguishes
+    // one malformed member from another, and from an artifact that stopped declaring the signature
+    // field. A recorded version the catalogue no longer retains is neither: it reports its own code.
     const malformed: readonly (readonly [StoredSignature, string])[] = [
       [{ ...signature, dataHash: 'not-a-hash' }, '$.signature.dataHash'],
       [{ ...signature, schemaVersion: 0 }, '$.signature.schemaVersion'],
@@ -584,11 +586,10 @@ describe('verifying a stored signature', () => {
         SIGNATURE_FIELD_ID,
         stored,
       );
-      expect(result.kind, JSON.stringify(stored)).toBe('unverifiable');
-      expect(
-        result.kind === 'unverifiable' ? result.diagnostic.params : undefined,
-        JSON.stringify(stored),
-      ).toEqual({ path });
+      expect(result, JSON.stringify(stored)).toMatchObject({
+        kind: 'unverifiable',
+        diagnostic: { code: 'ENGINE_ERROR', params: { path } },
+      });
     }
 
     // A row key no row has parses cleanly and fails at the *read* instead, so it is located by the

@@ -276,6 +276,7 @@ describe('the runtime diagnostic vocabulary', () => {
     ['ACCESS_DENIED', true],
     ['DEFERRED_SERVER_CHECK', true],
     ['REQUIRED_UNKNOWN', true],
+    ['UNKNOWN_SCHEMA_VERSION', true],
     ['TYPE_MISMATCH', false],
     ['CYCLE_DETECTED', false],
     ['TABLE_NOT_DECLARED', false],

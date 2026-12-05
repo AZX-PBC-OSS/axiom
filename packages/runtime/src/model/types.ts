@@ -1199,6 +1199,11 @@ export const RUNTIME_DIAGNOSTIC_CODES = [
   // and the host logs the diagnostic. The path, declared domain, received domain and origin
   // travel in the diagnostic's params.
   'LATE_BOUND_TYPE_MISMATCH',
+  // A stored signature names a schema version the host's catalogue does not retain, so the
+  // declarations that locate its covered values cannot be resolved. Its own code because the
+  // repair is a missing retained artifact, not a corrupt blob or a changed record
+  // (`spec/semantics/expr-v1.md` `EXPR-18.1.1`).
+  'UNKNOWN_SCHEMA_VERSION',
 ] as const;
 
 export type RuntimeDiagnosticCode = (typeof RUNTIME_DIAGNOSTIC_CODES)[number];
