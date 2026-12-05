@@ -12,6 +12,8 @@ import type {
 import type { ReactElement } from 'react';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { configuratorCopy } from './configurator-copy.js';
+import type { NativeConfiguratorCopy } from './configurator-copy.js';
 import { useNativeTheme } from './theme.js';
 import type { NativeTheme } from './theme.js';
 
@@ -25,86 +27,6 @@ import type { NativeTheme } from './theme.js';
  * accepting commits the state the reader was shown, declining commits nothing and repaints — so
  * the device and the browser reach the same record through the same three methods.
  */
-
-/** The host's own words for the confirmation surface. */
-interface NativeConfiguratorCopy {
-  readonly verdict: string;
-  readonly ready: string;
-  readonly blocked: string;
-  readonly undetermined: string;
-  readonly whyBlocked: string;
-  readonly nothingBlocks: string;
-  readonly alternatives: string;
-  readonly confirmTitle: string;
-  readonly reason: string;
-  readonly effect: string;
-  readonly writes: string;
-  readonly recompute: string;
-  readonly adds: string;
-  readonly clears: string;
-  readonly pendingServer: string;
-  readonly pendingDevice: string;
-  readonly keep: string;
-  readonly apply: string;
-  readonly cancel: string;
-  readonly noChange: string;
-  readonly refused: (code: string) => string;
-  readonly blocker: Readonly<Record<FormBlocker['kind'], string>>;
-}
-
-/**
- * The copy for the catalogues this repository ships.
- *
- * The three configurator documents declare `en` alone, so one entry answers them; the renderer's
- * own sentences are the parity-gated ones in `copy.ts`, and these are the host's words for the
- * confirmation surface only.
- */
-const NATIVE_CONFIGURATOR_COPY: Readonly<Record<string, NativeConfiguratorCopy>> = {
-  en: {
-    verdict: 'Readiness',
-    ready: 'Ready to submit',
-    blocked: 'Cannot be submitted',
-    undetermined: 'Waiting on a check this device cannot decide',
-    whyBlocked: 'Why this cannot be submitted yet',
-    nothingBlocks: 'Nothing blocks a submission.',
-    alternatives: 'Suggested alternatives',
-    confirmTitle: 'Confirm this change',
-    reason: 'Why this needs confirming',
-    effect: 'What committing this would change',
-    writes: 'Writes',
-    recompute: 'Recomputes',
-    adds: 'Adds',
-    clears: 'Clears',
-    pendingServer: 'the server decides this check',
-    pendingDevice: 'this device cannot decide this check yet',
-    keep: 'Keep this answer',
-    apply: 'Apply this change',
-    cancel: 'Cancel',
-    noChange: 'Nothing in the record changes.',
-    refused: () =>
-      'The session refused this change, so nothing was saved. Reload the record, then try again.',
-    blocker: {
-      rule: 'A check fails',
-      required: 'A required answer is missing',
-      gate: 'A check stops this form',
-      cardinality: 'The row count is outside the allowed range',
-      scale: 'A reading is outside its scale',
-      media: 'A file does not meet its constraint',
-      rowCount: 'A table needs a different number of rows',
-      invalidOption: 'A chosen value is not offered',
-      unavailableOption: 'A chosen option is unavailable',
-      screen: 'A screen blocks the submission',
-    },
-  },
-};
-
-/** The copy for one locale, falling back to English for a catalogue that states none. */
-function nativeConfiguratorCopy(locale: string | undefined): NativeConfiguratorCopy {
-  const entry = locale === undefined ? undefined : NATIVE_CONFIGURATOR_COPY[locale];
-  const fallback = NATIVE_CONFIGURATOR_COPY['en'];
-  if (fallback === undefined) throw new Error('the configurator carries no English copy');
-  return entry ?? fallback;
-}
 
 /**
  * Whether a document authorises an alternative, or a condition on one of its options.
@@ -238,7 +160,7 @@ export function NativeConfigurator({
   const translate = useFormatMessage(locale);
   const activeTheme = useNativeTheme();
   const styles = configuratorStylesFor(activeTheme);
-  const copy = nativeConfiguratorCopy(locale);
+  const copy = configuratorCopy(locale);
   const labels = useMemo(() => labelsOf(fields), [fields]);
   const label = useCallback(
     (fieldId: string) => {
@@ -250,7 +172,9 @@ export function NativeConfigurator({
   const [choice, setChoice] = useState<
     { readonly proposal: Proposal; readonly from: WriteProposal | undefined } | undefined
   >(undefined);
-  const [notice, setNotice] = useState<string | undefined>(undefined);
+  const [refused, setRefused] = useState(false);
+  // Refusal state belongs to the session; its sentence belongs to the locale currently painted.
+  const notice = refused ? copy.refused() : undefined;
 
   /**
    * Derives one alternative and shows its own change set.
@@ -269,17 +193,17 @@ export function NativeConfigurator({
       const proposed = form.propose([...kept, ...alternative]);
       switch (proposed.outcome) {
         case 'refused':
-          setNotice(copy.refused(proposed.code));
+          setRefused(true);
           return;
         case 'proposed':
-          setNotice(undefined);
+          setRefused(false);
           setChoice({ proposal: proposed, from });
           return;
         default:
           return assertNever(proposed);
       }
     },
-    [copy, form],
+    [form],
   );
 
   const apply = useCallback(
@@ -291,16 +215,16 @@ export function NativeConfigurator({
         from === undefined ? target : asStagedAlternative(target, from),
       );
       setChoice(undefined);
-      setNotice(outcome.outcome === 'refused' ? copy.refused(outcome.code) : undefined);
+      setRefused(outcome.outcome === 'refused');
     },
-    [choice, copy, form],
+    [choice, form],
   );
 
   const decline = useCallback(() => {
     if (choice?.from !== undefined) form.discardProposal(choice.from);
     else if (stage.proposal !== undefined) form.discardProposal(stage.proposal);
     setChoice(undefined);
-    setNotice(undefined);
+    setRefused(false);
   }, [choice, form, stage]);
 
   const staged =

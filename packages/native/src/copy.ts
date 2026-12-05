@@ -14,6 +14,8 @@ import type { DurationUnit, FieldAccess } from '@azx-pbc/axiom-runtime';
 import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { PluralCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
+import { hostCopyLocale } from './locale.js';
+import type { HostCopyLocale } from './locale.js';
 
 /**
  * The host's copy for the failures an artifact states no message key for.
@@ -31,7 +33,7 @@ import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cach
  * `rowKey`, `sectionToggle`, the wizard checkpoints (`stepsLabel`, `stepAnnouncement`,
  * `stepStateCurrent`, `stepStateComplete`, `stepStateUnvisited`, `stepStateBlocked`), the row
  * controls (`rowsEmpty`, `nestedListRefused`, `rowRemoved`, `rowAtPosition`, `addRow`, `removeRow`,
- * `rowRemoveFailed`, `rowAddFailed`, `rowRefused`),
+ * `rowRemoveFailed`, `rowAddFailed`, `rowRefused`), `loadingOptions`, `optionsFailed`,
  * `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`, `scanBarcode`,
  * `barcodeScanning`, `barcodeFailed`, `formRenderError`, `durationUnit`, and `buffer` must
  * read exactly as `@azx-pbc/axiom-web`'s `FormCopy` does.
@@ -42,7 +44,12 @@ import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cach
  *
  * `display` is a value formatter rather than a sentence. It matches `@azx-pbc/axiom-web` across
  * booleans, lists, decimals, money amounts, quantities, durations, addresses, coordinates, civil
- * dates, UTC instants, and row-array counts across all nine locales without calling `Intl`.
+ * dates, UTC instants, and row-array counts across all nine locales without calling `Intl`. A
+ * `timeslot` is the one value it formats and the reference renderer does not: a browser hands the
+ * window to its schedule picker, while a device paints the offered option's text, and the wire's
+ * ISO window is not prose. `display` therefore states the service's civil day in the locale's own
+ * date words and the window as UTC clocks, which is every fact the value carries and no zone the
+ * device would have to invent.
  *
  * This example owns eighteen keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
  * `test/a11y/copy-parity.test.ts`: `screenUnavailable` (states the screen id when no artifact
@@ -109,6 +116,10 @@ export interface HostCopy {
     optionLabel: string,
     cause: 'deferred' | 'unknown',
   ) => string;
+  /** A picker whose domain is still loading. */
+  readonly loadingOptions: () => string;
+  /** A picker whose domain failed to load; the loader's detail stays out of reader prose. */
+  readonly optionsFailed: () => string;
   /** The reader-controlled action that asks a host option source for its next page. */
   readonly loadMoreOptions: () => string;
   /** The visible handoff beside a value this device did not receive. */
@@ -866,6 +877,12 @@ function formatCivilDate(date: string, locale: HostCopyLocale): string {
   );
 }
 
+/** The clock a canonical instant states, dropping the seconds a whole minute does not need. */
+function instantClock(instant: string): string {
+  const clock = instant.slice(11, 16);
+  return instant.slice(17, 19) === '00' ? clock : `${clock}:${instant.slice(17, 19)}`;
+}
+
 function formatInstantText(instant: string, locale: HostCopyLocale): string {
   const dateText = formatDateParts(
     locale,
@@ -873,11 +890,7 @@ function formatInstantText(instant: string, locale: HostCopyLocale): string {
     Number(instant.slice(5, 7)),
     Number(instant.slice(8, 10)),
   );
-  const hours = instant.slice(11, 13);
-  const minutes = instant.slice(14, 16);
-  const seconds = instant.slice(17, 19);
-  const clock = seconds === '00' ? `${hours}:${minutes}` : `${hours}:${minutes}:${seconds}`;
-  return `${dateText}${INSTANT_DATE_TIME_GLUE[locale]}${clock} UTC`;
+  return `${dateText}${INSTANT_DATE_TIME_GLUE[locale]}${instantClock(instant)} UTC`;
 }
 
 const DRAFT_UTC_INSTANT_PATTERN =
@@ -1140,16 +1153,51 @@ function isMediaRefRecord(value: Readonly<Record<string, unknown>>): boolean {
   );
 }
 
+/**
+ * The four text members a `timeslot` value states, once its shape is checked.
+ *
+ * `localDate` is the civil day in the service's own calendar and `start` and `end` are UTC
+ * instants, `[MODEL-2.1.13]`, so the two are not the same date whenever the service's zone is
+ * not UTC.
+ */
+type TimeslotRecord = Readonly<{ slotId: string; localDate: string; start: string; end: string }>;
+
 /** Whether a record matches the wire shape of a `timeslot` value (`{ slotId, localDate, start, end }`). */
-function isTimeslotRecord(value: Readonly<Record<string, unknown>>): boolean {
+function isTimeslotRecord(
+  value: Readonly<Record<string, unknown>>,
+): value is Readonly<TimeslotRecord> {
   return (
+    typeof value['slotId'] === 'string' &&
+    value['slotId'] !== '' &&
     typeof value['localDate'] === 'string' &&
     typeof value['start'] === 'string' &&
     typeof value['end'] === 'string'
   );
 }
 
-/** Formats one structured wire record (money, address, coordinate, quantity, or duration). */
+/**
+ * A timeslot as the service's day plus the UTC window it covers.
+ *
+ * The device holds both facts and neither a zone database nor `Intl` to turn one into the other,
+ * so the fallback states each exactly rather than guessing the service's clock: the civil day in
+ * the locale's own date words, then the window in the UTC hours the wire states. A host that
+ * knows its service's zone answers with its own `display` port (an option's `labelKey` wins over
+ * either), so this is the honest floor rather than the only spelling.
+ */
+function timeslotTextFor(
+  value: Readonly<Record<string, unknown>>,
+  locale: HostCopyLocale,
+): string | undefined {
+  if (!isTimeslotRecord(value)) return undefined;
+  const { localDate, start, end } = value;
+  if (!isCivilDateText(localDate) || !isInstantText(start) || !isInstantText(end)) return undefined;
+  // Canonical UTC instants sort chronologically as text. A backwards or empty window is not a
+  // timeslot the wire admits, so leave it to the renderer's fallback rather than polishing it.
+  if (start >= end) return undefined;
+  return `${formatCivilDate(localDate, locale)}${INSTANT_DATE_TIME_GLUE[locale]}${instantClock(start)}–${instantClock(end)} UTC`;
+}
+
+/** Formats one structured wire record (money, address, coordinate, quantity, duration, or timeslot). */
 function structuredRecordText(
   value: Readonly<Record<string, unknown>>,
   locale: HostCopyLocale,
@@ -1159,14 +1207,15 @@ function structuredRecordText(
     addressTextFor(locale, value) ??
     coordinateTextFor(value, locale) ??
     quantityTextFor(value, locale) ??
-    durationTextFor(value, locale)
+    durationTextFor(value, locale) ??
+    timeslotTextFor(value, locale)
   );
 }
 
 /**
  * The host's display text for booleans, lists, decimals, money amounts, addresses, coordinates,
- * quantities, durations, dates, UTC instants, and row-array counts, matching `@azx-pbc/axiom-web`
- * without touching `Intl`.
+ * quantities, durations, timeslots, dates, UTC instants, and row-array counts, without touching
+ * `Intl`.
  *
  * Plain string primitives (such as a year `"2026"` or reference `"1234567"`) are never re-grouped.
  */
@@ -1206,7 +1255,10 @@ function displayFor(locale: HostCopyLocale): ValueDisplay {
       // A declared repeating-record array (`itemPrimitive === 'record'`) always summarizes as a
       // row count even when row member keys overlap with structured primitives such as duration.
       // Untyped arrays format structured value lists (money[], quantity[], duration[], address[],
-      // coordinate[], media_ref[], and timeslot[]) per item instead of summarizing as rows.
+      // coordinate[], media_ref[], and timeslot[]) per item instead of summarizing as rows, so a
+      // record this port can spell is never counted as an unreadable row. A record shaped like a
+      // timeslot stays one even when its window is unreadable: it is a slot the device cannot
+      // police, not a repeating record.
       const isRowArray =
         value.length > 0 &&
         (itemPrimitive === 'record'
@@ -1286,12 +1338,11 @@ function mediaSizeParts(
  *
  * It is the same order and set as `@azx-pbc/axiom-web`'s `FORM_COPY_LOCALES`; the parity gate holds
  * the two lists equal, so a locale the reference renderer carries and this example does not is a
- * failing case rather than a silent English fallback.
+ * failing case rather than a silent English fallback. The tuple and the tag resolver that reads it
+ * live in `locale.ts`, because the confirmation panel's chrome is keyed by the same nine.
  */
-export const HOST_COPY_LOCALES = ['en', 'es', 'pt', 'fr', 'ar', 'de', 'it', 'ru', 'zh'] as const;
-
-/** One locale this catalogue carries. */
-export type HostCopyLocale = (typeof HOST_COPY_LOCALES)[number];
+export { HOST_COPY_LOCALES } from './locale.js';
+export type { HostCopyLocale } from './locale.js';
 
 /*
  * Media types as words, mirroring `@azx-pbc/axiom-web`'s `format/media-type` door.
@@ -1665,6 +1716,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
           : 'The check could not be answered here.';
       return `Could not check whether ${optionLabel} is available for ${label}. ${because}`;
     },
+    loadingOptions: () => 'Loading options…',
+    optionsFailed: () => 'The options did not load.',
     loadMoreOptions: () => 'Load more options',
     deferredValue: () => 'The server did not send this value. You can still answer the field.',
     notEditable: (label, access) => {
@@ -1844,6 +1897,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `No se pudo comprobar si ${optionLabel} está disponible para ${label}. El servidor aún no ha respondido.`
         : `No se pudo comprobar si ${optionLabel} está disponible para ${label}. La comprobación no se pudo resolver aquí.`,
+    loadingOptions: () => 'Cargando opciones…',
+    optionsFailed: () => 'Las opciones no se cargaron.',
     loadMoreOptions: () => 'Cargar más opciones',
     deferredValue: () =>
       'Pendiente: el servidor retuvo este valor, así que aquí no se ha respondido.',
@@ -2026,6 +2081,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `Não foi possível verificar se ${optionLabel} está disponível para ${label}. O servidor ainda não respondeu.`
         : `Não foi possível verificar se ${optionLabel} está disponível para ${label}. A verificação não pôde ser resolvida aqui.`,
+    loadingOptions: () => 'A carregar opções…',
+    optionsFailed: () => 'As opções não foram carregadas.',
     loadMoreOptions: () => 'Carregar mais opções',
     deferredValue: () =>
       'Pendente: o servidor retirou este valor, por isso não foi respondido aqui.',
@@ -2237,6 +2294,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `تعذّر التحقق من توفر ${optionLabel} في ${label}. لم يردّ الخادم بعد.`
         : `تعذّر التحقق من توفر ${optionLabel} في ${label}. لم يُحسم الفحص هنا.`,
+    loadingOptions: () => 'جارٍ تحميل الخيارات…',
+    optionsFailed: () => 'لم تُحمَّل الخيارات.',
     loadMoreOptions: () => 'تحميل المزيد من الخيارات',
     deferredValue: () => 'مؤجّل — حجب الخادم هذه القيمة، لذلك لم تُجب هنا.',
     notEditable: (label, access) => {
@@ -2422,6 +2481,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `Impossible de vérifier si ${optionLabel} est disponible pour ${label}. Le serveur n'a pas encore répondu.`
         : `Impossible de vérifier si ${optionLabel} est disponible pour ${label}. La vérification n'a pas pu être tranchée ici.`,
+    loadingOptions: () => 'Chargement des options…',
+    optionsFailed: () => "Les options n'ont pas été chargées.",
     loadMoreOptions: () => 'Charger plus d’options',
     deferredValue: () =>
       "En attente : le serveur a retenu cette valeur, elle n'a donc pas été renseignée ici.",
@@ -2612,6 +2673,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `${optionLabel} konnte für ${label} noch nicht geprüft werden. Der Server hat noch nicht geantwortet.`
         : `${optionLabel} konnte für ${label} nicht geprüft werden. Die Prüfung ließ sich hier nicht entscheiden.`,
+    loadingOptions: () => 'Optionen werden geladen…',
+    optionsFailed: () => 'Die Optionen wurden nicht geladen.',
     loadMoreOptions: () => 'Weitere Optionen laden',
     deferredValue: () =>
       'Aufgeschoben: Der Server hat diesen Wert zurückgehalten, deshalb steht hier keine Antwort.',
@@ -2809,6 +2872,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `Non è stato possibile verificare se ${optionLabel} è disponibile per ${label}. Il server non ha ancora risposto.`
         : `Non è stato possibile verificare se ${optionLabel} è disponibile per ${label}. Il controllo non è stato risolto qui.`,
+    loadingOptions: () => 'Caricamento delle opzioni…',
+    optionsFailed: () => 'Le opzioni non sono state caricate.',
     loadMoreOptions: () => 'Carica altre opzioni',
     deferredValue: () =>
       "Rinviato: il server ha trattenuto questo valore, quindi qui non c'è una risposta.",
@@ -3027,6 +3092,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `Не удалось проверить, доступен ли ${optionLabel} для ${label}. Сервер ещё не ответил.`
         : `Не удалось проверить, доступен ли ${optionLabel} для ${label}. Здесь проверку выполнить нельзя.`,
+    loadingOptions: () => 'Загружаем варианты…',
+    optionsFailed: () => 'Варианты не загрузились.',
     loadMoreOptions: () => 'Загрузить ещё варианты',
     deferredValue: () => 'Отложено: сервер не передал это значение, поэтому здесь ответа нет.',
     notEditable: (label, access) => {
@@ -3214,6 +3281,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       cause === 'deferred'
         ? `无法确认${optionLabel}是否可用于${label}。服务器尚未答复。`
         : `无法确认${optionLabel}是否可用于${label}。此处无法完成这项检查。`,
+    loadingOptions: () => '正在加载选项……',
+    optionsFailed: () => '选项未加载。',
     loadMoreOptions: () => '加载更多选项',
     deferredValue: () => '已延后：服务器未提供该值，因此此处尚无答复。',
     notEditable: (label, access) => {
@@ -3341,27 +3410,6 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     },
   },
 };
-
-/**
- * The language subtag a host tag names.
- *
- * The shipped resolver, `@azx-pbc/axiom-web`'s `resolveLocale`, is the contract: trim, lowercase,
- * split on `-` or `_` and take the first non-empty segment. Those five lines are repeated here
- * because this example must not depend on the DOM renderer; `PT`, `es_MX` and `  es  ` therefore
- * read their language instead of falling through to English.
- */
-function hostCopyLocale(tag: string): HostCopyLocale | undefined {
-  const base =
-    tag
-      .trim()
-      .toLowerCase()
-      .split(/[-_]/u)
-      .find((segment) => segment !== '') ?? '';
-  for (const carried of HOST_COPY_LOCALES) {
-    if (carried === base) return carried;
-  }
-  return undefined;
-}
 
 /** The host copy for one locale, falling back to English for a locale it does not carry. */
 export function hostCopy(locale: string | undefined): HostCopy {

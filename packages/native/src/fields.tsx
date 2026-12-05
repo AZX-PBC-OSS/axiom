@@ -1006,7 +1006,7 @@ function OptionPagesStatus({
           <Text style={styles.body}>{copy.loadMoreOptions()}</Text>
         </Pressable>
       ) : null}
-      {pages.loading ? <Text style={styles.description}>Loading options…</Text> : null}
+      {pages.loading ? <Text style={styles.description}>{copy.loadingOptions()}</Text> : null}
       {empty ? (
         <Text style={styles.description} accessibilityLiveRegion="polite">
           {missing.length > 0 ? copy.optionsNeedDependencies(missing) : copy.emptyOptions()}
@@ -1014,7 +1014,7 @@ function OptionPagesStatus({
       ) : null}
       {pages.error === undefined ? null : (
         <Text style={styles.danger} accessibilityRole="alert">
-          The options could not be loaded: {pages.error.message}
+          {copy.optionsFailed()}
         </Text>
       )}
     </>

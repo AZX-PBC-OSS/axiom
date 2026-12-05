@@ -11,8 +11,19 @@ import type { OptionLoader, OptionRequest } from '@azx-pbc/axiom-react';
  * is the render tree's and not a second control.
  */
 
-/** The hours a day offers, in the order the source lists them. */
-const BOOKABLE_HOURS = ['09:00', '11:00', '14:00'] as const;
+/**
+ * The visit windows this service books, in the order it offers them.
+ *
+ * The hours are the service's own, stated in UTC because that is what the wire holds: this device
+ * has no zone database, so it publishes the clock its crews keep rather than copying the
+ * requested date's wall hours into a `Z` stamp and calling them a local time. The numeric ids are
+ * the service's existing booking identities; adding a display name must not orphan a held slot.
+ */
+const BOOKABLE_WINDOWS = [
+  { id: '1', name: 'Morning', start: '09:00', end: '11:00' },
+  { id: '2', name: 'Midday', start: '11:00', end: '13:00' },
+  { id: '3', name: 'Afternoon', start: '14:00', end: '16:00' },
+] as const;
 
 /** One dependency's wire value as the civil date the source reads, or `undefined`. */
 function dateDependency(value: OptionRequest['dependsOn'][string]): string | undefined {
@@ -21,20 +32,17 @@ function dateDependency(value: OptionRequest['dependsOn'][string]): string | und
 
 /** The slots one window offers; an absent bound offers none rather than a guessed date. */
 export function availabilityItems(start: string): readonly OptionItem[] {
-  return BOOKABLE_HOURS.map((hour, index) => {
-    const from = Number(hour.slice(0, 2));
-    return {
-      value: {
-        slotId: `slot_${String(index + 1)}`,
-        localDate: start,
-        start: `${start}T${hour}:00.000Z`,
-        end: `${start}T${String(from + 2).padStart(2, '0')}:00:00.000Z`,
-      },
-      // The artifact declares no message key for a host-offered slot, so the host states none
-      // and the control prints the value's own text.
-      labelKey: '',
-    };
-  });
+  return BOOKABLE_WINDOWS.map((window) => ({
+    value: {
+      slotId: `slot_${window.id}`,
+      localDate: start,
+      start: `${start}T${window.start}:00.000Z`,
+      end: `${start}T${window.end}:00.000Z`,
+    },
+    // The service that books the window names it, so the label can state the hours the crew keeps
+    // instead of leaving the reader the renderer's UTC-only fallback for an unlabelled slot.
+    labelKey: `${window.name} callout, ${window.start} to ${window.end} UTC`,
+  }));
 }
 
 /**

@@ -10,11 +10,13 @@ import type {
   CompiledField,
   CompiledRule,
   CompiledSchema,
+  OptionItem,
   WireRecord,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { HostActionsContext, HostCopyContext, RenderedForm, hostCopy } from '@azx-pbc/axiom-native';
-import type { HostActions, HostPositionResult } from '@azx-pbc/axiom-native';
+import type { HostActions, HostCopy, HostPositionResult } from '@azx-pbc/axiom-native';
+import { availabilitySource } from '../options.js';
 
 /**
  * The native controls, mounted and driven over hand-built declarations.
@@ -49,6 +51,9 @@ const LABELS: Readonly<Record<string, string>> = {
   'l.photo': 'Site photo',
   'l.location': 'Site location',
   'l.code': 'Asset barcode',
+  'l.slot': 'Visit window',
+  'l.start': 'Earliest date',
+  'l.end': 'Latest date',
 };
 
 const translate: RenderTranslate = (key) => LABELS[key] ?? key;
@@ -584,6 +589,200 @@ describe('a list whose domain a host pages', () => {
 
     expect(valueOf('f_pick')).toBe('["Held elsewhere","Beta"]');
     expect(controlOf('f_pick').querySelector('input, textarea')).toBeNull();
+  });
+});
+
+describe('a host domain the device paints', () => {
+  /** Mounts one host-paged list under `locale`, with the loader the case is about. */
+  function mountDomain(locale: string, loader: OptionLoader): void {
+    const compiled = schemaOf([
+      {
+        fieldId: 'f_pick',
+        primitive: 'array',
+        control: 'multiselect',
+        items: { primitive: 'string' },
+        optionSource: { kind: 'host', sourceId: 's_choices' },
+        labelKey: 'l.pick',
+      },
+    ]);
+    render(
+      <HostCopyContext.Provider value={hostCopy(locale)}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{ f_pick: [] }}
+          access={[{ fieldId: 'f_pick', access: 'read_write' }]}
+          idFactory={seededIdFactory(`domain-${locale}`)}
+          optionSources={{ s_choices: loader }}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+  }
+
+  it('states the loading line in the locale the picker renders', () => {
+    const neverSettles = (): ReturnType<OptionLoader> => new Promise(() => {});
+    mountDomain('es', neverSettles);
+
+    expect(screen.getByText(hostCopy('es').loadingOptions())).toBeDefined();
+    expect(controlOf('f_pick').textContent).not.toContain('Loading options');
+  });
+
+  it("states the failure in the locale and never repeats the loader's own detail", async () => {
+    // A loader's message is a diagnostic: it names the failing mechanism, and a submitter reading
+    // it learns nothing they can act on.
+    const detail = 'SQLITE_BUSY: database is locked';
+    mountDomain('es', async () => {
+      throw new Error(detail);
+    });
+
+    expect(await screen.findByText(hostCopy('es').optionsFailed())).toBeDefined();
+    expect(controlOf('f_pick').textContent).not.toContain('SQLITE_BUSY');
+  });
+});
+
+/**
+ * A timeslot domain a host offers.
+ *
+ * An unlabelled slot gets the fallback: the wire states the service's civil day and the window as
+ * UTC instants, so the fallback is those two facts, never the raw ISO pair and never a service
+ * clock the device would have to invent. A label the host states wins over it.
+ */
+describe('a host-offered slot', () => {
+  const SLOT = {
+    slotId: 'slot_1',
+    localDate: '2026-09-09',
+    start: '2026-09-09T09:00:00.000Z',
+    end: '2026-09-09T11:00:00.000Z',
+  } as const;
+
+  function mountSlots(copy: HostCopy, items: readonly OptionItem[]): void {
+    const compiled = schemaOf([
+      {
+        fieldId: 'f_slot',
+        primitive: 'timeslot',
+        control: 'timeslot',
+        optionSource: { kind: 'host', sourceId: 's_slots' },
+        labelKey: 'l.slot',
+      },
+    ]);
+    render(
+      <HostCopyContext.Provider value={copy}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_slot', access: 'read_write' }]}
+          idFactory={seededIdFactory('slots')}
+          optionSources={{ s_slots: async () => ({ items, nextCursor: null }) }}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+          <Probe fieldId="f_slot" />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+  }
+
+  it.each([
+    ['en', '9 September 2026, 09:00–11:00 UTC'],
+    ['de', '9. September 2026, 09:00–11:00 UTC'],
+  ] as const)(
+    'paints the window as %s prose rather than as the wire spelling',
+    async (locale, sentence) => {
+      mountSlots(hostCopy(locale), [{ value: SLOT, labelKey: '' }]);
+
+      expect(await screen.findByText(sentence)).toBeDefined();
+      expect(controlOf('f_slot').textContent).not.toContain('2026-09-09T09:00');
+      fireEvent.click(screen.getByText(sentence));
+      expect(JSON.parse(valueOf('f_slot'))).toEqual(SLOT);
+    },
+  );
+
+  it('prefers the label the host states for the window it sells', async () => {
+    mountSlots(hostCopy('en'), [{ value: SLOT, labelKey: 'Morning callout' }]);
+
+    expect(await screen.findByText('Morning callout')).toBeDefined();
+    expect(screen.queryByText('9 September 2026, 09:00–11:00 UTC')).toBeNull();
+  });
+
+  it('paints the text a host catalogue supplies instead of its own window prose', async () => {
+    // The display port belongs to the host: a service that knows its own zone states the local
+    // clock here, and the renderer must not overrule it with the UTC fallback.
+    const serviceCopy: HostCopy = {
+      ...hostCopy('en'),
+      display: (value) =>
+        typeof value === 'object' && value !== null && !Array.isArray(value)
+          ? 'Morning, 07:00 to 09:00 AEST'
+          : undefined,
+    };
+    mountSlots(serviceCopy, [{ value: SLOT, labelKey: '' }]);
+
+    expect(await screen.findByText('Morning, 07:00 to 09:00 AEST')).toBeDefined();
+    expect(screen.queryByText('9 September 2026, 09:00–11:00 UTC')).toBeNull();
+  });
+
+  it('offers the demo service windows by the names it books them under', async () => {
+    // The field ids are the scheduling artifact's, because the demo source answers that
+    // artifact's `s_availability` contract and reads its two date dependencies.
+    mount(
+      [
+        { fieldId: 'f_start_date', primitive: 'date', control: 'date', labelKey: 'l.start' },
+        { fieldId: 'f_end_date', primitive: 'date', control: 'date', labelKey: 'l.end' },
+        {
+          fieldId: 'f_slot',
+          primitive: 'timeslot',
+          control: 'timeslot',
+          optionSource: {
+            kind: 'host',
+            sourceId: 's_availability',
+            dependsOn: ['f_start_date', 'f_end_date'],
+          },
+          labelKey: 'l.slot',
+        },
+      ],
+      { f_start_date: '2026-09-01', f_end_date: '2026-09-02' },
+      'f_slot',
+      { s_availability: availabilitySource },
+    );
+
+    expect(await screen.findByText('Morning callout, 09:00 to 11:00 UTC')).toBeDefined();
+    expect(screen.getByText('Midday callout, 11:00 to 13:00 UTC')).toBeDefined();
+    fireEvent.click(screen.getByText('Morning callout, 09:00 to 11:00 UTC'));
+    // The hours the service keeps are stamped as the UTC instants the wire carries, so the
+    // window a reader picked is the one the record states.
+    expect(JSON.parse(valueOf('f_slot'))).toEqual({
+      slotId: 'slot_1',
+      localDate: '2026-09-01',
+      start: '2026-09-01T09:00:00.000Z',
+      end: '2026-09-01T11:00:00.000Z',
+    });
+  });
+
+  it('keeps a slot booked before the service labels were added selected', async () => {
+    mount(
+      [
+        { fieldId: 'f_start_date', primitive: 'date', control: 'date', labelKey: 'l.start' },
+        { fieldId: 'f_end_date', primitive: 'date', control: 'date', labelKey: 'l.end' },
+        {
+          fieldId: 'f_slot',
+          primitive: 'timeslot',
+          control: 'timeslot',
+          optionSource: {
+            kind: 'host',
+            sourceId: 's_availability',
+            dependsOn: ['f_start_date', 'f_end_date'],
+          },
+          labelKey: 'l.slot',
+        },
+      ],
+      { f_start_date: SLOT.localDate, f_end_date: '2026-09-10', f_slot: SLOT },
+      'f_slot',
+      { s_availability: availabilitySource },
+    );
+
+    const offered = await screen.findByRole('radio', {
+      name: 'Morning callout, 09:00 to 11:00 UTC',
+    });
+    expect(offered.getAttribute('aria-checked')).toBe('true');
   });
 });
 

@@ -515,8 +515,11 @@ describe('the device adapters host capabilities', () => {
       </FormProvider>,
     );
 
-    const slots = await screen.findAllByText(/2026-09-0[12] /);
+    // An unlabelled slot paints the service's day and the UTC window it covers, not the wire's
+    // ISO pair: the device can state both facts without a zone database.
+    const slots = await screen.findAllByText(/09:00–11:00 UTC$/u);
     expect(slots).toHaveLength(2);
+    expect(slots[0]?.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}T/u);
     expect(requests[0]?.sourceId).toBe('s_availability');
     expect(requests[0]?.fieldId).toBe('f_slot');
     expect(requests[0]?.dependsOn['f_start_date']).toBe('2026-09-01');
@@ -745,6 +748,7 @@ function NativeStructuralAlternativeHost(props: {
   readonly fixture: AdmittedFixture;
   readonly stagedWorkCode: 'heat_pump_install' | 'solar_thermal';
   readonly initialWorks?: WireValue;
+  readonly locale?: string;
 }): ReactElement {
   const stage = useConfirmationStage();
   const overlay = props.fixture.vector.input.overlay;
@@ -765,7 +769,7 @@ function NativeStructuralAlternativeHost(props: {
       <NativeConfigurator
         stage={stage}
         fields={props.fixture.artifact.fields}
-        locale={undefined}
+        locale={props.locale}
         display={undefined}
       />
       <CommittedWorkCodes />
@@ -1004,6 +1008,100 @@ describe('the configurators on the device', () => {
     fireEvent.click(screen.getByTestId('configurator-apply'));
     expect(screen.getByTestId('configurator-verdict').textContent).toBe('Ready to submit');
     expect(screen.getByText('Total: $1,552.98')).toBeDefined();
+  });
+
+  it.each([
+    [
+      'es',
+      'Preparación',
+      'Confirma este cambio',
+      'Mantener esta respuesta',
+      'Aplicar este cambio',
+      'Cancelar',
+    ],
+    [
+      'ru',
+      'Готовность',
+      'Подтвердите изменение',
+      'Оставить этот ответ',
+      'Применить изменение',
+      'Отмена',
+    ],
+  ] as const)(
+    'paints its own chrome in %s rather than always in English',
+    (locale, verdict, confirmTitle, keep, apply, cancel) => {
+      render(
+        <NativeStructuralAlternativeHost
+          fixture={admitted('home-upgrade')}
+          locale={locale}
+          stagedWorkCode="heat_pump_install"
+        />,
+      );
+      expect(screen.getByText(verdict)).toBeDefined();
+      expect(screen.queryByText('Readiness')).toBeNull();
+
+      // The panel stages the change set before it offers an alternative, so the accept control
+      // reads as keeping the answer and as applying the alternative in the two states.
+      fireEvent.click(screen.getByTestId('stage-structural-batch'));
+      expect(screen.getByText(confirmTitle)).toBeDefined();
+      expect(screen.getByTestId('configurator-apply').textContent).toBe(keep);
+
+      fireEvent.click(screen.getByTestId('alternative:suggest.remove_work'));
+      expect(screen.getByTestId('configurator-apply').textContent).toBe(apply);
+      expect(screen.getByTestId('configurator-cancel').textContent).toBe(cancel);
+    },
+  );
+
+  it('falls back to English for a locale no catalogue carries', () => {
+    render(
+      <NativeStructuralAlternativeHost
+        fixture={admitted('home-upgrade')}
+        locale="ja"
+        stagedWorkCode="heat_pump_install"
+      />,
+    );
+    expect(screen.getByText('Readiness')).toBeDefined();
+  });
+
+  it('re-reads a visible refusal in the locale the panel moves to', () => {
+    const fixture = admitted('home-upgrade');
+    const { rerender } = render(
+      <NativeStructuralAlternativeHost
+        fixture={fixture}
+        locale="en"
+        stagedWorkCode="heat_pump_install"
+      />,
+    );
+    fireEvent.click(screen.getByTestId('stage-structural-batch'));
+    fireEvent.click(screen.getByTestId('alternative:suggest.remove_work'));
+    // A newer staged write supersedes the proposal the alternative was derived from, so applying
+    // that alternative is refused and leaves its notice on screen.
+    fireEvent.click(screen.getByTestId('stage-structural-batch'));
+    fireEvent.click(screen.getByTestId('configurator-apply'));
+    expect(
+      screen.getByText(
+        'The session refused this change, so nothing was saved. Reload the record, then try again.',
+      ),
+    ).toBeDefined();
+
+    rerender(
+      <NativeStructuralAlternativeHost
+        fixture={fixture}
+        locale="es"
+        stagedWorkCode="heat_pump_install"
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        'La sesión rechazó este cambio, así que no se guardó nada. Vuelve a cargar el registro e inténtalo de nuevo.',
+      ),
+    ).toBeDefined();
+    expect(
+      screen.queryByText(
+        'The session refused this change, so nothing was saved. Reload the record, then try again.',
+      ),
+    ).toBeNull();
   });
 });
 

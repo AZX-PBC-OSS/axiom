@@ -196,6 +196,7 @@ describe('the renderer carries no fixture identifier', () => {
     const files = (await guardedSources()).map((file) => path.relative(REPOSITORY_ROOT, file));
     expect(files).toEqual([
       'packages/native/src/fields.tsx',
+      'packages/native/src/render/focus.ts',
       'packages/native/src/render/layout.ts',
       'packages/native/src/render/native.ts',
       'packages/native/src/render/tree.tsx',

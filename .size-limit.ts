@@ -128,6 +128,11 @@ import type { SizeLimitConfig } from 'size-limit';
  *    86,945 B) for the summary's announcement and focus registry, the wizard's checkpoint bar, and
  *    the level-driven heading scale; and `native-copy` (36,339 to 37,064 B) for the six nine-locale
  *    wizard checkpoint sentences. Both ceilings derive from the new measurements as always.
+ * 24. Native timeslot display, option-page status and configurator chrome: re-measured
+ *    `native-root` (86,945 to 92,428 B) for the confirmation panel's own words in the eight
+ *    locales that previously fell back to English; and `native-copy` (37,064 to 37,315 B) for the
+ *    timeslot arm of the display port and the two nine-locale option-page status sentences. Both
+ *    ceilings derive from the new measurements as always.
  */
 
 /**
@@ -272,14 +277,14 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'native-root',
     path: 'packages/native/dist/index.js',
     ignore: ['react-native'],
-    measuredBytes: 86_945,
-    limitKb: 89.6,
+    measuredBytes: 92_428,
+    limitKb: 95.3,
   },
   {
     name: 'native-copy',
     path: 'packages/native/dist/copy.js',
-    measuredBytes: 37_064,
-    limitKb: 38.2,
+    measuredBytes: 37_315,
+    limitKb: 38.5,
   },
   {
     name: 'native-projection',
