@@ -384,6 +384,41 @@ describe('a timeslot in the display port', () => {
 });
 
 /**
+ * The address a read-only readout states.
+ *
+ * A country that issues no postal codes states an address without one: the optional member is
+ * no segment at all. A postal code that is present but not text is a malformed record the port
+ * refuses rather than coerces into prose.
+ */
+describe('an address in the display port', () => {
+  const WITHOUT_POSTAL_CODE = { line1: '1 Main St', city: 'Springfield', country: 'US' } as const;
+
+  it.each([
+    ['en', '1 Main St, Springfield, US'],
+    ['es', '1 Main St, Springfield, US'],
+    ['pt', '1 Main St, Springfield, US'],
+    ['fr', '1 Main St, Springfield, US'],
+    ['ar', '1 Main St، Springfield، US'],
+    ['de', '1 Main St, Springfield, US'],
+    ['it', '1 Main St, Springfield, US'],
+    ['ru', '1 Main St, Springfield, US'],
+    ['zh', '1 Main St、Springfield、US'],
+  ] as const)('%s formats an address with no postal code cleanly', (locale, sentence) => {
+    expect(hostCopy(locale).display(WITHOUT_POSTAL_CODE)).toBe(sentence);
+  });
+
+  it('carries a stated postal code in its postal position', () => {
+    expect(hostCopy('en').display({ ...WITHOUT_POSTAL_CODE, postalCode: '78704' })).toBe(
+      '1 Main St, Springfield, 78704, US',
+    );
+  });
+
+  it('leaves a postal code that is not text to the generic renderer', () => {
+    expect(hostCopy('en').display({ ...WITHOUT_POSTAL_CODE, postalCode: 78704 })).toBeUndefined();
+  });
+});
+
+/**
  * The two doors a host may load without a device: the copy catalogue and the projection.
  *
  * This suite runs in the Node lane, which cannot resolve `react-native` at all, so reaching both

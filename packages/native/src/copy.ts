@@ -1133,23 +1133,22 @@ function addressTextFor(
 ): string | undefined {
   const line1 = value['line1'];
   const city = value['city'];
-  const postalCode = value['postalCode'];
   const country = value['country'];
-  if (
-    typeof line1 !== 'string' ||
-    typeof city !== 'string' ||
-    typeof postalCode !== 'string' ||
-    typeof country !== 'string'
-  ) {
+  if (typeof line1 !== 'string' || typeof city !== 'string' || typeof country !== 'string') {
     return undefined;
   }
+  // A postal code a country never issued is no segment at all; a present one that is not text
+  // is a malformed record, so the port refuses it rather than coercing a display.
+  const postalCode = value['postalCode'];
+  if (postalCode !== undefined && typeof postalCode !== 'string') return undefined;
   const parts = [line1];
   const line2 = value['line2'];
   if (typeof line2 === 'string') parts.push(line2);
   parts.push(city);
   const region = value['region'];
   if (typeof region === 'string') parts.push(region);
-  parts.push(postalCode, country);
+  if (postalCode !== undefined) parts.push(postalCode);
+  parts.push(country);
   return parts.filter((part) => part !== '').join(LIST_SEPARATOR[locale]);
 }
 

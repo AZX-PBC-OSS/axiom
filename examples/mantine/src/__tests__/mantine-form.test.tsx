@@ -541,6 +541,29 @@ describe('the structured controls, composed from Mantine components', () => {
     });
   });
 
+  it.each([
+    { kind: 'blank', postalCode: '' },
+    { kind: 'whitespace-only', postalCode: '   ' },
+  ])('commits and displays an address with a $kind postal code', async ({ postalCode }) => {
+    render(<App />);
+
+    const address = frame('f_site_address');
+    const postalInput = within(address).getByLabelText(/Postcode/);
+    expect(postalInput.getAttribute('aria-required')).toBe('false');
+    fireEvent.change(within(address).getByLabelText(/Address line 1/), {
+      target: { value: '12 Harbour Road' },
+    });
+    fireEvent.change(within(address).getByLabelText(/^City/), {
+      target: { value: 'Sydney' },
+    });
+    fireEvent.change(postalInput, { target: { value: postalCode } });
+    chooseAt(within(address).getByRole('combobox'), 0);
+
+    await waitFor(() => {
+      expect(recordLine('f_site_address')).toBe('12 Harbour Road, Sydney, AU');
+    });
+  });
+
   it('writes a coordinate from the manual pair and keeps both bounds', async () => {
     render(<App />);
 

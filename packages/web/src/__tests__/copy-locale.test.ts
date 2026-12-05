@@ -631,3 +631,34 @@ describe('list separators in the display port', () => {
     expect(formCopy('zh').display(['one', 'two'])).toBe('one、two');
   });
 });
+
+describe('an address with no postal code in the display port', () => {
+  // A country that issues no postal codes states an address without one: the optional member
+  // leaves no empty segment and no dangling separator, in the postal order every locale keeps.
+  it.each([
+    ['en', '1 Main St, Springfield, United States'],
+    ['es', '1 Main St, Springfield, Estados Unidos'],
+    ['pt', '1 Main St, Springfield, Estados Unidos'],
+    ['fr', '1 Main St, Springfield, États-Unis'],
+    ['ar', '1 Main St، Springfield، الولايات المتحدة'],
+    ['de', '1 Main St, Springfield, Vereinigte Staaten'],
+    ['it', '1 Main St, Springfield, Stati Uniti'],
+    ['ru', '1 Main St, Springfield, Соединенные Штаты'],
+    ['zh', '1 Main St、Springfield、美国'],
+  ] as const)('%s formats the address cleanly without one', (locale, sentence) => {
+    expect(
+      formCopy(locale).display({ line1: '1 Main St', city: 'Springfield', country: 'US' }),
+    ).toBe(sentence);
+  });
+
+  it('refuses a postal code that is present but not text', () => {
+    expect(
+      formCopy('en').display({
+        line1: '1 Main St',
+        city: 'Doha',
+        postalCode: 12345,
+        country: 'QA',
+      }),
+    ).toBeUndefined();
+  });
+});

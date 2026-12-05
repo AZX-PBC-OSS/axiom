@@ -3069,8 +3069,8 @@ function addressDraftOf(value: WireValue | undefined): AddressDraft {
 /**
  * Builds the closed six-member `address` wire record, or `undefined` while incomplete.
  *
- * Empty optional members (`line2`, `region`) are omitted rather than written as empty strings,
- * matching `packages/web/src/address.tsx` and `MODEL-2.1.25`.
+ * Empty optional members (`line2`, `region`, `postalCode`) are omitted rather than written as
+ * empty strings, matching `packages/web/src/address.tsx` and `MODEL-2.1.25`.
  */
 function addressRecordOf(draft: AddressDraft): WireRecord | undefined {
   const line1 = draft.line1.trim();
@@ -3079,16 +3079,16 @@ function addressRecordOf(draft: AddressDraft): WireRecord | undefined {
   const region = draft.region.trim();
   const postalCode = draft.postalCode.trim();
   const country = draft.country.trim().toUpperCase();
-  if (line1 === '' || city === '' || postalCode === '' || !COUNTRY_CODE_PATTERN.test(country)) {
+  if (line1 === '' || city === '' || !COUNTRY_CODE_PATTERN.test(country)) {
     return undefined;
   }
   return {
     line1,
     city,
-    postalCode,
     country,
     ...(line2 === '' ? {} : { line2 }),
     ...(region === '' ? {} : { region }),
+    ...(postalCode === '' ? {} : { postalCode }),
   };
 }
 
@@ -3169,7 +3169,7 @@ const ADDRESS_MEMBER_SPECS: readonly AddressMemberSpec[] = Object.freeze([
   {
     member: 'postalCode',
     labelKey: 'addressPostalCode',
-    required: true,
+    required: false,
     autoCapitalize: 'characters',
   },
   {
@@ -3243,8 +3243,8 @@ function AddressMemberInput({
  * All six declared members of an `address` record (`line1`, `line2`, `city`, `region`,
  * `postalCode`, `country`), matching `packages/web/src/address.tsx`.
  *
- * Focus and blur without edits preserves existing optional members (`line2`, `region`) and
- * writes nothing; unchanged records are skipped via `sameWireValue`.
+ * Focus and blur without edits preserves existing optional members (`line2`, `region`,
+ * `postalCode`) and writes nothing; unchanged records are skipped via `sameWireValue`.
  */
 function AddressEntry({
   node,

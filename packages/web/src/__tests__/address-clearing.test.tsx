@@ -52,7 +52,6 @@ describe('clearing a required address member', () => {
   it.each([
     { label: 'Line 1', name: /Line 1/ },
     { label: 'City', name: /City/ },
-    { label: 'Postal code', name: /Postal code/ },
     { label: 'Country', name: /Country/ },
   ])('writes a clear when $label becomes empty', ({ name }) => {
     const container = mount(STORED);
@@ -83,6 +82,21 @@ describe('clearing an optional address member', () => {
   it('keeps the complete record, without the optional member', () => {
     const container = mount({ ...STORED, line2: 'Unit 4' });
     clear(member(/Line 2/));
+    expect(storedValue(container)).toEqual(STORED);
+  });
+
+  it('keeps the complete address when Postal code becomes empty', () => {
+    const container = mount(STORED);
+    clear(member(/Postal code/));
+    const stored = storedValue(container);
+    expect(stored).toEqual({ line1: '1 Test Street', city: 'Sydney', country: 'AU' });
+    expect(stored !== null && typeof stored === 'object' && 'postalCode' in stored).toBe(false);
+  });
+
+  it('keeps the address reachable as the reader retypes the Postal code', () => {
+    const container = mount(STORED);
+    clear(member(/Postal code/));
+    fireEvent.change(member(/Postal code/), { target: { value: '  2000  ' } });
     expect(storedValue(container)).toEqual(STORED);
   });
 });

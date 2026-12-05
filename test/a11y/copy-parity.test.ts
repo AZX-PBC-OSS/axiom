@@ -868,6 +868,12 @@ const VARIANT_PROBES = [
   },
   {
     key: 'display',
+    arm: 'an address with no postal code',
+    probe: (copy) =>
+      copy.display({ line1: '12 Main St', city: 'Austin', country: 'US' }) ?? '<none>',
+  },
+  {
+    key: 'display',
     arm: 'a half-shaped address',
     probe: (copy) => copy.display({ line1: '12 Main St' }) ?? '<none>',
     echoes: true,

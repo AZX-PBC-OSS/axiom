@@ -108,22 +108,19 @@ function durationText(value: Readonly<Record<string, unknown>>): string | undefi
 function addressText(value: Readonly<Record<string, unknown>>): string | undefined {
   const line1 = value['line1'];
   const city = value['city'];
-  const postalCode = value['postalCode'];
   const country = value['country'];
-  if (
-    typeof line1 !== 'string' ||
-    typeof city !== 'string' ||
-    typeof postalCode !== 'string' ||
-    typeof country !== 'string'
-  ) {
+  if (typeof line1 !== 'string' || typeof city !== 'string' || typeof country !== 'string') {
     return undefined;
   }
+  const postalCode = value['postalCode'];
+  if (postalCode !== undefined && typeof postalCode !== 'string') return undefined;
   const line2 = value['line2'];
   const region = value['region'];
+  const locality = `${city}${typeof region === 'string' ? `, ${region}` : ''}`;
   const parts = [
     line1,
     typeof line2 === 'string' ? line2 : undefined,
-    `${city}${typeof region === 'string' ? `, ${region}` : ''} ${postalCode}`,
+    postalCode === undefined ? locality : `${locality} ${postalCode}`,
     country,
   ].filter((entry): entry is string => entry !== undefined);
   return parts.join(', ');

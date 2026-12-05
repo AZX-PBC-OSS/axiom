@@ -322,9 +322,143 @@ describe('the scalar domains the adapter used to print', () => {
     fireEvent.change(postalCode, { target: { value: '12345' } });
     fireEvent.change(country, { target: { value: 'US' } });
     fireEvent.blur(country);
-    expect(valueOf('f_site')).toBe(
-      '{"line1":"1 Main St","city":"Springfield","postalCode":"12345","country":"US"}',
+    expect(JSON.parse(valueOf('f_site'))).toEqual({
+      line1: '1 Main St',
+      city: 'Springfield',
+      postalCode: '12345',
+      country: 'US',
+    });
+  });
+
+  it.each([
+    { kind: 'blank', postalCode: '' },
+    { kind: 'whitespace-only', postalCode: '   ' },
+  ])('commits a complete address with a $kind postal code', ({ postalCode }) => {
+    mount(
+      [
+        {
+          fieldId: 'f_site',
+          primitive: 'address',
+          control: 'address',
+          labelKey: 'l.site',
+        },
+      ],
+      {},
+      'f_site',
     );
+
+    fireEvent.change(screen.getByTestId('address:f_site:line1'), {
+      target: { value: '1 Main St' },
+    });
+    fireEvent.change(screen.getByTestId('address:f_site:city'), {
+      target: { value: 'Springfield' },
+    });
+    fireEvent.change(screen.getByTestId('address:f_site:postalCode'), {
+      target: { value: postalCode },
+    });
+    fireEvent.change(screen.getByTestId('address:f_site:country'), { target: { value: 'US' } });
+    fireEvent.blur(screen.getByTestId('address:f_site:country'));
+    const parsed = JSON.parse(valueOf('f_site')) as Record<string, unknown>;
+    // Blank optional text states no member, never an empty string the wire would refuse.
+    expect(parsed).toEqual({ line1: '1 Main St', city: 'Springfield', country: 'US' });
+    expect('postalCode' in parsed).toBe(false);
+  });
+
+  it('commits the postal code trimmed of surrounding whitespace', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_site',
+          primitive: 'address',
+          control: 'address',
+          labelKey: 'l.site',
+        },
+      ],
+      {},
+      'f_site',
+    );
+
+    fireEvent.change(screen.getByTestId('address:f_site:line1'), {
+      target: { value: '1 Main St' },
+    });
+    fireEvent.change(screen.getByTestId('address:f_site:city'), {
+      target: { value: 'Springfield' },
+    });
+    fireEvent.change(screen.getByTestId('address:f_site:postalCode'), {
+      target: { value: '  12345  ' },
+    });
+    fireEvent.change(screen.getByTestId('address:f_site:country'), { target: { value: 'US' } });
+    fireEvent.blur(screen.getByTestId('address:f_site:country'));
+    expect(JSON.parse(valueOf('f_site'))).toEqual({
+      line1: '1 Main St',
+      city: 'Springfield',
+      postalCode: '12345',
+      country: 'US',
+    });
+  });
+
+  it('keeps the address when the stored postal code is cleared', () => {
+    mount(
+      [
+        {
+          fieldId: 'f_site',
+          primitive: 'address',
+          control: 'address',
+          labelKey: 'l.site',
+        },
+      ],
+      {
+        f_site: {
+          line1: '1 Main St',
+          city: 'Springfield',
+          postalCode: '12345',
+          country: 'US',
+        },
+      },
+      'f_site',
+    );
+
+    fireEvent.change(screen.getByTestId('address:f_site:postalCode'), { target: { value: '' } });
+    fireEvent.blur(screen.getByTestId('address:f_site:postalCode'));
+    const parsed = JSON.parse(valueOf('f_site')) as Record<string, unknown>;
+    expect(parsed).toEqual({ line1: '1 Main St', city: 'Springfield', country: 'US' });
+    expect('postalCode' in parsed).toBe(false);
+  });
+
+  it('announces the required marker on line1 and never on the optional postal code', () => {
+    const compiled: CompiledSchema = {
+      ...schemaOf([
+        { fieldId: 'f_site', primitive: 'address', control: 'address', labelKey: 'l.site' },
+      ]),
+      rules: [
+        {
+          ruleId: 'r_req',
+          kind: 'required',
+          scope: 'field',
+          fieldId: 'f_site',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+        },
+      ],
+    };
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_site', access: 'read_write' }]}
+          idFactory={seededIdFactory('addr-req')}
+        >
+          <RenderedForm fields={compiled.fields} translate={translate} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+    const line1 = screen.getByTestId('address:f_site:line1');
+    const postalCode = screen.getByTestId('address:f_site:postalCode');
+    // A required address needs line1, city and country; a postal code a country never issued is
+    // not a failure, so its own stop states no marker even though the field is required.
+    expect(line1.getAttribute('aria-label')).toBe('Site address: Line 1 (required)');
+    expect(postalCode.getAttribute('aria-label')).toBe('Site address: Postal code');
   });
 
   it('preserves line2 and region on focus+blur without writing and persists edits to all six members', () => {

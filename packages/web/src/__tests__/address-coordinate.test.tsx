@@ -198,7 +198,12 @@ function change(element: Element, value: string): void {
   fireEvent.change(element, { target: { value } });
 }
 
-function fillRequiredAddress(): void {
+/**
+ * Types the members these cases share: `line1`, `city` and a postal code. The country select
+ * stays with the case because each one chooses a different code, and `line2`/`region` stay empty
+ * so the optional members are omitted unless a case types them.
+ */
+function typeSharedAddressMembers(): void {
   change(labelled(/Line 1.*Home address/), '1 Test Street');
   change(labelled(/City.*Home address/), 'Sydney');
   change(labelled(/Postal code.*Home address/), '2000');
@@ -224,7 +229,7 @@ describe('an address editor', () => {
 
   it('writes exactly the declared shape when the address is complete', () => {
     const container = mount({ field: ADDRESS });
-    fillRequiredAddress();
+    typeSharedAddressMembers();
     change(labelled(/Country.*Home address/), 'AU');
     expect(stored(container)).toEqual({
       line1: '1 Test Street',
@@ -236,7 +241,7 @@ describe('an address editor', () => {
 
   it('omits optional members until they hold text, then carries them', () => {
     const container = mount({ field: ADDRESS });
-    fillRequiredAddress();
+    typeSharedAddressMembers();
     change(labelled(/Country.*Home address/), 'AU');
     expect(stored(container)).toEqual({
       line1: '1 Test Street',
@@ -258,7 +263,7 @@ describe('an address editor', () => {
 
   it('writes the upper-case alpha-2 code a country choice names', () => {
     const container = mount({ field: ADDRESS });
-    fillRequiredAddress();
+    typeSharedAddressMembers();
     const country = labelled(/Country.*Home address/) as HTMLSelectElement;
     // The values are codes, not display names: the label is the catalogue's localised name.
     const option = [...country.options].find((entry) => entry.value === 'NZ');
@@ -267,6 +272,34 @@ describe('an address editor', () => {
     const value = stored(container);
     expect(value !== null && typeof value === 'object' && !Array.isArray(value)).toBe(true);
     expect((value as Readonly<Record<string, WireValue>>)['country']).toBe('NZ');
+  });
+
+  it.each([
+    { kind: 'blank', postalCode: '' },
+    { kind: 'whitespace-only', postalCode: '   ' },
+  ])('commits an address with a $kind postal code', ({ postalCode }) => {
+    const container = mount({ field: ADDRESS });
+    change(labelled(/Line 1.*Home address/), '1 Test Street');
+    change(labelled(/City.*Home address/), 'Sydney');
+    change(labelled(/Postal code.*Home address/), postalCode);
+    change(labelled(/Country.*Home address/), 'AU');
+    const value = stored(container);
+    // Blank optional text states no member, never an empty string the wire would refuse.
+    expect(value).toEqual({ line1: '1 Test Street', city: 'Sydney', country: 'AU' });
+    expect(value !== null && typeof value === 'object' && 'postalCode' in value).toBe(false);
+  });
+
+  it('commits the postal code trimmed of surrounding whitespace', () => {
+    const container = mount({ field: ADDRESS });
+    typeSharedAddressMembers();
+    change(labelled(/Postal code.*Home address/), '  2000  ');
+    change(labelled(/Country.*Home address/), 'AU');
+    expect(stored(container)).toEqual({
+      line1: '1 Test Street',
+      city: 'Sydney',
+      postalCode: '2000',
+      country: 'AU',
+    });
   });
 
   it('describes every member by the field failure and its own name', () => {
@@ -692,7 +725,7 @@ describe('the two controls are keyboard-operable and labelled', () => {
       [/Line 2.*Home address/, 'false'],
       [/City.*Home address/, 'true'],
       [/Region.*Home address/, 'false'],
-      [/Postal code.*Home address/, 'true'],
+      [/Postal code.*Home address/, 'false'],
       [/Country.*Home address/, 'true'],
     ];
     for (const [name, required] of members) {
