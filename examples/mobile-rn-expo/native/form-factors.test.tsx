@@ -101,9 +101,8 @@ describe('the application at a compact width', () => {
     openFixture('signup');
     fireEvent.change(inputOf('f_full_name'), { target: { value: '' } });
     const scroll = screen.getByTestId('detail-scroll');
-    expect(
-      await within(scroll).findByRole('alert', { name: 'Full name: Full name is required' }),
-    ).toBeDefined();
+    const summary = await within(scroll).findByRole('alert');
+    expect(summary.textContent).toContain('Full name: Full name is required');
     const panel = within(scroll).getByTestId('validation-panel');
     expect(within(panel).getByLabelText('Submit')).toBeDefined();
   });
@@ -160,9 +159,8 @@ describe('the application at an expanded width', () => {
     expect(
       within(screen.getByTestId('detail-scroll')).queryByTestId('validation-panel'),
     ).toBeNull();
-    expect(
-      await within(panel).findByRole('alert', { name: 'Full name: Full name is required' }),
-    ).toBeDefined();
+    const summary = await within(panel).findByRole('alert');
+    expect(summary.textContent).toContain('Full name: Full name is required');
     expect(within(panel).getByLabelText('Submit')).toBeDefined();
   });
 

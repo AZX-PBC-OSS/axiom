@@ -491,7 +491,7 @@ describe('LayoutComponents override seam', () => {
     expect(screen.getByTestId('probe:f_title').textContent).toBe('"Plant 4"');
 
     // Switch wizard step and interact with repeating records inside the custom records wrapper.
-    fireEvent.click(screen.getByRole('button', { name: 'Step 2: Review' }));
+    fireEvent.click(screen.getByRole('button', { name: /Step 2: Review/u }));
     expect(screen.getByTestId('custom-step-wrapper:step_items')).toBeDefined();
     expect(screen.getByTestId('custom-records-wrapper')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
@@ -499,7 +499,7 @@ describe('LayoutComponents override seam', () => {
     const rows: WireValue = JSON.parse(screen.getByTestId('probe:f_items').textContent ?? '[]');
     expect(Array.isArray(rows) ? rows.length : 0).toBe(1);
     // Returning to Step 1 preserves the edited field state.
-    fireEvent.click(screen.getByRole('button', { name: 'Step 1: Basics' }));
+    fireEvent.click(screen.getByRole('button', { name: /Step 1: Basics/u }));
     expect(screen.getByTestId('probe:f_title').textContent).toBe('"Plant 4"');
   });
 });

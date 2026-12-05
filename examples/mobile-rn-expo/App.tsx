@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import {
   ErrorSummary,
+  FormFocusProvider,
   HostActionsContext,
   HostCopyContext,
   NativeConfigurator,
@@ -551,7 +552,13 @@ function FormSession({
       {docked ? panel : null}
     </View>
   );
-  return <HostActionsContext.Provider value={hostActions}>{body}</HostActionsContext.Provider>;
+  return (
+    <HostActionsContext.Provider value={hostActions}>
+      {/* The summary is painted beside the form in either layout, so the two share one focus
+          registry: an activation on a summary reason moves the reader to the field it names. */}
+      <FormFocusProvider>{body}</FormFocusProvider>
+    </HostActionsContext.Provider>
+  );
 }
 
 /**

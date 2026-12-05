@@ -28,8 +28,10 @@ import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cach
  * The sentences the reference renderer also paints are **its** words, not this example's:
  * `required`, `cardinality`, `mediaConstraint`, `rowCount`, `invalidValue`, `unavailableOption`,
  * `emptyOptions`, `undeterminedOption`, `loadMoreOptions`, `deferredValue`, `notEditable`,
- * `rowKey`, `sectionToggle`, the row controls (`rowsEmpty`, `nestedListRefused`, `rowRemoved`,
- * `rowAtPosition`, `addRow`, `removeRow`, `rowRemoveFailed`, `rowAddFailed`, `rowRefused`),
+ * `rowKey`, `sectionToggle`, the wizard checkpoints (`stepsLabel`, `stepAnnouncement`,
+ * `stepStateCurrent`, `stepStateComplete`, `stepStateUnvisited`, `stepStateBlocked`), the row
+ * controls (`rowsEmpty`, `nestedListRefused`, `rowRemoved`, `rowAtPosition`, `addRow`, `removeRow`,
+ * `rowRemoveFailed`, `rowAddFailed`, `rowRefused`),
  * `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`, `scanBarcode`,
  * `barcodeScanning`, `barcodeFailed`, `formRenderError`, `durationUnit`, and `buffer` must
  * read exactly as `@azx-pbc/axiom-web`'s `FormCopy` does.
@@ -117,6 +119,18 @@ export interface HostCopy {
   readonly rowKey: (label: string, rowName?: string) => string;
   /** The collapse toggle a collapsible section or group renders. */
   readonly sectionToggle: (title: string | undefined, expanded: boolean) => string;
+  /** The accessible name of the wizard's step navigation. */
+  readonly stepsLabel: () => string;
+  /** One checkpoint named by its place in the flow: position, total, and title. */
+  readonly stepAnnouncement: (position: number, total: number, title: string) => string;
+  /** The cursor's page, read after the title so the state is never colour alone. */
+  readonly stepStateCurrent: () => string;
+  /** A page the reader has visited and left clean. */
+  readonly stepStateComplete: () => string;
+  /** A page the reader has not reached. */
+  readonly stepStateUnvisited: () => string;
+  /** The count a blocked checkpoint states, visible and announced. */
+  readonly stepStateBlocked: (count: number) => string;
   /** A repeating record with no committed rows. */
   readonly rowsEmpty: () => string;
   /** An array declared inside another array's row, which v1 cannot address. */
@@ -1674,6 +1688,17 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       title === undefined
         ? `${expanded ? 'Hide' : 'Show'} this section`
         : `${expanded ? 'Hide' : 'Show'} ${title}`,
+    stepsLabel: () => 'Steps',
+    stepAnnouncement: (position, total, title) =>
+      `Step ${String(position)} of ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'current step',
+    stepStateComplete: () => 'complete',
+    stepStateUnvisited: () => 'not started',
+    stepStateBlocked: (count) =>
+      countForm('en', count, {
+        one: `${String(count)} problem to fix`,
+        other: `${String(count)} problems to fix`,
+      }),
     rowsEmpty: () => 'No rows yet.',
     nestedListRefused: () =>
       'This list contains another list, and this form cannot show that yet. Move the inner list to the top level.',
@@ -1843,6 +1868,17 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       title === undefined
         ? `${expanded ? 'Ocultar' : 'Mostrar'} sección`
         : `${title}: ${expanded ? 'ocultar' : 'mostrar'}`,
+    stepsLabel: () => 'Pasos',
+    stepAnnouncement: (position, total, title) =>
+      `Paso ${String(position)} de ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'página actual',
+    stepStateComplete: () => 'completada',
+    stepStateUnvisited: () => 'aún no visitada',
+    stepStateBlocked: (count) =>
+      countForm('es', count, {
+        one: `${String(count)} por corregir`,
+        other: `${String(count)} por corregir`,
+      }),
     rowsEmpty: () => 'No hay filas.',
     nestedListRefused: () =>
       'Esta lista contiene filas dentro de filas, y esta versión aún no puede mostrarlo. Mueve la lista interior al nivel superior del formulario.',
@@ -2014,6 +2050,17 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       title === undefined
         ? `${expanded ? 'Ocultar' : 'Mostrar'} secção`
         : `${title}: ${expanded ? 'ocultar' : 'mostrar'}`,
+    stepsLabel: () => 'Passos',
+    stepAnnouncement: (position, total, title) =>
+      `Passo ${String(position)} de ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'página atual',
+    stepStateComplete: () => 'concluída',
+    stepStateUnvisited: () => 'ainda não visitada',
+    stepStateBlocked: (count) =>
+      countForm('pt', count, {
+        one: `${String(count)} por corrigir`,
+        other: `${String(count)} por corrigir`,
+      }),
     rowsEmpty: () => 'Nenhuma linha.',
     nestedListRefused: () =>
       'Esta lista contém linhas dentro de linhas, e esta versão ainda não o consegue mostrar. Move a lista interior para o nível superior do formulário.',
@@ -2213,6 +2260,22 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       title === undefined
         ? `${expanded ? 'إخفاء' : 'إظهار'} القسم`
         : `${title}: ${expanded ? 'إخفاء' : 'إظهار'}`,
+    stepsLabel: () => 'الخطوات',
+    stepAnnouncement: (position, total, title) =>
+      `الخطوة ${String(position)} من ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'الصفحة الحالية',
+    stepStateComplete: () => 'مكتملة',
+    stepStateUnvisited: () => 'لم تُزر بعد',
+    stepStateBlocked: (count) =>
+      countForm('ar', count, {
+        // The element is the subject of the phrase, so the dual is `عنصران`.
+        zero: `${String(count)} عناصر للإصلاح`,
+        one: 'عنصر واحد للإصلاح',
+        two: 'عنصران للإصلاح',
+        few: `${String(count)} عناصر للإصلاح`,
+        many: `${String(count)} عنصرًا للإصلاح`,
+        other: `${String(count)} عنصر للإصلاح`,
+      }),
     rowsEmpty: () => 'لا توجد صفوف.',
     nestedListRefused: () =>
       'هذه القائمة تحتوي على صفوف داخل صفوف، ولا يعرض هذا الإصدار ذلك بعد. انقل القائمة الداخلية إلى المستوى الأعلى من النموذج.',
@@ -2383,6 +2446,17 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       title === undefined
         ? `${expanded ? 'Masquer' : 'Afficher'} la section`
         : `${title} : ${expanded ? 'masquer' : 'afficher'}`,
+    stepsLabel: () => 'Étapes',
+    stepAnnouncement: (position, total, title) =>
+      `Étape ${String(position)} sur ${String(total)} : ${title}`,
+    stepStateCurrent: () => 'page actuelle',
+    stepStateComplete: () => 'terminée',
+    stepStateUnvisited: () => 'pas encore visitée',
+    stepStateBlocked: (count) =>
+      countForm('fr', count, {
+        one: `${String(count)} à corriger`,
+        other: `${String(count)} à corriger`,
+      }),
     rowsEmpty: () => 'Aucune ligne.',
     nestedListRefused: () =>
       'Cette liste contient des lignes imbriquées, que cette version ne sait pas encore afficher. Déplacez la liste intérieure au niveau supérieur du formulaire.',
@@ -2566,6 +2640,17 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
         : expanded
           ? `${title}: ausblenden`
           : `${title}: einblenden`,
+    stepsLabel: () => 'Schritte',
+    stepAnnouncement: (position, total, title) =>
+      `Schritt ${String(position)} von ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'aktuelle Seite',
+    stepStateComplete: () => 'abgeschlossen',
+    stepStateUnvisited: () => 'noch nicht geöffnet',
+    stepStateBlocked: (count) =>
+      countForm('de', count, {
+        one: `${String(count)} zu beheben`,
+        other: `${String(count)} zu beheben`,
+      }),
     rowsEmpty: () => 'Keine Zeilen.',
     nestedListRefused: () =>
       'Diese Liste enthält Zeilen innerhalb von Zeilen, und diese Version kann das noch nicht anzeigen. Verschieben Sie die innere Liste auf die oberste Ebene des Formulars.',
@@ -2752,6 +2837,17 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
         : expanded
           ? `${title}: nascondi`
           : `${title}: mostra`,
+    stepsLabel: () => 'Passi',
+    stepAnnouncement: (position, total, title) =>
+      `Passo ${String(position)} di ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'pagina corrente',
+    stepStateComplete: () => 'completata',
+    stepStateUnvisited: () => 'non ancora aperta',
+    stepStateBlocked: (count) =>
+      countForm('it', count, {
+        one: `${String(count)} da correggere`,
+        other: `${String(count)} da correggere`,
+      }),
     rowsEmpty: () => 'Nessuna riga.',
     nestedListRefused: () =>
       'Questa lista contiene righe dentro righe e questa versione non è ancora in grado di mostrarle. Sposta la lista interna al primo livello del modulo.',
@@ -2958,6 +3054,19 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
         : expanded
           ? `${title}: свернуть`
           : `${title}: развернуть`,
+    stepsLabel: () => 'Шаги',
+    stepAnnouncement: (position, total, title) =>
+      `Шаг ${String(position)} из ${String(total)}: ${title}`,
+    stepStateCurrent: () => 'текущая страница',
+    stepStateComplete: () => 'завершена',
+    stepStateUnvisited: () => 'ещё не открыта',
+    stepStateBlocked: (count) =>
+      countForm('ru', count, {
+        one: `Исправить: ${String(count)}`,
+        few: `Исправить: ${String(count)}`,
+        many: `Исправить: ${String(count)}`,
+        other: `Исправить: ${String(count)}`,
+      }),
     rowsEmpty: () => 'Строк нет.',
     nestedListRefused: () =>
       'В этом списке есть строки внутри строк, а эта версия пока не умеет их показывать. Перенесите внутренний список на верхний уровень формы.',
@@ -3132,6 +3241,13 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
         : expanded
           ? `${title}：收起`
           : `${title}：展开`,
+    stepsLabel: () => '步骤',
+    stepAnnouncement: (position, total, title) =>
+      `第 ${String(position)} 步，共 ${String(total)} 步：${title}`,
+    stepStateCurrent: () => '当前页',
+    stepStateComplete: () => '已完成',
+    stepStateUnvisited: () => '未访问',
+    stepStateBlocked: (count) => countForm('zh', count, { other: `待修正 ${String(count)} 项` }),
     rowsEmpty: () => '没有行。',
     nestedListRefused: () => '该列表包含行内行，当前版本尚不支持显示。请将内层列表移到表单的顶层。',
     rowRemoved: (count) =>

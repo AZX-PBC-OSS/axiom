@@ -21,7 +21,7 @@ pnpm add @azx-pbc/axiom-native @azx-pbc/axiom-react @azx-pbc/axiom-runtime react
 
 ## 2. Mount a form screen
 
-Wrap your screen in `HostActionsContext.Provider`, `HostCopyContext.Provider`, and `FormProvider`, then render `ErrorSummary` and `RenderedForm` inside a `ScrollView` with `keyboardShouldPersistTaps="handled"`, nested inside `SafeAreaView` and `KeyboardAvoidingView`. For consistent safe-area insets on both iOS and Android, import `SafeAreaView` from `react-native-safe-area-context` instead of React Native's legacy iOS-only export:
+Wrap your screen in `HostActionsContext.Provider`, `HostCopyContext.Provider`, and `FormProvider`, then render `ErrorSummary` and `RenderedForm` inside a `FormFocusProvider` in a `ScrollView` with `keyboardShouldPersistTaps="handled"`, nested inside `SafeAreaView` and `KeyboardAvoidingView`. For consistent safe-area insets on both iOS and Android, import `SafeAreaView` from `react-native-safe-area-context` instead of React Native's legacy iOS-only export:
 
 ```tsx no-extract
 import type { ReactElement } from 'react';
@@ -31,6 +31,7 @@ import { FormProvider, useFormatMessage } from '@azx-pbc/axiom-react';
 import type { AccessEntry, CompiledSchema, WireRecord } from '@azx-pbc/axiom-runtime';
 import {
   ErrorSummary,
+  FormFocusProvider,
   HostActionsContext,
   HostCopyContext,
   NativeThemeProvider,
@@ -46,10 +47,10 @@ function FormBody(props: {
 }): ReactElement {
   const translate = useFormatMessage(props.locale);
   return (
-    <>
+    <FormFocusProvider>
       <ErrorSummary fields={props.compiled.fields} translate={translate} />
       <RenderedForm fields={props.compiled.fields} translate={translate} />
-    </>
+    </FormFocusProvider>
   );
 }
 
@@ -92,6 +93,10 @@ export function FormScreen(props: {
   );
 }
 ```
+
+`FormFocusProvider` shares one focus registry between the summary and the form, which is what lets a summary reason move the reader to the field it names: activate a reason naming a text or numeric answer and focus lands in that control. A reason about a control the registry cannot address (a choice, a rank, a repeating record) stays plain text rather than offering a control that cannot act. Without the provider each reason is plain text and the form's own return-key chain is unaffected.
+
+A refused submit announces itself. `ErrorSummary` states `accessibilityLiveRegion="assertive"`, so Android and `react-native-web` announce a summary that changes. Android also receives an explicit `AccessibilityInfo.announceForAccessibility` call when a new refusal leaves the existing summary text unchanged, so repeated refused submits remain audible. iOS has no live region and is always announced explicitly. A refused submit also moves focus into the summary: the Web target focuses the summary element, and iOS asks for accessibility focus on the first reason by native tag. Android's `AccessibilityInfo.setAccessibilityFocus` is a no-op, so there the announcement, not focus movement, is what tells the reader the submit did not go.
 
 Access control fails closed: any field omitted from `access` (or `overlay`) renders as read-only. Pass `copy.display` to `FormProvider`'s `valueDisplay` prop so booleans, lists, dates, quantities, and durations format properly in the active locale.
 
@@ -319,11 +324,11 @@ For offline-first mobile apps backed by `expo-sqlite` or another SQLite database
 
 `@azx-pbc/axiom-native` publishes three ESM entry points:
 
-| Subpath                            | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Imports `react-native`? |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `@azx-pbc/axiom-native`            | `RenderedForm`, `LayoutTree`, `ErrorSummary`, `renderNativeFormError`, `Control`, `NativeConfigurator`, `useConfirmationStage`, `declaresAlternatives`, theming (`theme`, `createNativeTheme`, `NativeThemeContext`, `NativeThemeProvider`, `useNativeTheme`), override seams (`ControlComponentsContext`, `useControlComponents`, `LayoutComponentsContext`, `useLayoutComponents`), responsive viewport helpers (`NativeViewportContext`, `NativeViewportProvider`, `useNativeSizeClass`, `NATIVE_BREAKPOINTS`, `sizeClassForWidth`, `effectiveColumns`, `NativeSizeClass`), `HostActionsContext`, `useHostActions`, copy, and projection | Yes                     |
-| `@azx-pbc/axiom-native/copy`       | Nine-locale UI copy catalogue (`HOST_COPY_LOCALES`, `hostCopy`, `HostCopyContext`, `useHostCopy`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | No                      |
-| `@azx-pbc/axiom-native/projection` | Pure native accessibility, column-width, and breakpoint helpers (`toNativeProps`, `controlA11yProps`, `columnStyle`, `NATIVE_BREAKPOINTS`, `sizeClassForWidth`, `effectiveColumns`, `NativeSizeClass`)                                                                                                                                                                                                                                                                                                                                                                                                                                      | No                      |
+| Subpath                            | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Imports `react-native`? |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `@azx-pbc/axiom-native`            | `RenderedForm`, `LayoutTree`, `ErrorSummary`, `FormFocusProvider`, `renderNativeFormError`, `Control`, `NativeConfigurator`, `useConfirmationStage`, `declaresAlternatives`, theming (`theme`, `createNativeTheme`, `NativeThemeContext`, `NativeThemeProvider`, `useNativeTheme`), override seams (`ControlComponentsContext`, `useControlComponents`, `LayoutComponentsContext`, `useLayoutComponents`), responsive viewport helpers (`NativeViewportContext`, `NativeViewportProvider`, `useNativeSizeClass`, `NATIVE_BREAKPOINTS`, `sizeClassForWidth`, `effectiveColumns`, `NativeSizeClass`), `HostActionsContext`, `useHostActions`, copy, and projection | Yes                     |
+| `@azx-pbc/axiom-native/copy`       | Nine-locale UI copy catalogue (`HOST_COPY_LOCALES`, `hostCopy`, `HostCopyContext`, `useHostCopy`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | No                      |
+| `@azx-pbc/axiom-native/projection` | Pure native accessibility, column-width, and breakpoint helpers (`toNativeProps`, `controlA11yProps`, `columnStyle`, `NATIVE_BREAKPOINTS`, `sizeClassForWidth`, `effectiveColumns`, `NativeSizeClass`)                                                                                                                                                                                                                                                                                                                                                                                                                                                           | No                      |
 
 Use `/copy` and `/projection` in Node tests or shared packages that need localized copy or accessibility props without importing `react-native`.
 

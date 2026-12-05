@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -8,11 +10,20 @@ import {
   useFormState,
 } from '@azx-pbc/axiom-react';
 import type { OptionLoader, OptionRequest, RenderNode } from '@azx-pbc/axiom-react';
+import { compile } from '@azx-pbc/axiom-compiler';
 import { evaluatePresentation } from '@azx-pbc/axiom-runtime';
-import type { AccessOverlay, FieldAccess, FieldRef, WireValue } from '@azx-pbc/axiom-runtime';
+import type {
+  AccessOverlay,
+  CompiledSchema,
+  FieldAccess,
+  FieldRef,
+  WireValue,
+} from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
-import { Pressable, Text } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, Text } from 'react-native';
 import {
+  ErrorSummary,
+  FormFocusProvider,
   HostActionsContext,
   NATIVE_BREAKPOINTS,
   NativeConfigurator,
@@ -192,11 +203,46 @@ describe('the device application, mounted', () => {
     ]);
   });
 
-  it('keeps the selected wizard tab at the touch-target floor', () => {
+  it('keeps the current wizard checkpoint at the touch-target floor', () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('home-inspection'));
-    const tab = screen.getByRole('button', { name: 'Intake' });
-    expect(Number.parseFloat(getComputedStyle(tab).minHeight)).toBeGreaterThanOrEqual(44);
+    const checkpoint = screen.getByRole('button', { name: /Intake/u });
+    expect(Number.parseFloat(getComputedStyle(checkpoint).minHeight)).toBeGreaterThanOrEqual(44);
+  });
+
+  it('names each wizard checkpoint by its place, its title and its state', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-inspection'));
+    const bar = screen.getByRole('group', { name: 'Steps' });
+    expect(
+      within(bar).getByRole('button', { name: 'Step 1 of 4: Intake, current step' }),
+    ).toBeDefined();
+    expect(
+      within(bar).getByRole('button', { name: 'Step 2 of 4: Safety checks, not started' }),
+    ).toBeDefined();
+
+    fireEvent.click(within(bar).getByRole('button', { name: /Safety checks/u }));
+
+    // Leaving a clean page states it as visited, and the cursor's own page as current.
+    expect(
+      within(bar).getByRole('button', { name: 'Step 1 of 4: Intake, complete' }),
+    ).toBeDefined();
+    expect(
+      within(bar).getByRole('button', { name: 'Step 2 of 4: Safety checks, current step' }),
+    ).toBeDefined();
+  });
+
+  it('uses reachable buttons and marks only the current step', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('home-inspection'));
+    const bar = screen.getByRole('group', { name: 'Steps' });
+    const intake = within(bar).getByRole('button', { name: /Intake/u });
+    const safety = within(bar).getByRole('button', { name: /Safety checks/u });
+    expect(intake.getAttribute('aria-current')).toBe('step');
+    expect(safety.getAttribute('aria-current')).toBeNull();
+    expect(intake.tabIndex).toBe(0);
+    expect(safety.tabIndex).toBe(0);
+    expect(within(bar).queryAllByRole('tab')).toHaveLength(0);
   });
 
   it('paints the wizard one step at a time and paints every measure row', () => {
@@ -205,10 +251,10 @@ describe('the device application, mounted', () => {
     expect(document.querySelector('[data-testid="control:f_property_ref:"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="control:f_test_smoke:"]')).toBeNull();
 
-    fireEvent.click(screen.getByLabelText('Safety checks'));
+    fireEvent.click(screen.getByRole('button', { name: /Safety checks/u }));
     expect(document.querySelector('[data-testid="control:f_test_smoke:"]')).not.toBeNull();
 
-    fireEvent.click(screen.getByLabelText('Measures'));
+    fireEvent.click(screen.getByRole('button', { name: /Measures/u }));
     const rows = [...document.querySelectorAll('[data-testid^="row:f_measures:"]')];
     expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
       'row:f_measures:kitchen',
@@ -488,7 +534,7 @@ describe('the device adapters host capabilities', () => {
       nextCursor: null,
     });
     render(<App fixtures={[source]} optionSources={{ us_states: loader }} />);
-    fireEvent.click(screen.getByLabelText('Delivery'));
+    fireEvent.click(screen.getByRole('button', { name: /Delivery/u }));
 
     const refused = await screen.findByText('California');
     expect(refused.parentElement?.textContent).toContain(
@@ -519,7 +565,7 @@ describe('the device adapters host capabilities', () => {
           };
     };
     render(<App fixtures={[source]} optionSources={{ us_states: loader }} />);
-    fireEvent.click(screen.getByLabelText('Delivery'));
+    fireEvent.click(screen.getByRole('button', { name: /Delivery/u }));
     expect(await screen.findByText('California')).toBeDefined();
 
     fireEvent.click(screen.getByLabelText('Load more options'));
@@ -566,10 +612,10 @@ describe('the device adapters host capabilities', () => {
   it('derives a free row key across a wizard step change', () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('home-inspection'));
-    fireEvent.click(screen.getByLabelText('Measures'));
+    fireEvent.click(screen.getByRole('button', { name: /Measures/u }));
     fireEvent.click(screen.getByLabelText('Add row'));
-    fireEvent.click(screen.getByLabelText('Safety checks'));
-    fireEvent.click(screen.getByLabelText('Measures'));
+    fireEvent.click(screen.getByRole('button', { name: /Safety checks/u }));
+    fireEvent.click(screen.getByRole('button', { name: /Measures/u }));
     fireEvent.click(screen.getByLabelText('Add row'));
 
     const keys = [...document.querySelectorAll('[data-testid^="row:f_measures:"]')].map(
@@ -583,7 +629,7 @@ describe('the device adapters host capabilities', () => {
   it('moves focus to the next row and announces the count after a removal', async () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('home-inspection'));
-    fireEvent.click(screen.getByLabelText('Measures'));
+    fireEvent.click(screen.getByRole('button', { name: /Measures/u }));
 
     const kitchen = screen.getByLabelText('Remove row kitchen');
     kitchen.focus();
@@ -594,10 +640,37 @@ describe('the device adapters host capabilities', () => {
     expect(screen.getByText('Row removed. 1 row remains.')).toBeTruthy();
   });
 
+  it('announces a repeated Android removal count after an intervening append', async () => {
+    const originalPlatform = Platform.OS;
+    Platform.OS = 'android';
+    const announce = vi
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => undefined);
+    try {
+      render(<App />);
+      fireEvent.click(screen.getByLabelText('home-inspection'));
+      fireEvent.click(screen.getByRole('button', { name: /Measures/u }));
+
+      fireEvent.click(screen.getByLabelText('Remove row kitchen'));
+      expect(screen.getByText('Row removed. 1 row remains.')).toBeDefined();
+      // The changed live region owns the first announcement.
+      expect(announce).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByLabelText('Add row'));
+      fireEvent.click(screen.getByLabelText('Remove row garage'));
+
+      await waitFor(() => expect(announce).toHaveBeenCalledWith('Row removed. 1 row remains.'));
+      expect(announce).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Row removed. 1 row remains.')).toBeDefined();
+    } finally {
+      Platform.OS = originalPlatform;
+    }
+  });
+
   it('paints a refused duplicate row key beside the control that wrote it', () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('home-inspection'));
-    fireEvent.click(screen.getByLabelText('Measures'));
+    fireEvent.click(screen.getByRole('button', { name: /Measures/u }));
 
     const garage = screen.getByTestId('row:f_measures:garage');
     const label = garage.querySelector('input');
@@ -892,7 +965,7 @@ describe('the configurators on the device', () => {
   it('reports the mid-checkout state change and clears both failures with pickup', async () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('laptop'));
-    fireEvent.click(screen.getByLabelText('Delivery'));
+    fireEvent.click(screen.getByRole('button', { name: /Delivery/u }));
     await screen.findByText('California');
 
     // The expedited method is chosen on the mainland, so the total carries its fee.
@@ -931,5 +1004,369 @@ describe('the configurators on the device', () => {
     fireEvent.click(screen.getByTestId('configurator-apply'));
     expect(screen.getByTestId('configurator-verdict').textContent).toBe('Ready to submit');
     expect(screen.getByText('Total: $1,552.98')).toBeDefined();
+  });
+});
+
+/** The size one painted heading's own text renders at, in points. */
+function headingSizeOf(name: string): number {
+  const heading = screen.getByRole('heading', { name });
+  const text = heading.firstElementChild;
+  if (!(text instanceof HTMLElement)) throw new Error(`no text inside ${name}`);
+  return Number.parseFloat(getComputedStyle(text).fontSize);
+}
+
+/**
+ * The `derived-worklist` document, compiled from the committed corpus.
+ *
+ * It is the case a synthetic tree cannot stand in for: a section whose only child is a heading, so
+ * the heading's rank is measured against the section title that encloses it.
+ */
+function derivedWorklist(): ReturnType<typeof compile> {
+  const source = readFileSync(
+    resolve(
+      import.meta.dirname,
+      '../../../spec/corpus/business-process/derived-worklist/artifact.json',
+    ),
+    'utf8',
+  );
+  return compile(source);
+}
+
+/** An address whose required record can be decided before the reader submits. */
+function singleAddressDocument(): CompiledSchema {
+  const compiled = compile(
+    JSON.stringify({
+      schemaId: 's_single_address',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [{ fieldId: 'f_home', primitive: 'address', control: 'address', labelKey: 'l.home' }],
+      rules: [
+        {
+          ruleId: 'r_home_required',
+          kind: 'required',
+          scope: 'field',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+          fieldId: 'f_home',
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_home', colSpan: 1 }],
+        },
+      ],
+      messages: { 'l.section': { en: 'Details' }, 'l.home': { en: 'Home address' } },
+    }),
+  );
+  if (!compiled.ok) throw new Error('the single-address document did not compile');
+  return compiled.schema;
+}
+
+/** A one-field document whose required answer can be decided before the reader submits. */
+function singleRequirementDocument(): CompiledSchema {
+  const compiled = compile(
+    JSON.stringify({
+      schemaId: 's_single_requirement',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [{ fieldId: 'f_only', primitive: 'string', control: 'text', labelKey: 'l.only' }],
+      rules: [
+        {
+          ruleId: 'r_only_required',
+          kind: 'required',
+          scope: 'field',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+          fieldId: 'f_only',
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_only', colSpan: 1 }],
+        },
+      ],
+      messages: { 'l.section': { en: 'Details' }, 'l.only': { en: 'Only field' } },
+    }),
+  );
+  if (!compiled.ok) throw new Error('the single-requirement document did not compile');
+  return compiled.schema;
+}
+
+describe('the summary of a refused submit', () => {
+  it('announces assertively, keeps one element per reason, and moves focus into it', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+    const input = document.querySelector('[data-testid="control:f_full_name:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no full name input');
+    fireEvent.change(input, { target: { value: '' } });
+
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    const summary = await screen.findByRole('alert');
+    expect(summary.getAttribute('aria-live')).toBe('assertive');
+    // Each reason is its own element, and a reason that names a control is that control.
+    await waitFor(() => expect(within(summary).getAllByRole('button').length).toBeGreaterThan(0));
+    expect(summary.textContent).toContain('Full name: Full name is required');
+    await waitFor(() => expect(document.activeElement).toBe(summary));
+  });
+
+  it('addresses iOS accessibility focus to the first accessible reason', async () => {
+    const originalPlatform = Platform.OS;
+    const reactNative = await import('react-native');
+    const findHandle = vi.spyOn(reactNative, 'findNodeHandle').mockReturnValue(undefined);
+    Platform.OS = 'ios';
+    try {
+      render(<App />);
+      fireEvent.click(screen.getByLabelText('signup'));
+      const input = document.querySelector('[data-testid="control:f_full_name:"] input');
+      if (!(input instanceof HTMLInputElement)) throw new Error('no full name input');
+      fireEvent.change(input, { target: { value: '' } });
+      fireEvent.click(screen.getByLabelText('Submit'));
+      const reason = await screen.findByRole('button', {
+        name: 'Full name: Full name is required',
+      });
+
+      await waitFor(() => expect(findHandle).toHaveBeenCalledWith(reason));
+    } finally {
+      Platform.OS = originalPlatform;
+    }
+  });
+
+  it('moves the reader from a reason to the field it names', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+    const input = document.querySelector('[data-testid="control:f_full_name:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no full name input');
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    const reason = await screen.findByRole('button', {
+      name: 'Full name: Full name is required',
+    });
+    fireEvent.click(reason);
+
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('moves an address reason to its first member input', async () => {
+    const compiled = singleAddressDocument();
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{}}
+        access={[{ fieldId: 'f_home', access: 'read_write' }]}
+        idPrefix="single-address"
+        idFactory={seededIdFactory('single-address')}
+      >
+        <FormFocusProvider>
+          <SingleRequirementForm doc={compiled} />
+        </FormFocusProvider>
+      </FormProvider>,
+    );
+    const input = screen.getByRole('textbox', { name: 'l.home: Line 1 (required)' });
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    const reason = await screen.findByRole('button', {
+      name: 'l.home: l.home is required',
+    });
+    fireEvent.click(reason);
+
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('announces each Android refusal when the same reasons were already visible', async () => {
+    const originalPlatform = Platform.OS;
+    Platform.OS = 'android';
+    const announce = vi
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => undefined);
+    try {
+      render(<App />);
+      fireEvent.click(screen.getByLabelText('signup'));
+      const input = document.querySelector('[data-testid="control:f_full_name:"] input');
+      if (!(input instanceof HTMLInputElement)) throw new Error('no full name input');
+      fireEvent.change(input, { target: { value: '' } });
+      const summary = screen.getByRole('alert');
+      const reasons = summary.textContent;
+
+      fireEvent.click(screen.getByLabelText('Submit'));
+      await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
+      fireEvent.click(screen.getByLabelText('Submit'));
+
+      expect(summary.textContent).toBe(reasons);
+      expect(summary.getAttribute('aria-live')).toBe('assertive');
+      await waitFor(() => expect(announce).toHaveBeenCalledTimes(2));
+    } finally {
+      Platform.OS = originalPlatform;
+    }
+  });
+
+  it('does not speak or take focus again when a reason leaves and returns after one refusal', () => {
+    const compiled = singleRequirementDocument();
+
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{}}
+        access={[{ fieldId: 'f_only', access: 'read_write' }]}
+        idPrefix="single-requirement"
+        idFactory={seededIdFactory('single-requirement')}
+      >
+        <SingleRequirementForm doc={compiled} />
+      </FormProvider>,
+    );
+
+    const input = document.querySelector('[data-testid="control:f_only:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no only-field input');
+    // Answering and clearing decides the requirement, so the summary states it before a submit.
+    fireEvent.change(input, { target: { value: 'typed' } });
+    fireEvent.change(input, { target: { value: '' } });
+
+    fireEvent.click(screen.getByLabelText('Submit'));
+    const summary = screen.getByRole('alert');
+    expect(document.activeElement).toBe(summary);
+
+    // The last reason is answered, so the summary leaves; the reader keeps typing.
+    input.focus();
+    fireEvent.change(input, { target: { value: 'answered' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    // A new reason appears without another submit, so the summary returns.
+    fireEvent.change(input, { target: { value: '' } });
+    expect(screen.getByRole('alert')).toBeDefined();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('does not focus a later reason painted after a successful submit', async () => {
+    const compiled = singleRequirementDocument();
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{}}
+        access={[{ fieldId: 'f_only', access: 'read_write' }]}
+        idPrefix="single-requirement-success"
+        idFactory={seededIdFactory('single-requirement-success')}
+      >
+        <SingleRequirementForm doc={compiled} />
+      </FormProvider>,
+    );
+    const input = document.querySelector('[data-testid="control:f_only:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no only-field input');
+    fireEvent.change(input, { target: { value: 'answered' } });
+    fireEvent.click(screen.getByLabelText('Submit'));
+    await waitFor(() => expect(screen.getByTestId('submit-count').textContent).toBe('1'));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    input.focus();
+    fireEvent.change(input, { target: { value: '' } });
+
+    expect(screen.getByRole('alert')).toBeDefined();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('moves focus for the first refusal after the submit count resets', async () => {
+    const compiled = singleRequirementDocument();
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{}}
+        access={[{ fieldId: 'f_only', access: 'read_write' }]}
+        idPrefix="single-requirement-reset"
+        idFactory={seededIdFactory('single-requirement-reset')}
+      >
+        <SingleRequirementForm doc={compiled} />
+      </FormProvider>,
+    );
+    const input = document.querySelector('[data-testid="control:f_only:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no only-field input');
+    fireEvent.change(input, { target: { value: 'typed' } });
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(screen.getByLabelText('Submit'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('alert')));
+
+    fireEvent.change(input, { target: { value: 'answered' } });
+    fireEvent.click(screen.getByLabelText('Reset'));
+    fireEvent.change(input, { target: { value: 'typed again' } });
+    fireEvent.change(input, { target: { value: '' } });
+    input.focus();
+    fireEvent.click(screen.getByLabelText('Submit'));
+
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('alert')));
+  });
+});
+
+/** A one-requirement host: the summary, the form, and the submit control the reader presses. */
+function SingleRequirementForm({ doc }: { readonly doc: CompiledSchema }): ReactElement {
+  const form = useForm();
+  const summary = useFormState();
+  const translate = (key: string): string => key;
+  return (
+    <>
+      <Text testID="submit-count">{summary.submitCount}</Text>
+      <ErrorSummary fields={doc.fields} translate={translate} />
+      <RenderedForm fields={doc.fields} translate={translate} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Submit"
+        onPress={() => {
+          void form.handleSubmit(() => undefined);
+        }}
+      >
+        <Text>Submit</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Reset"
+        onPress={() => {
+          form.reset();
+        }}
+      >
+        <Text>Reset</Text>
+      </Pressable>
+    </>
+  );
+}
+
+describe('the visual heading hierarchy', () => {
+  it('paints a nested heading smaller than the section that holds it', () => {
+    const compiled = derivedWorklist();
+    if (!compiled.ok) throw new Error('the derived-worklist artifact did not compile');
+    const schema = compiled.schema;
+    render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{}}
+        idPrefix="derived-worklist"
+        idFactory={seededIdFactory('derived-worklist')}
+      >
+        <RenderedForm fields={schema.fields} translate={(key) => key} />
+      </FormProvider>,
+    );
+
+    // The tree translates through the key, so the section and its one child are named by key.
+    const section = headingSizeOf('layout.signoff');
+    const nested = headingSizeOf('layout.signoff.heading');
+    expect(nested).toBeLessThan(section);
+  });
+
+  it('paints a page heading above its sections and a group title below them', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+    const pageHeading = headingSizeOf('Before you start');
+    const section = headingSizeOf('Your details');
+    expect(pageHeading).toBeGreaterThan(section);
+
+    fireEvent.click(screen.getByLabelText('scheduling'));
+    expect(headingSizeOf('Requested window')).toBeLessThan(headingSizeOf('Who and where'));
   });
 });

@@ -37,7 +37,7 @@ import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalSt
 import { Image, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import type { TextInputInstance } from 'react-native';
 import { useControlComponents } from './controls.js';
-import { InputChainContext, InputOrderContext } from './input-chain.js';
+import { InputChainContext, InputOrderContext, bindingKeyOf } from './input-chain.js';
 import { controlA11yProps, toNativeProps } from './render/native.js';
 import type { NativeNodeProps } from './render/native.js';
 import { useNativeTheme } from './theme.js';
@@ -164,11 +164,7 @@ function assertNeverControl(value: never): never {
   throw new Error(`unreachable control: ${JSON.stringify(value)}`);
 }
 
-function inputKeyOf(fieldId: string, rowKey: string | number | undefined): string {
-  return `${fieldId}\u0000${String(rowKey ?? '')}`;
-}
-
-/** One control's link in its enclosing form's return-key chain. */
+/** One control's link in its enclosing form's focus and return-key chain. */
 function useInputChain(
   fieldId: string,
   rowKey?: string | number,
@@ -185,7 +181,7 @@ function useInputChain(
       : subOrder === undefined
         ? baseOrder
         : `${baseOrder}.${String(subOrder)}`;
-  const key = inputKeyOf(fieldId, rowKey);
+  const key = bindingKeyOf(fieldId, rowKey);
   // A callback ref registers at commit time, never during render: React calls it with the
   // mounted input and with null on unmount, and the stable identity below keeps a re-render
   // from unregistering and re-registering the same link unless its structural order moved.
@@ -2750,6 +2746,13 @@ type DurationParse =
       readonly params?: BufferParams;
     };
 
+/** Text typed over one binding in one session; a reset replaces the writer and retires the draft. */
+interface DurationDraft {
+  readonly key: string;
+  readonly text: string;
+  readonly sessionWriter: FieldProps['setValue'];
+}
+
 /**
  * Reads one duration entry, refusing a fractional or negative amount rather than discarding it.
  *
@@ -2811,11 +2814,9 @@ function DurationEntry({
   const unit = node.declaration.unit ?? 'minutes';
   const unitLabel = copy.durationUnit(unit);
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
-  const [draft, setDraft] = useState<{ readonly key: string; readonly text: string } | undefined>(
-    undefined,
-  );
+  const [draft, setDraft] = useState<DurationDraft | undefined>(undefined);
   const text =
-    draft !== undefined && draft.key === field.bindingKey
+    draft !== undefined && draft.key === field.bindingKey && draft.sessionWriter === field.setValue
       ? draft.text
       : committed === undefined
         ? ''
@@ -2842,10 +2843,14 @@ function DurationEntry({
       if (next.amount !== committed) write({ amount: next.amount, unit });
       // A spelling the canonical text does not state (`090`, `+7`) stays as typed until the reader
       // leaves the field, so an entry is never rewritten under their cursor.
-      setDraft(raw === String(next.amount) ? undefined : { key: field.bindingKey, text: raw });
+      setDraft(
+        raw === String(next.amount)
+          ? undefined
+          : { key: field.bindingKey, text: raw, sessionWriter: field.setValue },
+      );
       return;
     }
-    setDraft({ key: field.bindingKey, text: raw });
+    setDraft({ key: field.bindingKey, text: raw, sessionWriter: field.setValue });
   };
   return (
     <>

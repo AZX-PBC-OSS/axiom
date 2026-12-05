@@ -124,6 +124,10 @@ import type { SizeLimitConfig } from 'size-limit';
  *    the duration entry's draft and refusal, the signer and position capture guards, and the host
  *    `mediaSrc` preview; and `native-copy` (36,104 to 36,339 B) for the nine-locale duration-unit
  *    labels. Both door ceilings derive from the new measurements as always.
+ * 23. Native announcements, checkpoints and heading scale: re-measured `native-root` (85,395 to
+ *    86,945 B) for the summary's announcement and focus registry, the wizard's checkpoint bar, and
+ *    the level-driven heading scale; and `native-copy` (36,339 to 37,064 B) for the six nine-locale
+ *    wizard checkpoint sentences. Both ceilings derive from the new measurements as always.
  */
 
 /**
@@ -268,14 +272,14 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'native-root',
     path: 'packages/native/dist/index.js',
     ignore: ['react-native'],
-    measuredBytes: 85_395,
-    limitKb: 88.0,
+    measuredBytes: 86_945,
+    limitKb: 89.6,
   },
   {
     name: 'native-copy',
     path: 'packages/native/dist/copy.js',
-    measuredBytes: 36_339,
-    limitKb: 37.5,
+    measuredBytes: 37_064,
+    limitKb: 38.2,
   },
   {
     name: 'native-projection',

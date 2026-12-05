@@ -130,6 +130,16 @@ describe('toNativeProps', () => {
     expect(props.accessibilityRole).toBe('alert');
     expect(props.invalid).toBe(true);
     expect(props.accessibilityLabel).toContain('is required');
+    // Android and the Web target announce the region; iOS is announced explicitly instead.
+    expect(props.accessibilityLiveRegion).toBe('assertive');
+  });
+
+  it('projects a wizard as the named group that holds its checkpoint buttons', () => {
+    const wizard = nodesOf(treeOf(admitted('home-inspection'))).find(
+      (node) => node.kind === 'wizard',
+    );
+    if (wizard === undefined) throw new Error('no wizard node');
+    expect(toNativeProps(wizard).accessibilityRole).toBe('group');
   });
 
   it('gives a cell the share of its parent columns its declaration states', () => {

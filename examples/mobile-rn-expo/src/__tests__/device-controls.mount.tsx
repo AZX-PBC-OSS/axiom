@@ -385,6 +385,19 @@ describe('a duration entry', () => {
     expect(screen.queryByText('minutes')).toBeNull();
   });
 
+  it('discards a refused draft when the form resets its session', () => {
+    mountDuration(undefined, <ResetDuration />);
+    const input = inputOf('f_wait');
+    fireEvent.change(input, { target: { value: '1.5' } });
+    expect(input.value).toBe('1.5');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset duration' }));
+
+    expect(valueOf('f_wait')).toBe('null');
+    expect(input.value).toBe('');
+    expect(screen.queryByText('A whole number has no decimal point.')).toBeNull();
+  });
+
   it('releases a valid noncanonical draft on blur so a later reset stays visible', () => {
     mountDuration(undefined, <ResetDuration />);
     const input = inputOf('f_wait');

@@ -5,8 +5,9 @@ import type { RenderHeadingLevel, RenderNode } from '@azx-pbc/axiom-react';
  * width-band math that decides how many columns a container paints.
  *
  * It is pure and platform-free so the device's accessibility contract can be executed on this
- * host: a section is a header, a control states its name and whether it is invalid, and the
- * announced error summary is an alert. React Native 0.88 has no `aria-invalid`, so the invalid
+ * host: a section is a header, a control states its name and whether it is invalid, a wizard's
+ * checkpoints form a named group, and the announced error summary is an alert
+ * that Android interrupts for. React Native 0.88 has no `aria-invalid`, so the invalid
  * fact rides `invalid` for the component to render as text and to place in the hint; the
  * `accessibilityState` the platform does read carries `disabled`.
  *
@@ -18,7 +19,10 @@ import type { RenderHeadingLevel, RenderNode } from '@azx-pbc/axiom-react';
  * traits are rank-free), so native mobile screen readers announce the `'header'` role without a
  * numeric level.
  */
-export type NativeRole = 'header' | 'text' | 'alert' | 'summary' | 'none';
+export type NativeRole = 'header' | 'text' | 'alert' | 'summary' | 'group' | 'none';
+
+/** How an element's own change is announced, where the platform has a live region. */
+export type NativeLiveRegion = 'polite' | 'assertive';
 
 /** The accessibility props one node exposes on a native element. */
 export interface NativeNodeProps {
@@ -34,6 +38,14 @@ export interface NativeNodeProps {
   readonly accessibilityLevel?: RenderHeadingLevel;
   readonly accessibilityHint?: string;
   readonly accessibilityState?: { readonly disabled: boolean };
+  /**
+   * How a change to this element is announced, where the platform has a live region.
+   *
+   * Android and `react-native-web` announce the region themselves; iOS has no equivalent, so a
+   * host announces explicitly there. The announced error summary states one, which is what makes
+   * a refused submit audible without the reader finding the summary first.
+   */
+  readonly accessibilityLiveRegion?: NativeLiveRegion;
   readonly invalid: boolean;
 }
 
@@ -167,6 +179,9 @@ export function toNativeProps(
             item.label === undefined ? item.message : `${item.label}: ${item.message}`,
           )
           .join('. '),
+        // A refused submit is the one announcement that interrupts: the reader pressed Submit
+        // and the page above the viewport now states why it did not go.
+        accessibilityLiveRegion: 'assertive',
         invalid: true,
       };
     case 'section':
@@ -175,7 +190,9 @@ export function toNativeProps(
     case 'heading':
       return headingProps(node.title, node.level);
     case 'wizard':
-      return textProps(node.children.map((step) => step.title).join(', '));
+      // Checkpoints are ordinary buttons rather than a tab widget: the current page is stated by
+      // its accessible name and `aria-current`, so keyboard hosts need no custom arrow-key layer.
+      return { accessibilityRole: 'group', accessibilityLabel: NO_LABEL, invalid: false };
     case 'sop_block':
       return headingProps(node.title, node.level);
     case 'summary_card':

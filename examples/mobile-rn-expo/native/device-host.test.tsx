@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
@@ -287,20 +287,20 @@ describe('W-046: mounted choice, disclosure, and step states expose aria-* attri
     expect(collapsed.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('exposes aria-selected on wizard step and fixture buttons and updates on switch', () => {
+  it('marks the wizard page the reader is on as current and moves it on switch', () => {
     render(<App />);
     const inspectionButton = screen.getByRole('button', { name: 'home-inspection' });
     fireEvent.click(inspectionButton);
     expect(inspectionButton.getAttribute('aria-selected')).toBe('true');
 
-    const intake = screen.getByRole('button', { name: 'Intake' });
-    const safety = screen.getByRole('button', { name: 'Safety checks' });
-    expect(intake.getAttribute('aria-selected')).toBe('true');
-    expect(safety.getAttribute('aria-selected')).toBe('false');
+    const intake = screen.getByRole('button', { name: /Intake/u });
+    const safety = screen.getByRole('button', { name: /Safety checks/u });
+    expect(intake.getAttribute('aria-current')).toBe('step');
+    expect(safety.getAttribute('aria-current')).toBeNull();
 
     fireEvent.click(safety);
-    expect(intake.getAttribute('aria-selected')).toBe('false');
-    expect(safety.getAttribute('aria-selected')).toBe('true');
+    expect(intake.getAttribute('aria-current')).toBeNull();
+    expect(safety.getAttribute('aria-current')).toBe('step');
   });
 });
 
@@ -768,20 +768,20 @@ describe('W-057: wizard step switches preserve section collapse and row refusal 
     expect(screen.queryByTestId('control:f_note:')).toBeNull();
 
     // Step 2: trigger a structural row refusal on append (natural key is integer, generated key is string).
-    fireEvent.click(screen.getByRole('button', { name: 'Step Two' }));
+    fireEvent.click(screen.getByRole('button', { name: /Step Two/u }));
     expect(screen.getByTestId('step:step_two')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: hostCopy('en').addRow() }));
     expect(screen.getByRole('alert').textContent).toContain(hostCopy('en').rowAddFailed());
 
     // Return to Step 1: collapsed section stays collapsed.
-    fireEvent.click(screen.getByRole('button', { name: 'Step One' }));
+    fireEvent.click(screen.getByRole('button', { name: /Step One/u }));
     expect(screen.queryByTestId('control:f_note:')).toBeNull();
     expect(screen.getByRole('button', { name: 'Show Details' }).getAttribute('aria-expanded')).toBe(
       'false',
     );
 
     // Return to Step 2: row refusal message is still painted.
-    fireEvent.click(screen.getByRole('button', { name: 'Step Two' }));
+    fireEvent.click(screen.getByRole('button', { name: /Step Two/u }));
     expect(screen.getByRole('alert').textContent).toContain(hostCopy('en').rowAddFailed());
   });
 });
@@ -1427,5 +1427,207 @@ describe('a media_ref array on native', () => {
       }),
     );
     expect(screen.queryByRole('button', { name: copy.attachMedia() })).toBeNull();
+  });
+});
+
+describe('the wizard’s checkpoints', () => {
+  const checkpointDoc = compileOrThrow({
+    schemaId: 's_wizard_checkpoints',
+    schemaVersion: 1,
+    exprVersion: 1,
+    locales: ['en', 'es'],
+    defaultLocale: 'en',
+    fields: [
+      { fieldId: 'f_first', primitive: 'string', control: 'text', labelKey: 'l.first' },
+      { fieldId: 'f_second', primitive: 'string', control: 'text', labelKey: 'l.second' },
+    ],
+    rules: [
+      {
+        ruleId: 'r_first_required',
+        kind: 'required',
+        scope: 'field',
+        evaluateOn: 'client',
+        expr: { kind: 'literal', domain: 'boolean', value: true },
+        fieldId: 'f_first',
+      },
+    ],
+    layout: [
+      {
+        kind: 'wizard',
+        children: [
+          {
+            kind: 'step',
+            stepId: 'step_first',
+            titleKey: 'l.step_first',
+            columns: 1,
+            children: [{ kind: 'field', fieldId: 'f_first', colSpan: 1 }],
+          },
+          {
+            kind: 'step',
+            stepId: 'step_second',
+            titleKey: 'l.step_second',
+            columns: 1,
+            children: [{ kind: 'field', fieldId: 'f_second', colSpan: 1 }],
+          },
+        ],
+      },
+    ],
+    messages: {
+      'l.step_first': { en: 'First step', es: 'Primer paso' },
+      'l.step_second': { en: 'Second step', es: 'Segundo paso' },
+      'l.first': { en: 'First field', es: 'Primer campo' },
+      'l.second': { en: 'Second field', es: 'Segundo campo' },
+    },
+  });
+
+  const TITLES = {
+    en: { 'l.step_first': 'First step', 'l.step_second': 'Second step' },
+    es: { 'l.step_first': 'Primer paso', 'l.step_second': 'Segundo paso' },
+  } as const;
+
+  function renderCheckpoints(locale: 'en' | 'es'): void {
+    render(
+      <HostCopyContext.Provider value={hostCopy(locale)}>
+        <FormProvider
+          compiled={checkpointDoc}
+          initialValues={{}}
+          access={accessOf(['f_first', 'f_second'])}
+          idPrefix={`checkpoints-${locale}`}
+          idFactory={seededIdFactory(`checkpoints-${locale}`)}
+        >
+          <RenderedForm fields={checkpointDoc.fields} translate={translateFrom(TITLES[locale])} />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+  }
+
+  /** The checkpoint whose accessible name is exactly `name`, inside the wizard's bar. */
+  function checkpointOf(copy: ReturnType<typeof hostCopy>, name: string): HTMLElement {
+    return within(screen.getByRole('group', { name: copy.stepsLabel() })).getByRole('button', {
+      name,
+    });
+  }
+
+  it('names each page by its place and state, including blockers on the current page', () => {
+    renderCheckpoints('en');
+    const copy = hostCopy('en');
+    const bar = screen.getByRole('group', { name: copy.stepsLabel() });
+
+    const current = checkpointOf(
+      copy,
+      `${copy.stepAnnouncement(1, 2, 'First step')}, ${copy.stepStateCurrent()}, ${copy.stepStateBlocked(1)}`,
+    );
+    expect(current.getAttribute('aria-current')).toBe('step');
+    expect(current.textContent).toContain(copy.stepStateBlocked(1));
+
+    const unvisited = checkpointOf(
+      copy,
+      `${copy.stepAnnouncement(2, 2, 'Second step')}, ${copy.stepStateUnvisited()}`,
+    );
+    expect(unvisited.getAttribute('aria-current')).toBeNull();
+    // Buttons carry valid current-step semantics, never the tab widget's selection state.
+    for (const button of within(bar).getAllByRole('button')) {
+      expect(button.getAttribute('aria-selected')).toBeNull();
+    }
+  });
+
+  it('states a page the reader left with blockers as blocked, and counts them in words', () => {
+    renderCheckpoints('en');
+    const copy = hostCopy('en');
+
+    const first = document.querySelector('[data-testid="control:f_first:"] input');
+    if (!(first instanceof HTMLInputElement)) throw new Error('no first input');
+    // Clearing the required answer decides the blocker the page carries.
+    fireEvent.change(first, { target: { value: 'typed' } });
+    fireEvent.change(first, { target: { value: '' } });
+
+    fireEvent.click(
+      checkpointOf(
+        copy,
+        `${copy.stepAnnouncement(2, 2, 'Second step')}, ${copy.stepStateUnvisited()}`,
+      ),
+    );
+
+    const blocked = checkpointOf(
+      copy,
+      `${copy.stepAnnouncement(1, 2, 'First step')}, ${copy.stepStateBlocked(1)}`,
+    );
+    expect(blocked.getAttribute('aria-current')).toBeNull();
+    expect(blocked.textContent).toContain(copy.stepStateBlocked(1));
+  });
+
+  it('states the checkpoints in the active locale', () => {
+    renderCheckpoints('es');
+    const copy = hostCopy('es');
+
+    expect(screen.getByRole('group', { name: copy.stepsLabel() })).toBeDefined();
+    expect(
+      checkpointOf(
+        copy,
+        `${copy.stepAnnouncement(1, 2, 'Primer paso')}, ${copy.stepStateCurrent()}, ${copy.stepStateBlocked(1)}`,
+      ),
+    ).toBeDefined();
+    expect(
+      checkpointOf(
+        copy,
+        `${copy.stepAnnouncement(2, 2, 'Segundo paso')}, ${copy.stepStateUnvisited()}`,
+      ),
+    ).toBeDefined();
+  });
+});
+
+describe('a collapsible section’s failure count', () => {
+  const collapsibleDoc = compileOrThrow({
+    schemaId: 's_collapsible_errors',
+    schemaVersion: 1,
+    exprVersion: 1,
+    locales: ['en'],
+    defaultLocale: 'en',
+    fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' }],
+    rules: [
+      {
+        ruleId: 'r_note_required',
+        kind: 'required',
+        scope: 'field',
+        evaluateOn: 'client',
+        expr: { kind: 'literal', domain: 'boolean', value: true },
+        fieldId: 'f_note',
+      },
+    ],
+    layout: [
+      {
+        kind: 'section',
+        titleKey: 'l.section',
+        columns: 1,
+        collapsible: true,
+        defaultExpanded: false,
+        children: [{ kind: 'field', fieldId: 'f_note', colSpan: 1 }],
+      },
+    ],
+    messages: { 'l.section': { en: 'Details' }, 'l.note': { en: 'Note' } },
+  });
+
+  it('speaks the visible count in both disclosure states', () => {
+    render(
+      <HostCopyContext.Provider value={hostCopy('en')}>
+        <FormProvider
+          compiled={collapsibleDoc}
+          initialValues={{}}
+          access={accessOf(['f_note'])}
+          idPrefix="collapsible"
+          idFactory={seededIdFactory('collapsible')}
+          showErrors="always"
+        >
+          <RenderedForm
+            fields={collapsibleDoc.fields}
+            translate={translateFrom({ 'l.section': 'Details', 'l.note': 'Note' })}
+          />
+        </FormProvider>
+      </HostCopyContext.Provider>,
+    );
+
+    const toggle = screen.getByRole('button', { name: 'Show Details (1)' });
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Hide Details (1)' })).toBeDefined();
   });
 });
