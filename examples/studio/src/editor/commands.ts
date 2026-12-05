@@ -10,8 +10,10 @@ import type {
 import { layoutIndex, suggestFieldId } from '@azx-pbc/axiom-builder';
 import type { IndexedLayoutNode, LayoutKind } from '@azx-pbc/axiom-builder';
 import { MEDIA_EXTENSION_TYPES, canonicalMediaAcceptEntry } from '@azx-pbc/axiom-runtime';
+import { documentNames } from '../copy.js';
+import type { CanvasWords, FieldTypeWords } from './editor-copy.js';
 import type { EditorSelection } from './selection.js';
-import type { TrayContainerItem, TrayFieldItem, TrayTableItem } from './tray-items.js';
+import type { TrayContainerItem, TrayFieldItem } from './tray-items.js';
 import { memberForColumn, idsTaken } from './table-columns.js';
 import type { TableColumnDraft } from './table-columns.js';
 
@@ -136,79 +138,76 @@ function declaresOnlyAudio(field: AuthoringField): boolean {
 }
 
 /** The human name of a field's shape, as the type chip and the read-only type row state it. */
-export function fieldTypeLabel(field: AuthoringField): string {
+export function fieldTypeLabel(field: AuthoringField, words: FieldTypeWords): string {
   if (field.primitive === 'array') {
     const items = field.items?.primitive;
-    if (items === 'media_ref') return declaresOnlyAudio(field) ? 'Audio' : 'Photos';
-    if (field.control === 'multiselect') return 'Multiple choice';
-    if (field.control === 'rank') return 'Ranking';
-    if (items === undefined) {
-      const columns = field.fields?.length ?? 0;
-      return `Table · ${String(columns)} column${columns === 1 ? '' : 's'}`;
-    }
-    return 'List';
+    if (items === 'media_ref') return declaresOnlyAudio(field) ? words.audio : words.photos;
+    if (field.control === 'multiselect') return words.multipleChoice;
+    if (field.control === 'rank') return words.ranking;
+    if (items === undefined) return words.table(field.fields?.length ?? 0);
+    return words.list;
   }
   switch (field.primitive) {
     case 'string':
       switch (field.control) {
         case 'textarea':
-          return 'Long text';
+          return words.longText;
         case 'email':
-          return 'Email';
+          return words.email;
         case 'phone':
-          return 'Phone';
+          return words.phone;
         case 'url':
-          return 'Link';
+          return words.link;
         case 'password':
-          return 'Password';
+          return words.password;
         case 'barcode':
-          return 'Barcode';
+          return words.barcode;
         case 'select':
         case 'radio':
         case 'combobox':
-          return 'Choice';
+          return words.choice;
         default:
-          return 'Short text';
+          return words.shortText;
       }
     case 'boolean':
-      return field.control === 'switch' ? 'Yes / No' : 'Tick box';
+      return field.control === 'switch' ? words.yesNo : words.tickBox;
     case 'integer':
-      if (field.control === 'rating') return 'Rating';
-      if (field.control === 'likert') return 'Scale';
-      if (field.control === 'percentage') return 'Percentage';
-      if (field.control === 'slider') return 'Slider';
+      if (field.control === 'rating') return words.rating;
+      if (field.control === 'likert') return words.scale;
+      if (field.control === 'percentage') return words.percentage;
+      if (field.control === 'slider') return words.slider;
       if (field.control === 'select' || field.control === 'radio' || field.control === 'combobox') {
-        return 'Choice';
+        return words.choice;
       }
-      return 'Whole number';
+      return words.wholeNumber;
     case 'decimal':
-      if (field.control === 'percentage') return 'Percentage';
-      if (field.control === 'slider') return 'Slider';
-      return 'Number';
+      if (field.control === 'percentage') return words.percentage;
+      if (field.control === 'slider') return words.slider;
+      return words.number;
     case 'money':
-      return 'Money';
+      return words.money;
     case 'quantity':
-      return 'Quantity';
+      return words.quantity;
     case 'duration':
-      return 'Duration';
+      return words.duration;
     case 'address':
-      return 'Address';
+      return words.address;
     case 'coordinate':
-      return 'Map';
+      return words.map;
     case 'date':
-      return 'Date';
+      return words.date;
     case 'instant':
-      return 'Date and time';
+      return words.dateTime;
     case 'time':
-      return 'Time';
+      return words.time;
     case 'media_ref':
-      return declaresOnlyAudio(field) ? 'Audio' : 'Photo';
+      return declaresOnlyAudio(field) ? words.audio : words.photo;
     case 'signature_ref':
-      return 'Signature';
+      return words.signature;
     case 'timeslot':
-      return 'Time window';
+      return words.timeWindow;
     case 'record':
-      return 'Record';
+      return words.record;
   }
 }
 
@@ -258,6 +257,7 @@ export function containerLabel(
   document: AuthoringDocument,
   node: IndexedLayoutNode,
   locale: string,
+  words: CanvasWords,
 ): string {
   switch (node.kind) {
     case 'section':
@@ -265,42 +265,32 @@ export function containerLabel(
     case 'sop_block':
     case 'summary_card': {
       const title = messageText(document, node.titleKey, locale);
-      return title === '' ? node.kind.replaceAll('_', ' ') : title;
+      return title === '' ? words.blocks[node.kind] : title;
     }
     case 'group':
-      return `Group · ${String(node.columns)} column${node.columns === 1 ? '' : 's'}`;
+      return words.group(node.columns);
     case 'wizard':
-      return `Pages · ${String(node.children.length)}`;
-    case 'heading':
+      return words.pages(node.children.length);
+    case 'heading': {
+      const text = messageText(document, node.textKey ?? node.titleKey, locale);
+      return text === '' ? words.blocks.heading : text;
+    }
     case 'callout': {
       const text = messageText(document, node.textKey, locale);
-      return text === '' ? node.kind : text;
+      return text === '' ? words.blocks.callout : text;
     }
     case 'divider':
-      return 'Divider';
+      return words.blocks.divider;
     case 'field':
-      return node.fieldId ?? 'Question';
+      return node.fieldId ?? words.blocks.field;
     case 'unknown':
-      return 'Unrecognised block';
+      return words.blocks.unknown;
   }
 }
 
 /** The type chip a container row shows. */
-export function containerTypeLabel(node: IndexedLayoutNode): string {
-  switch (node.kind) {
-    case 'wizard':
-      return 'Wizard';
-    case 'step':
-      return 'Page';
-    case 'sop_block':
-      return 'SOP';
-    case 'summary_card':
-      return 'Summary';
-    case 'unknown':
-      return 'Block';
-    default:
-      return node.kind.charAt(0).toUpperCase() + node.kind.slice(1);
-  }
+export function containerTypeLabel(node: IndexedLayoutNode, words: CanvasWords): string {
+  return words.blocks[node.kind];
 }
 
 /** One question the tray adds, with the id it will carry so the page can select it. */
@@ -342,6 +332,7 @@ export function insertionPoint(
   document: AuthoringDocument,
   selection: EditorSelection | undefined,
   locale: string,
+  words: CanvasWords,
 ): InsertionPoint {
   if (selection?.kind === 'container') {
     const node = layoutIndex(document).nodeAt(selection.path);
@@ -355,7 +346,7 @@ export function insertionPoint(
         kind: 'row',
         parent: last.path,
         index: undefined,
-        label: `into ${containerLabel(document, last, locale)}`,
+        label: words.into(containerLabel(document, last, locale, words)),
       };
     }
     if (!admitsQuestion(node.kind)) {
@@ -365,14 +356,14 @@ export function insertionPoint(
         kind: 'row',
         parent: node.parent,
         index: node.index + 1,
-        label: `after ${containerLabel(document, node, locale)}`,
+        label: words.after(containerLabel(document, node, locale, words)),
       };
     }
     return {
       kind: 'row',
       parent: selection.path,
       index: undefined,
-      label: `into ${containerLabel(document, node, locale)}`,
+      label: words.into(containerLabel(document, node, locale, words)),
     };
   }
   if (selection?.kind === 'field') {
@@ -383,23 +374,30 @@ export function insertionPoint(
         kind: 'row',
         parent: placement.node.parent,
         index: placement.node.index + 1,
-        label: field === undefined ? undefined : `after ${fieldLabel(document, field, locale)}`,
+        label: field === undefined ? undefined : words.after(fieldLabel(document, field, locale)),
       };
     }
   }
   return { kind: 'row', parent: undefined, index: undefined, label: undefined };
 }
 
-/** The commands one tray tile becomes, placed in `parent` at `index` when one is stated. */
+/**
+ * The commands one tray tile becomes, placed in `parent` at `index` when one is stated.
+ *
+ * The label is content, so it is read in the document's own language: the store files a minted
+ * label under the document's default language, whatever the page around it speaks.
+ */
 export function addFieldFor(
   item: TrayFieldItem,
   document: AuthoringDocument,
   parent: LayoutPath | undefined,
   index?: number,
 ): AddedField {
+  const names = documentNames(document);
   const taken = declaredFields(document.fields).map((field) => field.fieldId);
-  const fieldId = suggestFieldId(item.label, taken);
-  const spec = item.spec(item.label);
+  const label = names.question(item.id);
+  const fieldId = suggestFieldId(label, taken);
+  const spec = item.spec({ label, option: names.option });
   const field: AddFieldSpec = {
     ...spec,
     fieldId,
@@ -437,13 +435,12 @@ export interface AddedTable {
  * here would run a second command against a document the first may have been refused.
  */
 export function addTableFor(
-  item: TrayTableItem,
   document: AuthoringDocument,
   name: string,
   columns: readonly TableColumnDraft[],
   parent?: LayoutPath,
 ): AddedTable {
-  const tableName = name.trim() === '' ? item.label : name.trim();
+  const tableName = name.trim() === '' ? documentNames(document).table : name.trim();
   const declared = declaredFields(document.fields).map((field) => field.fieldId);
   const taken = idsTaken(document, declared, []);
   const fieldId = suggestFieldId(tableName, taken);
@@ -515,12 +512,13 @@ export function removeField(fieldId: string): AuthoringCommand {
 /** Every container a question may be moved into, in document order. */
 export function moveDestinations(
   document: AuthoringDocument,
+  locale: string,
+  words: CanvasWords,
 ): readonly { readonly path: LayoutPath; readonly label: string }[] {
   const index = layoutIndex(document);
-  const locale = document.defaultLocale ?? 'en';
   return index.nodes
     .filter((node) => admitsQuestion(node.kind))
-    .map((node) => ({ path: node.path, label: containerLabel(document, node, locale) }));
+    .map((node) => ({ path: node.path, label: containerLabel(document, node, locale, words) }));
 }
 
 /** What one layout tile adds: its commands, and the path the new container will occupy. */
@@ -568,6 +566,7 @@ export function addContainer(
   parent: LayoutPath | undefined,
 ): AddedContainer {
   const locale = document.defaultLocale ?? 'en';
+  const words = documentNames(document);
   const index = layoutIndex(document);
   if (item.container === 'group') {
     const at =
@@ -583,12 +582,12 @@ export function addContainer(
       path: parent === undefined ? [at] : [...parent, at],
     };
   }
-  const names = layoutNames(document);
+  const stated = layoutNames(document);
   if (item.container === 'page') {
     const wizard = index.wizard;
     if (wizard === undefined) {
-      const stepId = freshKey('s_page_1', names.steps);
-      const titleKey = freshKey('step.page_1.title', names.keys);
+      const stepId = freshKey('s_page_1', stated.steps);
+      const titleKey = freshKey('step.page_1.title', stated.keys);
       return {
         commands: [
           {
@@ -598,14 +597,14 @@ export function addContainer(
               children: [{ kind: 'step', stepId, titleKey, children: [] }],
             },
           },
-          titleCommand(titleKey, 'Page 1', locale),
+          titleCommand(titleKey, words.page(1), locale),
         ],
         path: [document.layout.length, 0],
       };
     }
     const stepNumber = wizard.children.filter((child) => child.kind === 'step').length + 1;
-    const stepId = freshKey(`s_page_${String(stepNumber)}`, names.steps);
-    const titleKey = freshKey(`step.page_${String(stepNumber)}.title`, names.keys);
+    const stepId = freshKey(`s_page_${String(stepNumber)}`, stated.steps);
+    const titleKey = freshKey(`step.page_${String(stepNumber)}.title`, stated.keys);
     const at = wizard.children.length;
     return {
       commands: [
@@ -614,13 +613,13 @@ export function addContainer(
           node: { kind: 'step', stepId, titleKey, children: [] },
           parent: wizard.path,
         },
-        titleCommand(titleKey, `Page ${String(stepNumber)}`, locale),
+        titleCommand(titleKey, words.page(stepNumber), locale),
       ],
       path: [...wizard.path, at],
     };
   }
   const sectionNumber = index.nodes.filter((node) => node.kind === 'section').length + 1;
-  const titleKey = freshKey(`layout.section_${String(sectionNumber)}.title`, names.keys);
+  const titleKey = freshKey(`layout.section_${String(sectionNumber)}.title`, stated.keys);
   const at =
     parent === undefined ? document.layout.length : (index.nodeAt(parent)?.children.length ?? 0);
   return {
@@ -630,7 +629,7 @@ export function addContainer(
         node: { kind: 'section', titleKey, children: [] },
         ...(parent === undefined ? {} : { parent }),
       },
-      titleCommand(titleKey, `Section ${String(sectionNumber)}`, locale),
+      titleCommand(titleKey, words.section(sectionNumber), locale),
     ],
     path: parent === undefined ? [at] : [...parent, at],
   };

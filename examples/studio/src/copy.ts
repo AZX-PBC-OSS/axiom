@@ -3,14 +3,22 @@ import type { AuthoringRefusalCode } from '@azx-pbc/axiom-builder';
 import type { SchemaDiagnosticCode } from '@azx-pbc/axiom-compiler';
 import { formCopy } from '@azx-pbc/axiom-web';
 import type { FormCopy } from '@azx-pbc/axiom-web';
-import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
 import type {
-  ExpressionProblem,
   GeneratedDeclarationMessages,
   InspectorCommandNotes,
-  RuleTemplateId,
 } from '@azx-pbc/axiom-form-builder';
 import type { TemplateId } from './template-id.js';
+import { EDITOR_COPY } from './editor/editor-copy.js';
+import type { EditorWords } from './editor/editor-copy.js';
+import { TRAY_COPY } from './editor/tray-copy.js';
+import type { TrayWords } from './editor/tray-copy.js';
+import type { TrayItemId } from './editor/tray-items.js';
+import { STUDIO_CHROME_LOCALES } from './studio/chrome-locales.js';
+import type { StudioChromeLocale } from './studio/chrome-locales.js';
+import { counted } from './studio/count.js';
+import { RULE_COPY } from './studio/rule-copy.js';
+import type { RuleSurfaceWords } from './studio/rule-copy.js';
+import { validationProblemSentence } from './studio/validation-problems.js';
 
 /**
  * What an author does about each reason the store refuses a change, keyed by the closed code set.
@@ -31,31 +39,6 @@ export type RefusalGuidance = Readonly<Record<AuthoringRefusalCode, string>>;
  * disclosure a developer opens.
  */
 export type DiagnosticGuidance = Readonly<Record<SchemaDiagnosticCode, string>>;
-/**
- * The declaration editor's vocabulary.
- *
- * These lived with the editor that used them. The editor is the package's inspector now, and the
- * studio's words for its rows are the last thing that names them, so the two aliases live beside
- * the copy rather than keeping a module alive for their sake.
- */
-export type DeclarationValueMember =
-  | 'required'
-  | 'requiredWhen'
-  | 'visibleWhen'
-  | 'minLength'
-  | 'maxLength'
-  | 'minItems'
-  | 'maxItems'
-  | 'minimum'
-  | 'maximum';
-
-export type DeclarationEffect =
-  | 'required'
-  | 'requiredWhen'
-  | 'visibleWhen'
-  | 'stringLength'
-  | 'arrayCount'
-  | 'valueBound';
 
 /**
  * The studio's own words, per locale.
@@ -69,7 +52,39 @@ export type DeclarationEffect =
  *
  * It follows the same shape as the Web example's copy boundary: a typed interface, a table keyed
  * by locale, and a context the rendered panels read.
+ *
+ * Two questions are answered separately here, because they are not the same question. Chrome copy
+ * follows the page's language: the catalogue below, plus the rule surfaces in `studio/rule-copy`,
+ * the editor's words in `editor/editor-copy` and the tray's in `editor/tray-copy`. Generated
+ * document content follows the *document's* language, which is what `generated` and
+ * `documentNames` state: a Spanish page editing an English document reads Spanish chrome and
+ * writes English names.
  */
+
+/**
+ * The nouns this host mints into a document, in one language.
+ *
+ * A minted label has no locale parameter: the store files it under the document's default
+ * language, so the words must be that language's whatever the page around it speaks.
+ */
+export interface GeneratedNames {
+  /** The default label of one tray shape, such as a new short-text question. */
+  readonly question: (id: TrayItemId) => string;
+  /** The default name of a table of rows. */
+  readonly table: string;
+  /** The default name of one choice, at the position it is added at. */
+  readonly option: (index: number) => string;
+  /** The default name of one suggested alternative, at the position it is added at. */
+  readonly alternative: (index: number) => string;
+  /** The default name of one table column, at the position it is added at. */
+  readonly column: (index: number) => string;
+  /** The default title of a new wizard page. */
+  readonly page: (index: number) => string;
+  /** The default title of a new section. */
+  readonly section: (index: number) => string;
+  /** The name a duplicated question is added with, given the source's own name. */
+  readonly copyOf: (source: string) => string;
+}
 
 /** Every word the studio page and its panels render. */
 export interface StudioCopy {
@@ -192,8 +207,8 @@ export interface StudioCopy {
     remove: (fieldId: string) => string;
     /** The accessible name of one field's retirement control. */
     deprecate: (fieldId: string) => string;
-    moveUp: (fieldId: string) => string;
-    moveDown: (fieldId: string) => string;
+    moveUp: string;
+    moveDown: string;
     retired: string;
     /** The visible verb on the retire action; `retired` is its result. */
     retire: string;
@@ -206,115 +221,21 @@ export interface StudioCopy {
   }>;
   readonly rules: Readonly<{
     newRule: string;
-    whatMustBeTrue: string;
-    cannotShowCheck: string;
     restrictPageHeading: string;
     restrictPage: string;
     restrictPermission: string;
     /** The inline repair shown when the permission is left empty. */
     restrictPermissionRequired: string;
     applyPermission: string;
-    /**
-     * The rule builder's own words.
-     *
-     * The builder renders every one of these; a host that carries more than one language states
-     * them here rather than letting the package's English defaults leak into a translated page.
-     * `guidance` covers the templates whose draft carries a nested condition tree.
-     */
-    builder: Readonly<{
-      template: string;
-      ruleId: string;
-      ruleIdHelp: string;
-      ruleIdPlaceholder: string;
-      message: string;
-      messagePlaceholder: string;
-      messageHelp: string;
-      messageRequiredError: string;
-      messagePreview: string;
-      noMessageYet: string;
-      visibility: string;
-      hard: string;
-      hardHelp: string;
-      problemsLabel: string;
-      diagnosticsLabel: string;
-      noOutputColumn: string;
-      commit: string;
-      ready: string;
-      notReady: string;
-      condition: string;
-      nested: string;
-      mode: string;
-      predicateMode: string;
-      andMode: string;
-      orMode: string;
-      notMode: string;
-      first: string;
-      second: string;
-      templates: Readonly<Record<RuleTemplateId, string>>;
-      descriptions: Readonly<Record<RuleTemplateId, string>>;
-      guidance: Readonly<Partial<Record<RuleTemplateId, string>>>;
-    }>;
   }>;
-  /** The field-declaration editor: nine members, each with the rule it compiles into. */
-  readonly declarations: Readonly<{
-    pick: string;
-    published: string;
-    publishedWhy: string;
-    none: string;
-    current: string;
-    value: string;
-    messageKey: string;
-    set: string;
-    clear: string;
-    compiles: string;
-    noEffects: string;
-    member: Readonly<Record<DeclarationValueMember, string>>;
-    effect: Readonly<Record<DeclarationEffect, string>>;
-  }>;
-  /** The document-level structure: primary, pins, roots, hiding, coverage, locales, title. */
-  readonly structure: Readonly<{
-    primary: string;
-    primaryGate: string;
-    primaryScreen: string;
-    none: string;
-    datasets: string;
-    table: string;
-    version: string;
-    pin: string;
-    unpin: string;
-    digest: string;
-    digestMissing: string;
-    noDatasets: string;
-    contextRoots: string;
-    path: string;
-    primitive: string;
-    itemPrimitive: string;
-    nullability: string;
-    requiredRoot: string;
-    optionalRoot: string;
-    addRoot: string;
-    removeRoot: string;
-    noRoots: string;
-    onHide: string;
-    preserve: string;
-    exclude: string;
-    noPolicy: string;
-    savePolicy: string;
-    title: string;
-    saveTitle: string;
-    signature: string;
-    signatureFor: (fieldId: string) => string;
-    saveCovers: string;
-    noSignatures: string;
-    locales: string;
-    defaultLocale: string;
-    saveLocales: string;
-    localesNote: string;
-    translations: string;
-    batch: string;
-    importBatch: string;
-    batchHint: string;
-  }>;
+  /**
+   * The rule builder, the check list and the conditions they read, as the package states them.
+   *
+   * These are the package's own label interfaces, stated completely in every language: a member
+   * added upstream fails typecheck here rather than reaching a translated page as an English
+   * default. The host passes them straight through, so no control has a second vocabulary.
+   */
+  readonly ruleSurfaces: RuleSurfaceWords;
   /** The raw JSON or YAML editor beside the visual panels. */
   readonly source: Readonly<{
     intro: string;
@@ -424,6 +345,10 @@ export interface StudioCopy {
     rowNumber: (position: number) => string;
     /** The polite announcement after this studio's table gains a row. */
     rowAdded: (position: number, total: number) => string;
+    /** The accessible name of the list of reasons a form cannot be submitted. */
+    blockingReasons: string;
+    /** What a repeating record inside another record's row says instead of an editor. */
+    nestedUnavailable: string;
   }>;
   readonly translations: Readonly<{
     /**
@@ -593,7 +518,7 @@ export interface StudioCopy {
     advanced: string;
   }>;
   /**
-   * The alternatives one declaration offers, in the rail and in the live region.
+   * The alternatives one declaration offers: their controls, their names and the live region.
    *
    * A count sentence is the edit's own outcome, so it is stated once here rather than by the
    * editor beside a generic "saved" line. The names are numbered because every alternative and
@@ -609,6 +534,31 @@ export interface StudioCopy {
     added: (index: number) => string;
     removed: (index: number, remaining: number) => string;
     writeRemoved: (index: number, remaining: number) => string;
+    /** What the alternative's own text is called, and the help under it. */
+    nameLabel: string;
+    nameHelp: string;
+    /** The three writes that name one declaration. */
+    writeKind: Readonly<Record<'value' | 'null' | 'remove', string>>;
+    writeLabel: string;
+    answerLabel: string;
+    /** The accessible name of one write's remove control. */
+    removeItem: (index: number, alternative: number) => string;
+    rowLabel: string;
+    rowHelp: (container: string) => string;
+    valueLabel: string;
+    valueHelp: string;
+    addWrite: string;
+    addAlternative: string;
+    /** Said when no answer exists for an alternative to write. */
+    noTargets: string;
+    /** Said of a write this panel cannot edit, so an author knows it is carried through. */
+    uneditedWrite: string;
+    appendsRow: (field: string) => string;
+    removesRow: (rowKey: string, field: string) => string;
+    /** The name of the one array element an alternative may write. */
+    oneEntry: string;
+    /** The name a declaration with no resolvable label falls back to. */
+    unlabelledField: string;
   }>;
   /** The publish checklist: one question per row, with its answer and its repair. */
   readonly readiness: Readonly<{
@@ -664,18 +614,19 @@ export interface StudioCopy {
     cancel: string;
     close: string;
   }>;
-  /** Editor canvas and Questions page chrome. */
-  readonly editor: Readonly<{
-    addQuestionBeforePage: string;
-    addQuestionBeforeContainer: string;
-    addPageBeforeQuestion: string;
-    changeNotSupported: string;
-    addStructure: string;
-    addQuestionTo: (container: string) => string;
-    emptyCanvasTitle: string;
-    emptyCanvasDescription: string;
-    trayTitle: string;
-  }>;
+  /** The editor's whole vocabulary: the questions page, the canvas and the table sheet. */
+  readonly editor: EditorWords;
+  /** The tray's words, in this language: what a tile says and the question it adds. */
+  readonly tray: TrayWords;
+  /**
+   * The nouns this host writes into a document, in this language.
+   *
+   * A generated name is content, not chrome: the store files a minted label under the document's
+   * own default language, so a caller reads these from `documentNames(document)` rather than from
+   * the page's copy. `question` and `table` are the tray's own names, because a tile and the
+   * question it adds are one thing seen twice.
+   */
+  readonly generated: GeneratedNames;
   /** The selected question and container details rail. */
   readonly rail: Readonly<{
     selectedQuestion: string;
@@ -717,12 +668,9 @@ export interface StudioCopy {
     whyUnavailableDisabledHelp: string;
     whyUnavailableHelp: string;
     availabilityAlternativesHint: string;
+    /** The label of a layout group's column count, which is a different Columns from a table's. */
     columns: string;
     columnSummary: (count: number) => string;
-    columnName: (index: number) => string;
-    columnType: (index: number) => string;
-    removeColumn: (index: number) => string;
-    addColumn: string;
     missingTextTitle: string;
     missingLabel: (locales: string) => string;
     noLabelKey: string;
@@ -753,18 +701,11 @@ export interface StudioCopy {
   readonly inspectorNotes: InspectorCommandNotes;
 }
 
-/** Whether the vendored CLDR rule selects this catalogue's singular form. */
-function plural(locale: string, count: number): 'one' | 'other' {
-  return cardinalCategory(locale, count) === 'one' ? 'one' : 'other';
-}
-
-/** One count in one locale, from the two forms the catalogue states. */
-function counted(locale: string, count: number, one: string, other: string): string {
-  return (plural(locale, count) === 'one' ? one : other).replace('{count}', String(count));
-}
-
 /** The four fixtures, named by the capability each states. */
 type FixtureNames = Readonly<Record<string, string>>;
+
+/** The generated names a language states in its own words; a question's name is its tray tile's. */
+type GeneratedWordSet = Pick<GeneratedNames, 'option' | 'column' | 'page' | 'section' | 'copyOf'>;
 
 interface LocaleWords {
   readonly title: string;
@@ -781,8 +722,6 @@ interface LocaleWords {
   readonly publishedMode: StudioCopy['publishedMode'];
   readonly fields: StudioCopy['fields'];
   readonly rules: StudioCopy['rules'];
-  readonly declarations: StudioCopy['declarations'];
-  readonly structure: StudioCopy['structure'];
   readonly source: StudioCopy['source'];
   readonly refusal: StudioCopy['refusal'];
   readonly diagnostics: StudioCopy['diagnostics'];
@@ -805,6 +744,8 @@ interface LocaleWords {
     readonly rowCount: (count: number) => string;
     readonly rowNumber: (position: number) => string;
     readonly rowAdded: (position: number, total: number) => string;
+    readonly blockingReasons: string;
+    readonly nestedUnavailable: string;
   };
   readonly translations: StudioCopy['translations'];
   readonly machineText: StudioCopy['machineText'];
@@ -816,8 +757,8 @@ interface LocaleWords {
   readonly readiness: StudioCopy['readiness'];
   readonly changes: StudioCopy['changes'];
   readonly dialog: StudioCopy['dialog'];
-  readonly editor: StudioCopy['editor'];
   readonly rail: StudioCopy['rail'];
+  readonly generated: GeneratedWordSet;
   readonly generatedMessages: StudioCopy['generatedMessages'];
   readonly inspectorNotes: StudioCopy['inspectorNotes'];
 }
@@ -909,54 +850,14 @@ const EN_DIAGNOSTIC_GUIDANCE: DiagnosticGuidance = {
     'Change the numbers or the bounds so the calculation can produce a value.',
 };
 
-/**
- * The sentence one failed validation states, per language.
- *
- * Total over the problem codes the package reports, so a code added there fails typecheck here
- * rather than reaching an author as an untranslated blank.
- */
-const VALIDATION_PROBLEMS: Readonly<
-  Record<StudioChromeLocale, Readonly<Record<ExpressionProblem['code'], string>>>
-> = {
-  en: {
-    'missing-field': 'That question is no longer in the form.',
-    'missing-table': 'That table is not in this form.',
-    'missing-operand': 'Give the check a value to compare against.',
-    'empty-list': 'Give at least one value.',
-    'invalid-literal': 'That value is not the kind of answer this question takes.',
-    'unsupported-primitive': 'This kind of question cannot take that comparison.',
-    unprintable: 'This comparison cannot be written for that question.',
-  },
-  es: {
-    'missing-field': 'Esa pregunta ya no está en el formulario.',
-    'missing-table': 'Esa tabla no está en este formulario.',
-    'missing-operand': 'Indica un valor con el que comparar.',
-    'empty-list': 'Indica al menos un valor.',
-    'invalid-literal': 'Ese valor no es el tipo de respuesta que admite esta pregunta.',
-    'unsupported-primitive': 'Este tipo de pregunta no admite esa comparación.',
-    unprintable: 'Esa comparación no se puede escribir para esta pregunta.',
-  },
-  pt: {
-    'missing-field': 'Essa pergunta já não está no formulário.',
-    'missing-table': 'Essa tabela não está neste formulário.',
-    'missing-operand': 'Indique um valor com que comparar.',
-    'empty-list': 'Indique pelo menos um valor.',
-    'invalid-literal': 'Esse valor não é o tipo de resposta que esta pergunta aceita.',
-    'unsupported-primitive': 'Este tipo de pergunta não aceita essa comparação.',
-    unprintable: 'Essa comparação não pode ser escrita para esta pergunta.',
-  },
-  fr: {
-    'missing-field': 'Cette question ne figure plus dans le formulaire.',
-    'missing-table': 'Ce tableau ne figure pas dans ce formulaire.',
-    'missing-operand': 'Indiquez une valeur à comparer.',
-    'empty-list': 'Indiquez au moins une valeur.',
-    'invalid-literal': 'Cette valeur n’est pas le type de réponse attendu par cette question.',
-    'unsupported-primitive': 'Ce type de question ne peut pas utiliser cette comparaison.',
-    unprintable: 'Cette comparaison ne peut pas être écrite pour cette question.',
-  },
-};
-
 const EN: LocaleWords = {
+  generated: {
+    option: (index) => `Option ${String(index)}`,
+    column: (index) => `Column ${String(index)}`,
+    page: (index) => `Page ${String(index)}`,
+    section: (index) => `Section ${String(index)}`,
+    copyOf: (source) => `${source} copy`,
+  },
   title: 'Admin Studio',
   intro:
     'Build a form, check it and publish it. Nothing here is sent to anyone: the forms below are working copies you can change.',
@@ -1069,8 +970,8 @@ const EN: LocaleWords = {
     primitiveFor: () => 'Kind of answer',
     remove: () => 'Remove this question',
     deprecate: () => 'Retire this question',
-    moveUp: () => 'Move up',
-    moveDown: () => 'Move down',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
     retired: 'Retired',
     retire: 'Retire',
     options: 'Choices, one per line',
@@ -1082,156 +983,11 @@ const EN: LocaleWords = {
   },
   rules: {
     newRule: 'New check',
-    whatMustBeTrue: 'What must be true',
-    cannotShowCheck: 'A check this editor cannot show',
     restrictPageHeading: 'Show a page only to a permission',
     restrictPage: 'Page',
     restrictPermission: 'Permission',
     restrictPermissionRequired: 'Enter a permission.',
     applyPermission: 'Apply the permission',
-    builder: {
-      template: 'What it does',
-      ruleId: 'Check name (optional)',
-      ruleIdHelp: 'A short name you can use to find this check again.',
-      ruleIdPlaceholder: 'ambient_co_limit',
-      message: 'Message',
-      messagePlaceholder: 'Enter the message people will see.',
-      messageHelp: 'The words people will see when this check applies.',
-      messageRequiredError: 'Enter the message people will see.',
-      messagePreview: 'Message people will see',
-      noMessageYet: 'No message yet',
-      visibility: 'Action',
-      hard: 'A hard blocker cannot be overridden',
-      hardHelp: 'People cannot submit while this is false.',
-      problemsLabel: 'Why this check is not ready',
-      diagnosticsLabel: 'Problems with this check',
-      noOutputColumn: 'No output column',
-      commit: 'Add check',
-      ready: 'Ready to add.',
-      notReady: 'Not ready yet.',
-      condition: 'What must be true',
-      nested: 'Another check',
-      mode: 'Match',
-      predicateMode: 'One rule',
-      andMode: 'All of these',
-      orMode: 'Any of these',
-      notMode: 'Not this one',
-      first: 'First rule',
-      second: 'Second rule',
-      templates: {
-        require: 'Make a question required',
-        'show-hide': 'Show or hide a question',
-        'calculate-total': 'Add up a column',
-        'calculate-count': 'Count matching rows',
-        'calculate-any': 'At least one row matches',
-        'calculate-all': 'Every row matches',
-        'calculate-formula': 'Calculate from a formula',
-        check: 'Check a value',
-        'no-duplicate': 'No duplicate values',
-        'block-submission': 'Allow submission only when',
-        'choose-from-table': 'Choose a value from a table',
-      },
-      descriptions: {
-        require: 'Always, or only while another answer allows it.',
-        'show-hide': 'A question or a section, while another answer allows it.',
-        'calculate-total': 'The total of a column across a table.',
-        'calculate-count': 'How many rows match.',
-        'calculate-any': 'Whether any row matches.',
-        'calculate-all': 'Whether all rows match.',
-        'calculate-formula': 'A calculation you write as a formula.',
-        check: 'A check and the message it shows.',
-        'no-duplicate': 'A column in a table must be unique.',
-        'block-submission': 'Submission is blocked unless this is true.',
-        'choose-from-table': 'Look up a table and require a row.',
-      },
-      guidance: {
-        require: 'The question is required only while this is true.',
-        'show-hide': 'The question is shown or hidden while this is true.',
-        'calculate-count': 'Only rows that match this are counted.',
-        'calculate-any': 'At least one row must match this.',
-        'calculate-all': 'Every row must match this.',
-        'block-submission':
-          'Submission is allowed only while this is true. Submission is blocked while it is false.',
-      },
-    },
-  },
-  declarations: {
-    pick: 'Question settings',
-    published: 'published',
-    publishedWhy:
-      'This question is published. Its requirement, visibility and limits are already in use, so it is retired and replaced rather than rewritten.',
-    none: 'This form has no questions yet.',
-    current: 'Current settings',
-    value: 'Value',
-    messageKey: 'Message name',
-    set: 'Set',
-    clear: 'Clear',
-    compiles: 'Adds',
-    noEffects: 'These settings add no check.',
-    member: {
-      required: 'Required',
-      requiredWhen: 'Required when',
-      visibleWhen: 'Visible when',
-      minLength: 'Shortest length',
-      maxLength: 'Longest length',
-      minItems: 'Fewest entries',
-      maxItems: 'Most entries',
-      minimum: 'Smallest value',
-      maximum: 'Largest value',
-    },
-    effect: {
-      required: 'a check that the answer is required',
-      requiredWhen: 'a required answer, with this condition',
-      visibleWhen: 'a visibility check, with this condition',
-      stringLength: 'a check on the text length',
-      arrayCount: 'a check on the number of entries',
-      valueBound: 'a check on the value',
-    },
-  },
-  structure: {
-    primary: 'Main blocker',
-    primaryGate: 'Main submit blocker',
-    primaryScreen: 'Main warning',
-    none: 'None',
-    datasets: 'Tables',
-    table: 'Table name',
-    version: 'Table version',
-    pin: 'Use this table version',
-    unpin: 'Stop using it',
-    digest: 'Checksum',
-    digestMissing:
-      'No checksum yet. It is calculated from the table’s exact contents once the form checker has a copy of the table.',
-    noDatasets: 'This form uses no tables.',
-    contextRoots: 'Shared values',
-    path: 'Path',
-    primitive: 'Kind of value',
-    itemPrimitive: 'Kind of item',
-    nullability: 'Can be empty',
-    requiredRoot: 'Required',
-    optionalRoot: 'Optional',
-    addRoot: 'Add the value',
-    removeRoot: 'Remove',
-    noRoots: 'This form has no shared values.',
-    onHide: 'When hidden',
-    preserve: 'keep the answer',
-    exclude: 'leave the answer out',
-    noPolicy: 'Use the usual setting',
-    savePolicy: 'Save',
-    title: 'Form title',
-    saveTitle: 'Save the title',
-    signature: 'What the signature covers',
-    signatureFor: () => 'Questions this signature covers',
-    saveCovers: 'Save',
-    noSignatures: 'This form has no signature question.',
-    locales: 'Languages (comma separated)',
-    defaultLocale: 'Main language',
-    saveLocales: 'Save languages',
-    localesNote: 'Removing a language also removes its texts, in the same undo step.',
-    translations: 'Import translations',
-    batch: 'Translation batch (JSON)',
-    importBatch: 'Import',
-    batchHint:
-      'A JSON list of entries with a message key, a locale and the text. One undo step applies the batch.',
   },
   source: {
     intro:
@@ -1332,6 +1088,8 @@ const EN: LocaleWords = {
     rowNumber: (position) => `Row ${String(position)}`,
     rowAdded: (_position, total) =>
       `${counted('en', total, '{count} row', '{count} rows')} in the table.`,
+    blockingReasons: 'Blocking reasons',
+    nestedUnavailable: 'You cannot edit this list here.',
   },
   translations: {
     summary: (missing, copied) => {
@@ -1482,6 +1240,29 @@ const EN: LocaleWords = {
       remaining === 0
         ? `Write ${String(index)} removed.`
         : `Write ${String(index)} removed. ${counted('en', remaining, '{count} write remains', '{count} writes remain')}.`,
+    nameLabel: 'Name',
+    nameHelp: 'The words a person reads on the button that applies this.',
+    writeKind: {
+      value: 'Set the answer',
+      null: 'Clear the answer',
+      remove: 'Remove the answer',
+    },
+    writeLabel: 'Write',
+    answerLabel: 'Answer',
+    removeItem: (index, alternative) =>
+      `Remove item ${String(index)} from alternative ${String(alternative)}`,
+    rowLabel: 'Row',
+    rowHelp: (container) => `The ${container} row this write names.`,
+    valueLabel: 'Value',
+    valueHelp: 'The answer this write sets, in the words a check is written in.',
+    addWrite: 'Add a write',
+    addAlternative: 'Add an alternative',
+    noTargets: 'There is no answer an alternative could write yet. Add a question first.',
+    uneditedWrite: 'Writes an answer this panel does not edit.',
+    appendsRow: (field) => `Adds a row to ${field}.`,
+    removesRow: (rowKey, field) => `Removes row ${rowKey} from ${field}.`,
+    oneEntry: 'One entry',
+    unlabelledField: 'a list',
   },
   readiness: {
     title: 'Publish checklist',
@@ -1599,21 +1380,6 @@ const EN: LocaleWords = {
     cancel: 'Cancel',
     close: 'Close dialog',
   },
-  editor: {
-    addQuestionBeforePage:
-      'Add a question first: a form with no questions cannot be built, so a page has nothing to hold yet.',
-    addQuestionBeforeContainer:
-      'Add a question first: a form with no questions cannot be built, so a container has nothing to hold yet.',
-    addPageBeforeQuestion:
-      'Add a page first: a wizard holds only pages, so there is nowhere to put a question yet.',
-    changeNotSupported: 'That change is not one this page can make.',
-    addStructure: 'Add structure',
-    addQuestionTo: (container) => `Add question to ${container}`,
-    emptyCanvasTitle: 'No questions yet',
-    emptyCanvasDescription:
-      'Add a question from the tray, or drop a section here to start a group.',
-    trayTitle: 'Add a question',
-  },
   rail: {
     selectedQuestion: 'Selected question',
     selectedContainer: 'Selected container',
@@ -1661,10 +1427,6 @@ const EN: LocaleWords = {
     columns: 'Columns',
     columnSummary: (count) =>
       `${counted('en', count, '{count} column', '{count} columns')}; one row holds one value for each.`,
-    columnName: (index) => `Column ${String(index)} name`,
-    columnType: (index) => `Column ${String(index)} type`,
-    removeColumn: (index) => `Remove column ${String(index)}`,
-    addColumn: 'Add column',
     missingTextTitle: 'Missing text',
     missingLabel: (locales) => `${locales} still needs a label.`,
     noLabelKey: 'This question has no label key to translate.',
@@ -1701,7 +1463,7 @@ const EN: LocaleWords = {
     unsupportedBound: 'This question cannot use that limit.',
     columnsReadOnly: 'You set a table’s columns when you add it. Add a new table to change them.',
     missingValidationMessage: 'Write the message a respondent sees.',
-    validationProblem: (problem) => VALIDATION_PROBLEMS.en[problem.code],
+    validationProblem: (problem) => validationProblemSentence('en', problem),
   },
 };
 
@@ -1802,6 +1564,13 @@ const ES_DIAGNOSTIC_GUIDANCE: DiagnosticGuidance = {
 };
 
 const ES: LocaleWords = {
+  generated: {
+    option: (index) => `Opción ${String(index)}`,
+    column: (index) => `Columna ${String(index)}`,
+    page: (index) => `Página ${String(index)}`,
+    section: (index) => `Sección ${String(index)}`,
+    copyOf: (source) => `${source} (copia)`,
+  },
   title: 'Estudio de administración',
   intro:
     'Crea un formulario, compruébalo y publícalo. Nada de esto se envía a nadie: los formularios de abajo son copias de trabajo que puedes cambiar.',
@@ -1916,8 +1685,8 @@ const ES: LocaleWords = {
     primitiveFor: () => 'Tipo de respuesta',
     remove: () => 'Eliminar esta pregunta',
     deprecate: () => 'Retirar esta pregunta',
-    moveUp: () => 'Mover hacia arriba',
-    moveDown: () => 'Mover hacia abajo',
+    moveUp: 'Mover hacia arriba',
+    moveDown: 'Mover hacia abajo',
     retired: 'Retirada',
     retire: 'Retirar',
     options: 'Opciones, una por línea',
@@ -1929,156 +1698,11 @@ const ES: LocaleWords = {
   },
   rules: {
     newRule: 'Comprobación nueva',
-    whatMustBeTrue: 'Qué debe cumplirse',
-    cannotShowCheck: 'Una comprobación que este editor no puede mostrar',
     restrictPageHeading: 'Mostrar una página solo con un permiso',
     restrictPage: 'Página',
     restrictPermission: 'Permiso',
     restrictPermissionRequired: 'Escribe un permiso.',
     applyPermission: 'Aplicar el permiso',
-    builder: {
-      template: 'Qué hace',
-      ruleId: 'Nombre de la comprobación (opcional)',
-      ruleIdHelp: 'Un nombre corto para volver a encontrar esta comprobación.',
-      ruleIdPlaceholder: 'ambient_co_limit',
-      message: 'Mensaje',
-      messagePlaceholder: 'Escribe el mensaje que verá la persona.',
-      messageHelp: 'Las palabras que verá la persona cuando se aplique esta comprobación.',
-      messageRequiredError: 'Escribe el mensaje que verá la persona.',
-      messagePreview: 'Mensaje que verá la persona',
-      noMessageYet: 'Aún no hay mensaje',
-      visibility: 'Acción',
-      hard: 'Un bloqueo estricto no se puede omitir',
-      hardHelp: 'La persona no puede enviar mientras esto sea falso.',
-      problemsLabel: 'Por qué esta comprobación aún no está lista',
-      diagnosticsLabel: 'Problemas de esta comprobación',
-      noOutputColumn: 'Sin columna de salida',
-      commit: 'Añadir la comprobación',
-      ready: 'Lista para añadir.',
-      notReady: 'Aún no está lista.',
-      condition: 'Qué debe cumplirse',
-      nested: 'Otra comprobación',
-      mode: 'Coincidencia',
-      predicateMode: 'Una regla',
-      andMode: 'Todas estas',
-      orMode: 'Alguna de estas',
-      notMode: 'No esta',
-      first: 'Primera regla',
-      second: 'Segunda regla',
-      templates: {
-        require: 'Hacer obligatoria una pregunta',
-        'show-hide': 'Mostrar u ocultar una pregunta',
-        'calculate-total': 'Sumar una columna',
-        'calculate-count': 'Contar las filas que coinciden',
-        'calculate-any': 'Al menos una fila coincide',
-        'calculate-all': 'Todas las filas coinciden',
-        'calculate-formula': 'Calcular con una fórmula',
-        check: 'Comprobar un valor',
-        'no-duplicate': 'Sin valores duplicados',
-        'block-submission': 'Permitir el envío solo cuando',
-        'choose-from-table': 'Elegir un valor de una tabla',
-      },
-      descriptions: {
-        require: 'Siempre, o solo mientras otra respuesta lo permita.',
-        'show-hide': 'Una pregunta o una sección, mientras otra respuesta lo permita.',
-        'calculate-total': 'El total de una columna de una tabla.',
-        'calculate-count': 'Cuántas filas coinciden.',
-        'calculate-any': 'Si alguna fila coincide.',
-        'calculate-all': 'Si todas las filas coinciden.',
-        'calculate-formula': 'Un cálculo que escribes como fórmula.',
-        check: 'Una comprobación y el mensaje que muestra.',
-        'no-duplicate': 'Una columna de una tabla debe ser única.',
-        'block-submission': 'El envío se bloquea salvo que esto sea cierto.',
-        'choose-from-table': 'Buscar en una tabla y exigir una fila.',
-      },
-      guidance: {
-        require: 'La pregunta es obligatoria solo mientras esto sea cierto.',
-        'show-hide': 'La pregunta se muestra u oculta mientras esto sea cierto.',
-        'calculate-count': 'Solo se cuentan las filas que coinciden con esto.',
-        'calculate-any': 'Al menos una fila debe coincidir con esto.',
-        'calculate-all': 'Todas las filas deben coincidir con esto.',
-        'block-submission':
-          'El envío se permite solo mientras esto sea cierto. Se bloquea mientras sea falso.',
-      },
-    },
-  },
-  declarations: {
-    pick: 'Ajustes de la pregunta',
-    published: 'publicada',
-    publishedWhy:
-      'Esta pregunta está publicada. Su obligatoriedad, visibilidad y límites ya se usan, así que se retira y se sustituye en lugar de reescribirse.',
-    none: 'Este formulario aún no tiene preguntas.',
-    current: 'Ajustes actuales',
-    value: 'Valor',
-    messageKey: 'Nombre del mensaje',
-    set: 'Definir',
-    clear: 'Borrar',
-    compiles: 'Añade',
-    noEffects: 'Estos ajustes no añaden ninguna comprobación.',
-    member: {
-      required: 'Obligatoria',
-      requiredWhen: 'Obligatoria cuando',
-      visibleWhen: 'Visible cuando',
-      minLength: 'Longitud mínima',
-      maxLength: 'Longitud máxima',
-      minItems: 'Entradas mínimas',
-      maxItems: 'Entradas máximas',
-      minimum: 'Valor mínimo',
-      maximum: 'Valor máximo',
-    },
-    effect: {
-      required: 'una comprobación de que la respuesta es obligatoria',
-      requiredWhen: 'una respuesta obligatoria, con esta condición',
-      visibleWhen: 'una comprobación de visibilidad, con esta condición',
-      stringLength: 'una comprobación de la longitud del texto',
-      arrayCount: 'una comprobación del número de entradas',
-      valueBound: 'una comprobación del valor',
-    },
-  },
-  structure: {
-    primary: 'Bloqueo principal',
-    primaryGate: 'Bloqueo de envío principal',
-    primaryScreen: 'Aviso principal',
-    none: 'Ninguno',
-    datasets: 'Tablas',
-    table: 'Nombre de la tabla',
-    version: 'Versión de la tabla',
-    pin: 'Usar esta versión de la tabla',
-    unpin: 'Dejar de usarla',
-    digest: 'Suma de comprobación',
-    digestMissing:
-      'Aún no hay suma de comprobación. Se calcula a partir del contenido exacto de la tabla cuando el comprobador tiene una copia.',
-    noDatasets: 'Este formulario no usa tablas.',
-    contextRoots: 'Valores compartidos',
-    path: 'Ruta',
-    primitive: 'Tipo de valor',
-    itemPrimitive: 'Tipo de elemento',
-    nullability: 'Puede estar vacío',
-    requiredRoot: 'obligatorio',
-    optionalRoot: 'opcional',
-    addRoot: 'Añadir el valor',
-    removeRoot: 'Quitar',
-    noRoots: 'Este formulario no tiene valores compartidos.',
-    onHide: 'Cuando se oculta',
-    preserve: 'conservar la respuesta',
-    exclude: 'dejar la respuesta fuera',
-    noPolicy: 'Usar el ajuste habitual',
-    savePolicy: 'Guardar',
-    title: 'Título del formulario',
-    saveTitle: 'Guardar el título',
-    signature: 'Qué cubre la firma',
-    signatureFor: () => 'Preguntas que cubre esta firma',
-    saveCovers: 'Guardar',
-    noSignatures: 'Este formulario no tiene ninguna pregunta de firma.',
-    locales: 'Idiomas (separados por comas)',
-    defaultLocale: 'Idioma principal',
-    saveLocales: 'Guardar idiomas',
-    localesNote: 'Quitar un idioma también quita sus textos, en el mismo paso de deshacer.',
-    translations: 'Importar traducciones',
-    batch: 'Lote de traducciones (JSON)',
-    importBatch: 'Importar',
-    batchHint:
-      'Una lista JSON de entradas {"messageKey", "locale", "text"}, aplicada en un solo paso de deshacer.',
   },
   source: {
     intro:
@@ -2179,6 +1803,8 @@ const ES: LocaleWords = {
     rowNumber: (position) => `Fila ${String(position)}`,
     rowAdded: (_position, total) =>
       `${counted('es', total, '{count} fila', '{count} filas')} en la tabla.`,
+    blockingReasons: 'Motivos que bloquean',
+    nestedUnavailable: 'Esta lista no se puede editar aquí.',
   },
   translations: {
     summary: (missing, copied) => {
@@ -2325,6 +1951,30 @@ const ES: LocaleWords = {
       `Se quitó la alternativa ${String(index)}. ${counted('es', remaining, 'queda {count} alternativa', 'quedan {count} alternativas')}.`,
     writeRemoved: (index, remaining) =>
       `Se quitó la escritura ${String(index)}. ${counted('es', remaining, 'queda {count} escritura', 'quedan {count} escrituras')}.`,
+    nameLabel: 'Nombre',
+    nameHelp: 'Las palabras que lee la persona en el botón que aplica esto.',
+    writeKind: {
+      value: 'Fijar la respuesta',
+      null: 'Borrar la respuesta',
+      remove: 'Quitar la respuesta',
+    },
+    writeLabel: 'Escritura',
+    answerLabel: 'Respuesta',
+    removeItem: (index, alternative) =>
+      `Eliminar el elemento ${String(index)} de la alternativa ${String(alternative)}`,
+    rowLabel: 'Fila',
+    rowHelp: (container) => `La fila de ${container} que nombra esta escritura.`,
+    valueLabel: 'Valor',
+    valueHelp: 'La respuesta que fija esta escritura, tal como se escribe una comprobación.',
+    addWrite: 'Añadir una escritura',
+    addAlternative: 'Añadir una alternativa',
+    noTargets:
+      'Todavía no hay ninguna respuesta que una alternativa pueda escribir. Añade primero una pregunta.',
+    uneditedWrite: 'Escribe una respuesta que este panel no edita.',
+    appendsRow: (field) => `Añade una fila a ${field}.`,
+    removesRow: (rowKey, field) => `Quita la fila ${rowKey} de ${field}.`,
+    oneEntry: 'Una entrada',
+    unlabelledField: 'una lista',
   },
   readiness: {
     title: 'Lista de comprobación',
@@ -2442,21 +2092,6 @@ const ES: LocaleWords = {
     cancel: 'Cancelar',
     close: 'Cerrar ventana',
   },
-  editor: {
-    addQuestionBeforePage:
-      'Añade primero una pregunta: un formulario sin preguntas no se puede construir, así que una página aún no tendría nada que mostrar.',
-    addQuestionBeforeContainer:
-      'Añade primero una pregunta: un formulario sin preguntas no se puede construir, así que un contenedor aún no tendría nada que guardar.',
-    addPageBeforeQuestion:
-      'Añade primero una página: un asistente solo contiene páginas, así que todavía no hay dónde poner una pregunta.',
-    changeNotSupported: 'Ese cambio no se puede hacer desde esta página.',
-    addStructure: 'Añadir estructura',
-    addQuestionTo: (container) => `Añadir pregunta a ${container}`,
-    emptyCanvasTitle: 'Aún no hay preguntas',
-    emptyCanvasDescription:
-      'Añade una pregunta desde la bandeja o suelta una sección aquí para iniciar un grupo.',
-    trayTitle: 'Añadir una pregunta',
-  },
   rail: {
     selectedQuestion: 'Pregunta seleccionada',
     selectedContainer: 'Contenedor seleccionado',
@@ -2505,10 +2140,6 @@ const ES: LocaleWords = {
     columns: 'Columnas',
     columnSummary: (count) =>
       `${counted('es', count, '{count} columna', '{count} columnas')}; cada fila guarda un valor para cada una.`,
-    columnName: (index) => `Nombre de la columna ${String(index)}`,
-    columnType: (index) => `Tipo de la columna ${String(index)}`,
-    removeColumn: (index) => `Eliminar columna ${String(index)}`,
-    addColumn: 'Añadir columna',
     missingTextTitle: 'Falta texto',
     missingLabel: (locales) => `Todavía falta una etiqueta para ${locales}.`,
     noLabelKey: 'Esta pregunta no tiene ninguna etiqueta para traducir.',
@@ -2549,7 +2180,7 @@ const ES: LocaleWords = {
     columnsReadOnly:
       'Las columnas de una tabla se definen al añadirla. Añade otra tabla para cambiarlas.',
     missingValidationMessage: 'Escribe el mensaje que verá quien responda.',
-    validationProblem: (problem) => VALIDATION_PROBLEMS.es[problem.code],
+    validationProblem: (problem) => validationProblemSentence('es', problem),
   },
 };
 
@@ -2649,6 +2280,13 @@ const PT_DIAGNOSTIC_GUIDANCE: DiagnosticGuidance = {
 };
 
 const PT: LocaleWords = {
+  generated: {
+    option: (index) => `Opção ${String(index)}`,
+    column: (index) => `Coluna ${String(index)}`,
+    page: (index) => `Página ${String(index)}`,
+    section: (index) => `Secção ${String(index)}`,
+    copyOf: (source) => `${source} (cópia)`,
+  },
   title: 'Estúdio de administração',
   intro:
     'Cria um formulário, verifica-o e publica-o. Nada disto é enviado a ninguém: os formulários abaixo são cópias de trabalho que podes alterar.',
@@ -2762,8 +2400,8 @@ const PT: LocaleWords = {
     primitiveFor: () => 'Tipo de resposta',
     remove: () => 'Remover esta pergunta',
     deprecate: () => 'Retirar esta pergunta',
-    moveUp: () => 'Mover para cima',
-    moveDown: () => 'Mover para baixo',
+    moveUp: 'Mover para cima',
+    moveDown: 'Mover para baixo',
     retired: 'Retirada',
     retire: 'Retirar',
     options: 'Opções, uma por linha',
@@ -2775,156 +2413,11 @@ const PT: LocaleWords = {
   },
   rules: {
     newRule: 'Verificação nova',
-    whatMustBeTrue: 'O que deve cumprir-se',
-    cannotShowCheck: 'Uma verificação que este editor não consegue mostrar',
     restrictPageHeading: 'Mostrar uma página apenas com uma permissão',
     restrictPage: 'Página',
     restrictPermission: 'Permissão',
     restrictPermissionRequired: 'Escreva uma permissão.',
     applyPermission: 'Aplicar a permissão',
-    builder: {
-      template: 'O que faz',
-      ruleId: 'Nome da verificação (opcional)',
-      ruleIdHelp: 'Um nome curto para voltar a encontrar esta verificação.',
-      ruleIdPlaceholder: 'ambient_co_limit',
-      message: 'Mensagem',
-      messagePlaceholder: 'Escreva a mensagem que a pessoa vai ver.',
-      messageHelp: 'As palavras que a pessoa vai ver quando esta verificação se aplicar.',
-      messageRequiredError: 'Escreva a mensagem que a pessoa vai ver.',
-      messagePreview: 'Mensagem que a pessoa vai ver',
-      noMessageYet: 'Ainda não há mensagem',
-      visibility: 'Ação',
-      hard: 'Um bloqueio rígido não pode ser ignorado',
-      hardHelp: 'A pessoa não pode enviar enquanto isto for falso.',
-      problemsLabel: 'Porque esta verificação ainda não está pronta',
-      diagnosticsLabel: 'Problemas desta verificação',
-      noOutputColumn: 'Sem coluna de saída',
-      commit: 'Adicionar a verificação',
-      ready: 'Pronta a adicionar.',
-      notReady: 'Ainda não está pronta.',
-      condition: 'O que deve cumprir-se',
-      nested: 'Outra verificação',
-      mode: 'Correspondência',
-      predicateMode: 'Uma regra',
-      andMode: 'Todas estas',
-      orMode: 'Alguma destas',
-      notMode: 'Não esta',
-      first: 'Primeira regra',
-      second: 'Segunda regra',
-      templates: {
-        require: 'Tornar uma pergunta obrigatória',
-        'show-hide': 'Mostrar ou ocultar uma pergunta',
-        'calculate-total': 'Somar uma coluna',
-        'calculate-count': 'Contar as linhas que coincidem',
-        'calculate-any': 'Pelo menos uma linha coincide',
-        'calculate-all': 'Todas as linhas coincidem',
-        'calculate-formula': 'Calcular com uma fórmula',
-        check: 'Verificar um valor',
-        'no-duplicate': 'Sem valores duplicados',
-        'block-submission': 'Permitir o envio apenas quando',
-        'choose-from-table': 'Escolher um valor de uma tabela',
-      },
-      descriptions: {
-        require: 'Sempre, ou apenas enquanto outra resposta o permitir.',
-        'show-hide': 'Uma pergunta ou uma secção, enquanto outra resposta o permitir.',
-        'calculate-total': 'O total de uma coluna de uma tabela.',
-        'calculate-count': 'Quantas linhas coincidem.',
-        'calculate-any': 'Se alguma linha coincide.',
-        'calculate-all': 'Se todas as linhas coincidem.',
-        'calculate-formula': 'Um cálculo que escreve como fórmula.',
-        check: 'Uma verificação e a mensagem que mostra.',
-        'no-duplicate': 'Uma coluna de uma tabela tem de ser única.',
-        'block-submission': 'O envio é bloqueado a menos que isto seja verdadeiro.',
-        'choose-from-table': 'Procurar numa tabela e exigir uma linha.',
-      },
-      guidance: {
-        require: 'A pergunta é obrigatória apenas enquanto isto for verdadeiro.',
-        'show-hide': 'A pergunta é mostrada ou ocultada enquanto isto for verdadeiro.',
-        'calculate-count': 'Só são contadas as linhas que coincidem com isto.',
-        'calculate-any': 'Pelo menos uma linha tem de coincidir com isto.',
-        'calculate-all': 'Todas as linhas têm de coincidir com isto.',
-        'block-submission':
-          'O envio é permitido apenas enquanto isto for verdadeiro. É bloqueado enquanto for falso.',
-      },
-    },
-  },
-  declarations: {
-    pick: 'Definições da pergunta',
-    published: 'publicada',
-    publishedWhy:
-      'Esta pergunta está publicada. A sua obrigatoriedade, visibilidade e limites já são usados, por isso é retirada e substituída em vez de reescrita.',
-    none: 'Este formulário ainda não tem perguntas.',
-    current: 'Definições atuais',
-    value: 'Valor',
-    messageKey: 'Nome da mensagem',
-    set: 'Definir',
-    clear: 'Limpar',
-    compiles: 'Acrescenta',
-    noEffects: 'Estas definições não acrescentam nenhuma verificação.',
-    member: {
-      required: 'Obrigatória',
-      requiredWhen: 'Obrigatória quando',
-      visibleWhen: 'Visível quando',
-      minLength: 'Comprimento mínimo',
-      maxLength: 'Comprimento máximo',
-      minItems: 'Entradas mínimas',
-      maxItems: 'Entradas máximas',
-      minimum: 'Valor mínimo',
-      maximum: 'Valor máximo',
-    },
-    effect: {
-      required: 'uma verificação de que a resposta é obrigatória',
-      requiredWhen: 'uma resposta obrigatória, com esta condição',
-      visibleWhen: 'uma verificação de visibilidade, com esta condição',
-      stringLength: 'uma verificação do comprimento do texto',
-      arrayCount: 'uma verificação do número de entradas',
-      valueBound: 'uma verificação do valor',
-    },
-  },
-  structure: {
-    primary: 'Bloqueio principal',
-    primaryGate: 'Bloqueio de envio principal',
-    primaryScreen: 'Aviso principal',
-    none: 'Nenhum',
-    datasets: 'Tabelas',
-    table: 'Nome da tabela',
-    version: 'Versão da tabela',
-    pin: 'Usar esta versão da tabela',
-    unpin: 'Deixar de usar',
-    digest: 'Soma de verificação',
-    digestMissing:
-      'Ainda não há soma de verificação. É calculada a partir do conteúdo exato da tabela quando o verificador tem uma cópia.',
-    noDatasets: 'Este formulário não usa tabelas.',
-    contextRoots: 'Valores partilhados',
-    path: 'Caminho',
-    primitive: 'Tipo de valor',
-    itemPrimitive: 'Tipo de item',
-    nullability: 'Pode estar vazio',
-    requiredRoot: 'obrigatório',
-    optionalRoot: 'opcional',
-    addRoot: 'Adicionar o valor',
-    removeRoot: 'Remover',
-    noRoots: 'Este formulário não tem valores partilhados.',
-    onHide: 'Quando oculto',
-    preserve: 'manter a resposta',
-    exclude: 'deixar a resposta de fora',
-    noPolicy: 'Usar a definição habitual',
-    savePolicy: 'Guardar',
-    title: 'Título do formulário',
-    saveTitle: 'Guardar o título',
-    signature: 'O que a assinatura cobre',
-    signatureFor: () => 'Perguntas que esta assinatura cobre',
-    saveCovers: 'Guardar',
-    noSignatures: 'Este formulário não tem nenhuma pergunta de assinatura.',
-    locales: 'Idiomas (separados por vírgulas)',
-    defaultLocale: 'Idioma principal',
-    saveLocales: 'Guardar idiomas',
-    localesNote: 'Remover um idioma também remove os seus textos, no mesmo passo de anulação.',
-    translations: 'Importar traduções',
-    batch: 'Lote de traduções (JSON)',
-    importBatch: 'Importar',
-    batchHint:
-      'Uma lista JSON de entradas {"messageKey", "locale", "text"}, aplicada num só passo de anulação.',
   },
   source: {
     intro:
@@ -3025,6 +2518,8 @@ const PT: LocaleWords = {
     rowNumber: (position) => `Linha ${String(position)}`,
     rowAdded: (_position, total) =>
       `${counted('pt', total, '{count} linha', '{count} linhas')} na tabela.`,
+    blockingReasons: 'Motivos que bloqueiam',
+    nestedUnavailable: 'Esta lista não pode ser editada aqui.',
   },
   translations: {
     summary: (missing, copied) => {
@@ -3171,6 +2666,30 @@ const PT: LocaleWords = {
       `A alternativa ${String(index)} foi removida. ${counted('pt', remaining, 'resta {count} alternativa', 'restam {count} alternativas')}.`,
     writeRemoved: (index, remaining) =>
       `A escrita ${String(index)} foi removida. ${counted('pt', remaining, 'resta {count} escrita', 'restam {count} escritas')}.`,
+    nameLabel: 'Nome',
+    nameHelp: 'As palavras que a pessoa lê no botão que aplica isto.',
+    writeKind: {
+      value: 'Definir a resposta',
+      null: 'Limpar a resposta',
+      remove: 'Remover a resposta',
+    },
+    writeLabel: 'Escrita',
+    answerLabel: 'Resposta',
+    removeItem: (index, alternative) =>
+      `Remover o item ${String(index)} da alternativa ${String(alternative)}`,
+    rowLabel: 'Linha',
+    rowHelp: (container) => `A linha de ${container} que esta escrita nomeia.`,
+    valueLabel: 'Valor',
+    valueHelp: 'A resposta que esta escrita define, tal como se escreve uma verificação.',
+    addWrite: 'Adicionar uma escrita',
+    addAlternative: 'Adicionar uma alternativa',
+    noTargets:
+      'Ainda não há nenhuma resposta que uma alternativa possa escrever. Adiciona primeiro uma pergunta.',
+    uneditedWrite: 'Escreve uma resposta que este painel não edita.',
+    appendsRow: (field) => `Adiciona uma linha a ${field}.`,
+    removesRow: (rowKey, field) => `Remove a linha ${rowKey} de ${field}.`,
+    oneEntry: 'Uma entrada',
+    unlabelledField: 'uma lista',
   },
   readiness: {
     title: 'Lista de verificação',
@@ -3288,21 +2807,6 @@ const PT: LocaleWords = {
     cancel: 'Cancelar',
     close: 'Fechar janela',
   },
-  editor: {
-    addQuestionBeforePage:
-      'Adiciona primeiro uma pergunta: um formulário sem perguntas não pode ser construído, por isso uma página ainda não teria nada para conter.',
-    addQuestionBeforeContainer:
-      'Adiciona primeiro uma pergunta: um formulário sem perguntas não pode ser construído, por isso um contentor ainda não teria nada para conter.',
-    addPageBeforeQuestion:
-      'Adiciona primeiro uma página: um assistente contém apenas páginas, por isso ainda não há onde colocar uma pergunta.',
-    changeNotSupported: 'Essa alteração não pode ser feita nesta página.',
-    addStructure: 'Adicionar estrutura',
-    addQuestionTo: (container) => `Adicionar pergunta a ${container}`,
-    emptyCanvasTitle: 'Ainda não há perguntas',
-    emptyCanvasDescription:
-      'Adiciona uma pergunta a partir do painel ou larga uma secção aqui para começar um grupo.',
-    trayTitle: 'Adicionar uma pergunta',
-  },
   rail: {
     selectedQuestion: 'Pergunta selecionada',
     selectedContainer: 'Contentor selecionado',
@@ -3351,10 +2855,6 @@ const PT: LocaleWords = {
     columns: 'Colunas',
     columnSummary: (count) =>
       `${counted('pt', count, '{count} coluna', '{count} colunas')}; cada linha guarda um valor para cada uma.`,
-    columnName: (index) => `Nome da coluna ${String(index)}`,
-    columnType: (index) => `Tipo da coluna ${String(index)}`,
-    removeColumn: (index) => `Remover coluna ${String(index)}`,
-    addColumn: 'Adicionar coluna',
     missingTextTitle: 'Falta texto',
     missingLabel: (locales) => `Ainda falta uma etiqueta para ${locales}.`,
     noLabelKey: 'Esta pergunta não tem nenhuma etiqueta para traduzir.',
@@ -3394,7 +2894,7 @@ const PT: LocaleWords = {
     columnsReadOnly:
       'As colunas de uma tabela definem-se ao adicioná-la. Adicione outra tabela para as alterar.',
     missingValidationMessage: 'Escreva a mensagem que quem responde vai ver.',
-    validationProblem: (problem) => VALIDATION_PROBLEMS.pt[problem.code],
+    validationProblem: (problem) => validationProblemSentence('pt', problem),
   },
 };
 
@@ -3504,6 +3004,13 @@ const FR_DIAGNOSTIC_GUIDANCE: DiagnosticGuidance = {
 };
 
 const FR: LocaleWords = {
+  generated: {
+    option: (index) => `Option ${String(index)}`,
+    column: (index) => `Colonne ${String(index)}`,
+    page: (index) => `Page ${String(index)}`,
+    section: (index) => `Section ${String(index)}`,
+    copyOf: (source) => `${source} (copie)`,
+  },
   title: 'Studio d’administration',
   intro:
     'Créez un formulaire, vérifiez-le et publiez-le. Rien de tout cela n’est envoyé à qui que ce soit : les formulaires ci-dessous sont des copies de travail que vous pouvez modifier.',
@@ -3618,8 +3125,8 @@ const FR: LocaleWords = {
     primitiveFor: () => 'Type de réponse',
     remove: () => 'Retirer cette question',
     deprecate: () => 'Retirer cette question',
-    moveUp: () => 'Déplacer vers le haut',
-    moveDown: () => 'Déplacer vers le bas',
+    moveUp: 'Déplacer vers le haut',
+    moveDown: 'Déplacer vers le bas',
     retired: 'Retirée',
     retire: 'Retirer',
     options: 'Choix, un par ligne',
@@ -3631,156 +3138,11 @@ const FR: LocaleWords = {
   },
   rules: {
     newRule: 'Nouvelle vérification',
-    whatMustBeTrue: 'Ce qui doit être vrai',
-    cannotShowCheck: 'Une vérification que cet éditeur ne peut pas afficher',
     restrictPageHeading: 'Afficher une page seulement avec une autorisation',
     restrictPage: 'Page',
     restrictPermission: 'Autorisation',
     restrictPermissionRequired: 'Saisissez une autorisation.',
     applyPermission: 'Appliquer l’autorisation',
-    builder: {
-      template: 'Ce qu’elle fait',
-      ruleId: 'Nom de la vérification (facultatif)',
-      ruleIdHelp: 'Un nom court pour retrouver cette vérification.',
-      ruleIdPlaceholder: 'ambient_co_limit',
-      message: 'Message',
-      messagePlaceholder: 'Saisissez le message que la personne verra.',
-      messageHelp: 'Les mots que la personne verra quand cette vérification s’applique.',
-      messageRequiredError: 'Saisissez le message que la personne verra.',
-      messagePreview: 'Message que la personne verra',
-      noMessageYet: 'Aucun message pour le moment',
-      visibility: 'Action',
-      hard: 'Un blocage strict ne peut pas être ignoré',
-      hardHelp: 'La personne ne peut pas envoyer tant que ceci est faux.',
-      problemsLabel: 'Pourquoi cette vérification n’est pas encore prête',
-      diagnosticsLabel: 'Problèmes de cette vérification',
-      noOutputColumn: 'Aucune colonne de sortie',
-      commit: 'Ajouter la vérification',
-      ready: 'Prête à ajouter.',
-      notReady: 'Pas encore prête.',
-      condition: 'Ce qui doit être vrai',
-      nested: 'Autre vérification',
-      mode: 'Correspondance',
-      predicateMode: 'Une règle',
-      andMode: 'Toutes celles-ci',
-      orMode: 'L’une de celles-ci',
-      notMode: 'Pas celle-ci',
-      first: 'Première règle',
-      second: 'Seconde règle',
-      templates: {
-        require: 'Rendre une question obligatoire',
-        'show-hide': 'Afficher ou masquer une question',
-        'calculate-total': 'Additionner une colonne',
-        'calculate-count': 'Compter les lignes correspondantes',
-        'calculate-any': 'Au moins une ligne correspond',
-        'calculate-all': 'Toutes les lignes correspondent',
-        'calculate-formula': 'Calculer avec une formule',
-        check: 'Vérifier une valeur',
-        'no-duplicate': 'Aucune valeur en double',
-        'block-submission': 'Autoriser l’envoi seulement quand',
-        'choose-from-table': 'Choisir une valeur dans une table',
-      },
-      descriptions: {
-        require: 'Toujours, ou seulement tant qu’une autre réponse le permet.',
-        'show-hide': 'Une question ou une section, tant qu’une autre réponse le permet.',
-        'calculate-total': 'Le total d’une colonne dans une table.',
-        'calculate-count': 'Combien de lignes correspondent.',
-        'calculate-any': 'Si une ligne correspond.',
-        'calculate-all': 'Si toutes les lignes correspondent.',
-        'calculate-formula': 'Un calcul que vous écrivez comme formule.',
-        check: 'Une vérification et le message qu’elle affiche.',
-        'no-duplicate': 'Une colonne d’une table doit être unique.',
-        'block-submission': 'L’envoi est bloqué sauf si ceci est vrai.',
-        'choose-from-table': 'Chercher dans une table et exiger une ligne.',
-      },
-      guidance: {
-        require: 'La question est obligatoire seulement tant que ceci est vrai.',
-        'show-hide': 'La question est affichée ou masquée tant que ceci est vrai.',
-        'calculate-count': 'Seules les lignes qui correspondent à ceci sont comptées.',
-        'calculate-any': 'Au moins une ligne doit correspondre à ceci.',
-        'calculate-all': 'Toutes les lignes doivent correspondre à ceci.',
-        'block-submission':
-          'L’envoi est autorisé seulement tant que ceci est vrai. Il est bloqué tant que c’est faux.',
-      },
-    },
-  },
-  declarations: {
-    pick: 'Réglages de la question',
-    published: 'publiée',
-    publishedWhy:
-      'Cette question est publiée. Son obligation, sa visibilité et ses limites sont déjà utilisées ; elle est donc retirée et remplacée plutôt que réécrite.',
-    none: 'Ce formulaire n’a encore aucune question.',
-    current: 'Réglages actuels',
-    value: 'Valeur',
-    messageKey: 'Nom du message',
-    set: 'Définir',
-    clear: 'Effacer',
-    compiles: 'Ajoute',
-    noEffects: 'Ces réglages n’ajoutent aucune vérification.',
-    member: {
-      required: 'Obligatoire',
-      requiredWhen: 'Obligatoire quand',
-      visibleWhen: 'Visible quand',
-      minLength: 'Longueur minimale',
-      maxLength: 'Longueur maximale',
-      minItems: 'Entrées minimales',
-      maxItems: 'Entrées maximales',
-      minimum: 'Valeur minimale',
-      maximum: 'Valeur maximale',
-    },
-    effect: {
-      required: 'une vérification que la réponse est obligatoire',
-      requiredWhen: 'une réponse obligatoire, avec cette condition',
-      visibleWhen: 'une vérification de visibilité, avec cette condition',
-      stringLength: 'une vérification de la longueur du texte',
-      arrayCount: 'une vérification du nombre d’entrées',
-      valueBound: 'une vérification de la valeur',
-    },
-  },
-  structure: {
-    primary: 'Blocage principal',
-    primaryGate: 'Blocage d’envoi principal',
-    primaryScreen: 'Avertissement principal',
-    none: 'Aucun',
-    datasets: 'Tables',
-    table: 'Nom de la table',
-    version: 'Version de la table',
-    pin: 'Utiliser cette version de la table',
-    unpin: 'Ne plus l’utiliser',
-    digest: 'Somme de contrôle',
-    digestMissing:
-      'Pas encore de somme de contrôle. Elle est calculée à partir du contenu exact de la table dès que le vérificateur en a une copie.',
-    noDatasets: 'Ce formulaire n’utilise aucune table.',
-    contextRoots: 'Valeurs partagées',
-    path: 'Chemin',
-    primitive: 'Type de valeur',
-    itemPrimitive: 'Type d’élément',
-    nullability: 'Peut être vide',
-    requiredRoot: 'obligatoire',
-    optionalRoot: 'facultative',
-    addRoot: 'Ajouter la valeur',
-    removeRoot: 'Retirer',
-    noRoots: 'Ce formulaire n’a aucune valeur partagée.',
-    onHide: 'Quand masqué',
-    preserve: 'garder la réponse',
-    exclude: 'laisser la réponse de côté',
-    noPolicy: 'Utiliser le réglage habituel',
-    savePolicy: 'Enregistrer',
-    title: 'Titre du formulaire',
-    saveTitle: 'Enregistrer le titre',
-    signature: 'Ce que couvre la signature',
-    signatureFor: () => 'Questions couvertes par cette signature',
-    saveCovers: 'Enregistrer',
-    noSignatures: 'Ce formulaire n’a aucune question de signature.',
-    locales: 'Langues (séparées par des virgules)',
-    defaultLocale: 'Langue principale',
-    saveLocales: 'Enregistrer les langues',
-    localesNote: 'Retirer une langue retire aussi ses textes, dans le même pas d’annulation.',
-    translations: 'Importer des traductions',
-    batch: 'Lot de traductions (JSON)',
-    importBatch: 'Importer',
-    batchHint:
-      'Une liste JSON d’entrées {"messageKey", "locale", "text"}, appliquée en un seul pas d’annulation.',
   },
   source: {
     intro:
@@ -3884,6 +3246,8 @@ const FR: LocaleWords = {
     rowNumber: (position) => `Ligne ${String(position)}`,
     rowAdded: (_position, total) =>
       `${counted('fr', total, '{count} ligne', '{count} lignes')} dans le tableau.`,
+    blockingReasons: 'Motifs de blocage',
+    nestedUnavailable: 'Cette liste ne peut pas être modifiée ici.',
   },
   translations: {
     summary: (missing, copied) => {
@@ -4031,6 +3395,30 @@ const FR: LocaleWords = {
       `Alternative ${String(index)} retirée. ${counted('fr', remaining, '{count} alternative reste', '{count} alternatives restent')}.`,
     writeRemoved: (index, remaining) =>
       `Écriture ${String(index)} retirée. ${counted('fr', remaining, '{count} écriture reste', '{count} écritures restent')}.`,
+    nameLabel: 'Nom',
+    nameHelp: 'Les mots que la personne lit sur le bouton qui applique ceci.',
+    writeKind: {
+      value: 'Définir la réponse',
+      null: 'Effacer la réponse',
+      remove: 'Retirer la réponse',
+    },
+    writeLabel: 'Écriture',
+    answerLabel: 'Réponse',
+    removeItem: (index, alternative) =>
+      `Retirer l’élément ${String(index)} de l’alternative ${String(alternative)}`,
+    rowLabel: 'Ligne',
+    rowHelp: (container) => `La ligne de ${container} que cette écriture nomme.`,
+    valueLabel: 'Valeur',
+    valueHelp: 'La réponse que cette écriture définit, telle qu’on écrit une vérification.',
+    addWrite: 'Ajouter une écriture',
+    addAlternative: 'Ajouter une alternative',
+    noTargets:
+      'Aucune réponse ne peut encore être écrite par une alternative. Ajoutez d’abord une question.',
+    uneditedWrite: 'Écrit une réponse que ce panneau ne modifie pas.',
+    appendsRow: (field) => `Ajoute une ligne à ${field}.`,
+    removesRow: (rowKey, field) => `Retire la ligne ${rowKey} de ${field}.`,
+    oneEntry: 'Une entrée',
+    unlabelledField: 'une liste',
   },
   readiness: {
     title: 'Liste de contrôle',
@@ -4148,21 +3536,6 @@ const FR: LocaleWords = {
     cancel: 'Annuler',
     close: 'Fermer la fenêtre',
   },
-  editor: {
-    addQuestionBeforePage:
-      'Ajoutez d’abord une question : un formulaire sans question ne peut pas être construit, donc une page n’a encore rien à contenir.',
-    addQuestionBeforeContainer:
-      'Ajoutez d’abord une question : un formulaire sans question ne peut pas être construit, donc un conteneur n’a encore rien à contenir.',
-    addPageBeforeQuestion:
-      'Ajoutez d’abord une page : un assistant ne contient que des pages, il n’y a donc encore nulle part où placer une question.',
-    changeNotSupported: 'Cette modification ne peut pas être faite sur cette page.',
-    addStructure: 'Ajouter une structure',
-    addQuestionTo: (container) => `Ajouter une question dans ${container}`,
-    emptyCanvasTitle: 'Aucune question pour le moment',
-    emptyCanvasDescription:
-      'Ajoutez une question depuis la palette ou déposez une section ici pour commencer un groupe.',
-    trayTitle: 'Ajouter une question',
-  },
   rail: {
     selectedQuestion: 'Question sélectionnée',
     selectedContainer: 'Conteneur sélectionné',
@@ -4211,10 +3584,6 @@ const FR: LocaleWords = {
     columns: 'Colonnes',
     columnSummary: (count) =>
       `${counted('fr', count, '{count} colonne', '{count} colonnes')} ; chaque ligne contient une valeur pour chacune.`,
-    columnName: (index) => `Nom de la colonne ${String(index)}`,
-    columnType: (index) => `Type de la colonne ${String(index)}`,
-    removeColumn: (index) => `Supprimer la colonne ${String(index)}`,
-    addColumn: 'Ajouter une colonne',
     missingTextTitle: 'Texte manquant',
     missingLabel: (locales) => `Il manque encore un libellé pour ${locales}.`,
     noLabelKey: 'Cette question n’a aucun libellé à traduire.',
@@ -4255,24 +3624,17 @@ const FR: LocaleWords = {
     columnsReadOnly:
       'Les colonnes d’un tableau se définissent à son ajout. Ajoutez un autre tableau pour les modifier.',
     missingValidationMessage: 'Écrivez le message que verra la personne qui répond.',
-    validationProblem: (problem) => VALIDATION_PROBLEMS.fr[problem.code],
+    validationProblem: (problem) => validationProblemSentence('fr', problem),
   },
 };
 
 /**
- * The languages the studio's own chrome speaks.
+ * The languages the studio's own chrome speaks, re-exported for the gates that pin the set.
  *
- * The preview's rendered-form words come from `@azx-pbc/axiom-web`, whose catalogue carries
- * Arabic as well; this host's chrome does not. The boundary is deliberate and visible: the four
- * languages every committed fixture declares are translated here, and a document that declares a
- * fifth renders its **form** in that language while this page stays English. Translating the
- * chrome is the work that removes the boundary, and `test/a11y/copy-parity.test.ts` fails when a
- * fixture asks for a language this table does not carry rather than letting the gap stay silent.
+ * The table itself lives in `studio/chrome-locales` so every chrome catalogue can be keyed by it
+ * without importing the assembled copy.
  */
-export const STUDIO_CHROME_LOCALES = ['en', 'es', 'pt', 'fr'] as const;
-
-/** One language the studio's chrome carries. */
-type StudioChromeLocale = (typeof STUDIO_CHROME_LOCALES)[number];
+export { STUDIO_CHROME_LOCALES };
 
 const CATALOGUE: Readonly<Record<StudioChromeLocale, LocaleWords>> = {
   en: EN,
@@ -4289,10 +3651,55 @@ function chromeLocale(tag: string): StudioChromeLocale | undefined {
   return undefined;
 }
 
+/** The language a tag resolves to, falling back to English for one this host does not carry. */
+function carried(locale: string | undefined): StudioChromeLocale {
+  const base = locale === undefined ? 'en' : (locale.split('-')[0] ?? locale);
+  return chromeLocale(base) ?? 'en';
+}
+
+/** The nouns one language writes into a document, built once so a render allocates nothing. */
+function generatedFor(locale: StudioChromeLocale): GeneratedNames {
+  const words = CATALOGUE[locale].generated;
+  const tray = TRAY_COPY[locale].items;
+  return {
+    question: (id) => tray[id].label,
+    table: tray.table.label,
+    option: words.option,
+    alternative: CATALOGUE[locale].suggestions.name,
+    column: words.column,
+    page: words.page,
+    section: words.section,
+    copyOf: words.copyOf,
+  };
+}
+
+const GENERATED: Readonly<Record<StudioChromeLocale, GeneratedNames>> = {
+  en: generatedFor('en'),
+  es: generatedFor('es'),
+  pt: generatedFor('pt'),
+  fr: generatedFor('fr'),
+};
+
+/**
+ * The words this host writes into a document, in the language that document is written in.
+ *
+ * A minted label has no locale parameter, and the store files it under the document's default
+ * language, so this is the one place that decides which language generated content speaks. It is
+ * deliberately not the page's copy: Spanish chrome over an English document writes English names,
+ * because an English catalogue is where the store puts them. A document whose language this host
+ * does not carry falls back to English, the same boundary `studioCopy` states for chrome.
+ */
+export function documentNames(document: {
+  readonly defaultLocale?: string | undefined;
+}): GeneratedNames {
+  return GENERATED[carried(document.defaultLocale)];
+}
+
 /** The copy for one locale, falling back to English for a locale this host does not carry. */
 export function studioCopy(locale: string | undefined): StudioCopy {
   const base = locale === undefined ? 'en' : (locale.split('-')[0] ?? locale);
-  const words = CATALOGUE[chromeLocale(base) ?? 'en'];
+  const chrome = carried(locale);
+  const words = CATALOGUE[chrome];
   // The rendered-form words are the reference renderer's: the preview paints its rows, its
   // buffer refusals and its boolean/list spellings, so this host reads that one catalogue.
   const form = formCopy(base);
@@ -4312,8 +3719,7 @@ export function studioCopy(locale: string | undefined): StudioCopy {
     publishedMode: words.publishedMode,
     fields: words.fields,
     rules: words.rules,
-    declarations: words.declarations,
-    structure: words.structure,
+    ruleSurfaces: RULE_COPY[chrome],
     source: words.source,
     refusal: words.refusal,
     diagnostics: words.diagnostics,
@@ -4329,7 +3735,9 @@ export function studioCopy(locale: string | undefined): StudioCopy {
     readiness: words.readiness,
     changes: words.changes,
     dialog: words.dialog,
-    editor: words.editor,
+    editor: EDITOR_COPY[chrome],
+    tray: TRAY_COPY[chrome],
+    generated: GENERATED[chrome],
     rail: words.rail,
     generatedMessages: words.generatedMessages,
     inspectorNotes: words.inspectorNotes,

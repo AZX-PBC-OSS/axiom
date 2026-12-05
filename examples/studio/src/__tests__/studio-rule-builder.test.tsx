@@ -3,7 +3,9 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readDocument } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
+import { DEFAULT_RULE_BUILDER_LABELS, RULE_TEMPLATES } from '@azx-pbc/axiom-form-builder';
 import { App } from '../App.js';
+import { studioCopy } from '../copy.js';
 import { sourceEditorText } from './support/source-editor.js';
 
 /**
@@ -216,5 +218,132 @@ describe('the host rule builder', () => {
       'The replacement message.',
     );
     expect(draft().messages['rule.r_duplicate']?.['en']).toBe('The first message.');
+  });
+});
+
+/**
+ * The whole Checks page in Spanish, in the page that mounts it.
+ *
+ * The package ships English defaults for every control it owns. A host that carries four
+ * languages passes its own catalogue for each of them, and the failure this case exists for is a
+ * partial one: a builder whose commit reads "Add check" on a Spanish page because nobody passed
+ * the key. So every assertion below reads a control the author actually operates.
+ */
+describe('the Checks page in Spanish', () => {
+  /** Opens the four-language survey and moves the page to Spanish's Checks tab. */
+  function openSpanishChecks(): void {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback survey (4 languages)' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }), { button: 0 });
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText('es'));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Comprobaciones' }), { button: 0 });
+  }
+
+  it('states the builder’s own chrome in Spanish', () => {
+    openSpanishChecks();
+    const copy = studioCopy('es').ruleSurfaces;
+    const scope = within(builder());
+
+    expect(scope.getByLabelText(copy.builder.ruleId)).toBeDefined();
+    expect(scope.getByLabelText(copy.builder.message)).toBeDefined();
+    expect(scope.getByRole('button', { name: copy.builder.commit })).toBeDefined();
+    expect(scope.getByText(copy.builder.ready)).toBeDefined();
+
+    // The template select is the builder's own vocabulary, in the page's language.
+    const template = document.querySelector('#new-rule-template') as HTMLSelectElement;
+    const options = [...template.querySelectorAll('option')].map((option) => option.textContent);
+    const check = RULE_TEMPLATES.find((entry) => entry.id === 'check');
+    if (check === undefined) throw new Error('the package declares no check template');
+    expect(options).toContain(copy.builder.templateLabel(check));
+    // The chosen template is the one the page opened with, and its sentence is the page's.
+    const opened = RULE_TEMPLATES.find((entry) => entry.id === 'require');
+    if (opened === undefined) throw new Error('the package declares no require template');
+    expect(scope.getByText(copy.builder.templateDescription(opened))).toBeDefined();
+
+    // None of the package's English default sentences survived the pass: the checkout page reads
+    // as one language, not as a translation with the original showing through.
+    const english = [
+      DEFAULT_RULE_BUILDER_LABELS.messageHelp,
+      DEFAULT_RULE_BUILDER_LABELS.messagePreview,
+      DEFAULT_RULE_BUILDER_LABELS.ruleIdHelp,
+      DEFAULT_RULE_BUILDER_LABELS.problemsLabel,
+      DEFAULT_RULE_BUILDER_LABELS.commit,
+    ];
+    const page = document.querySelector('#studio-section-rules')?.textContent ?? '';
+    for (const sentence of english) {
+      expect(page, `the Checks page still reads "${sentence}"`).not.toContain(sentence);
+    }
+  });
+
+  it('states the nested condition editor and its guidance in Spanish', () => {
+    openSpanishChecks();
+    const copy = studioCopy('es').ruleSurfaces;
+    const scope = within(builder());
+
+    fireEvent.click(scope.getByLabelText(copy.builder.condition));
+
+    const condition = scope.getByRole('group', { name: copy.condition.condition });
+    const mode = within(condition).getByLabelText(copy.condition.mode) as HTMLSelectElement;
+    expect([...mode.options].map((option) => option.textContent)).toEqual([
+      copy.condition.predicateMode,
+      copy.condition.andMode,
+      copy.condition.orMode,
+      copy.condition.notMode,
+    ]);
+    const help = copy.builder.conditionHelp.require;
+    if (help === undefined) throw new Error('the require template has no condition guidance');
+    expect(within(condition).getByText(help)).toBeDefined();
+  });
+
+  it('states the validation controls, the operator vocabulary and the reference picker in Spanish', () => {
+    openSpanishChecks();
+    const copy = studioCopy('es').ruleSurfaces;
+    chooseTemplate('check');
+    const scope = within(builder());
+
+    expect(scope.getByLabelText(copy.validation.field)).toBeDefined();
+    const operator = scope.getByLabelText(copy.validation.operator) as HTMLSelectElement;
+    const labels = [...operator.querySelectorAll('option')].map((option) => option.textContent);
+    expect(labels).toContain(copy.validation.operators.is_empty);
+    expect(labels).toContain(copy.validation.operators.equals);
+    expect(labels).not.toContain('is empty');
+
+    // A comparison takes an operand, and a field operand replaces the typed value with the
+    // reference picker: the one control that names another question by its label.
+    fireEvent.change(operator, { target: { value: 'equals' } });
+    fireEvent.change(within(builder()).getByLabelText(copy.validation.operandMode), {
+      target: { value: 'field' },
+    });
+    const picker = within(builder());
+    const search = picker.getByRole('combobox', { name: copy.validation.chooseField });
+    expect(search.getAttribute('placeholder')).toBe(copy.referencePicker.placeholder);
+    expect(picker.queryByPlaceholderText('Search questions')).toBeNull();
+    fireEvent.change(search, { target: { value: 'no-such-question' } });
+    expect(picker.getByText(copy.referencePicker.noResults)).toBeDefined();
+  });
+
+  it('states the check list’s sentence, status and kind in Spanish', () => {
+    openSpanishChecks();
+    const copy = studioCopy('es').ruleSurfaces;
+    const item = document.querySelector('[data-rule="r_score_in_range"]');
+    expect(item).not.toBeNull();
+    const scope = item as HTMLElement;
+
+    // The fixture's score check reads as a sentence in the page's language, and its badge is the
+    // list's own word for the verdict the preview holds.
+    expect(scope.querySelector('.axb-rule-list__sentence')?.textContent).toContain(
+      copy.sentence.operator.greater_or_equal,
+    );
+    expect(scope.querySelector('.axb-badge')?.textContent).toBe(copy.list.status['not-answered']);
+
+    // The check's kind is behind the list's own disclosure, which is where a developer looks.
+    const advanced = scope.querySelector('details');
+    if (advanced === null) throw new Error('the check list has no disclosure');
+    advanced.open = true;
+    expect(scope.querySelector('.axb-rule-list__kind')?.textContent).toBe(copy.list.kind.validate);
+
+    const sentence = scope.querySelector('.axb-rule-list__sentence')?.textContent ?? '';
+    const remove = within(scope).getByRole('button', { name: copy.list.remove(sentence) });
+    expect(remove.textContent).toBe(copy.list.removeText);
   });
 });

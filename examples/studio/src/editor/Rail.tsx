@@ -13,7 +13,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { useEffect, useRef } from 'react';
 import type { DecimalString } from '@azx-pbc/axiom-runtime';
-import { useStudioCopy } from '../copy.js';
+import { documentNames, useStudioCopy } from '../copy.js';
 import {
   decimalBoundCommands,
   optionAvailabilityCommands,
@@ -551,7 +551,7 @@ function TableColumnsPanel(props: {
     [props.field.fieldId],
   );
   const addColumn = (): void => {
-    const column = newColumn(members.length + 1);
+    const column = newColumn(members.length + 1, documentNames(props.document));
     const fieldId = suggestFieldId(column.name, taken);
     props.onCommand({
       kind: 'addRowMember',
@@ -564,13 +564,13 @@ function TableColumnsPanel(props: {
   };
   return (
     <fieldset className="studio-columns" data-columns-for={props.field.fieldId}>
-      <legend>{copy.rail.columns}</legend>
+      <legend>{copy.editor.table.legend}</legend>
       <p className="studio-rail__hint">{copy.rail.columnSummary(members.length)}</p>
       <ol className="studio-columns__list">
         {members.map((member, index) => (
           <li className="studio-columns__row" key={member.fieldId} data-column={member.fieldId}>
             <TextRow
-              label={copy.rail.columnName(index + 1)}
+              label={copy.editor.table.columnName(index + 1)}
               value={messageText(props.document, member.labelKey, props.locale)}
               onCommit={(text) => {
                 if (member.labelKey === undefined) return;
@@ -582,7 +582,7 @@ function TableColumnsPanel(props: {
                 });
               }}
             />
-            <Field label={copy.rail.columnType(index + 1)}>
+            <Field label={copy.editor.table.columnType(index + 1)}>
               {(control: FieldControl) => (
                 <select
                   {...control}
@@ -590,26 +590,26 @@ function TableColumnsPanel(props: {
                   value={columnTypeOf(member)}
                   onChange={(event) => {
                     const type = TABLE_COLUMN_TYPES.find(
-                      (entry) => entry.id === event.currentTarget.value,
+                      (entry) => entry === event.currentTarget.value,
                     );
                     if (type === undefined) return;
                     props.onCommand({
                       kind: 'setFieldPrimitive',
                       fieldId: member.fieldId,
-                      field: primitiveForColumn(type.id),
+                      field: primitiveForColumn(type),
                     });
                   }}
                 >
                   {TABLE_COLUMN_TYPES.map((type) => (
-                    <option key={type.id} value={type.id}>
-                      {type.label}
+                    <option key={type} value={type}>
+                      {copy.editor.table.columnTypes[type]}
                     </option>
                   ))}
                 </select>
               )}
             </Field>
             <IconButton
-              label={copy.rail.removeColumn(index + 1)}
+              label={copy.editor.table.remove(index + 1)}
               icon={Trash2}
               variant="ghost"
               disabled={members.length === 1}
@@ -619,7 +619,7 @@ function TableColumnsPanel(props: {
         ))}
       </ol>
       <Button variant="ghost" leadingIcon={Plus} onClick={addColumn}>
-        {copy.rail.addColumn}
+        {copy.editor.table.add}
       </Button>
     </fieldset>
   );
@@ -641,7 +641,13 @@ function FieldPane(props: {
   return (
     <div className="studio-rail__pane">
       <Field label={copy.rail.type}>
-        {(control: FieldControl) => <Input {...control} readOnly value={fieldTypeLabel(field)} />}
+        {(control: FieldControl) => (
+          <Input
+            {...control}
+            readOnly
+            value={fieldTypeLabel(field, copy.editor.canvas.fieldTypes)}
+          />
+        )}
       </Field>
       {labelKey === undefined ? null : (
         // No asterisk here. This label always needs a value for the form to build, while the
@@ -955,7 +961,7 @@ function ContainerRail(props: {
 }): ReactElement {
   const copy = useStudioCopy();
   const { document, locale, node } = props;
-  const label = containerLabel(document, node, locale);
+  const label = containerLabel(document, node, locale, copy.editor.canvas);
   const name =
     node.titleKey === undefined ? undefined : messageText(document, node.titleKey, locale);
   // Only a group states a column count the store's command can change; a section and a step
@@ -963,7 +969,7 @@ function ContainerRail(props: {
   const columns = node.kind === 'group';
   return (
     <div className="studio-rail__pane">
-      <p className="studio-rail__type">{containerTypeLabel(node)}</p>
+      <p className="studio-rail__type">{containerTypeLabel(node, copy.editor.canvas)}</p>
       {node.titleKey === undefined ? null : (
         <TextRow
           label={copy.rail.name}
@@ -1042,7 +1048,7 @@ export function Rail(props: RailProps): ReactElement | null {
     field !== undefined
       ? fieldLabel(props.document, field, props.locale)
       : node !== undefined
-        ? containerLabel(props.document, node, props.locale)
+        ? containerLabel(props.document, node, props.locale, copy.editor.canvas)
         : '';
   // Closing returns focus to the canvas row that opened the rail, following the same pattern as
   // the workspace jump: the row's label is natively focusable, so no temporary tab stop is set.

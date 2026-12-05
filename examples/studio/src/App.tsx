@@ -51,10 +51,8 @@ import {
   ruleTemplateMessageRequirement,
 } from '@azx-pbc/axiom-form-builder';
 import type {
-  ConditionEditorLabels,
   EmittedRule,
   InspectorChange,
-  RuleBuilderLabels,
   RuleStatus,
   RuleTemplateDraft,
 } from '@azx-pbc/axiom-form-builder';
@@ -1590,45 +1588,6 @@ function DraftEditor(props: {
     props.onTemplates();
   };
 
-  const ruleWords = copy.rules.builder;
-  const ruleBuilderLabels: Partial<RuleBuilderLabels> = {
-    template: ruleWords.template,
-    ruleId: ruleWords.ruleId,
-    ruleIdHelp: ruleWords.ruleIdHelp,
-    ruleIdPlaceholder: ruleWords.ruleIdPlaceholder,
-    message: ruleWords.message,
-    messagePlaceholder: ruleWords.messagePlaceholder,
-    messageHelp: ruleWords.messageHelp,
-    messageRequiredError: ruleWords.messageRequiredError,
-    messagePreview: ruleWords.messagePreview,
-    noMessageYet: ruleWords.noMessageYet,
-    visibility: ruleWords.visibility,
-    hard: ruleWords.hard,
-    hardHelp: ruleWords.hardHelp,
-    problemsLabel: ruleWords.problemsLabel,
-    diagnosticsLabel: ruleWords.diagnosticsLabel,
-    noOutputColumn: ruleWords.noOutputColumn,
-    commit: ruleWords.commit,
-    ready: ruleWords.ready,
-    notReady: ruleWords.notReady,
-    condition: ruleWords.condition,
-    expression: copy.rules.whatMustBeTrue,
-    templateLabel: (template) => ruleWords.templates[template.id],
-    templateDescription: (template) => ruleWords.descriptions[template.id],
-    conditionHelp: ruleWords.guidance,
-  };
-  const ruleConditionLabels: Partial<ConditionEditorLabels> = {
-    condition: ruleWords.condition,
-    nested: ruleWords.nested,
-    mode: ruleWords.mode,
-    predicateMode: ruleWords.predicateMode,
-    andMode: ruleWords.andMode,
-    orMode: ruleWords.orMode,
-    notMode: ruleWords.notMode,
-    first: ruleWords.first,
-    second: ruleWords.second,
-  };
-
   const settingsItems: readonly MenuEntry[] = [
     {
       kind: 'checkbox',
@@ -1711,10 +1670,8 @@ function DraftEditor(props: {
               context={ruleContext}
               messages={ruleCopy}
               statuses={ruleStatuses}
-              // The package's word for a rule's expression is "condition", which is the engine's
-              // name for a thing this page already calls a check. A host states its own word.
-              labels={{ expression: copy.rules.whatMustBeTrue }}
-              sentenceLabels={{ advanced: copy.rules.cannotShowCheck }}
+              labels={copy.ruleSurfaces.list}
+              sentenceLabels={copy.ruleSurfaces.sentence}
               onRemove={(ruleId) => apply(session.dispatch({ kind: 'removeRule', ruleId }))}
             />
           </div>
@@ -1736,8 +1693,11 @@ function DraftEditor(props: {
                   }
                 }}
                 onCommit={commitRule}
-                labels={ruleBuilderLabels}
-                conditionLabels={ruleConditionLabels}
+                labels={copy.ruleSurfaces.builder}
+                conditionLabels={copy.ruleSurfaces.condition}
+                validationLabels={copy.ruleSurfaces.validation}
+                referencePickerLabels={copy.ruleSurfaces.referencePicker}
+                sentenceLabels={copy.ruleSurfaces.sentence}
               />
             </div>
           </div>

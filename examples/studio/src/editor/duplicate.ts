@@ -23,6 +23,7 @@ import {
 import { parseExpr, printExpr } from '@azx-pbc/axiom-compiler';
 import { assertNever, DATASET_BUILTINS, sha256Hex } from '@azx-pbc/axiom-runtime';
 import type { ExprNode } from '@azx-pbc/axiom-runtime';
+import { documentNames } from '../copy.js';
 import { declaredFields, fieldById } from './commands.js';
 
 /**
@@ -311,7 +312,9 @@ export function duplicateField(
   if (field === undefined) return undefined;
   const placement = layoutIndex(document).placementOf(fieldId);
   const sourceLabel = statedText(document, field.labelKey) ?? field.fieldId;
-  const label = `${sourceLabel} copy`;
+  // The copy's name is content the store files under the document's default language, so the
+  // suffix follows that language rather than the page's.
+  const label = documentNames(document).copyOf(sourceLabel);
   const spec = copySpec(document, field, label);
   const taken = new Set(declaredFields(document.fields).map((entry) => entry.fieldId));
   reserveCopiedExpressionBinders(field, taken);

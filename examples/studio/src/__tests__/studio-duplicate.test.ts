@@ -14,6 +14,7 @@ import type {
   AuthoringOption,
   AuthoringStore,
 } from '@azx-pbc/axiom-builder';
+import { documentNames } from '../copy.js';
 import { canDuplicate, duplicateField } from '../editor/duplicate.js';
 
 /**
@@ -490,6 +491,25 @@ describe('duplicating a question', () => {
     const document = authoring.getState().document;
     expect(canDuplicate(document, 'f_rows')).toBe(false);
     expect(duplicateField(document, 'f_rows')).toBeUndefined();
+  });
+
+  it('writes the duplicate suffix in the document’s own language', () => {
+    const authoring = createAuthoringStore(
+      createEmptySchema({ schemaId: 'duplicate_es', defaultLocale: 'es', locales: ['es'] }),
+    );
+    dispatchAll(authoring, [
+      {
+        kind: 'addField',
+        field: { fieldId: 'f_q', label: 'Pregunta', primitive: 'string', control: 'text' },
+      },
+    ]);
+
+    const copyId = dispatchDuplicate(authoring, 'f_q');
+    const document = authoring.getState().document;
+    const copy = document.fields.find((field) => field.fieldId === copyId);
+    expect(document.messages[String(copy?.labelKey)]?.['es']).toBe(
+      documentNames(document).copyOf('Pregunta'),
+    );
   });
 
   it('uses the source id rather than filing an unresolved label key as prose', () => {

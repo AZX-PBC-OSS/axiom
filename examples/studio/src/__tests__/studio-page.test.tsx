@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildDocument, createAuthoringStore, readDocument } from '@azx-pbc/axiom-builder';
+import {
+  buildDocument,
+  createAuthoringStore,
+  layoutIndex,
+  readDocument,
+} from '@azx-pbc/axiom-builder';
 import type {
   AuthoringCommand,
   AuthoringDocument,
   AuthoringLayoutNode,
 } from '@azx-pbc/axiom-builder';
 import { App } from '../App.js';
+import { documentNames, studioCopy } from '../copy.js';
 import { QuestionsPage } from '../editor/QuestionsPage.js';
 import { DRAFT_STORAGE_PREFIX } from '../studio/draft-storage.js';
 import { sourceEditorText } from './support/source-editor.js';
@@ -179,6 +185,28 @@ describe('adding a page', () => {
     expect(container.querySelector('[data-inspector-note]')).toBeNull();
   });
 
+  it('writes page and section titles in the document’s English under Spanish chrome', () => {
+    render(<App />);
+    fireEvent.click(document.querySelector('[data-template="feedback_survey"]') as Element);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }), { button: 0 });
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText('es'));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: studioCopy('es').section.fields }), {
+      button: 0,
+    });
+    const sectionsBefore = layoutIndex(draft()).nodes.filter(
+      (node) => node.kind === 'section',
+    ).length;
+
+    addTile('page');
+    addTile('section');
+
+    const written = draft();
+    const names = documentNames(written);
+    expect(titleIn(written, steps(written.layout).at(-1)?.['titleKey'])).toBe(names.page(1));
+    const sections = layoutIndex(written).nodes.filter((node) => node.kind === 'section');
+    expect(titleIn(written, sections.at(-1)?.titleKey)).toBe(names.section(sectionsBefore + 1));
+  });
+
   it('survives a reload through the saved draft', async () => {
     const first = render(<App />);
     fireEvent.click(document.querySelector('[data-template="intake_request"]') as Element);
@@ -282,9 +310,20 @@ describe('adding a question to a wizard', () => {
 
 describe('placing a question beside a selected row', () => {
   it.each([
-    { kind: 'heading', titleKey: 'layout.notes', textKey: 'layout.notes.text' },
-    { kind: 'sop_block', titleKey: 'layout.notes', textKey: 'layout.notes.text' },
-  ] as const)('puts it after a $kind rather than inside it', (leaf) => {
+    {
+      name: 'heading with body',
+      kind: 'heading',
+      titleKey: 'layout.notes',
+      textKey: 'layout.notes.text',
+    },
+    { name: 'title-only heading', kind: 'heading', titleKey: 'layout.notes' },
+    {
+      name: 'SOP block',
+      kind: 'sop_block',
+      titleKey: 'layout.notes',
+      textKey: 'layout.notes.text',
+    },
+  ] as const)('puts it after a $name rather than inside it', ({ name: _name, ...leaf }) => {
     // Both are layout leaves: the grammar admits no question inside one, so a tray tile aimed at
     // either has to answer with the slot after it and the row offers no child-add control.
     const read = readDocument({

@@ -157,7 +157,7 @@ function NodeView(props: {
       );
     case 'error_summary':
       return (
-        <ul aria-label="Blocking reasons">
+        <ul aria-label={copy.preview.blockingReasons}>
           {withKeys(props.node.items, (item) => `${item.targetId}\u0000${item.message}`).map(
             ({ item, key }) => (
               <li key={key}>{item.message}</li>
@@ -405,6 +405,7 @@ function MemberView(props: {
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
 }): ReactElement {
   const { member, rowKey } = props;
+  const copy = useStudioCopy();
   switch (member.kind) {
     case 'field':
       return canPaintField(member.declaration) ? (
@@ -437,7 +438,7 @@ function MemberView(props: {
       return rowKey === undefined ? (
         <RecordsView node={member} locale={props.locale} onValueChange={props.onValueChange} />
       ) : (
-        <p data-nested-records={member.fieldId}>You cannot edit this list here.</p>
+        <p data-nested-records={member.fieldId}>{copy.preview.nestedUnavailable}</p>
       );
   }
 }

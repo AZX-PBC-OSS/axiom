@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App.js';
+import { studioCopy } from '../copy.js';
 import { TRAY_ITEMS } from '../editor/tray-items.js';
 
 /**
@@ -125,7 +126,8 @@ describe('the compact shell', () => {
       // to be offered here, where the tray column is not mounted at all.
       for (const tile of TRAY_ITEMS) {
         if (tile.kind !== 'field') continue;
-        expect(offered, `the compact add menu omits ${tile.label}`).toContain(tile.label);
+        const label = studioCopy('en').tray.items[tile.id].label;
+        expect(offered, `the compact add menu omits ${label}`).toContain(label);
       }
 
       for (const tile of TRAY_ITEMS) {
@@ -136,12 +138,11 @@ describe('the compact shell', () => {
             button: 0,
           });
         }
+        const label = studioCopy('en').tray.items[tile.id].label;
         const before = container.querySelectorAll('[data-question-row]').length;
-        fireEvent.click(screen.getByRole('menuitem', { name: tile.label }));
-        expect(container.querySelector('[data-refusal]'), tile.label).toBeNull();
-        expect(container.querySelectorAll('[data-question-row]'), tile.label).toHaveLength(
-          before + 1,
-        );
+        fireEvent.click(screen.getByRole('menuitem', { name: label }));
+        expect(container.querySelector('[data-refusal]'), label).toBeNull();
+        expect(container.querySelectorAll('[data-question-row]'), label).toHaveLength(before + 1);
       }
     },
     everyShape,
