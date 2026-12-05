@@ -20,6 +20,7 @@ import {
   useFieldValue,
   useFields,
   useForm,
+  useFormFields,
   useFormatMessage,
   useHasHostRenderError,
   useIdPrefix,
@@ -192,6 +193,7 @@ function WizardProbe({ log }: { readonly log: Log }): ReactElement {
 
 function DeclarationsProbe({ log }: { readonly log: Log }): ReactElement {
   const fields = useFields();
+  const formFields = useFormFields();
   const prefix = useIdPrefix();
   const display = useFormValueDisplay();
   const hostFallback = useHasHostRenderError();
@@ -201,6 +203,12 @@ function DeclarationsProbe({ log }: { readonly log: Log }): ReactElement {
     'fields',
     fields.map((field) => field.fieldId),
   );
+  // The renderer's door is the same declarations, from the same context read.
+  log.rows.set(
+    'form-fields',
+    formFields.map((field) => field.fieldId),
+  );
+  log.rows.set('same-fields', [String(formFields === fields)]);
   log.rows.set('prefix', [prefix]);
   log.rows.set('display', [typeof display]);
   log.rows.set('host-fallback', [String(hostFallback)]);
@@ -331,6 +339,10 @@ describe('a preview session binds the draft', () => {
     render(<Mount log={log} />);
 
     expect(log.rows.get('fields')).toEqual(ADVANCED_SCHEMA.fields.map((field) => field.fieldId));
+    expect(log.rows.get('form-fields')).toEqual(
+      ADVANCED_SCHEMA.fields.map((field) => field.fieldId),
+    );
+    expect(log.rows.get('same-fields')).toEqual(['true']);
     expect(log.rows.get('prefix')).toEqual(['draft']);
     expect(log.rows.get('display')).toEqual(['function']);
     expect(fieldOf(log, 'f_line').a11y.controlId).toBe('draft-f_line');

@@ -15,11 +15,11 @@ import { commitTranslations, emptyFourLocale } from './fixtures.js';
  * What a preview is allowed to hand back.
  *
  * A preview exists to show an author their form; it is not a build. The artifact it evaluates is
- * compiled from a single-locale copy that lives in a closure, so the handle must expose behaviour
- * and nothing that could be read as a deployment: no schema, no artifact, no artifact-producing
- * `toJSON`, and no report hash, because a hashed report reads as a claim about what would ship.
- * The two arms' members are asserted exactly, and the reachable object graph is scanned for the
- * names a leak would have to use.
+ * compiled from a locale-fallback copy that lives in a closure, so the handle must expose
+ * behaviour and nothing that could be read as a deployment: no schema, no artifact, no
+ * artifact-producing `toJSON`, and no report hash, because a hashed report reads as a claim about
+ * what would ship. The two arms' members are asserted exactly, and the reachable object graph is
+ * scanned for the names a leak would have to use.
  */
 
 function twoFieldStore(): AuthoringStore {
@@ -40,6 +40,25 @@ function twoFieldStore(): AuthoringStore {
       scope: 'field',
       fieldId: 'f_note',
       expression: { mode: 'advanced', source: 'f_measure > 10' },
+    },
+  });
+  commitTranslations(store);
+  return store;
+}
+
+function rowsStore(): AuthoringStore {
+  const store = createAuthoringStore(emptyFourLocale());
+  store.dispatch({
+    kind: 'addRecordArray',
+    array: {
+      fieldId: 'f_lines',
+      rowKey: { mode: 'assigned' },
+      members: [
+        {
+          kind: 'field',
+          field: { fieldId: 'f_line_note', label: 'Note', primitive: 'string', control: 'text' },
+        },
+      ],
     },
   });
   commitTranslations(store);
@@ -74,13 +93,153 @@ describe('an opaque preview', () => {
     expect(preview.ok).toBe(true);
     expect(Object.keys(preview).sort()).toEqual([
       'createPreviewEngine',
+      'defaultLocale',
+      'evaluateLayout',
       'evaluatePreview',
+      'fields',
+      'formatMessage',
+      'hasMessage',
+      'locales',
       'ok',
       'previewOnly',
+      'resolveLocale',
+      'ruleReads',
+      'schemaId',
       'sourceHash',
       'state',
       'translationGaps',
     ]);
+  });
+
+  it('states the declarations, catalogue and reads a session binds without an artifact', () => {
+    const store = twoFieldStore();
+    store.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_positive',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: 'f_measure',
+        severity: 'block',
+        expression: { mode: 'advanced', source: 'f_measure > 0' },
+        message: 'Measure must be positive',
+      },
+    });
+    commitTranslations(store);
+    const preview = compilePreview(store.getState().document);
+    if (!preview.ok) throw new Error('the preview did not compile');
+
+    expect(preview.schemaId).toBe('measure_form');
+    expect(preview.fields.map((field) => field.fieldId)).toEqual(['f_measure', 'f_note']);
+    expect(preview.locales).toEqual(['en']);
+    expect(preview.defaultLocale).toBe('en');
+    // A rule's declared reads come from the artifact's own dependency inspection, so a binding
+    // knows which operands a failure waits for.
+    expect([...preview.ruleReads.keys()].sort()).toEqual(['r_note_visible', 'r_positive']);
+    expect(preview.hasMessage('field.f_measure')).toBe(true);
+    expect(preview.hasMessage('field.not_a_key')).toBe(false);
+    expect(preview.formatMessage('field.f_measure', 'en')).toBe('Measure');
+    // A preview renders one language, so a request for another is answered with the one it shows
+    // rather than with a key whose slot holds the internal placeholder.
+    expect(preview.resolveLocale('fr')).toMatchObject({ ok: true, locale: 'en', match: 'single' });
+    expect(preview.evaluateLayout({ values: {} }).map((node) => node.kind)).toEqual([
+      'field',
+      'field',
+    ]);
+  });
+
+  it('states the gate designation and context roots the draft declares', () => {
+    const document: AuthoringDocument = {
+      schemaId: 'preview_gate',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_score', primitive: 'integer', control: 'integer', labelKey: 'field.f_score' },
+      ],
+      layout: [{ kind: 'field', fieldId: 'f_score' }],
+      context: { roots: [{ path: 'tenant', primitive: 'string' }] },
+      locales: ['en'],
+      defaultLocale: 'en',
+      messages: {
+        'field.f_score': { en: 'Score' },
+        'rule.r_gate': { en: 'The record is not ready.' },
+        'gate.i_score': { en: 'The score is too low.' },
+      },
+      primaryGateId: 'r_gate',
+      rules: [
+        {
+          ruleId: 'r_gate',
+          kind: 'gate',
+          scope: 'record',
+          evaluateOn: 'client',
+          messageKey: 'rule.r_gate',
+          expr: 'f_score >= 1',
+          gate: {
+            hard: true,
+            items: [{ itemId: 'i_score', expr: 'f_score >= 3', messageKey: 'gate.i_score' }],
+          },
+        },
+      ],
+    };
+    const preview = compilePreview(document);
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+
+    expect(preview.primaryGateId).toBe('r_gate');
+    expect(preview.contextRoots).toEqual([{ path: 'tenant', primitive: 'string' }]);
+  });
+
+  it('replays the row keys a resumed draft carries into a preview session', () => {
+    const store = rowsStore();
+    const preview = compilePreview(store.getState().document);
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+
+    const input = { values: { f_lines: [{ f_line_note: 'first' }, { f_line_note: 'second' }] } };
+    let minted = 0;
+    const ports = {
+      idFactory: () => {
+        minted += 1;
+        return `minted_${String(minted)}`;
+      },
+    };
+    const resumed = preview.createPreviewEngine({
+      input,
+      identity: { f_lines: ['row_saved_a', 'row_saved_b'] },
+      ports,
+    });
+    const rows = resumed.getFormState().fields.find((field) => field.fieldId === 'f_lines');
+    expect(rows?.addressableRows).toEqual(['row_saved_a', 'row_saved_b']);
+
+    // Without the saved identity the array's rows are unaddressed, which is the state this
+    // member exists to restore.
+    const fresh = preview.createPreviewEngine({ input, ports });
+    const unaddressed = fresh.getFormState().fields.find((field) => field.fieldId === 'f_lines');
+    expect(unaddressed?.addressableRows ?? []).not.toEqual(['row_saved_a', 'row_saved_b']);
+  });
+
+  it('answers the same form state object until a commit advances it', () => {
+    const preview = compilePreview(twoFieldStore().getState().document);
+    if (!preview.ok) throw new Error('the preview did not compile');
+    const engine = preview.createPreviewEngine({
+      input: {
+        values: {},
+        overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+      },
+    });
+
+    const first = engine.getFormState();
+    // A session's layout, summary and row indexes are keyed by this object, so an unchanged
+    // engine must answer the same reference rather than allocate a fresh wrapper per read.
+    expect(engine.getFormState()).toBe(first);
+
+    const outcome = engine.setValue({ fieldId: 'f_measure' }, '4', 'user');
+    expect(outcome.outcome).toBe('committed');
+    const moved = engine.getFormState();
+    expect(moved).not.toBe(first);
+    expect(engine.getFormState()).toBe(moved);
+    expect(moved.fields.find((field) => field.fieldId === 'f_measure')?.value).toEqual({
+      kind: 'value',
+      value: '4',
+    });
   });
 
   it('exposes no schema, artifact, compile output or deployment identity anywhere it can be read', () => {
@@ -99,6 +258,35 @@ describe('an opaque preview', () => {
     // behaviour digest about the artifact itself. A preview states neither.
     expect(Object.keys(preview.state.report)).not.toContain('reportHash');
     expect(Object.keys(preview.state.report)).not.toContain('behaviorHash');
+  });
+
+  it('exposes no artifact, report or behaviour digest through a session, its layout or its state', () => {
+    const store = twoFieldStore();
+    const preview = compilePreview(store.getState().document, {
+      input: { values: { f_measure: '12' } },
+    });
+    if (!preview.ok) throw new Error('the preview did not compile');
+    const engine = preview.createPreviewEngine({
+      input: { values: { f_measure: '12' } },
+    });
+    const engineForm = engine.getFormState();
+
+    const reachable = [
+      preview.state,
+      preview.evaluatePreview({ values: { f_measure: '40' } }),
+      preview.evaluateLayout({ values: { f_measure: '12' } }),
+      engine.report(),
+      engineForm,
+      engine.preview([
+        { kind: 'value', ref: { fieldId: 'f_measure' }, value: '40', origin: 'user' },
+      ]),
+      engine.explainField('f_note'),
+    ].flatMap((value) => reachableKeys(value));
+
+    for (const name of ['schema', 'artifact', 'compiled', 'toJSON', 'reportHash', 'behaviorHash']) {
+      expect(reachable).not.toContain(name);
+    }
+    expect(Object.keys(engineForm.report)).toEqual(Object.keys(preview.state.report));
   });
 
   it('emits no report hash through a proposal or a field explanation', () => {

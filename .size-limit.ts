@@ -131,6 +131,10 @@ import type { SizeLimitConfig } from 'size-limit';
  * 25. Builder and Studio hardening pass: re-measured `builder-root` (329,736 to 330,862 B),
  *    `form-builder-root` (93,391 to 93,530 B), `compiler-root` (303,989 to 304,051 B), and
  *    `door-compile` (164,502 to 164,589 B). Ceilings derive from the new measurements as always.
+ * 26. Live preview as a draft source: re-measured `builder-root` (330,862 to 338,711 B) after
+ *    `compilePreview` began stating the declarations, catalogue, rule reads, layout and messages
+ *    a form session binds, so a preview handle mounts a `<PreviewFormProvider>` without an
+ *    artifact. The assembled workspace re-seed records every other door.
  */
 
 /**
@@ -238,8 +242,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'builder-root',
     path: 'packages/builder/dist/index.js',
-    measuredBytes: 330_862,
-    limitKb: 340.8,
+    measuredBytes: 338_711,
+    limitKb: 348.9,
   },
   {
     name: 'door-create-empty',

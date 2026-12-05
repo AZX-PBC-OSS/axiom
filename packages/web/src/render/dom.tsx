@@ -10,6 +10,7 @@ import {
   renderRowName,
   renderValueText,
   useField,
+  useFormFields,
   useHasHostRenderError,
   useIdPrefix,
   useFieldArray,
@@ -1114,7 +1115,14 @@ export function RenderedForm({
   components,
   layout,
 }: {
-  readonly fields: readonly CompiledField[];
+  /**
+   * The declarations to bind, when the host holds them.
+   *
+   * Omit it and the form reads the ones the session was opened with, so a host mounting over a
+   * `PreviewFormProvider` (which states no artifact) renders exactly as one over a compiled
+   * schema does. Stating them stays supported and behaves as it always has.
+   */
+  readonly fields?: readonly CompiledField[];
   readonly translate: RenderTranslate;
   /** Host controls that replace a default entry; absent means every default. */
   readonly components?: ControlComponents;
@@ -1142,9 +1150,13 @@ export function RenderedForm({
   // RTL form beside a Latin one) must not have it overridden with an invented `ltr`.
   const direction = locale === undefined ? undefined : directionOf(locale);
   const hasHostRenderError = useHasHostRenderError();
+  // Read unconditionally: a conditional hook would make the compiler's memoisation unsafe, and
+  // the declarations are a context read rather than a subscription.
+  const sessionFields = useFormFields();
+  const declarations = fields ?? sessionFields;
   const tree = (
     <FormTree
-      fields={fields}
+      fields={declarations}
       translate={translate}
       {...(width === undefined ? {} : { width })}
       {...(components === undefined ? {} : { components })}
@@ -1244,7 +1256,13 @@ export function ErrorSummary({
   translate,
   extraItems,
 }: {
-  readonly fields: readonly CompiledField[];
+  /**
+   * The declarations the labels and targets are resolved from, when the host holds them.
+   *
+   * Omit it and the summary reads the ones the session was opened with, exactly as its fields and
+   * targets already do.
+   */
+  readonly fields?: readonly CompiledField[];
   readonly translate: RenderTranslate;
   /**
    * Host-owned issues the shared adapter cannot derive, stated as part of the same list.
@@ -1257,16 +1275,18 @@ export function ErrorSummary({
   readonly extraItems?: readonly RenderErrorInput[];
 }): ReactElement | null {
   const summary = useFormState();
+  const sessionFields = useFormFields();
+  const declarations = fields ?? sessionFields;
   // The extras are part of the one list, not a second list beside it: the summary paints, counts
   // and marks the items the host states exactly as it does the session's own.
-  const issues = useIssueList(fields, translate, extraItems);
+  const issues = useIssueList(declarations, translate, extraItems);
   // The submit this effect has already answered. A refusal is handled once; a later keystroke
   // that changes `failed` or the verdict must not move focus out of the control being typed in.
   const handledSubmit = useRef(0);
   const idPrefix = useIdPrefix();
   const rendered = renderErrorSummary({
     errors: issues.items,
-    fields,
+    fields: declarations,
     translate,
     idPrefix,
     summaryId: issues.summaryId,

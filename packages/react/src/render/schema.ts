@@ -42,3 +42,16 @@ export function useIdPrefix(): string {
 export function useFields(): readonly CompiledField[] {
   return useFormSession('useFields').store.source.fields;
 }
+
+/**
+ * The active session's field declarations, `useFormFields()`.
+ *
+ * The same array `useFields()` answers, under the name a renderer uses when the declarations are
+ * a fact of the session rather than of a compiled artifact: a host mounting `<RenderedForm>` over
+ * a `FormProvider` or a `PreviewFormProvider` reads them here instead of threading them down from
+ * whichever document opened the session. Both names read one context value, so they cannot
+ * disagree, and a nested component receives the declarations array's own identity.
+ */
+export function useFormFields(): readonly CompiledField[] {
+  return useFormSession('useFormFields').store.source.fields;
+}

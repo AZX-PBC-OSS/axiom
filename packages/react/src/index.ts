@@ -53,7 +53,7 @@ export { useBufferedInput } from './useBufferedInput.js';
 export { useAsyncOptions, DEFAULT_OPTION_PAGE_SIZE } from './useAsyncOptions.js';
 export { useGate } from './useGate.js';
 export { useLayout, useLayoutNode, useSection } from './useLayout.js';
-export { useFields, useIdPrefix, useSchema } from './render/schema.js';
+export { useFields, useFormFields, useIdPrefix, useSchema } from './render/schema.js';
 export { freeNaturalKey, renderErrorSummary, renderLayout, renderRowName } from './render/nodes.js';
 export {
   UNDECIDED_VALUE_TEXT,

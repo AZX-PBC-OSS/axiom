@@ -177,3 +177,121 @@ describe('a preview of a draft whose only gap is a plural translation', () => {
     }
   });
 });
+
+/** A two-locale draft whose second field is still waiting for its Spanish text. */
+function partiallyTranslated(): AuthoringDocument {
+  const store = createAuthoringStore(
+    createEmptySchema({ schemaId: 'preview_messages', defaultLocale: 'en', locales: ['en', 'es'] }),
+  );
+  store.dispatch({
+    kind: 'addField',
+    field: { fieldId: 'f_note', label: 'Note', primitive: 'string', control: 'text' },
+  });
+  store.dispatch({
+    kind: 'addField',
+    field: { fieldId: 'f_other', label: 'Other note', primitive: 'string', control: 'text' },
+  });
+  const translated = store.dispatch({
+    kind: 'importTranslations',
+    translations: [{ messageKey: 'field.f_note', locale: 'es', text: 'Nota' }],
+  });
+  if (!translated.ok) throw new Error(translated.refusal.detail);
+  return translated.state.document;
+}
+
+describe('a preview renders the messages the draft authored', () => {
+  it('renders the requested translation, the authored fallback, and the key itself', () => {
+    const document = partiallyTranslated();
+    const preview = compilePreview(document, { locale: 'es' });
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+
+    expect(preview.translationGaps).toEqual([
+      { messageKey: 'field.f_other', locale: 'es', path: '$.messages["field.f_other"]' },
+    ]);
+    // The translated key renders its own Spanish text; the untranslated one falls back to the
+    // authored English text rather than the placeholder that satisfied the compile.
+    expect(preview.formatMessage('field.f_note', 'es')).toBe('Nota');
+    expect(preview.formatMessage('field.f_other', 'es')).toBe('Other note');
+    // A key the draft does not declare is a state to paint, not a crash.
+    expect(preview.formatMessage('field.not_a_key', 'es')).toBe('field.not_a_key');
+    expect(preview.hasMessage('field.f_note')).toBe(true);
+    expect(preview.hasMessage('field.not_a_key')).toBe(false);
+    // A preview renders one language: a request for another resolves to the one it compiled, so
+    // the language it announces and the text it renders describe the same catalogue entry.
+    expect(preview.resolveLocale('es')).toMatchObject({ ok: true, locale: 'es', match: 'single' });
+    expect(preview.resolveLocale('de')).toMatchObject({ ok: true, locale: 'es', match: 'single' });
+  });
+
+  it('refuses an invalid message locale instead of silently selecting the preview locale', () => {
+    const preview = compilePreview(partiallyTranslated(), { locale: 'es' });
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+
+    expect(preview.resolveLocale('not a locale')).toEqual({ ok: false, reason: 'invalid_tag' });
+    expect(() => preview.formatMessage('field.f_note', 'not a locale')).toThrow(/invalid_tag/);
+  });
+
+  it('uses the first authored locale when the requested and default locales have no text', () => {
+    const document = partiallyTranslated();
+    const preview = compilePreview(
+      {
+        ...document,
+        locales: [...(document.locales ?? []), 'fr'],
+        messages: { ...document.messages, 'field.f_other': { fr: 'Autre note' } },
+      },
+      { locale: 'es' },
+    );
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+
+    expect(preview.formatMessage('field.f_other', 'es')).toBe('Autre note');
+    expect(preview.formatMessage('field.f_other')).toBe('Autre note');
+  });
+
+  it('judges a fallback plural by the CLDR rules of the locale it was written in', () => {
+    const document = translateExcept(
+      ['en', 'ja'],
+      '{n, plural, one {One item} other {Many items}}',
+      { messageKey: 'rule.r_count', locale: 'ja' },
+    );
+    const preview = compilePreview(document, { locale: 'ja' });
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+
+    // `ja` selects `other` alone, so rendering the borrowed English text under the requested
+    // locale would answer `Many items` for one. Filing it under `en` keeps the branch the author
+    // wrote beside the grammar it was written for.
+    expect(preview.formatMessage('rule.r_count', 'ja', { n: 1 })).toBe('One item');
+    expect(preview.formatMessage('rule.r_count', 'ja', { n: 2 })).toBe('Many items');
+    expect(preview.formatMessage('rule.r_count', 'en', { n: 1 })).toBe('One item');
+  });
+
+  it('renders a declared message with no text in any locale as its own key', () => {
+    const document: AuthoringDocument = {
+      schemaId: 'preview_empty_message',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'field.f_note' },
+      ],
+      layout: [{ kind: 'field', fieldId: 'f_note' }],
+      locales: ['en'],
+      defaultLocale: 'en',
+      messages: { 'field.f_note': {} },
+    };
+    expect(compile(serializeDocument(document)).ok).toBe(false);
+
+    const preview = compilePreview(document);
+    if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+    expect(preview.hasMessage('field.f_note')).toBe(true);
+    expect(preview.formatMessage('field.f_note', 'en')).toBe('field.f_note');
+  });
+
+  it('never renders the internal placeholder for any declared locale', () => {
+    const document = partiallyTranslated();
+    for (const locale of document.locales ?? []) {
+      const preview = compilePreview(document, { locale });
+      if (!preview.ok) throw new Error(preview.diagnostics[0]?.detail ?? 'the preview was refused');
+      for (const key of Object.keys(document.messages)) {
+        expect(preview.formatMessage(key, locale), `${key} at ${locale}`).not.toBe('-');
+      }
+    }
+  });
+});

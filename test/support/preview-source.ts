@@ -37,9 +37,12 @@ import type {
  * report-bearing answer is narrowed to its digest-free body, and a committed candidate maps back
  * to the engine's own derived state so an apply installs exactly what a host was shown.
  *
- * Lives under `test/support/` because both the package-internal preview suites and the assembled
- * journey suite mount it; the memoised `getFormState` identity and the `STALE_BASIS` refusal are
- * contract, so the producer logic must exist in exactly one place for either suite to prove it.
+ * Lives under `test/support/` because the package-internal preview suites mount it: the React
+ * package must never import `@azx-pbc/axiom-builder` (the dependency graph runs builder ->
+ * runtime <- react), so its own tests need a producer built from runtime primitives alone. The
+ * assembled journey under `test/journey/` mounts the real `compilePreview` output instead, which
+ * is what proves the builder's handle satisfies this contract. The memoised `getFormState`
+ * identity and the `STALE_BASIS` refusal are contract, so the stand-in states them too.
  */
 
 /** What one draft source states besides the record it was compiled from. */

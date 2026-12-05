@@ -161,6 +161,7 @@ const REACT_ROOT_EXPORTS = [
   'useFieldValue',
   'useFields',
   'useForm',
+  'useFormFields',
   'useFormHandle',
   'useFormState',
   'useFormValueDisplay',
