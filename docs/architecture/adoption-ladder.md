@@ -50,42 +50,19 @@ Each package in detail:
 
 ## Bundle sizes and concepts per rung
 
-The table below shows the minified ESM bundle emitted by Vite for each executable sample on this page, measured by `test/packaging/ladder.test.ts` and pinned in `test/packaging/ladder-baseline.json`. React is bundled inline in the sample measurement; apps that already bundle React pay only the incremental difference.
+The table below summarizes the adoption ladder levels verified by `test/packaging/ladder.test.ts` against Vite builds of each executable sample on this page.
 
-| Level | Bundle (minified ESM) | Concepts to learn                                                                           | Out of scope at this level                                                 |
-| ----- | --------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| L0    | **370.3 KiB**         | Artifact admission, JSON wire values, evaluation input/env, report and verdict, lookup port | UI rendering, storage, networking, human formatting, draft state           |
-| L1    | **683.7 KiB**         | Schema grammar, compile diagnostics, artifact publishing                                    | Runtime rule evaluation on devices, UI rendering, server submission checks |
-| L2    | **686.4 KiB**         | `FormProvider`, field bindings, store subscriptions, layout tree, IDs, error display timing | Markup, CSS, labels, localized copy, submit chrome                         |
-| L3    | **1,190.4 KiB**       | Control registry, CSS tokens, theming, slot overrides                                       | Rule authorship, compilation, persistence                                  |
-| L4    | **686.3 KiB**         | Single `FormProvider` prop set and submit handler                                           | Custom layouts beyond defaults, persistence, transport, authorization      |
-
-L4 measures 51 bytes smaller than L2 because `@azx-pbc/axiom` is a pure re-export module that Vite elides during bundling.
+| Level | Concepts to learn                                                                           | Out of scope at this level                                                 |
+| ----- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| L0    | Artifact admission, JSON wire values, evaluation input/env, report and verdict, lookup port | UI rendering, storage, networking, human formatting, draft state           |
+| L1    | Schema grammar, compile diagnostics, artifact publishing                                    | Runtime rule evaluation on devices, UI rendering, server submission checks |
+| L2    | `FormProvider`, field bindings, store subscriptions, layout tree, IDs, error display timing | Markup, CSS, labels, localized copy, submit chrome                         |
+| L3    | Control registry, CSS tokens, theming, slot overrides                                       | Rule authorship, compilation, persistence                                  |
+| L4    | Single `FormProvider` prop set and submit handler                                           | Custom layouts beyond defaults, persistence, transport, authorization      |
 
 ### Per-entry gzipped budgets
 
-`pnpm size:check` (`.size-limit.ts`) measures each published entry point individually after esbuild bundling and gzip (`1 kB = 1000 B`, seeded with 3% headroom):
-
-| Package entry point                                  | Measured (gzip)  | Limit (gzip)     | Contents                                                           |
-| ---------------------------------------------------- | ---------------- | ---------------- | ------------------------------------------------------------------ |
-| `@azx-pbc/axiom-runtime` (`.`)                       | 142.6 kB         | 146.9 kB         | Full runtime root (wire readers, evaluator, canonical hashing)     |
-| `@azx-pbc/axiom-runtime/evaluate`                    | 112.4 kB         | 115.9 kB         | Narrow evaluator subpath export                                    |
-| `@azx-pbc/axiom-runtime/lookup`                      | 28.2 kB          | 29.1 kB          | `MemoryLookupStore` and lookup helpers                             |
-| `@azx-pbc/axiom-runtime/cache`                       | 23.6 kB          | 24.3 kB          | Offline admission and store helpers                                |
-| `@azx-pbc/axiom-runtime/messages`                    | 19.1 kB          | 19.7 kB          | ICU MF1 formatter and vendored CLDR plural rules                   |
-| `@azx-pbc/axiom-runtime/messages/categories`         | 2.2 kB           | 2.3 kB           | CLDR plural category lookup only                                   |
-| `@azx-pbc/axiom-runtime/docs`                        | 45.3 kB          | 46.7 kB          | Built-in operator reference metadata                               |
-| `@azx-pbc/axiom-compiler` (`.`)                      | 304.0 kB         | 313.2 kB         | Build-time and authoring studio compiler                           |
-| `@azx-pbc/axiom-react` (`.`)                         | 165.9 kB         | 170.9 kB         | Headless React 19 bindings                                         |
-| `@azx-pbc/axiom-web` (`.`)                           | 177.5 kB         | 182.8 kB         | Reference web renderer (built-in controls, 9-locale copy, pickers) |
-| `@azx-pbc/axiom-web/format`                          | 17.9 kB          | 18.5 kB          | Standalone 9-locale formatting tables (no `Intl`)                  |
-| `@azx-pbc/axiom-web/styles.css` + `./tokens.css`     | 10.5 kB + 2.6 kB | 10.9 kB + 2.7 kB | Opt-in CSS component sheet and `--ax-*` token sheet                |
-| `@azx-pbc/axiom-native` (`.`)                        | 84.5 kB          | 87.1 kB          | Reference React Native renderer (`react-native` externalized)      |
-| `@azx-pbc/axiom-native/copy`                         | 36.1 kB          | 37.2 kB          | 9-locale native `HostCopy` catalog (no RN import)                  |
-| `@azx-pbc/axiom-native/projection`                   | 0.9 kB           | 1.0 kB           | Accessibility projection and breakpoint helpers (no RN import)     |
-| `@azx-pbc/axiom-builder` (`.`)                       | 329.7 kB         | 339.7 kB         | Headless authoring store (host-side only)                          |
-| `@azx-pbc/axiom-form-builder` (`.` + `./styles.css`) | 91.5 kB + 5.3 kB | 94.3 kB + 5.5 kB | Controlled authoring surfaces and opt-in stylesheet                |
-| `@azx-pbc/axiom` (`.`)                               | 182.0 kB         | 187.5 kB         | Runtime and React bindings umbrella                                |
+`pnpm size:check` enforces upper-bound gzipped ceilings for every published entry point (configured in `.size-limit.ts`, `1 kB = 1000 B`), and `test/packaging/size-budget.test.ts` verifies bidirectional parity between published package exports and `.size-limit.ts`. Run `pnpm size:check` locally to inspect current gzipped sizes per entry point.
 
 Architectural properties by level:
 
@@ -265,9 +242,8 @@ You can also mix levels: adopt L3 or L4 for standard fields and drop down to L2 
 
 1. Extracts the `ladder-l0` through `ladder-l4` code fences directly from this file and builds each with Vite against the built `dist` exports.
 2. Inspects emitted bundles and source maps to confirm required modules are present and forbidden higher-level, build-time, or design-system modules are absent.
-3. Checks minified bundle sizes against `test/packaging/ladder-baseline.json`, failing if any level grows by more than **10%**.
-4. Logs the measured size for each level during test runs.
-5. Verifies L3 bundles the reference renderer without the compiler, and confirms L4 contains only runtime and React bindings.
+3. Logs the measured size for each level during test runs (shipped-byte ceilings are enforced separately by `pnpm size:check`).
+4. Verifies L3 bundles the reference renderer without the compiler, and confirms L4 contains only runtime and React bindings.
 
 Manifest edges are separately checked by `test/packaging/layers.test.ts`, and `test/packaging/lowest-level.test.ts` verifies that importing only `@azx-pbc/axiom-runtime` reproduces the pinned corpus `reportHash` values.
 

@@ -23,7 +23,7 @@ import { DiagnosticList } from './refusal-view.js';
 import { blockerErrorsOf } from './preview/blockers.js';
 import { LayoutTree } from './preview/layout-tree.js';
 import { withKeys } from './preview/keys.js';
-import { localeAttributesOf } from './studio/locale-attributes.js';
+import { chromeLocaleAttributesOf } from './studio/locale-attributes.js';
 import { classifyBuildDiagnostics, translationWork } from './studio/translation-work.js';
 
 /**
@@ -142,6 +142,7 @@ export function StudioPreview(props: {
   }
   const translation = translationWork(props.document);
   const split = classifyBuildDiagnostics(props.document, preview.diagnostics);
+  const chromeAttributes = chromeLocaleAttributesOf(copy.locale);
   if (props.fallback !== undefined) {
     return (
       <PreviewSession
@@ -153,7 +154,12 @@ export function StudioPreview(props: {
         principal={principal}
         stale
       >
-        <details className="ax-preview-diagnostics" data-draft-diagnostics="">
+        <details
+          className="ax-preview-diagnostics"
+          data-draft-diagnostics=""
+          lang={chromeAttributes.lang}
+          dir={chromeAttributes.dir}
+        >
           <summary>
             {copy.preview.draftIncomplete(translation.missingCount, split.errors.length)}
           </summary>
@@ -162,12 +168,11 @@ export function StudioPreview(props: {
       </PreviewSession>
     );
   }
-  // Nothing compiled in this session, so there is no form and no language resolution to ask. The
-  // subtree states the language the editor selected and takes its direction from the runtime's
-  // own map.
-  const attributes = localeAttributesOf(props.locale);
+  // Nothing compiled in this session, so the pane paints Studio chrome diagnostics rather than a
+  // rendered form. Label the subtree with the active chrome copy's language and direction so
+  // diagnostics match the rendered chrome copy even when the preview locale differs.
   return (
-    <div data-studio-preview="opaque" lang={attributes.lang} dir={attributes.dir}>
+    <div data-studio-preview="opaque" lang={chromeAttributes.lang} dir={chromeAttributes.dir}>
       <p>{copy.preview.draftIncomplete(translation.missingCount, split.errors.length)}</p>
       <DiagnosticList diagnostics={split.errors} label={copy.readiness.diagnostics} />
     </div>

@@ -3,8 +3,8 @@
  *
  * It is the smallest artifact that exercises each guarantee at once: a computed value, a
  * validation that decides the report, a server-tier rule that a device must defer, and a
- * record-level rule that reads every withheld state. The vocabulary is deliberately generic —
- * the guarantees are the engine's, not a customer's.
+ * record-level rule that reads every withheld state. The vocabulary is deliberately generic,
+ * because the guarantees are the engine's, not a customer's.
  */
 
 /** A value per withheld state, so a surface that spells one fails by name. */
@@ -16,7 +16,7 @@ export const SENTINELS = {
   visible: 'on-screen',
 } as const;
 
-/** The document an author — or an agent — writes, as text, because that is what `compile()` takes. */
+/** The document an author (or an agent) writes, as text, because that is what `compile()` takes. */
 export const DOCUMENT = {
   schemaId: 's_assurance',
   schemaVersion: 1,

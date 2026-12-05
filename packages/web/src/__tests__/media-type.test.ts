@@ -66,4 +66,20 @@ describe('unified closed media-type naming policy', () => {
     expect(mediaLine(named)).not.toContain('m_raw_id');
     expect(mediaLine(named)).not.toContain('x-caf');
   });
+
+  it.each(['constructor', '__proto__', 'toString'] as const)(
+    'treats Object.prototype key %j as an unknown media type without leaking prototype properties',
+    (key) => {
+      expect(isKnownMediaType(key)).toBe(false);
+      expect(mediaTypeShortName(key)).toBe('');
+      expect(mediaTypeNameIn('en', key)).toBe('a type this field does not take');
+      expect(mediaTypePluralIn('en', key)).toBe('other file types');
+
+      const constraint = formCopy('en').mediaConstraint('Photo', 'accept', ['image/jpeg'], key);
+      expect(constraint).toContain('a type this field does not take');
+      expect(constraint).not.toContain('Object');
+      expect(constraint).not.toContain('[native code]');
+      expect(constraint).not.toContain('undefined');
+    },
+  );
 });

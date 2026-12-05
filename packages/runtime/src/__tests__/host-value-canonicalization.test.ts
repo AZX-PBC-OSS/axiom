@@ -202,6 +202,63 @@ describe('toCoordinateValue', () => {
       });
     },
   );
+
+  it('refuses a non-plain prototype that supplies an inherited accuracy', () => {
+    const inherited = Object.assign(
+      Object.create({ accuracy: '99.00' }) as Record<string, string>,
+      {
+        latitude: '51.4500',
+        longitude: '-0.1200',
+      },
+    ) as CoordinateInput;
+    const refusal = refusalOf(() => toCoordinateValue(inherited, '$.f'));
+    expect({ code: refusal.code, path: refusal.path, detail: refusal.detail }).toEqual({
+      code: 'ENGINE_ERROR',
+      path: '$.f',
+      detail: 'coordinate must be a plain object',
+    });
+  });
+
+  it('refuses an accessor member without invoking it', () => {
+    let read = false;
+    const input = {
+      latitude: '51.4500',
+      longitude: '-0.1200',
+      get accuracy(): string {
+        read = true;
+        return '12.00';
+      },
+    };
+    const refusal = refusalOf(() => toCoordinateValue(input, '$.f'));
+    expect(read).toBe(false);
+    expect({ code: refusal.code, path: refusal.path, detail: refusal.detail }).toEqual({
+      code: 'ENGINE_ERROR',
+      path: '$.f',
+      detail: 'coordinate carries an accessor property (accuracy)',
+    });
+  });
+
+  it('ignores an accuracy installed on Object.prototype and admits a prototype-less record', () => {
+    Object.defineProperty(Object.prototype, 'accuracy', {
+      value: '99.00',
+      configurable: true,
+      writable: true,
+      enumerable: false,
+    });
+    try {
+      const plain = toCoordinateValue({ latitude: '51.4500', longitude: '-0.1200' });
+      expect(plain).toEqual({ latitude: '51.45', longitude: '-0.12' });
+      expect(Object.hasOwn(plain, 'accuracy')).toBe(false);
+    } finally {
+      Reflect.deleteProperty(Object.prototype, 'accuracy');
+    }
+
+    const shielded = Object.assign(Object.create(null) as Record<string, string>, {
+      latitude: '51.4500',
+      longitude: '-0.1200',
+    }) as CoordinateInput;
+    expect(toCoordinateValue(shielded)).toEqual({ latitude: '51.45', longitude: '-0.12' });
+  });
 });
 
 describe('the wire reader still refuses a spelling nobody canonicalised', () => {

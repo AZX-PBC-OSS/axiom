@@ -22,7 +22,7 @@ import type { AsyncOptionList, OptionRequest, QueryDefer } from '@azx-pbc/axiom-
  * request".
  *
  * The basis signature the machine compares is built from the dependency *values*, the record date
- * and the access version — `readable` itself is not one of the members. This test drives the
+ * and the access version: `readable` itself is not one of the members. This test drives the
  * case the signature cannot distinguish: a dependency that is absent (so its basis value is
  * `undefined`) and then becomes withheld by the flattened `access` projection, which carries no
  * version to move.

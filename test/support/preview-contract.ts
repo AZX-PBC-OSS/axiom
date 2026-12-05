@@ -45,7 +45,9 @@ export function describePreviewContract(name: string, subject: () => PreviewCont
       const { openEngine, fieldId } = subject();
       const engine = openEngine();
 
+      const beforeReport = sealsPerformed();
       const report = engine.report();
+      expect(sealsPerformed() - beforeReport).toBe(0);
       expect(reachableKeys(report)).not.toContain('reportHash');
       expect(reachableKeys(report)).not.toContain('behaviorHash');
 

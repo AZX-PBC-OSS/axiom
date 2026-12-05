@@ -244,7 +244,7 @@ export function useDraftEditorPersistence(
   }, [hostPublished, publishIdentity]);
 
   // The identity the store coordinates on: the document, the debt the gate reads and the durable
-  // publish facts — never the clock, open tab, ledger provenance, or derived compiler baseline.
+  // publish facts, never the clock, open tab, ledger provenance, or derived compiler baseline.
   const snapshotIdentity = useMemo(
     () => draftIdentity(documentHash, machineRecords, storedPublished),
     [documentHash, machineRecords, storedPublished],

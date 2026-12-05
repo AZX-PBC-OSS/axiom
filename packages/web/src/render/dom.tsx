@@ -39,7 +39,7 @@ import type { ControlComponents } from '../controls.js';
 import { useHostCopy } from '../copy.js';
 import type { HostCopy } from '../copy.js';
 import { valueDirection } from '../direction.js';
-import { useValueDisplay } from '../display.js';
+import { isTimeslotListValue, useValueDisplay } from '../display.js';
 import { LocaleContext, useLocale } from '../host.js';
 import { holdInvalidMarks, releaseInvalidMarks } from './invalid-marks.js';
 import { LayoutComponentsContext, useLayoutComponents } from './layout.js';
@@ -520,15 +520,21 @@ function SummaryField({
 }): ReactElement {
   const field = useField(fieldId);
   const display = useValueDisplay();
+  const fieldValue = field.computation.kind === 'value' ? field.computation.value : field.value;
   // A computed total the engine cannot decide (a row was just added with no quantity) has no
   // text. A blank readout reads as "this total does not exist"; the dash says the same thing
-  // without the empty cell, and the label above it still names the total. Timeslots and media
-  // references resolve through the renderer's display port even when the provider was given no
-  // `valueDisplay`, so a stored media reference states its type and size and never its storage id.
+  // without the empty cell, and the label above it still names the total. Timeslots, media
+  // references, and signature references resolve through the renderer's display port even when
+  // the provider was given no `valueDisplay`, so a stored media or signature reference states its
+  // localized summary and never its storage id. An array of timeslots resolves through the same
+  // display port unless the field declares repeating record rows (`fields`).
+  const isTimeslotList = field.descriptor.fields === undefined && isTimeslotListValue(fieldValue);
   const text =
     field.descriptor.primitive === 'timeslot' ||
+    isTimeslotList ||
     field.descriptor.primitive === 'media_ref' ||
-    field.descriptor.items?.primitive === 'media_ref'
+    field.descriptor.items?.primitive === 'media_ref' ||
+    field.descriptor.primitive === 'signature_ref'
       ? renderDisplayText(renderFieldText(field, display))
       : renderDisplayText(field.text);
   return (

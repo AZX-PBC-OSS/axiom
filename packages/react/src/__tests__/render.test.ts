@@ -787,6 +787,48 @@ describe('renderValueText', () => {
     ).toBe('WebP');
   });
 
+  it.each(['constructor', '__proto__', 'toString'])(
+    'returns empty text when a media_ref carries prototype key %j as its mime type',
+    (mime) => {
+      const value: WireValue = {
+        id: 'm_proto_handle',
+        sha256: 'a'.repeat(64),
+        mime,
+        byteSize: 1024,
+        tags: [],
+        status: 'CAPTURED',
+      };
+      expect(renderValueText(value)).toBe('');
+      expect(renderValueText(value, undefined, 'media_ref')).toBe('');
+    },
+  );
+
+  it('never discloses a signature_ref storage id without a host display port', () => {
+    const full: WireValue = {
+      id: 'sig_internal_handle',
+      mediaRefId: 'm_sig_1',
+      signerRole: 'INSPECTOR',
+      signedAt: '2026-09-09T10:00:00.000Z',
+      schemaVersion: 1,
+      coveredTargets: [{ fieldId: 'f_note' }],
+      dataHash: 'd'.repeat(64),
+      status: 'SIGNED',
+    };
+    // Inferred by wire shape when no primitive is supplied.
+    expect(renderValueText(full)).toBe('');
+    // Explicit primitive withholds even a partial signature record.
+    const partial = { id: 'sig_partial_handle', signerRole: 'INSPECTOR' } as WireValue;
+    expect(renderValueText(partial, undefined, 'signature_ref')).toBe('');
+    expect(
+      renderFieldText({
+        value: full,
+        maskedText: undefined,
+        computation: { kind: 'none' },
+        descriptor: { primitive: 'signature_ref' },
+      }),
+    ).toBe('');
+  });
+
   it('asks the host’s display port first, and never invents a word', () => {
     const display = (value: string | number | boolean | readonly unknown[]): string | undefined => {
       if (value === true) return 'Yes';

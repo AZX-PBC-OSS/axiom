@@ -3012,6 +3012,26 @@ function MediaListEntryCore({
  * than a code. A `combobox` over the same domain is `SearchableChoice`: the one declaration that
  * states a filtering affordance gets a search.
  */
+/**
+ * Deduplicates paginated host items by canonical wire value, keeping each value's first position
+ * while taking the latest page's item so updated labels or availability replace stale entries.
+ */
+function deduplicateOptionItems(items: readonly OptionItem[]): readonly OptionItem[] {
+  const indexByKey = new Map<string, number>();
+  const unique: OptionItem[] = [];
+  for (const item of items) {
+    const key = canonicalizeRestricted(item.value);
+    const existing = indexByKey.get(key);
+    if (existing === undefined) {
+      indexByKey.set(key, unique.length);
+      unique.push(item);
+    } else {
+      unique[existing] = item;
+    }
+  }
+  return unique;
+}
+
 function AsyncChoice({
   node,
   field,
@@ -3035,7 +3055,34 @@ function AsyncChoice({
   // This owner outlives the availability branch it can replace, so it is the one that can hand
   // the keyboard on to the control that takes the branch's place.
   const handoff = useChoiceListFocusHandoff(shared);
-  const selected = pages.items.findIndex((item) => sameWireValue(item.value, field.value));
+  const items = deduplicateOptionItems(pages.items);
+  const heldValue =
+    field.value === undefined || field.value === null || field.withheld === true
+      ? undefined
+      : field.value;
+  const heldInItems =
+    heldValue !== undefined && items.some((item) => sameWireValue(item.value, heldValue));
+  const heldOffered =
+    heldValue === undefined || heldInItems
+      ? undefined
+      : pages.offered.find((item) => sameWireValue(item.value, heldValue));
+  // Keep a committed choice visible while the domain may still hold it on a page not yet loaded
+  // (or while pages are still loading / failed), and keep any value this basis already offered in
+  // `pages.offered` even if the current page window omits it. Once the full domain has resolved
+  // without offering the value, it is withdrawn rather than painted as a bookable choice.
+  const keepUnloadedHeld =
+    heldValue !== undefined &&
+    !heldInItems &&
+    heldOffered === undefined &&
+    pages.readable &&
+    (!pages.resolved || pages.error !== undefined || pages.hasMore);
+  const displayedItems: readonly OptionItem[] =
+    heldOffered !== undefined
+      ? [...items, heldOffered]
+      : keepUnloadedHeld
+        ? [...items, { value: heldValue, labelKey: '' }]
+        : items;
+  const selected = displayedItems.findIndex((item) => sameWireValue(item.value, field.value));
   // A picker whose domain has not arrived offers nothing yet: its first page is still loading,
   // so the select is not usable and states that it is busy while the status line announces it.
   const busy = pages.readable && pages.loading;
@@ -3051,7 +3098,7 @@ function AsyncChoice({
           field={field}
           shared={handoff.shared}
           entries={hostChoiceEntries(
-            pages.items,
+            displayedItems,
             field.unavailableOptions ?? [],
             node.label,
             translate,
@@ -3116,12 +3163,12 @@ function AsyncChoice({
             write(null);
             return;
           }
-          const item = pages.items[Number(value)];
+          const item = displayedItems[Number(value)];
           if (item !== undefined && item.available !== false) write(item.value);
         }}
       >
         <option value="">{copy.selectPlaceholder()}</option>
-        {pages.items.map((item, index) => {
+        {displayedItems.map((item, index) => {
           const label =
             item.labelKey === ''
               ? renderValueText(item.value, display, node.declaration.primitive)
@@ -3195,7 +3242,7 @@ function SearchableChoice({
   // A page that marks a code unavailable paints the choice list instead of this search (see
   // `choiceListSource`), so this list states no availability answer and no entry is refused.
   const entries = hostChoiceEntries(
-    pages.items,
+    deduplicateOptionItems(pages.items),
     [],
     node.label,
     translate,
@@ -3890,8 +3937,9 @@ function HostListEntry({
   const { nativeMultiSelect } = useHostActions();
   const write = useFieldWrite(field);
   const handoff = useChoiceListFocusHandoff(shared);
+  const items = deduplicateOptionItems(pages.items);
   const chosen = Array.isArray(field.value) ? field.value : [];
-  const selected = pages.items.flatMap((item, index) =>
+  const selected = items.flatMap((item, index) =>
     chosen.some((entry) => sameWireValue(entry, item.value)) ? [String(index)] : [],
   );
   const busy = pages.readable && pages.loading;
@@ -3906,7 +3954,7 @@ function HostListEntry({
           field={field}
           shared={handoff.shared}
           entries={hostChoiceEntries(
-            pages.items,
+            items,
             field.unavailableOptions ?? [],
             node.label,
             translate,
@@ -3931,7 +3979,7 @@ function HostListEntry({
     pages.resolved &&
     !nativeMultiSelect &&
     pages.error === undefined &&
-    (pages.items.length > 0 || !pages.hasMore)
+    (items.length > 0 || !pages.hasMore)
   ) {
     return (
       <>
@@ -3939,7 +3987,7 @@ function HostListEntry({
           node={node}
           field={field}
           shared={shared}
-          choices={pages.items.map((item, index) => ({
+          choices={items.map((item, index) => ({
             key: `${String(index)}:${canonicalizeRestricted(item.value)}`,
             value: item.value,
             label:
@@ -3965,19 +4013,19 @@ function HostListEntry({
           const picked: WireValue[] = [];
           for (const option of event.target.options) {
             if (!option.selected) continue;
-            const item = pages.items[Number(option.value)];
+            const item = items[Number(option.value)];
             if (item !== undefined) picked.push(item.value);
           }
           write(
             withUnpaintedHeldValues(
               chosen,
-              pages.items.map((item) => item.value),
+              items.map((item) => item.value),
               picked,
             ),
           );
         }}
       >
-        {pages.items.map((item, index) => (
+        {items.map((item, index) => (
           <option
             key={`${String(index)}:${canonicalizeRestricted(item.value)}`}
             value={String(index)}
@@ -4200,7 +4248,8 @@ function HostRankEntry({
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
   const display = useValueDisplay();
-  const domain: readonly RankItem[] = pages.items.map((item) => ({
+  const items = deduplicateOptionItems(pages.items);
+  const domain: readonly RankItem[] = items.map((item) => ({
     key: canonicalizeRestricted(item.value),
     value: item.value,
     label:

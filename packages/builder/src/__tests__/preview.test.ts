@@ -171,6 +171,58 @@ describe('an opaque preview', () => {
     ]);
   });
 
+  it('maps item-scoped rules in ruleTargets to targetFieldId rather than the array container', () => {
+    const document: AuthoringDocument = {
+      schemaId: 'preview_item_target',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'readings',
+          primitive: 'array',
+          labelKey: 'field.readings',
+          rowKey: { mode: 'assigned' },
+          fields: [
+            {
+              fieldId: 'value',
+              primitive: 'integer',
+              control: 'integer',
+              labelKey: 'field.value',
+            },
+          ],
+        },
+      ],
+      layout: [{ kind: 'field', fieldId: 'readings' }],
+      rules: [
+        {
+          ruleId: 'r_reading_positive',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'readings',
+          targetFieldId: 'value',
+          severity: 'block',
+          evaluateOn: 'client',
+          expr: '$it.value > 0',
+          messageKey: 'rule.r_reading_positive',
+        },
+      ],
+      messages: {
+        'field.readings': { en: 'Readings' },
+        'field.value': { en: 'Value' },
+        'rule.r_reading_positive': { en: 'Value must be positive' },
+      },
+    };
+
+    const preview = compilePreview(document);
+    if (!preview.ok) {
+      throw new Error(`the preview did not compile: ${JSON.stringify(preview.diagnostics)}`);
+    }
+
+    expect(preview.ruleTargets.get('r_reading_positive')).toBe('value');
+  });
+
   it('states the gate designation and context roots the draft declares', () => {
     const document: AuthoringDocument = {
       schemaId: 'preview_gate',
@@ -461,15 +513,30 @@ describe('an opaque preview', () => {
     expect(Object.hasOwn(proposal.candidate, 'session')).toBe(false);
   });
 
-  it('narrows the engine report and form state to the same deployment-free body', () => {
+  it('narrows the engine report and form state to the same deployment-free body without sealing', () => {
     const preview = compilePreview(twoFieldStore().getState().document);
     if (!preview.ok) throw new Error('the preview did not compile');
 
-    const engine = preview.createPreviewEngine();
+    const engine = preview.createPreviewEngine({
+      input: {
+        values: { f_measure: '4' },
+        overlay: { accessVersion: 1, defaultAccess: 'read_write', rules: [] },
+      },
+    });
+    const beforeReport = sealsPerformed();
     const report = engine.report();
 
+    expect(sealsPerformed() - beforeReport).toBe(0);
     expect(Object.keys(report)).not.toContain('reportHash');
     expect(Object.keys(report)).not.toContain('behaviorHash');
+
+    const written = engine.setValue({ fieldId: 'f_measure' }, '40', 'user');
+    expect(written.outcome).toBe('committed');
+    const afterWrite = sealsPerformed();
+    const nextReport = engine.report();
+    expect(sealsPerformed() - afterWrite).toBe(0);
+    expect(Object.keys(nextReport)).not.toContain('reportHash');
+    expect(Object.keys(nextReport)).not.toContain('behaviorHash');
     expect(Object.keys(engine.getFormState().report)).not.toContain('behaviorHash');
     expect(reachableKeys(engine.getFormState())).not.toContain('behaviorHash');
     expect(engine.getFormState().fields.map((field) => field.fieldId)).toEqual([

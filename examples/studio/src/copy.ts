@@ -90,6 +90,8 @@ export interface GeneratedNames {
 
 /** Every word the studio page and its panels render. */
 export interface StudioCopy {
+  /** The resolved chrome locale whose words this catalogue carries. */
+  readonly locale: StudioChromeLocale;
   readonly title: string;
   readonly intro: string;
   /** The one-line subtitle under the wordmark. */
@@ -3784,6 +3786,7 @@ export function studioCopy(locale: string | undefined): StudioCopy {
   // buffer refusals and its boolean/list spellings, so this host reads that one catalogue.
   const form = formCopy(base);
   return {
+    locale: chrome,
     title: words.title,
     intro: words.intro,
     tagline: words.tagline,

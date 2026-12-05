@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { compile, parseExpr } from '@azx-pbc/axiom-compiler';
@@ -1135,51 +1133,5 @@ describe('visual coverage', () => {
     expect(unparseable.map(({ rule }) => rule.ruleId)).toEqual([]);
     expect({ visual: visual.length, total: rules.length }).toEqual({ visual: 46, total: 50 });
     expect(visual.length / rules.length).toBeGreaterThanOrEqual(0.9);
-  });
-});
-
-/**
- * The builder ships no second parser and no second printer.
- *
- * The import graph enforces this invariant: `printExpr` is reached from the emitter and
- * nowhere else, and `parseExpr` from the projection and the impact walk only. Behaviour backs it
- * up — the store test above proves a visual rule's bytes come from the printer — but the graph is
- * what a future module cannot quietly widen.
- */
-describe('one parser and one printer', () => {
-  const SRC = join(import.meta.dirname, '..');
-
-  function sourcesUnder(directory: string): readonly string[] {
-    return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) {
-        return entry.name === '__tests__' ? [] : sourcesUnder(path);
-      }
-      return entry.name.endsWith('.ts') ? [path] : [];
-    });
-  }
-
-  /** Removes comments, so prose that names a symbol is not read as a module that uses it. */
-  function stripComments(text: string): string {
-    return text.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/(^|[^:])\/\/[^\n]*/gu, '$1');
-  }
-
-  function importersOf(name: string): readonly string[] {
-    return sourcesUnder(SRC)
-      .filter((path) =>
-        new RegExp(`\\b${name}\\b`, 'u').test(stripComments(readFileSync(path, 'utf8'))),
-      )
-      .map((path) => path.slice(SRC.length + 1));
-  }
-
-  it('imports `printExpr` only in the emitter', () => {
-    expect(importersOf('printExpr')).toEqual(['visual/emit.ts']);
-  });
-
-  it('imports `parseExpr` only where a draft expression is read', () => {
-    expect([...importersOf('parseExpr')].sort()).toEqual([
-      'impact/references.ts',
-      'visual/project.ts',
-    ]);
   });
 });

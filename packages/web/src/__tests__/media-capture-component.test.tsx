@@ -830,4 +830,44 @@ describe('capture copy externalization', () => {
       expect(await screen.findByText(storedLine)).toBeDefined();
     },
   );
+
+  it('formats known MIME types in the review file line via friendlyMediaType and omits unknown MIME types', () => {
+    const fileLabel = captureMessages('en').chooseFile('file');
+    const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const { container, rerender } = render(
+      <MediaCapture name="Attachment" platform={platformWith({})} store={async () => MEDIA} />,
+    );
+
+    fireEvent.change(screen.getByLabelText(fileLabel), {
+      target: {
+        files: [new File([new ArrayBuffer(2048)], 'contract.docx', { type: docxMime })],
+      },
+    });
+    const knownLine = container.querySelector('.ax-capture__file-line')?.textContent ?? '';
+    expect(knownLine).toBe('contract.docx · 2 KB · Word');
+    expect(knownLine).not.toContain('openxmlformats');
+
+    // Selecting a file with an unknown wire MIME type omits the type segment rather than echoing raw MIME.
+    rerender(
+      <MediaCapture
+        key="unknown"
+        name="Attachment"
+        platform={platformWith({})}
+        store={async () => MEDIA}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(fileLabel), {
+      target: {
+        files: [
+          new File([new ArrayBuffer(2048)], 'archive.custom', {
+            type: 'application/x-acme-custom',
+          }),
+        ],
+      },
+    });
+    const unknownLine = container.querySelector('.ax-capture__file-line')?.textContent ?? '';
+    expect(unknownLine).toBe('archive.custom · 2 KB');
+    expect(unknownLine).not.toContain('application/');
+    expect(unknownLine).not.toContain('x-acme-custom');
+  });
 });

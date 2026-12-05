@@ -23,49 +23,49 @@ interface MediaTypeName {
 }
 
 /** The media types the shipped host names, keyed by their wire spelling. */
-const MEDIA_TYPES: Readonly<Record<string, MediaTypeName>> = {
-  'image/jpeg': { name: 'JPEG', noun: 'image' },
-  'image/jpg': { name: 'JPEG', noun: 'image' },
-  'image/png': { name: 'PNG', noun: 'image' },
-  'image/gif': { name: 'GIF', noun: 'image' },
-  'image/webp': { name: 'WebP', noun: 'image' },
-  'image/heic': { name: 'HEIC', noun: 'image' },
-  'image/heif': { name: 'HEIF', noun: 'image' },
-  'image/svg+xml': { name: 'SVG', noun: 'image' },
-  'image/bmp': { name: 'BMP', noun: 'image' },
-  'image/tiff': { name: 'TIFF', noun: 'image' },
-  'image/avif': { name: 'AVIF', noun: 'image' },
-  'audio/mpeg': { name: 'MP3', noun: 'audio' },
-  'audio/aac': { name: 'AAC', noun: 'audio' },
-  'audio/mp4': { name: 'M4A', noun: 'audio' },
-  'audio/ogg': { name: 'Ogg', noun: 'audio' },
-  'audio/opus': { name: 'Opus', noun: 'audio' },
-  'audio/wav': { name: 'WAV', noun: 'audio' },
-  'audio/x-wav': { name: 'WAV', noun: 'audio' },
-  'audio/webm': { name: 'WebM', noun: 'audio' },
-  'audio/flac': { name: 'FLAC', noun: 'audio' },
-  'video/mp4': { name: 'MP4', noun: 'video' },
-  'video/webm': { name: 'WebM', noun: 'video' },
-  'video/quicktime': { name: 'QuickTime', noun: 'video' },
-  'video/ogg': { name: 'Ogg', noun: 'video' },
-  'application/pdf': { name: 'PDF', noun: 'file' },
-  'application/zip': { name: 'ZIP', noun: 'file' },
-  'application/json': { name: 'JSON', noun: 'file' },
-  'application/xml': { name: 'XML', noun: 'file' },
-  'text/plain': { name: 'plain-text', shortName: 'TXT', noun: 'file' },
-  'text/csv': { name: 'CSV', noun: 'file' },
-  'application/msword': { name: 'Word', noun: 'file' },
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': {
-    name: 'Word',
-    noun: 'file',
-  },
-  'application/vnd.ms-excel': { name: 'Excel', noun: 'file' },
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': {
-    name: 'Excel',
-    noun: 'file',
-  },
-  'application/octet-stream': { name: 'binary', shortName: 'Binary', noun: 'file' },
-};
+const MEDIA_TYPES: ReadonlyMap<string, MediaTypeName> = new Map<string, MediaTypeName>([
+  ['image/jpeg', { name: 'JPEG', noun: 'image' }],
+  ['image/jpg', { name: 'JPEG', noun: 'image' }],
+  ['image/png', { name: 'PNG', noun: 'image' }],
+  ['image/gif', { name: 'GIF', noun: 'image' }],
+  ['image/webp', { name: 'WebP', noun: 'image' }],
+  ['image/heic', { name: 'HEIC', noun: 'image' }],
+  ['image/heif', { name: 'HEIF', noun: 'image' }],
+  ['image/svg+xml', { name: 'SVG', noun: 'image' }],
+  ['image/bmp', { name: 'BMP', noun: 'image' }],
+  ['image/tiff', { name: 'TIFF', noun: 'image' }],
+  ['image/avif', { name: 'AVIF', noun: 'image' }],
+  ['audio/mpeg', { name: 'MP3', noun: 'audio' }],
+  ['audio/aac', { name: 'AAC', noun: 'audio' }],
+  ['audio/mp4', { name: 'M4A', noun: 'audio' }],
+  ['audio/ogg', { name: 'Ogg', noun: 'audio' }],
+  ['audio/opus', { name: 'Opus', noun: 'audio' }],
+  ['audio/wav', { name: 'WAV', noun: 'audio' }],
+  ['audio/x-wav', { name: 'WAV', noun: 'audio' }],
+  ['audio/webm', { name: 'WebM', noun: 'audio' }],
+  ['audio/flac', { name: 'FLAC', noun: 'audio' }],
+  ['video/mp4', { name: 'MP4', noun: 'video' }],
+  ['video/webm', { name: 'WebM', noun: 'video' }],
+  ['video/quicktime', { name: 'QuickTime', noun: 'video' }],
+  ['video/ogg', { name: 'Ogg', noun: 'video' }],
+  ['application/pdf', { name: 'PDF', noun: 'file' }],
+  ['application/zip', { name: 'ZIP', noun: 'file' }],
+  ['application/json', { name: 'JSON', noun: 'file' }],
+  ['application/xml', { name: 'XML', noun: 'file' }],
+  ['text/plain', { name: 'plain-text', shortName: 'TXT', noun: 'file' }],
+  ['text/csv', { name: 'CSV', noun: 'file' }],
+  ['application/msword', { name: 'Word', noun: 'file' }],
+  [
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    { name: 'Word', noun: 'file' },
+  ],
+  ['application/vnd.ms-excel', { name: 'Excel', noun: 'file' }],
+  [
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    { name: 'Excel', noun: 'file' },
+  ],
+  ['application/octet-stream', { name: 'binary', shortName: 'Binary', noun: 'file' }],
+]);
 
 /** The noun phrases one locale gives a type, singular and plural. */
 interface NounWords {
@@ -291,7 +291,7 @@ function mediaTypeOf(entry: string): string {
 /** The type name and noun one entry denotes, or `undefined` when the table does not carry it. */
 function namedType(entry: string): MediaTypeName | undefined {
   const type = mediaTypeOf(entry);
-  return type === '' ? undefined : MEDIA_TYPES[type];
+  return type === '' ? undefined : MEDIA_TYPES.get(type);
 }
 
 /**

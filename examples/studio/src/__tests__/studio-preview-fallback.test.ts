@@ -19,7 +19,7 @@ import type { DraftSession } from '../studio/session.js';
  * The pane promises "the last version that compiled", so the answer belongs to one editing
  * session: the preview a session committed is what its own later, uncompilable documents fall back
  * to, and another session opening the same form must not inherit it. Reading during render is
- * strictly pure — only a committed render records a preview, so a discarded render never poisons
+ * strictly pure: only a committed render records a preview, so a discarded render never poisons
  * the fallback and a valid edit schedules no second effect-driven re-render.
  */
 

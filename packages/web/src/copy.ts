@@ -785,19 +785,19 @@ const ROW_NOUNS: Readonly<Record<CountryLocale, Readonly<Record<PluralCategory, 
  * table has no mark for stays legible rather than disappearing. Placement is `MONEY_MARK`'s
  * business; this is only the mark.
  */
-const CURRENCY_SYMBOLS: Readonly<Record<string, string>> = Object.freeze({
-  USD: '$',
-  AUD: '$',
-  CAD: '$',
-  NZD: '$',
-  SGD: '$',
-  HKD: '$',
-  EUR: '€',
-  GBP: '£',
-  JPY: '¥',
-  CNY: '¥',
-  INR: '₹',
-});
+const CURRENCY_SYMBOLS: ReadonlyMap<string, string> = new Map<string, string>([
+  ['USD', '$'],
+  ['AUD', '$'],
+  ['CAD', '$'],
+  ['NZD', '$'],
+  ['SGD', '$'],
+  ['HKD', '$'],
+  ['EUR', '€'],
+  ['GBP', '£'],
+  ['JPY', '¥'],
+  ['CNY', '¥'],
+  ['INR', '₹'],
+]);
 
 /**
  * Where a locale writes the currency mark, and the gap before it, in CLDR 48's own spelling.
@@ -852,7 +852,7 @@ function moneyText(
   const amount = groupCanonicalNumericText(canonical, locale, DEFAULT_DIGIT_POLICY);
   const sign = amount.startsWith('-') ? '-' : '';
   const unsigned = sign === '' ? amount : amount.slice(1);
-  const symbol = CURRENCY_SYMBOLS[currency];
+  const symbol = CURRENCY_SYMBOLS.get(currency);
   const { side, gap } = MONEY_MARK[locale];
   const mark = symbol ?? currency;
   // A code is a word, not a mark: CLDR separates it from the digits in every locale, including
@@ -912,6 +912,138 @@ function signedTimeText(iso: string, locale: CountryLocale): string {
   }
   return `${date} ${match[4] ?? ''}:${match[5] ?? ''} UTC`;
 }
+
+/** One locale's attestation formatter for a captured signature. */
+type SignedFormatter = (at: string | undefined, covered: number | undefined) => string;
+
+/**
+ * Per-locale signature attestation lines, shared by `FormCopy.signed` and `FormCopy.display`.
+ *
+ * Keeping the nine formatters in one table ensures a signature control, a read-only readout, and
+ * a summary card produce identical localized text without exposing the wire `id`.
+ */
+const SIGNED_COPY: Readonly<Record<CountryLocale, SignedFormatter>> = {
+  en: (at, covered) => {
+    const parts = ['Signed'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'en'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('en', covered, {
+          one: `${String(covered)} field covered`,
+          other: `${String(covered)} fields covered`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  es: (at, covered) => {
+    const parts = ['Firmado'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'es'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('es', covered, {
+          one: `${String(covered)} campo cubierto`,
+          other: `${String(covered)} campos cubiertos`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  pt: (at, covered) => {
+    const parts = ['Assinado'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'pt'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('pt', covered, {
+          one: `${String(covered)} campo coberto`,
+          other: `${String(covered)} campos cobertos`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  ar: (at, covered) => {
+    const parts = ['موقّع'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'ar'));
+    if (covered !== undefined) {
+      // The phrase is a nominative subject, so the dual is `حقلان` with the dual adjective and
+      // no numeral; every other category keeps its count.
+      parts.push(
+        countedText('ar', covered, {
+          zero: 'حقول مغطاة',
+          one: 'حقل مغطى',
+          two: 'حقلان مغطيان',
+          few: 'حقول مغطاة',
+          many: 'حقلًا مغطى',
+          other: 'حقل مغطى',
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  fr: (at, covered) => {
+    const parts = ['Signé'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'fr'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('fr', covered, {
+          one: `${String(covered)} champ couvert`,
+          other: `${String(covered)} champs couverts`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  de: (at, covered) => {
+    const parts = ['Unterschrieben'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'de'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('de', covered, {
+          one: `${String(covered)} Feld umfasst`,
+          other: `${String(covered)} Felder umfasst`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  it: (at, covered) => {
+    const parts = ['Firmato'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'it'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('it', covered, {
+          one: `${String(covered)} campo coperto`,
+          other: `${String(covered)} campi coperti`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  ru: (at, covered) => {
+    const parts = ['Подписано'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'ru'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('ru', covered, {
+          one: `охвачено ${String(covered)} поле`,
+          few: `охвачено ${String(covered)} поля`,
+          many: `охвачено ${String(covered)} полей`,
+          other: `охвачено ${String(covered)} полей`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  zh: (at, covered) => {
+    const parts = ['已签名'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'zh'));
+    if (covered !== undefined) {
+      parts.push(countForm('zh', covered, { other: `覆盖 ${String(covered)} 个字段` }));
+    }
+    return parts.join(' · ');
+  },
+};
 
 /**
  * The localised name of an alpha-2 code, from the vendored CLDR table.
@@ -989,6 +1121,11 @@ const LIST_SEPARATOR: Readonly<Record<CountryLocale, string>> = {
   ru: ', ',
   zh: '、',
 };
+
+/** The list separator for a locale tag, defaulting to English outside the nine shipped locales. */
+export function listSeparatorFor(locale: string | undefined): string {
+  return LIST_SEPARATOR[resolveLocale(locale).language];
+}
 
 /**
  * Localized duration unit labels for a duration control's visible affix, keyed by wire unit code.
@@ -1179,7 +1316,41 @@ function mediaRefTextFor(
   return [name, mediaTypeShortName(mime), size].filter((part) => part !== '').join(' · ');
 }
 
-/** Formats one structured wire record (money, address, coordinate, quantity, duration, or media_ref). */
+/** Reads an own property without consulting the prototype chain. */
+function ownMember(value: Readonly<Record<string, unknown>>, key: string): unknown {
+  return Object.hasOwn(value, key) ? value[key] : undefined;
+}
+
+/** Whether a record matches the wire shape of a captured `signature_ref` value. */
+function isSignatureRefRecord(value: Readonly<Record<string, unknown>>): boolean {
+  return (
+    typeof ownMember(value, 'id') === 'string' &&
+    typeof ownMember(value, 'mediaRefId') === 'string' &&
+    typeof ownMember(value, 'signerRole') === 'string' &&
+    typeof ownMember(value, 'signedAt') === 'string' &&
+    typeof ownMember(value, 'dataHash') === 'string'
+  );
+}
+
+/**
+ * Formats a captured `signature_ref` through the locale's `signed` formatter.
+ *
+ * The wire `id` is an internal storage handle and is never output here.
+ */
+function signatureRefTextFor(
+  value: Readonly<Record<string, unknown>>,
+  signed: SignedFormatter,
+  primitive?: Primitive,
+): string | undefined {
+  if (primitive !== 'signature_ref' && !isSignatureRefRecord(value)) return undefined;
+  const rawSignedAt = ownMember(value, 'signedAt');
+  const signedAt = typeof rawSignedAt === 'string' && rawSignedAt !== '' ? rawSignedAt : undefined;
+  const rawTargets = ownMember(value, 'coveredTargets');
+  const covered = Array.isArray(rawTargets) ? rawTargets.length : undefined;
+  return signed(signedAt, covered);
+}
+
+/** Formats one structured wire record (money, address, coordinate, quantity, duration, media_ref, or signature_ref). */
 function structuredRecordText(
   value: Readonly<Record<string, unknown>>,
   locale: CountryLocale,
@@ -1191,8 +1362,16 @@ function structuredRecordText(
     coordinateTextFor(value, locale) ??
     quantityTextFor(value, locale) ??
     durationTextFor(value, locale) ??
-    mediaRefTextFor(value, locale, primitive)
+    mediaRefTextFor(value, locale, primitive) ??
+    signatureRefTextFor(value, SIGNED_COPY[locale], primitive)
   );
+}
+
+const SHIPPED_FORM_DISPLAYS: WeakSet<ValueDisplay> = new WeakSet();
+
+/** Whether a display callback is one of this module's shipped `formCopy(locale).display` ports. */
+export function isShippedFormDisplay(display: ValueDisplay): boolean {
+  return SHIPPED_FORM_DISPLAYS.has(display);
 }
 
 function displayFor(locale: CountryLocale): ValueDisplay {
@@ -1235,7 +1414,8 @@ function displayFor(locale: CountryLocale): ValueDisplay {
       // exists to state, and the undecided dash would read as a value that does not exist. An
       // untyped array keeps the older shapes: it summarizes as rows only when it has entries and
       // none of them is a structured value (money[], quantity[], duration[], address[],
-      // coordinate[], media_ref[], and timeslot[] format per item instead of summarizing).
+      // coordinate[], media_ref[], signature_ref[], and timeslot[] format per item instead of
+      // summarizing).
       const isRowArray =
         itemPrimitive === 'record'
           ? value.every(isRecord)
@@ -1245,6 +1425,7 @@ function displayFor(locale: CountryLocale): ValueDisplay {
               (entry) =>
                 isRecord(entry) &&
                 !isMediaRefRecord(entry) &&
+                !isSignatureRefRecord(entry) &&
                 !isTimeslotRecord(entry) &&
                 structuredRecordText(entry, locale) === undefined,
             );
@@ -1261,6 +1442,7 @@ function displayFor(locale: CountryLocale): ValueDisplay {
     }
     return undefined;
   };
+  SHIPPED_FORM_DISPLAYS.add(display);
   return display;
 }
 
@@ -1392,19 +1574,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     },
     summaryHeading: () => 'Check these answers',
     requiredMarker: () => 'required',
-    signed: (at, covered) => {
-      const parts = ['Signed'];
-      if (at !== undefined) parts.push(signedTimeText(at, 'en'));
-      if (covered !== undefined) {
-        parts.push(
-          countForm('en', covered, {
-            one: `${String(covered)} field covered`,
-            other: `${String(covered)} fields covered`,
-          }),
-        );
-      }
-      return parts.join(' · ');
-    },
+    signed: SIGNED_COPY.en,
     captureSignature: (label) => `Sign ${label}`,
     captureFailed: () => 'No signature was captured.',
     signerFailed: () => 'The signature pad stopped responding.',
@@ -1599,19 +1769,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     rowAdded: (position, total) => `Fila ${String(position)} de ${String(total)} añadida.`,
     summaryHeading: () => 'Revisa el formulario',
     requiredMarker: () => 'obligatorio',
-    signed: (at, covered) => {
-      const parts = ['Firmado'];
-      if (at !== undefined) parts.push(signedTimeText(at, 'es'));
-      if (covered !== undefined) {
-        parts.push(
-          countForm('es', covered, {
-            one: `${String(covered)} campo cubierto`,
-            other: `${String(covered)} campos cubiertos`,
-          }),
-        );
-      }
-      return parts.join(' · ');
-    },
+    signed: SIGNED_COPY.es,
     captureSignature: (label) => `Firmar ${label}`,
     captureFailed: () => 'No se capturó ninguna firma.',
     signerFailed: () => 'El panel de firma dejó de responder.',
@@ -1807,19 +1965,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     rowAdded: (position, total) => `Linha ${String(position)} de ${String(total)} adicionada.`,
     summaryHeading: () => 'Verifique o formulário',
     requiredMarker: () => 'obrigatório',
-    signed: (at, covered) => {
-      const parts = ['Assinado'];
-      if (at !== undefined) parts.push(signedTimeText(at, 'pt'));
-      if (covered !== undefined) {
-        parts.push(
-          countForm('pt', covered, {
-            one: `${String(covered)} campo coberto`,
-            other: `${String(covered)} campos cobertos`,
-          }),
-        );
-      }
-      return parts.join(' · ');
-    },
+    signed: SIGNED_COPY.pt,
     captureSignature: (label) => `Assinar ${label}`,
     captureFailed: () => 'Nenhuma assinatura foi capturada.',
     signerFailed: () => 'O painel de assinatura deixou de responder.',
@@ -2048,25 +2194,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     rowAdded: (position, total) => `تمت إضافة الصف ${String(position)} من ${String(total)}.`,
     summaryHeading: () => 'يرجى مراجعة النموذج',
     requiredMarker: () => 'مطلوب',
-    signed: (at, covered) => {
-      const parts = ['موقّع'];
-      if (at !== undefined) parts.push(signedTimeText(at, 'ar'));
-      if (covered !== undefined) {
-        // The phrase is a nominative subject, so the dual is `حقلان` with the dual adjective and
-        // no numeral; every other category keeps its count.
-        parts.push(
-          countedText('ar', covered, {
-            zero: 'حقول مغطاة',
-            one: 'حقل مغطى',
-            two: 'حقلان مغطيان',
-            few: 'حقول مغطاة',
-            many: 'حقلًا مغطى',
-            other: 'حقل مغطى',
-          }),
-        );
-      }
-      return parts.join(' · ');
-    },
+    signed: SIGNED_COPY.ar,
     captureSignature: (label) => `توقيع ${label}`,
     captureFailed: () => 'لم يُلتقط أي توقيع.',
     signerFailed: () => 'توقّف لوح التوقيع عن الاستجابة.',
@@ -2277,19 +2405,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     rowAdded: (position, total) => `Ligne ${String(position)} sur ${String(total)} ajoutée.`,
     summaryHeading: () => 'Vérifiez le formulaire',
     requiredMarker: () => 'obligatoire',
-    signed: (at, covered) => {
-      const parts = ['Signé'];
-      if (at !== undefined) parts.push(signedTimeText(at, 'fr'));
-      if (covered !== undefined) {
-        parts.push(
-          countForm('fr', covered, {
-            one: `${String(covered)} champ couvert`,
-            other: `${String(covered)} champs couverts`,
-          }),
-        );
-      }
-      return parts.join(' · ');
-    },
+    signed: SIGNED_COPY.fr,
     captureSignature: (label) => `Signer ${label}`,
     captureFailed: () => "Aucune signature n'a été capturée.",
     signerFailed: () => 'Le pavé de signature ne répond plus.',
@@ -2498,19 +2614,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     rowAdded: (position, total) => `Zeile ${String(position)} von ${String(total)} hinzugefügt.`,
     summaryHeading: () => 'Bitte prüfen Sie das Formular',
     requiredMarker: () => 'erforderlich',
-    signed: (at, covered) => {
-      const parts = ['Unterschrieben'];
-      if (at !== undefined) parts.push(signedTimeText(at, 'de'));
-      if (covered !== undefined) {
-        parts.push(
-          countForm('de', covered, {
-            one: `${String(covered)} Feld umfasst`,
-            other: `${String(covered)} Felder umfasst`,
-          }),
-        );
-      }
-      return parts.join(' · ');
-    },
+    signed: SIGNED_COPY.de,
     captureSignature: (label) => `${label} unterschreiben`,
     captureFailed: () => 'Es wurde keine Unterschrift erfasst.',
     signerFailed: () => 'Das Signaturfeld reagiert nicht mehr.',
@@ -2725,19 +2829,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     rowAdded: (position, total) => `Aggiunta la riga ${String(position)} di ${String(total)}.`,
     summaryHeading: () => 'Controlla il modulo',
     requiredMarker: () => 'obbligatorio',
-    signed: (at, covered) => {
-      const parts = ['Firmato'];
-      if (at !== undefined) parts.push(signedTimeText(at, 'it'));
-      if (covered !== undefined) {
-        parts.push(
-          countForm('it', covered, {
-            one: `${String(covered)} campo coperto`,
-            other: `${String(covered)} campi coperti`,
-          }),
-        );
-      }
-      return parts.join(' · ');
-    },
+    signed: SIGNED_COPY.it,
     captureSignature: (label) => `Firma ${label}`,
     captureFailed: () => 'Nessuna firma è stata acquisita.',
     signerFailed: () => 'Il riquadro della firma non risponde più.',
@@ -2977,21 +3069,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     rowAdded: (position, total) => `Добавлена строка ${String(position)} из ${String(total)}.`,
     summaryHeading: () => 'Проверьте форму',
     requiredMarker: () => 'обязательно',
-    signed: (at, covered) => {
-      const parts = ['Подписано'];
-      if (at !== undefined) parts.push(signedTimeText(at, 'ru'));
-      if (covered !== undefined) {
-        parts.push(
-          countForm('ru', covered, {
-            one: `охвачено ${String(covered)} поле`,
-            few: `охвачено ${String(covered)} поля`,
-            many: `охвачено ${String(covered)} полей`,
-            other: `охвачено ${String(covered)} полей`,
-          }),
-        );
-      }
-      return parts.join(' · ');
-    },
+    signed: SIGNED_COPY.ru,
     captureSignature: (label) => `Подписать: ${label}`,
     captureFailed: () => 'Подпись не получена.',
     signerFailed: () => 'Поле подписи перестало отвечать.',
@@ -3196,14 +3274,7 @@ const CATALOGUE: Readonly<Record<FormCopyLocale, CopyTable>> = {
     rowAdded: (position, total) => `已添加第 ${String(position)} 行，共 ${String(total)} 行。`,
     summaryHeading: () => '请检查表单',
     requiredMarker: () => '必填',
-    signed: (at, covered) => {
-      const parts = ['已签名'];
-      if (at !== undefined) parts.push(signedTimeText(at, 'zh'));
-      if (covered !== undefined) {
-        parts.push(countForm('zh', covered, { other: `覆盖 ${String(covered)} 个字段` }));
-      }
-      return parts.join(' · ');
-    },
+    signed: SIGNED_COPY.zh,
     captureSignature: (label) => `签署${label}`,
     captureFailed: () => '未获取到签名。',
     signerFailed: () => '签名面板已停止响应。',

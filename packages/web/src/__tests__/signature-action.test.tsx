@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import type { ReactElement } from 'react';
-import { HostActionsContext, RenderedForm } from '@azx-pbc/axiom-web';
+import { FormCopyContext, HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import type { SignatureCaptureRequest } from '@azx-pbc/axiom-web';
 import { message } from './compiled-message.js';
 
@@ -293,5 +293,36 @@ describe('a signature binding', () => {
         rowKey: 'row-beta',
       });
     });
+  });
+
+  it('formats a signature_ref field in a summary card via copy.signed without leaking id', () => {
+    const withSummary: CompiledSchema = {
+      ...DOCUMENT,
+      schemaId: 'signature_summary_card',
+      layout: [
+        {
+          kind: 'summary_card',
+          titleKey: 'l.section',
+          fields: ['f_signature'],
+        },
+      ],
+    };
+    const deCopy = formCopy('de');
+    render(
+      <FormCopyContext.Provider value={deCopy}>
+        <FormProvider
+          compiled={withSummary}
+          initialValues={{ f_signature: SIGNATURE }}
+          access={[{ fieldId: 'f_signature', access: 'read_only' }]}
+          idPrefix="sig-summary"
+          idFactory={seededIdFactory('sig-summary')}
+        >
+          <RenderedForm fields={withSummary.fields} translate={(key) => key} />
+        </FormProvider>
+      </FormCopyContext.Provider>,
+    );
+    const cell = document.querySelector('[data-summary] dd');
+    expect(cell?.textContent).toBe(deCopy.signed('2026-09-01T09:00:00.000Z', 1));
+    expect(cell?.textContent).not.toContain('sig_1');
   });
 });

@@ -1627,14 +1627,16 @@ function editRuleIn(document: AuthoringDocument, command: EditRuleCommand): Appl
   );
   const claimedItems: string[] = [];
   // A gate item may state text and its key together. Only its textless arm is a second claim for
-  // the same-command check; the literal arm is already represented in `written`.
+  // the same-command check; the literal arm is already represented in `written`. Both explicitly
+  // moved keys and newly minted keys for added items are checked so a new item cannot silently
+  // collide with a restated item's existing key or adopt a foreign slot.
   const textlessItems: string[] = [];
-  for (const item of spec.gate?.items ?? []) {
-    if (item.messageKey === undefined || item.messageKey === priorGateKeys.get(item.itemId)) {
-      continue;
+  if (spec.gate !== undefined && spec.gate !== null && gate !== undefined) {
+    for (const [at, item] of gate.items.entries()) {
+      if (item.messageKey === priorGateKeys.get(item.itemId)) continue;
+      claimedItems.push(item.messageKey);
+      if (spec.gate.items[at]?.message === undefined) textlessItems.push(item.messageKey);
     }
-    claimedItems.push(item.messageKey);
-    if (item.message === undefined) textlessItems.push(item.messageKey);
   }
   const priorGateItemKeys = (rule.gate?.items ?? []).map((item) => item.messageKey);
   const adoptedItem = foreignMessageKey(document, priorGateItemKeys, claimedItems);

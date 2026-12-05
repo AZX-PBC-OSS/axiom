@@ -458,9 +458,10 @@ function checkCoordinate(value: unknown, path: string): WireValue {
   checkMembers(coordinate, path, ['latitude', 'longitude'], ['accuracy']);
   coordinateMember(coordinate, path, 'latitude', '-90', '90');
   coordinateMember(coordinate, path, 'longitude', '-180', '180');
-  if (coordinate['accuracy'] !== undefined) {
+  const rawAccuracy = Object.hasOwn(coordinate, 'accuracy') ? coordinate['accuracy'] : undefined;
+  if (rawAccuracy !== undefined) {
     const accuracy = asWireDecimalString(
-      expectText(coordinate['accuracy'], `${path}.accuracy`, 'coordinate.accuracy'),
+      expectText(rawAccuracy, `${path}.accuracy`, 'coordinate.accuracy'),
       `${path}.accuracy`,
     );
     if (compareDecimalTexts(accuracy, asDecimalString('0'), `${path}.accuracy`) < 0) {
@@ -1009,14 +1010,35 @@ export function toCoordinateValue(
   path = '',
 ): CoordinateValue {
   const source = expectRecord(input, path, 'coordinate');
+  const prototype = prototypeOf(source);
+  if (prototype !== Object.prototype && prototype !== null) {
+    refuse(path, 'coordinate must be a plain object');
+  }
+  const violation = objectShapeViolation(source);
+  if (violation !== undefined) {
+    refuse(path, `coordinate carries ${violation}`);
+  }
   checkMembers(source, path, ['latitude', 'longitude'], ['accuracy']);
-  const accuracy = input.accuracy;
+  const latitude = Object.hasOwn(source, 'latitude') ? source['latitude'] : undefined;
+  const longitude = Object.hasOwn(source, 'longitude') ? source['longitude'] : undefined;
+  const accuracy = Object.hasOwn(source, 'accuracy') ? source['accuracy'] : undefined;
   const coordinate: CoordinateValue = {
-    latitude: canonicalizeDecimalText(input.latitude, `${path}.latitude`),
-    longitude: canonicalizeDecimalText(input.longitude, `${path}.longitude`),
+    latitude: canonicalizeDecimalText(
+      expectText(latitude, `${path}.latitude`, 'coordinate.latitude'),
+      `${path}.latitude`,
+    ),
+    longitude: canonicalizeDecimalText(
+      expectText(longitude, `${path}.longitude`, 'coordinate.longitude'),
+      `${path}.longitude`,
+    ),
     ...(accuracy === undefined
       ? {}
-      : { accuracy: canonicalizeDecimalText(accuracy, `${path}.accuracy`) }),
+      : {
+          accuracy: canonicalizeDecimalText(
+            expectText(accuracy, `${path}.accuracy`, 'coordinate.accuracy'),
+            `${path}.accuracy`,
+          ),
+        }),
   };
   toWireValue(coordinate, path, { primitive: 'coordinate' });
   return coordinate;

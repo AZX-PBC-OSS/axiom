@@ -6,11 +6,12 @@ import {
   DECIMAL_TEXT_PATTERN,
   INSTANT_PATTERN,
   MEDIA_EXTENSION_TYPES,
+  assertNever,
   isDurationUnit,
   isRecord,
   tryParsePlainDate,
 } from '@azx-pbc/axiom-runtime';
-import type { DurationUnit, FieldAccess } from '@azx-pbc/axiom-runtime';
+import type { DurationUnit, FieldAccess, Primitive } from '@azx-pbc/axiom-runtime';
 import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { PluralCategory } from '@azx-pbc/axiom-runtime/messages';
 import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
@@ -34,7 +35,7 @@ import { isTimeslotRecord, isValidTimeslotRecord } from './timeslot.js';
  * `rowKey`, `sectionToggle`, the wizard checkpoints (`stepsLabel`, `stepAnnouncement`,
  * `stepStateCurrent`, `stepStateComplete`, `stepStateUnvisited`, `stepStateBlocked`), the row
  * controls (`rowsEmpty`, `nestedListRefused`, `rowRemoved`, `rowAtPosition`, `addRow`, `removeRow`,
- * `rowRemoveFailed`, `rowAddFailed`, `rowRefused`), `loadingOptions`, `optionsFailed`,
+ * `rowRemoveFailed`, `rowAddFailed`, `rowRefused`), `loadingOptions`, `optionsFailed`, `signed`,
  * `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`, `scanBarcode`,
  * `barcodeScanning`, `barcodeFailed`, `formRenderError`, `durationUnit`, and `buffer` must
  * read exactly as `@azx-pbc/axiom-web`'s `FormCopy` does.
@@ -44,8 +45,9 @@ import { isTimeslotRecord, isValidTimeslotRecord } from './timeslot.js';
  * tables; the gate fails until it is made.
  *
  * `display` is a value formatter rather than a sentence. It matches `@azx-pbc/axiom-web` across
- * booleans, lists, decimals, money amounts, quantities, durations, addresses, coordinates, civil
- * dates, UTC instants, and row-array counts across all nine locales without calling `Intl`. A
+ * booleans, lists, decimals, money amounts, quantities, durations, addresses, coordinates, media
+ * references, signatures, civil dates, UTC instants, and row-array counts across all nine locales
+ * without calling `Intl`. A
  * `timeslot` is the one value it formats and the reference renderer's `FormCopy` leaves to its
  * schedule picker: a device paints the offered option's text, and the wire's ISO window is not
  * prose. `display` therefore derives both the date words and the clock range from the window's UTC
@@ -177,6 +179,11 @@ export interface HostCopy {
   readonly addressRegion: () => string;
   readonly addressPostalCode: () => string;
   readonly addressCountry: () => string;
+  /**
+   * A captured signature as a person reads it: `Signed`, the time it was captured and how many
+   * fields it covers. The signature's id is an internal reference and is never this text.
+   */
+  readonly signed: (at: string | undefined, covered: number | undefined) => string;
   /** The host action that asks the signer for a signature over the record as shown. */
   readonly captureSignature: (label: string) => string;
   /** A capture the signer did not answer; the host's detail is rendered apart from it. */
@@ -1059,19 +1066,19 @@ const ROW_NOUNS: Readonly<Record<HostCopyLocale, PluralForms>> = Object.freeze({
 });
 
 /** Currency symbols shared with `@azx-pbc/axiom-web`; unknown codes print beside the amount. */
-const CURRENCY_SYMBOLS: Readonly<Record<string, string>> = Object.freeze({
-  USD: '$',
-  AUD: '$',
-  CAD: '$',
-  NZD: '$',
-  SGD: '$',
-  HKD: '$',
-  EUR: '€',
-  GBP: '£',
-  JPY: '¥',
-  CNY: '¥',
-  INR: '₹',
-});
+const CURRENCY_SYMBOLS: ReadonlyMap<string, string> = new Map<string, string>([
+  ['USD', '$'],
+  ['AUD', '$'],
+  ['CAD', '$'],
+  ['NZD', '$'],
+  ['SGD', '$'],
+  ['HKD', '$'],
+  ['EUR', '€'],
+  ['GBP', '£'],
+  ['JPY', '¥'],
+  ['CNY', '¥'],
+  ['INR', '₹'],
+]);
 
 /** CLDR 48 currency mark placement and spacing per locale, matching `@azx-pbc/axiom-web`. */
 const MONEY_MARK: Readonly<
@@ -1119,7 +1126,7 @@ function moneyText(
   const amount = groupCanonicalNumericText(canonical, locale);
   const sign = amount.startsWith('-') ? '-' : '';
   const unsigned = sign === '' ? amount : amount.slice(1);
-  const symbol = CURRENCY_SYMBOLS[currency];
+  const symbol = CURRENCY_SYMBOLS.get(currency);
   const { side, gap } = MONEY_MARK[locale];
   const mark = symbol ?? currency;
   const space = symbol === undefined ? '\u00A0' : gap;
@@ -1176,24 +1183,16 @@ function isMediaRefRecord(value: Readonly<Record<string, unknown>>): boolean {
   );
 }
 
-/** Friendly display token for a media MIME type, falling back to the upper-cased subtype. */
+/**
+ * The short display name for one media type from the closed table, or empty text when unknown.
+ *
+ * Mirrors `@azx-pbc/axiom-web`'s `mediaTypeShortName`: raw MIME strings and unknown subtypes are
+ * never echoed to the reader.
+ */
 function friendlyMediaType(mime: string): string {
-  const common: Readonly<Record<string, string>> = {
-    'image/jpeg': 'JPEG',
-    'image/jpg': 'JPEG',
-    'image/png': 'PNG',
-    'image/gif': 'GIF',
-    'image/webp': 'WEBP',
-    'image/svg+xml': 'SVG',
-    'application/pdf': 'PDF',
-    'application/zip': 'ZIP',
-    'text/plain': 'TXT',
-    'text/csv': 'CSV',
-  };
-  const known = common[mime.toLowerCase()];
-  if (known !== undefined) return known;
-  const slash = mime.indexOf('/');
-  return (slash === -1 ? mime : mime.slice(slash + 1)).toUpperCase();
+  const named = namedMediaType(mime);
+  if (named === undefined) return '';
+  return named.shortName ?? named.name;
 }
 
 /**
@@ -1205,8 +1204,9 @@ function friendlyMediaType(mime: string): string {
 function mediaRefTextFor(
   value: Readonly<Record<string, unknown>>,
   locale: HostCopyLocale,
+  primitive?: Primitive,
 ): string | undefined {
-  if (!isMediaRefRecord(value)) return undefined;
+  if (primitive !== 'media_ref' && !isMediaRefRecord(value)) return undefined;
   const rawName = value['name'];
   const rawFilename = value['filename'];
   const name =
@@ -1242,10 +1242,213 @@ function timeslotTextFor(
   return `${formatCivilDate(start.slice(0, 10), locale)}${INSTANT_DATE_TIME_GLUE[locale]}${instantClock(start)}–${instantClock(end)} UTC`;
 }
 
-/** Formats one structured wire record (money, address, coordinate, quantity, duration, media, or timeslot). */
+/** The order a locale writes the three date parts in a numeric signature line. */
+type SignedDateOrder = 'day-first' | 'year-first' | 'day-dot';
+
+const SIGNED_DATE_ORDER: Readonly<Record<HostCopyLocale, SignedDateOrder>> = {
+  en: 'day-first',
+  es: 'day-first',
+  pt: 'day-first',
+  fr: 'day-first',
+  ar: 'day-first',
+  de: 'day-dot',
+  it: 'day-first',
+  ru: 'day-dot',
+  zh: 'year-first',
+};
+
+/**
+ * A captured instant as the short civil reading a signature line states: `02/09/2026 11:00 UTC`,
+ * `02.09.2026 11:00 UTC` or `2026/09/02 11:00 UTC`, by the locale's own order.
+ */
+function signedTimeText(iso: string, locale: HostCopyLocale): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/u.exec(iso);
+  if (match === null) return iso;
+  const year = match[1] ?? '';
+  const month = match[2] ?? '';
+  const day = match[3] ?? '';
+  const order = SIGNED_DATE_ORDER[locale];
+  let date: string;
+  switch (order) {
+    case 'year-first':
+      date = `${year}/${month}/${day}`;
+      break;
+    case 'day-dot':
+      date = `${day}.${month}.${year}`;
+      break;
+    case 'day-first':
+      date = `${day}/${month}/${year}`;
+      break;
+    default:
+      return assertNever(order);
+  }
+  return `${date} ${match[4] ?? ''}:${match[5] ?? ''} UTC`;
+}
+
+/** One locale's attestation formatter for a captured signature. */
+type SignedFormatter = (at: string | undefined, covered: number | undefined) => string;
+
+/** Per-locale signature attestation lines, matching `@azx-pbc/axiom-web` verbatim. */
+const SIGNED_COPY: Readonly<Record<HostCopyLocale, SignedFormatter>> = {
+  en: (at, covered) => {
+    const parts = ['Signed'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'en'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('en', covered, {
+          one: `${String(covered)} field covered`,
+          other: `${String(covered)} fields covered`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  es: (at, covered) => {
+    const parts = ['Firmado'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'es'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('es', covered, {
+          one: `${String(covered)} campo cubierto`,
+          other: `${String(covered)} campos cubiertos`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  pt: (at, covered) => {
+    const parts = ['Assinado'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'pt'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('pt', covered, {
+          one: `${String(covered)} campo coberto`,
+          other: `${String(covered)} campos cobertos`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  ar: (at, covered) => {
+    const parts = ['موقّع'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'ar'));
+    if (covered !== undefined) {
+      parts.push(
+        countedText('ar', covered, {
+          zero: 'حقول مغطاة',
+          one: 'حقل مغطى',
+          two: 'حقلان مغطيان',
+          few: 'حقول مغطاة',
+          many: 'حقلًا مغطى',
+          other: 'حقل مغطى',
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  fr: (at, covered) => {
+    const parts = ['Signé'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'fr'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('fr', covered, {
+          one: `${String(covered)} champ couvert`,
+          other: `${String(covered)} champs couverts`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  de: (at, covered) => {
+    const parts = ['Unterschrieben'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'de'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('de', covered, {
+          one: `${String(covered)} Feld umfasst`,
+          other: `${String(covered)} Felder umfasst`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  it: (at, covered) => {
+    const parts = ['Firmato'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'it'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('it', covered, {
+          one: `${String(covered)} campo coperto`,
+          other: `${String(covered)} campi coperti`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  ru: (at, covered) => {
+    const parts = ['Подписано'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'ru'));
+    if (covered !== undefined) {
+      parts.push(
+        countForm('ru', covered, {
+          one: `охвачено ${String(covered)} поле`,
+          few: `охвачено ${String(covered)} поля`,
+          many: `охвачено ${String(covered)} полей`,
+          other: `охвачено ${String(covered)} полей`,
+        }),
+      );
+    }
+    return parts.join(' · ');
+  },
+  zh: (at, covered) => {
+    const parts = ['已签名'];
+    if (at !== undefined) parts.push(signedTimeText(at, 'zh'));
+    if (covered !== undefined) {
+      parts.push(countForm('zh', covered, { other: `覆盖 ${String(covered)} 个字段` }));
+    }
+    return parts.join(' · ');
+  },
+};
+
+/** Reads an own property without consulting the prototype chain. */
+function ownMember(value: Readonly<Record<string, unknown>>, key: string): unknown {
+  return Object.hasOwn(value, key) ? value[key] : undefined;
+}
+
+/** Whether a record matches the wire shape of a captured `signature_ref` value. */
+function isSignatureRefRecord(value: Readonly<Record<string, unknown>>): boolean {
+  return (
+    typeof ownMember(value, 'id') === 'string' &&
+    typeof ownMember(value, 'mediaRefId') === 'string' &&
+    typeof ownMember(value, 'signerRole') === 'string' &&
+    typeof ownMember(value, 'signedAt') === 'string' &&
+    typeof ownMember(value, 'dataHash') === 'string'
+  );
+}
+
+/**
+ * Formats a captured `signature_ref` through the locale's `signed` formatter.
+ *
+ * The wire `id` is an internal storage handle and is never output here.
+ */
+function signatureRefTextFor(
+  value: Readonly<Record<string, unknown>>,
+  signed: SignedFormatter,
+  primitive?: Primitive,
+): string | undefined {
+  if (primitive !== 'signature_ref' && !isSignatureRefRecord(value)) return undefined;
+  const rawSignedAt = ownMember(value, 'signedAt');
+  const signedAt = typeof rawSignedAt === 'string' && rawSignedAt !== '' ? rawSignedAt : undefined;
+  const rawTargets = ownMember(value, 'coveredTargets');
+  const covered = Array.isArray(rawTargets) ? rawTargets.length : undefined;
+  return signed(signedAt, covered);
+}
+
+/** Formats one structured wire record (money, address, coordinate, quantity, duration, media, signature, or timeslot). */
 function structuredRecordText(
   value: Readonly<Record<string, unknown>>,
   locale: HostCopyLocale,
+  primitive?: Primitive,
 ): string | undefined {
   return (
     moneyText(value, locale) ??
@@ -1253,7 +1456,8 @@ function structuredRecordText(
     coordinateTextFor(value, locale) ??
     quantityTextFor(value, locale) ??
     durationTextFor(value, locale) ??
-    mediaRefTextFor(value, locale) ??
+    mediaRefTextFor(value, locale, primitive) ??
+    signatureRefTextFor(value, SIGNED_COPY[locale], primitive) ??
     timeslotTextFor(value, locale)
   );
 }
@@ -1271,7 +1475,7 @@ function displayFor(locale: HostCopyLocale): ValueDisplay {
   const nouns = ROW_NOUNS[locale];
   const display: ValueDisplay = (value, primitive, itemPrimitive) => {
     if (isRecord(value) && primitive !== 'record') {
-      const structured = structuredRecordText(value, locale);
+      const structured = structuredRecordText(value, locale, primitive);
       if (structured !== undefined) return structured;
     }
     if (typeof value === 'string') {
@@ -1301,10 +1505,10 @@ function displayFor(locale: HostCopyLocale): ValueDisplay {
       // A declared repeating-record array (`itemPrimitive === 'record'`) always summarizes as a
       // row count even when row member keys overlap with structured primitives such as duration.
       // Untyped arrays format structured value lists (money[], quantity[], duration[], address[],
-      // coordinate[], media_ref[], and timeslot[]) per item instead of summarizing as rows, so a
-      // record this port can spell is never counted as an unreadable row. A record shaped like a
-      // timeslot stays one even when its window is unreadable: it is a slot the device cannot
-      // police, not a repeating record.
+      // coordinate[], media_ref[], signature_ref[], and timeslot[]) per item instead of summarizing
+      // as rows, so a record this port can spell is never counted as an unreadable row. A record
+      // shaped like a timeslot stays one even when its window is unreadable: it is a slot the
+      // device cannot police, not a repeating record.
       const isRowArray =
         value.length > 0 &&
         (itemPrimitive === 'record'
@@ -1314,6 +1518,7 @@ function displayFor(locale: HostCopyLocale): ValueDisplay {
               (entry) =>
                 isRecord(entry) &&
                 !isMediaRefRecord(entry) &&
+                !isSignatureRefRecord(entry) &&
                 !isTimeslotRecord(entry) &&
                 structuredRecordText(entry, locale) === undefined,
             ));
@@ -1333,19 +1538,33 @@ function displayFor(locale: HostCopyLocale): ValueDisplay {
   return display;
 }
 
+/** The byte base this module's sizes use: 1000, not 1024, matching `@azx-pbc/axiom-web`. */
+const BYTE_BASE = 1000;
+
+interface ByteUnits {
+  readonly b: string;
+  readonly scaled: readonly [string, string, string, string];
+}
+
+const LATIN_BYTE_UNITS: ByteUnits = Object.freeze({
+  b: 'B',
+  scaled: ['KB', 'MB', 'GB', 'TB'] as const,
+});
+
 /** Byte-size unit symbols across all nine shipped locales, matching `@azx-pbc/axiom-web`. */
-const BYTE_UNITS: Readonly<
-  Record<HostCopyLocale, { readonly b: string; readonly kb: string; readonly mb: string }>
-> = Object.freeze({
-  en: { b: 'B', kb: 'KB', mb: 'MB' },
-  es: { b: 'B', kb: 'KB', mb: 'MB' },
-  pt: { b: 'B', kb: 'KB', mb: 'MB' },
-  fr: { b: 'o', kb: 'ko', mb: 'Mo' },
-  ar: { b: 'بايت', kb: 'كيلوبايت', mb: 'ميغابايت' },
-  de: { b: 'B', kb: 'KB', mb: 'MB' },
-  it: { b: 'B', kb: 'KB', mb: 'MB' },
-  ru: { b: 'Б', kb: 'КБ', mb: 'МБ' },
-  zh: { b: '字节', kb: 'KB', mb: 'MB' },
+const BYTE_UNITS: Readonly<Record<HostCopyLocale, ByteUnits>> = Object.freeze({
+  en: LATIN_BYTE_UNITS,
+  es: LATIN_BYTE_UNITS,
+  pt: LATIN_BYTE_UNITS,
+  de: LATIN_BYTE_UNITS,
+  it: LATIN_BYTE_UNITS,
+  fr: Object.freeze({ b: 'o', scaled: ['ko', 'Mo', 'Go', 'To'] as const }),
+  ru: Object.freeze({ b: 'Б', scaled: ['КБ', 'МБ', 'ГБ', 'ТБ'] as const }),
+  ar: Object.freeze({
+    b: 'بايت',
+    scaled: ['كيلوبايت', 'ميغابايت', 'غيغابايت', 'تيرابايت'] as const,
+  }),
+  zh: Object.freeze({ b: '字节', scaled: ['KB', 'MB', 'GB', 'TB'] as const }),
 });
 
 /**
@@ -1353,18 +1572,32 @@ const BYTE_UNITS: Readonly<
  *
  * The bound and the offending size pass through the same function, which is what makes
  * `Photo is 12 MB; the limit is 5 MB` compare two sizes rather than two integer byte counts.
+ * Scales from B through TB (base 1000), promotes 999.95 rounding carries into the next unit, and
+ * returns empty text for negative or non-finite counts, matching `@azx-pbc/axiom-web`.
  */
 function bytesText(bytes: number, locale: HostCopyLocale): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
   const units = BYTE_UNITS[locale];
-  if (bytes >= 1_000_000) return `${decimalText(bytes / 1_000_000, locale)} ${units.mb}`;
-  if (bytes >= 1_000) return `${decimalText(bytes / 1_000, locale)} ${units.kb}`;
-  return `${String(bytes)} ${units.b}`;
-}
-
-/** A byte quotient without a trailing `.0`, written with the locale's decimal and group marks. */
-function decimalText(value: number, locale: HostCopyLocale): string {
-  const text = Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10);
-  return groupCanonicalNumericText(text, locale);
+  let value = bytes;
+  let unitIndex = 0;
+  while (unitIndex < units.scaled.length && value >= BYTE_BASE) {
+    value /= BYTE_BASE;
+    unitIndex += 1;
+  }
+  let rounded = Math.round(value * 10) / 10;
+  // Rounding can carry 999.95 into the next unit. Promote that carry before rendering so the
+  // reader never sees 1,000 of a unit when the larger unit states the same size more clearly.
+  if (rounded >= BYTE_BASE && unitIndex < units.scaled.length) {
+    rounded /= BYTE_BASE;
+    unitIndex += 1;
+  }
+  const unit =
+    unitIndex === 0
+      ? units.b
+      : (units.scaled[unitIndex - 1] ?? units.scaled[units.scaled.length - 1]);
+  const canonical = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  const text = groupCanonicalNumericText(canonical, locale);
+  return `${text} ${unit}`;
 }
 
 /** The offending size and the declared bound, each in the sentence's own units. */
@@ -1402,51 +1635,54 @@ type MediaNoun = 'image' | 'audio' | 'video' | 'file';
 
 interface MediaTypeName {
   readonly name: string;
+  /** The badge/line label when it differs from the sentence name (for example `TXT` vs `plain-text`). */
+  readonly shortName?: string;
   readonly noun: MediaNoun;
 }
 
-const MEDIA_TYPES: Readonly<Record<string, MediaTypeName>> = {
-  'image/jpeg': { name: 'JPEG', noun: 'image' },
-  'image/png': { name: 'PNG', noun: 'image' },
-  'image/gif': { name: 'GIF', noun: 'image' },
-  'image/webp': { name: 'WebP', noun: 'image' },
-  'image/heic': { name: 'HEIC', noun: 'image' },
-  'image/heif': { name: 'HEIF', noun: 'image' },
-  'image/svg+xml': { name: 'SVG', noun: 'image' },
-  'image/bmp': { name: 'BMP', noun: 'image' },
-  'image/tiff': { name: 'TIFF', noun: 'image' },
-  'image/avif': { name: 'AVIF', noun: 'image' },
-  'audio/mpeg': { name: 'MP3', noun: 'audio' },
-  'audio/aac': { name: 'AAC', noun: 'audio' },
-  'audio/mp4': { name: 'M4A', noun: 'audio' },
-  'audio/ogg': { name: 'Ogg', noun: 'audio' },
-  'audio/opus': { name: 'Opus', noun: 'audio' },
-  'audio/wav': { name: 'WAV', noun: 'audio' },
-  'audio/x-wav': { name: 'WAV', noun: 'audio' },
-  'audio/webm': { name: 'WebM', noun: 'audio' },
-  'audio/flac': { name: 'FLAC', noun: 'audio' },
-  'video/mp4': { name: 'MP4', noun: 'video' },
-  'video/webm': { name: 'WebM', noun: 'video' },
-  'video/quicktime': { name: 'QuickTime', noun: 'video' },
-  'video/ogg': { name: 'Ogg', noun: 'video' },
-  'application/pdf': { name: 'PDF', noun: 'file' },
-  'application/zip': { name: 'ZIP', noun: 'file' },
-  'application/json': { name: 'JSON', noun: 'file' },
-  'application/xml': { name: 'XML', noun: 'file' },
-  'text/plain': { name: 'plain-text', noun: 'file' },
-  'text/csv': { name: 'CSV', noun: 'file' },
-  'application/msword': { name: 'Word', noun: 'file' },
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': {
-    name: 'Word',
-    noun: 'file',
-  },
-  'application/vnd.ms-excel': { name: 'Excel', noun: 'file' },
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': {
-    name: 'Excel',
-    noun: 'file',
-  },
-  'application/octet-stream': { name: 'binary', noun: 'file' },
-};
+const MEDIA_TYPES: ReadonlyMap<string, MediaTypeName> = new Map<string, MediaTypeName>([
+  ['image/jpeg', { name: 'JPEG', noun: 'image' }],
+  ['image/jpg', { name: 'JPEG', noun: 'image' }],
+  ['image/png', { name: 'PNG', noun: 'image' }],
+  ['image/gif', { name: 'GIF', noun: 'image' }],
+  ['image/webp', { name: 'WebP', noun: 'image' }],
+  ['image/heic', { name: 'HEIC', noun: 'image' }],
+  ['image/heif', { name: 'HEIF', noun: 'image' }],
+  ['image/svg+xml', { name: 'SVG', noun: 'image' }],
+  ['image/bmp', { name: 'BMP', noun: 'image' }],
+  ['image/tiff', { name: 'TIFF', noun: 'image' }],
+  ['image/avif', { name: 'AVIF', noun: 'image' }],
+  ['audio/mpeg', { name: 'MP3', noun: 'audio' }],
+  ['audio/aac', { name: 'AAC', noun: 'audio' }],
+  ['audio/mp4', { name: 'M4A', noun: 'audio' }],
+  ['audio/ogg', { name: 'Ogg', noun: 'audio' }],
+  ['audio/opus', { name: 'Opus', noun: 'audio' }],
+  ['audio/wav', { name: 'WAV', noun: 'audio' }],
+  ['audio/x-wav', { name: 'WAV', noun: 'audio' }],
+  ['audio/webm', { name: 'WebM', noun: 'audio' }],
+  ['audio/flac', { name: 'FLAC', noun: 'audio' }],
+  ['video/mp4', { name: 'MP4', noun: 'video' }],
+  ['video/webm', { name: 'WebM', noun: 'video' }],
+  ['video/quicktime', { name: 'QuickTime', noun: 'video' }],
+  ['video/ogg', { name: 'Ogg', noun: 'video' }],
+  ['application/pdf', { name: 'PDF', noun: 'file' }],
+  ['application/zip', { name: 'ZIP', noun: 'file' }],
+  ['application/json', { name: 'JSON', noun: 'file' }],
+  ['application/xml', { name: 'XML', noun: 'file' }],
+  ['text/plain', { name: 'plain-text', shortName: 'TXT', noun: 'file' }],
+  ['text/csv', { name: 'CSV', noun: 'file' }],
+  ['application/msword', { name: 'Word', noun: 'file' }],
+  [
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    { name: 'Word', noun: 'file' },
+  ],
+  ['application/vnd.ms-excel', { name: 'Excel', noun: 'file' }],
+  [
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    { name: 'Excel', noun: 'file' },
+  ],
+  ['application/octet-stream', { name: 'binary', shortName: 'Binary', noun: 'file' }],
+]);
 
 interface NounWords {
   readonly image: string;
@@ -1607,8 +1843,9 @@ const MEDIA_GENDER: Readonly<Record<HostCopyLocale, Readonly<Record<MediaNoun, '
   };
 
 function mediaTypeOf(entry: string): string {
-  const lower = entry.toLowerCase();
-  return lower.startsWith('.') ? (MEDIA_EXTENSION_TYPES.get(lower) ?? '') : lower;
+  const trimmed = entry.trim().toLowerCase();
+  const base = (trimmed.split(';')[0] ?? '').trim();
+  return base.startsWith('.') ? (MEDIA_EXTENSION_TYPES.get(base) ?? '') : base;
 }
 
 /**
@@ -1625,7 +1862,7 @@ const LETTER_READ_NAMES: ReadonlySet<string> = new Set(['M4A', 'MP3', 'MP4', 'SV
 
 function namedMediaType(entry: string): MediaTypeName | undefined {
   const type = mediaTypeOf(entry);
-  return type === '' ? undefined : MEDIA_TYPES[type];
+  return type === '' ? undefined : MEDIA_TYPES.get(type);
 }
 
 function mediaArticle(locale: HostCopyLocale, noun: MediaNoun, name: string): string {
@@ -1814,6 +2051,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'The row was not removed.',
     rowAddFailed: () => 'The row was not added.',
     rowRefused: () => 'the form did not accept the change',
+    signed: SIGNED_COPY.en,
     captureSignature: (label) => `Sign ${label}`,
     captureFailed: () => 'No signature was captured.',
     signerFailed: () => 'The signature pad stopped responding.',
@@ -2002,6 +2240,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'La fila no se eliminó.',
     rowAddFailed: () => 'La fila no se añadió.',
     rowRefused: () => 'el registro rechazó el cambio',
+    signed: SIGNED_COPY.es,
     captureSignature: (label) => `Firmar ${label}`,
     captureFailed: () => 'No se capturó ninguna firma.',
     signerFailed: () => 'El panel de firma dejó de responder.',
@@ -2192,6 +2431,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'A linha não foi removida.',
     rowAddFailed: () => 'A linha não foi adicionada.',
     rowRefused: () => 'o registo recusou a alteração',
+    signed: SIGNED_COPY.pt,
     captureSignature: (label) => `Assinar ${label}`,
     captureFailed: () => 'Nenhuma assinatura foi capturada.',
     signerFailed: () => 'O painel de assinatura deixou de responder.',
@@ -2420,6 +2660,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'لم تُزل الصف.',
     rowAddFailed: () => 'لم تُضف الصف.',
     rowRefused: () => 'رفض السجل التغيير',
+    signed: SIGNED_COPY.ar,
     captureSignature: (label) => `توقيع ${label}`,
     captureFailed: () => 'لم يُلتقط أي توقيع.',
     signerFailed: () => 'توقّف لوح التوقيع عن الاستجابة.',
@@ -2603,6 +2844,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => "La ligne n'a pas été supprimée.",
     rowAddFailed: () => "La ligne n'a pas été ajoutée.",
     rowRefused: () => "l'enregistrement a refusé la modification",
+    signed: SIGNED_COPY.fr,
     captureSignature: (label) => `Signer ${label}`,
     captureFailed: () => "Aucune signature n'a été capturée.",
     signerFailed: () => 'Le pavé de signature ne répond plus.',
@@ -2805,6 +3047,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'Die Zeile wurde nicht entfernt.',
     rowAddFailed: () => 'Die Zeile wurde nicht hinzugefügt.',
     rowRefused: () => 'der Datensatz hat die Änderung abgelehnt',
+    signed: SIGNED_COPY.de,
     captureSignature: (label) => `${label} unterschreiben`,
     captureFailed: () => 'Es wurde keine Unterschrift erfasst.',
     signerFailed: () => 'Das Signaturfeld reagiert nicht mehr.',
@@ -3010,6 +3253,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'La riga non è stata rimossa.',
     rowAddFailed: () => 'La riga non è stata aggiunta.',
     rowRefused: () => 'la registrazione ha rifiutato la modifica',
+    signed: SIGNED_COPY.it,
     captureSignature: (label) => `Firma ${label}`,
     captureFailed: () => 'Nessuna firma è stata acquisita.',
     signerFailed: () => 'Il riquadro della firma non risponde più.',
@@ -3239,6 +3483,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => 'Строка не удалена.',
     rowAddFailed: () => 'Строка не добавлена.',
     rowRefused: () => 'запись отклонила изменение',
+    signed: SIGNED_COPY.ru,
     captureSignature: (label) => `Подписать: ${label}`,
     captureFailed: () => 'Подпись не получена.',
     signerFailed: () => 'Поле подписи перестало отвечать.',
@@ -3422,6 +3667,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rowRemoveFailed: () => '未删除该行。',
     rowAddFailed: () => '未添加行。',
     rowRefused: () => '记录拒绝了该修改',
+    signed: SIGNED_COPY.zh,
     captureSignature: (label) => `签署${label}`,
     captureFailed: () => '未获取到签名。',
     signerFailed: () => '签名面板已停止响应。',

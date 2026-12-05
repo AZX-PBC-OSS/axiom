@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useLayoutEffect } from 'react';
 import type { ReactElement } from 'react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
@@ -25,6 +25,7 @@ import type { OptionLoader, RenderTranslate, ValueDisplay } from '@azx-pbc/axiom
 import { previewSource } from '../../../../test/support/preview-source.js';
 import { FormCopyContext, formCopy } from '../copy.js';
 import type { FormCopy } from '../copy.js';
+import { useValueDisplay } from '../display.js';
 import { HostActionsContext, LocaleContext } from '../host.js';
 import { RenderedForm } from '../render/dom.js';
 import { ScheduleField } from '../schedule/SchedulePicker.js';
@@ -1215,6 +1216,271 @@ describe('a window read outside the picker', () => {
       'Zone-aware window, 09:00 to 11:00 AEST',
       '3 September 2026, 9:00 AM–10:00 AM UTC',
     ]);
+  });
+
+  it('retains an unloaded held booking in a paginated native timeslot select until the full domain resolves', async () => {
+    const page1Slot = slot(
+      'page1',
+      '2026-09-03',
+      '2026-09-03T09:00:00.000Z',
+      '2026-09-03T10:00:00.000Z',
+    );
+    const page2Slot = slot(
+      'held',
+      '2026-09-02',
+      '2026-09-02T14:00:00.000Z',
+      '2026-09-02T15:00:00.000Z',
+    );
+    const loader: OptionLoader = async (request) => {
+      if (request.cursor === null) {
+        return {
+          items: [{ value: page1Slot, labelKey: '' }],
+          nextCursor: 'page_2',
+        };
+      }
+      return {
+        items: [{ value: page2Slot, labelKey: 'l.morning' }],
+        nextCursor: null,
+      };
+    };
+
+    const container = mountSchedule({
+      actions: { nativeTimeslot: true },
+      initial: page2Slot,
+      loader,
+    });
+    const select = container.querySelector<HTMLSelectElement>('[data-binding="f_slot"] select');
+    if (select === null) throw new Error('the native timeslot select is not painted');
+
+    // Page 1 has loaded with `hasMore: true`; the held booking on page 2 remains selected in the select.
+    await waitFor(() => expect(select.options).toHaveLength(3));
+    expect(select.value).toBe('1');
+    expect(select.options[select.selectedIndex]?.textContent).toBe(
+      '2 September 2026, 2:00 PM–3:00 PM UTC',
+    );
+
+    // Loading page 2 folds the held booking into its loaded option without rendering a duplicate.
+    fireEvent.click(screen.getByRole('button', { name: formCopy('en').loadMoreOptions() }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: formCopy('en').loadMoreOptions() })).toBeNull();
+    });
+    expect(select.options).toHaveLength(3);
+    expect(select.value).toBe('1');
+    expect(select.options[select.selectedIndex]?.textContent).toBe('Morning visit');
+  });
+
+  it('deduplicates repeated items across pages in a native timeslot select keeping first position and latest availability', async () => {
+    const slotA = slot(
+      'slot_a',
+      '2026-09-02',
+      '2026-09-02T09:00:00.000Z',
+      '2026-09-02T10:00:00.000Z',
+    );
+    const slotB = slot(
+      'slot_b',
+      '2026-09-02',
+      '2026-09-02T11:00:00.000Z',
+      '2026-09-02T12:00:00.000Z',
+    );
+    const loader: OptionLoader = async (request) => {
+      if (request.cursor === null) {
+        return {
+          items: [
+            { value: slotA, labelKey: 'l.a', available: true },
+            { value: slotB, labelKey: 'l.morning', available: true },
+          ],
+          nextCursor: 'page_2',
+        };
+      }
+      return {
+        items: [
+          {
+            value: slotA,
+            labelKey: 'l.a',
+            available: false,
+            unavailableMessageKey: 'm.taken',
+          },
+        ],
+        nextCursor: null,
+      };
+    };
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const container = mountSchedule({
+        actions: { nativeTimeslot: true },
+        loader,
+      });
+      const select = container.querySelector<HTMLSelectElement>('[data-binding="f_slot"] select');
+      if (select === null) throw new Error('the native timeslot select is not painted');
+
+      await waitFor(() => expect(select.options).toHaveLength(3));
+      fireEvent.click(screen.getByRole('button', { name: formCopy('en').loadMoreOptions() }));
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: formCopy('en').loadMoreOptions() })).toBeNull();
+      });
+
+      // Placeholder + 2 unique options (no duplicate option or React key warning).
+      expect(select.options).toHaveLength(3);
+      expect(select.options[1]?.textContent).toContain('First');
+      expect(select.options[1]?.textContent).toContain('Another party booked this window');
+      expect(select.options[1]?.disabled).toBe(true);
+      expect(select.options[2]?.textContent).toBe('Morning visit');
+      expect(select.options[2]?.disabled).toBe(false);
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('formats timeslot arrays in useValueDisplay and SummaryField as human-readable UTC labels without raw JSON', () => {
+    const second = slot(
+      'second',
+      '2026-09-03',
+      '2026-09-03T09:00:00.000Z',
+      '2026-09-03T10:00:00.000Z',
+    );
+    const expectedList = `${windowLabel}, 3 September 2026, 9:00 AM–10:00 AM UTC`;
+
+    function DisplayProbe(): ReactElement {
+      const display = useValueDisplay();
+      return (
+        <>
+          <output data-testid="typed-slots">{display([held, second], 'array', 'timeslot')}</output>
+          <output data-testid="untyped-slots">{display([held, second])}</output>
+          <output data-testid="record-rows">{display([held, second], 'array', 'record')}</output>
+        </>
+      );
+    }
+
+    const schema: CompiledSchema = {
+      ...timeslotSchema(),
+      fields: [
+        {
+          fieldId: 'f_slots',
+          primitive: 'array',
+          control: 'multiselect',
+          labelKey: 'l.slot',
+          optionSource: { kind: 'host', sourceId: 's_slot' },
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.slot',
+          columns: 1,
+          children: [
+            {
+              kind: 'summary_card',
+              titleKey: 'l.slot',
+              readouts: [
+                {
+                  labelKey: 'l.slot',
+                  value: { kind: 'path', path: 'f_slots' },
+                },
+              ],
+              fields: ['f_slots'],
+            },
+          ],
+        },
+      ],
+    };
+
+    const { container } = render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_slots: [held, second] }}
+        access={[{ fieldId: 'f_slots', access: 'read_only' }]}
+        idPrefix="sched"
+        idFactory={seededIdFactory('sched')}
+      >
+        <FormCopyContext.Provider value={formCopy('en')}>
+          <RenderedForm fields={schema.fields} translate={translate} locale="en" />
+          <DisplayProbe />
+        </FormCopyContext.Provider>
+      </FormProvider>,
+    );
+
+    expect(screen.getByTestId('typed-slots').textContent).toBe(expectedList);
+    expect(screen.getByTestId('untyped-slots').textContent).toBe(expectedList);
+    // Declared repeating records still summarize as row counts even when members look like a slot.
+    expect(screen.getByTestId('record-rows').textContent).toBe('2 rows');
+
+    const cells = [...container.querySelectorAll('[data-summary] dd')].map(
+      (cell) => cell.textContent ?? '',
+    );
+    expect(cells).toEqual([expectedList, expectedList]);
+    for (const cell of cells) {
+      expect(cell).not.toContain('slotId');
+      expect(cell).not.toContain('{');
+    }
+  });
+
+  it('keeps human-readable UTC labels for timeslot arrays when formCopy(locale).display is passed to FormProvider.valueDisplay', () => {
+    const second = slot(
+      'second',
+      '2026-09-03',
+      '2026-09-03T09:00:00.000Z',
+      '2026-09-03T10:00:00.000Z',
+    );
+    const expectedList = `${windowLabel}, 3 September 2026, 9:00 AM–10:00 AM UTC`;
+
+    const schema: CompiledSchema = {
+      ...timeslotSchema(),
+      fields: [
+        {
+          fieldId: 'f_slots',
+          primitive: 'array',
+          control: 'multiselect',
+          labelKey: 'l.slot',
+          optionSource: { kind: 'host', sourceId: 's_slot' },
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.slot',
+          columns: 1,
+          children: [
+            {
+              kind: 'summary_card',
+              titleKey: 'l.slot',
+              readouts: [
+                {
+                  labelKey: 'l.slot',
+                  value: { kind: 'path', path: 'f_slots' },
+                },
+              ],
+              fields: ['f_slots'],
+            },
+          ],
+        },
+      ],
+    };
+
+    const { container } = render(
+      <FormProvider
+        compiled={schema}
+        initialValues={{ f_slots: [held, second] }}
+        access={[{ fieldId: 'f_slots', access: 'read_only' }]}
+        valueDisplay={formCopy('en').display}
+        idPrefix="sched-copy"
+        idFactory={seededIdFactory('sched-copy')}
+      >
+        <FormCopyContext.Provider value={formCopy('en')}>
+          <RenderedForm fields={schema.fields} translate={translate} locale="en" />
+        </FormCopyContext.Provider>
+      </FormProvider>,
+    );
+
+    const cells = [...container.querySelectorAll('[data-summary] dd')].map(
+      (cell) => cell.textContent ?? '',
+    );
+    expect(cells).toEqual([expectedList, expectedList]);
+    for (const cell of cells) {
+      expect(cell).not.toContain('2026-09-02T14:00:00.000Z');
+      expect(cell).not.toContain('slotId');
+    }
   });
 });
 

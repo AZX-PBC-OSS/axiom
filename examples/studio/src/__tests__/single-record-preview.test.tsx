@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { compilePreview } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument, PreviewSuccess } from '@azx-pbc/axiom-builder';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
+import { StudioCopyContext, studioCopy } from '../copy.js';
 import { StudioPreview } from '../preview-pane.js';
 
 /** The studio preview paints a single record as one group of its members' controls. */
@@ -271,5 +272,108 @@ describe('the language of the preview subtrees', () => {
     expect(preview?.getAttribute('lang')).toBe('en');
     expect(preview?.textContent).toContain('Name is required');
     expect(preview?.textContent).not.toContain('Name es obligatorio');
+    const diagnostics = container.querySelector('[data-draft-diagnostics]');
+    expect(diagnostics?.getAttribute('lang')).toBe('en');
+    expect(diagnostics?.getAttribute('dir')).toBe('ltr');
+  });
+
+  it('labels opaque preview and stale diagnostics from the active chrome copy when the preview locale differs', () => {
+    const brokenEnglish: AuthoringDocument = {
+      ...ENGLISH_REQUIRED,
+      rules: [
+        {
+          ruleId: 'r_name_required',
+          kind: 'required',
+          scope: 'field',
+          fieldId: 'f_name',
+          evaluateOn: 'client',
+          expr: 'f_name ==',
+        },
+      ],
+    };
+    const broken = compilePreview(brokenEnglish, { locale: 'en' });
+    expect(broken.ok).toBe(false);
+    const spanishCopy = studioCopy('es');
+    const expectedSummary = spanishCopy.preview.draftIncomplete(0, 1);
+
+    const opaqueRender = render(
+      <StudioCopyContext.Provider value={spanishCopy}>
+        <StudioPreview
+          document={brokenEnglish}
+          initialValues={{}}
+          locale="en"
+          onValueChange={() => undefined}
+          preview={broken}
+        />
+      </StudioCopyContext.Provider>,
+    );
+    const opaque = opaqueRender.container.querySelector('[data-studio-preview="opaque"]');
+    expect(opaque?.getAttribute('lang')).toBe('es');
+    expect(opaque?.getAttribute('dir')).toBe('ltr');
+    expect(opaque?.textContent).toContain(expectedSummary);
+    opaqueRender.unmount();
+
+    const keptEnglish = previewOf(ENGLISH_REQUIRED, 'en');
+    const staleRender = render(
+      <StudioCopyContext.Provider value={spanishCopy}>
+        <StudioPreview
+          document={brokenEnglish}
+          fallback={keptEnglish}
+          initialValues={{}}
+          locale="en"
+          onValueChange={() => undefined}
+          preview={broken}
+        />
+      </StudioCopyContext.Provider>,
+    );
+    const stale = staleRender.container.querySelector('[data-studio-preview="stale"]');
+    expect(stale?.getAttribute('lang')).toBe('en');
+    expect(stale?.getAttribute('dir')).toBe('ltr');
+    const diagnostics = staleRender.container.querySelector('[data-draft-diagnostics]');
+    expect(diagnostics?.getAttribute('lang')).toBe('es');
+    expect(diagnostics?.getAttribute('dir')).toBe('ltr');
+    expect(diagnostics?.textContent).toContain(expectedSummary);
+  });
+
+  it('labels opaque preview and stale diagnostics with chrome lang and dir when previewing Arabic', () => {
+    const brokenArabic: AuthoringDocument = {
+      ...ARABIC,
+      fields: [],
+      layout: [],
+    };
+    const broken = compilePreview(brokenArabic, { locale: 'ar' });
+    expect(broken.ok).toBe(false);
+
+    const opaqueRender = render(
+      <StudioPreview
+        document={brokenArabic}
+        initialValues={{}}
+        locale="ar"
+        onValueChange={() => undefined}
+        preview={broken}
+      />,
+    );
+    const opaque = opaqueRender.container.querySelector('[data-studio-preview="opaque"]');
+    expect(opaque?.getAttribute('lang')).toBe('en');
+    expect(opaque?.getAttribute('dir')).toBe('ltr');
+    opaqueRender.unmount();
+
+    const keptArabic = previewOf(ARABIC, 'ar');
+    const staleRender = render(
+      <StudioPreview
+        document={brokenArabic}
+        fallback={keptArabic}
+        initialValues={{}}
+        locale="ar"
+        onValueChange={() => undefined}
+        preview={broken}
+      />,
+    );
+    const stale = staleRender.container.querySelector('[data-studio-preview="stale"]');
+    expect(stale?.getAttribute('lang')).toBe('ar');
+    expect(stale?.getAttribute('dir')).toBe('rtl');
+    const diagnostics = staleRender.container.querySelector('[data-draft-diagnostics]');
+    expect(diagnostics?.getAttribute('lang')).toBe('en');
+    expect(diagnostics?.getAttribute('dir')).toBe('ltr');
   });
 });

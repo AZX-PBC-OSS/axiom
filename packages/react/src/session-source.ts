@@ -139,13 +139,18 @@ function ruleReadsOf(compiled: CompiledSchema): ReadonlyMap<string, readonly Fie
 /**
  * Every rule's declared target field, by rule id.
  *
- * Only a rule that decides exactly one binding has an entry: the runtime's own `ruleTargets`
- * states the one `fieldId` a scoped rule names, or the list a `visible`/`enabled` rule names, so
- * a rule targeting several bindings (or none) maps to no single control.
+ * Only a rule that decides exactly one binding has an entry: an `item`-scoped rule with a
+ * `targetFieldId` targets that row member rather than its enclosing array container, while
+ * every other rule reads `ruleTargets`, so a rule targeting several bindings (or none) maps to
+ * no single control.
  */
 function ruleTargetMapOf(rules: readonly CompiledRule[]): ReadonlyMap<string, string> {
   const targets = new Map<string, string>();
   for (const rule of rules) {
+    if (rule.scope === 'item' && rule.targetFieldId !== undefined) {
+      targets.set(rule.ruleId, rule.targetFieldId);
+      continue;
+    }
     const [only, ...rest] = ruleTargets(rule);
     if (only === undefined || rest.length > 0) continue;
     targets.set(rule.ruleId, only);
@@ -182,11 +187,28 @@ export function compiledPresentation(compiled: CompiledSchema): SessionPresentat
   };
 }
 
+/** Whether a preview identity digest is a non-empty string. */
+export function isPreviewIdentity(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/** Requires a non-empty string identity on a preview handle so two drafts cannot share an empty key. */
+function requirePreviewIdentity(value: unknown, field: 'sourceHash' | 'datasetHash'): string {
+  if (!isPreviewIdentity(value)) {
+    throw new Error(
+      `@azx-pbc/axiom-react: PreviewFormProvider requires a non-empty string ${field} on the preview source`,
+    );
+  }
+  return value;
+}
+
 /** The source of a session opened over an opaque preview handle. */
 function previewSessionSource(preview: PreviewFormSource): SessionSource {
+  const sourceHash = requirePreviewIdentity(preview.sourceHash, 'sourceHash');
+  const datasetHash = requirePreviewIdentity(preview.datasetHash, 'datasetHash');
   return {
-    sourceHash: preview.sourceHash,
-    datasetHash: preview.datasetHash,
+    sourceHash,
+    datasetHash,
     compiledArtifact: undefined,
     schemaId: preview.schemaId,
     fields: preview.fields,

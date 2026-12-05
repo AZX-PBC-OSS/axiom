@@ -336,4 +336,73 @@ describe('editing a gate item with a stated messageKey', () => {
     });
     expect(store.getState()).toBe(before);
   });
+
+  it('refuses a new gate item whose minted key collides with a restated item’s prior key and preserves the original message', () => {
+    const store = createAuthoringStore(
+      createEmptySchema({
+        schemaId: 'gate_item_minted_collision',
+        locales: ['en'],
+        defaultLocale: 'en',
+      }),
+    );
+    dispatchOk(store, {
+      kind: 'addField',
+      field: { fieldId: 'f_note', label: 'Note', primitive: 'string', control: 'text' },
+    });
+    dispatchOk(store, {
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_gate',
+        kind: 'gate',
+        scope: 'record',
+        message: 'Gate blocked.',
+        expression: { mode: 'advanced', source: 'true' },
+        gate: {
+          hard: true,
+          items: [
+            {
+              itemId: 'item_a',
+              messageKey: 'gate.r_gate.item_b',
+              message: 'Original item A message.',
+              expression: { mode: 'advanced', source: 'present(f_note)' },
+            },
+          ],
+        },
+      },
+    });
+    const before = store.getState();
+
+    // `item_a` is restated textlessly under its prior key `gate.r_gate.item_b`, while new `item_b`
+    // omits `messageKey` and would mint that same key `gate.r_gate.item_b`.
+    const outcome = store.dispatch({
+      kind: 'editRule',
+      ruleId: 'r_gate',
+      rule: {
+        gate: {
+          hard: true,
+          items: [
+            {
+              itemId: 'item_a',
+              messageKey: 'gate.r_gate.item_b',
+              expression: { mode: 'advanced', source: 'present(f_note)' },
+            },
+            {
+              itemId: 'item_b',
+              message: 'New item B message.',
+              expression: { mode: 'advanced', source: 'len(f_note) > 3' },
+            },
+          ],
+        },
+      },
+    });
+
+    expect(outcome).toMatchObject({
+      ok: false,
+      refusal: { code: 'DUPLICATE_ID', path: '$.rules' },
+    });
+    expect(store.getState()).toBe(before);
+    expect(store.getState().document.messages['gate.r_gate.item_b']).toEqual({
+      en: 'Original item A message.',
+    });
+  });
 });

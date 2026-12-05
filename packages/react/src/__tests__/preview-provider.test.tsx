@@ -800,4 +800,46 @@ describe('a preview session follows a recompiled draft', () => {
       );
     }).toThrow(/compiled against different datasets; mount a new provider \(a new key\)/);
   });
+
+  it.each<{
+    readonly name: string;
+    readonly field: 'sourceHash' | 'datasetHash';
+    readonly value: string | undefined;
+  }>([
+    { name: 'empty sourceHash', field: 'sourceHash', value: '' },
+    { name: 'omitted sourceHash', field: 'sourceHash', value: undefined },
+    { name: 'empty datasetHash', field: 'datasetHash', value: '' },
+    { name: 'omitted datasetHash', field: 'datasetHash', value: undefined },
+  ])('fails closed at mount when the preview handle states an $name', ({ field, value }) => {
+    const base = previewSource(ADVANCED_SCHEMA, {
+      sourceHash: 'draft:valid',
+      datasetHash: 'datasets:valid',
+    });
+    const invalid: PreviewFormSource = { ...base, [field]: value as unknown as string };
+
+    expect(() => render(<Mount log={createLog()} source={invalid} />)).toThrow(
+      new RegExp(`non-empty string ${field}`),
+    );
+  });
+
+  it('refuses a rerender whose preview handle drops its sourceHash or datasetHash', () => {
+    const valid = previewSource(ADVANCED_SCHEMA, {
+      sourceHash: 'draft:valid',
+      datasetHash: 'datasets:valid',
+    });
+    const mounted = render(<Mount log={createLog()} source={valid} />);
+
+    const withoutSourceHash: PreviewFormSource = {
+      ...valid,
+      sourceHash: undefined as unknown as string,
+    };
+    expect(() => mounted.rerender(<Mount log={createLog()} source={withoutSourceHash} />)).toThrow(
+      /non-empty string sourceHash/,
+    );
+
+    const emptyDatasetHash: PreviewFormSource = { ...valid, datasetHash: '' };
+    expect(() => mounted.rerender(<Mount log={createLog()} source={emptyDatasetHash} />)).toThrow(
+      /non-empty string datasetHash/,
+    );
+  });
 });

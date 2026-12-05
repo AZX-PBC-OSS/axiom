@@ -576,25 +576,34 @@ export class OptionPages {
   private offer(entry: Entry, items: readonly OptionItem[]): void {
     if (items.length === 0) return;
     const added: OptionItem[] = [];
-    const repeated = new Set<string>();
+    const addedIndex = new Map<string, number>();
+    const repeated = new Map<string, OptionItem>();
     for (const item of items) {
       const key = canonicalizeRestricted(item.value);
+      const addedAt = addedIndex.get(key);
+      if (addedAt !== undefined) {
+        // A later duplicate in the same page replaces the newly added entry at its first-seen
+        // position so `offered` exposes the latest item data.
+        added[addedAt] = item;
+        continue;
+      }
       // A code a later page repeats takes the newest answer; the domain keeps the position the
       // value was first offered at.
-      if (entry.offeredKeys.has(key)) repeated.add(key);
-      else added.push(item);
-      entry.offeredKeys.add(key);
+      if (entry.offeredKeys.has(key)) {
+        repeated.set(key, item);
+      } else {
+        addedIndex.set(key, added.length);
+        added.push(item);
+        entry.offeredKeys.add(key);
+      }
     }
-    if (added.length === items.length) {
+    if (repeated.size === 0) {
       entry.evidence = Object.freeze([...entry.evidence, ...added]);
       return;
     }
-    const answer = new Map(
-      items.map((item) => [canonicalizeRestricted(item.value), item] as const),
-    );
     const replaced = entry.evidence.map((item) => {
       const key = canonicalizeRestricted(item.value);
-      return repeated.has(key) ? (answer.get(key) ?? item) : item;
+      return repeated.get(key) ?? item;
     });
     entry.evidence = Object.freeze([...replaced, ...added]);
   }

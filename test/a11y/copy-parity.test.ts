@@ -320,6 +320,7 @@ const NATIVE_SHARED = [
   'addressRegion',
   'addressPostalCode',
   'addressCountry',
+  'signed',
   'captureSignature',
   'captureFailed',
   'signerFailed',
@@ -391,10 +392,10 @@ const NATIVE_OWNED = [
  *   `comboboxHint`, `noMatches`, `freeformTagsHint`, `freeformTagsCount`, `deprecatedSuffix`,
  *   `addressCountryPlaceholder`, `countryName`).
  * - The error summary states its reasons and no heading (`summaryHeading`), and native paints no
- *   tally line of its own for signatures, unanswered fields, held values, refused writes, added
- *   rows or a row's heading: a control shows the value it holds, the summary names each failing
- *   field, and a row is named by `rowAtPosition` (`signed`, `invalidSelection`, `withheldValue`,
- *   `writeRefused`, `notAnswered`, `unanswered`, `rowAdded`, `rowHeading`).
+ *   tally line of its own for unanswered fields, held values, refused writes, added rows or a
+ *   row's heading: a control shows the value it holds, the summary names each failing field, and
+ *   a row is named by `rowAtPosition` (`invalidSelection`, `withheldValue`, `writeRefused`,
+ *   `notAnswered`, `unanswered`, `rowAdded`, `rowHeading`).
  * - A captured file or coordinate states its failure through `mediaFailed` and the position
  *   sentences, and its value through the display port, which formats a coordinate, a byte size
  *   and a media type itself (`mediaTypeName`, `mediaTooLarge`, `mediaServerRefused`,
@@ -420,7 +421,6 @@ const NATIVE_OMITS = [
   'freeformTagsHint',
   'freeformTagsCount',
   'summaryHeading',
-  'signed',
   'mediaTooLarge',
   'mediaServerRefused',
   'rowHeading',
@@ -1272,6 +1272,20 @@ describe('display parity across all primitives and all nine locales', () => {
         status: 'CAPTURED',
       },
       primitive: 'media_ref',
+    },
+    {
+      name: 'signature_ref',
+      value: {
+        id: 'sig_parity_1',
+        mediaRefId: 'm_sig_1',
+        signerRole: 'RESPONDENT',
+        signedAt: '2026-09-01T09:30:00.000Z',
+        schemaVersion: 1,
+        coveredTargets: [{ fieldId: 'f_a' }, { fieldId: 'f_b' }],
+        dataHash: 'c'.repeat(64),
+        status: 'SIGNED',
+      },
+      primitive: 'signature_ref',
     },
     {
       name: 'string[]',

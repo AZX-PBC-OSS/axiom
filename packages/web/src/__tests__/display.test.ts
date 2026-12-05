@@ -158,4 +158,63 @@ describe('the host display port', () => {
       ),
     ).toBe('');
   });
+
+  it('formats signature_ref via copy.signed without leaking the internal id', () => {
+    const signature: WireValue = {
+      id: 'sig_secret_42',
+      mediaRefId: 'm_sig_42',
+      signerRole: 'RESPONDENT',
+      signedAt: '2026-09-01T09:30:00.000Z',
+      schemaVersion: 1,
+      coveredTargets: [{ fieldId: 'f_a' }, { fieldId: 'f_b' }],
+      dataHash: 'a'.repeat(64),
+      status: 'SIGNED',
+    };
+
+    const enCopy = formCopy('en');
+    expect(enCopy.display(signature)).toBe(enCopy.signed('2026-09-01T09:30:00.000Z', 2));
+    expect(enCopy.display(signature, 'signature_ref')).toBe(
+      enCopy.signed('2026-09-01T09:30:00.000Z', 2),
+    );
+    expect(enCopy.display(signature, 'signature_ref')).not.toContain('sig_secret_42');
+
+    const deCopy = formCopy('de');
+    expect(deCopy.display(signature, 'signature_ref')).toBe(
+      deCopy.signed('2026-09-01T09:30:00.000Z', 2),
+    );
+    expect(deCopy.display(signature, 'signature_ref')).not.toContain('sig_secret_42');
+
+    // A partial signature record with declared primitive still formats via signed and withholds id.
+    const partial: WireValue = { id: 'sig_partial_99', status: 'CAPTURED' };
+    expect(enCopy.display(partial, 'signature_ref')).toBe('Signed');
+    expect(enCopy.display(partial, 'signature_ref')).not.toContain('sig_partial_99');
+    expect(enCopy.display(partial)).toBeUndefined();
+
+    // Lists of signatures format per entry rather than collapsing to a row count.
+    expect(enCopy.display([signature])).toBe(enCopy.signed('2026-09-01T09:30:00.000Z', 2));
+  });
+
+  it.each(['constructor', '__proto__', 'toString'] as const)(
+    'never leaks Object.prototype properties for %j in media_ref or money display',
+    (key) => {
+      const media: WireValue = {
+        id: 'm_proto',
+        sha256: 'a'.repeat(64),
+        mime: key,
+        byteSize: 4100,
+        tags: [],
+        status: 'CAPTURED',
+      };
+      const mediaText = formCopy('en').display(media, 'media_ref');
+      expect(mediaText).toBe('4.1 KB');
+      expect(mediaText).not.toContain('Object');
+      expect(mediaText).not.toContain('[native code]');
+
+      const money: WireValue = { minor: '1250', currency: key, scale: 2 };
+      const moneyText = formCopy('en').display(money, 'money');
+      expect(moneyText).toBe(`${key}\u00A012.50`);
+      expect(moneyText).not.toContain('Object');
+      expect(moneyText).not.toContain('[native code]');
+    },
+  );
 });

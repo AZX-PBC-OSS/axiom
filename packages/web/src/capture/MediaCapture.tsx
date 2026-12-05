@@ -11,7 +11,7 @@ import { MEDIA_EXTENSION_TYPES, mediaAcceptMatches } from '@azx-pbc/axiom-runtim
 import type { WireRecord } from '@azx-pbc/axiom-runtime';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, ReactElement } from 'react';
-import { humanSize, mediaDisplayLine } from '../media.js';
+import { friendlyMediaType, humanSize, mediaDisplayLine } from '../media.js';
 import { useLocale } from '../host.js';
 import { captureMessages } from './copy.js';
 import type { CaptureMessages } from './copy.js';
@@ -896,6 +896,11 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
     );
   };
 
+  const reviewType =
+    view.kind === 'review' || view.kind === 'saving' || view.kind === 'captured'
+      ? friendlyMediaType(view.review.mime)
+      : '';
+
   return (
     <fieldset
       ref={panelRef}
@@ -1047,7 +1052,7 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
           {renderPreview(view.review)}
           <p className="ax-capture__file-line">
             {view.review.fileName} · {humanSize(view.review.blob.size, locale)}
-            {view.review.mime === '' ? null : ` · ${view.review.mime}`}
+            {reviewType === '' ? null : ` · ${reviewType}`}
           </p>
           {view.review.durationMs === undefined ? null : (
             <p className="ax-capture__timer">

@@ -151,7 +151,7 @@ interface ProjectOptions {
 function project(options: ProjectOptions): string {
   const directory = temporary('axiom-adoption-');
   // Without this, TypeScript 5.x reads `.ts` as CommonJS under `nodenext` and every import of an
-  // ESM package is TS1479 — a different failure from the declaration one this check measures.
+  // ESM package is TS1479, a different failure from the declaration one this check measures.
   writeFileSync(join(directory, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
   writeFileSync(
     join(directory, 'tsconfig.json'),

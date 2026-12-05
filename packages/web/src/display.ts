@@ -1,8 +1,8 @@
 import { useContext } from 'react';
 import type { OptionItem } from '@azx-pbc/axiom-runtime';
-import { useFormValueDisplay } from '@azx-pbc/axiom-react';
+import { renderValueText, useFormValueDisplay } from '@azx-pbc/axiom-react';
 import type { RenderTranslate, ValueDisplay } from '@azx-pbc/axiom-react';
-import { FormCopyContext } from './copy.js';
+import { FormCopyContext, isShippedFormDisplay, listSeparatorFor } from './copy.js';
 import type { FormCopy } from './copy.js';
 import { useLocale } from './host.js';
 import { slotOf, utcWindowLabel } from './schedule/timeslot.js';
@@ -19,6 +19,13 @@ export function unavailableOptionReason(
     return translate(item.unavailableMessageKey, item.unavailableParams);
   }
   return copy.unavailableOption(label);
+}
+
+/** Whether a value is a non-empty array whose entries are all valid timeslot records. */
+export function isTimeslotListValue(value: unknown): boolean {
+  return (
+    Array.isArray(value) && value.length > 0 && value.every((entry) => slotOf(entry) !== undefined)
+  );
 }
 
 /**
@@ -42,7 +49,8 @@ export function useValueDisplay(): ValueDisplay {
   const formDisplay = useFormValueDisplay();
   const copy = useContext(FormCopyContext);
   const locale = useLocale();
-  return (value, primitive, itemPrimitive) => {
+  const separator = listSeparatorFor(locale);
+  const formatSingle: ValueDisplay = (value, primitive, itemPrimitive) => {
     // An untyped summary readout carries no declaration into this port. A valid slot supplies
     // the primitive its host formatter needs, rather than silently skipping a
     // `display(value, 'timeslot')` answer and falling through to the UTC label.
@@ -53,5 +61,28 @@ export function useValueDisplay(): ValueDisplay {
       copy.display(value, displayPrimitive, itemPrimitive);
     if (answer !== undefined) return answer;
     return slot === undefined ? undefined : utcWindowLabel(slot, locale);
+  };
+  return (value, primitive, itemPrimitive) => {
+    if (Array.isArray(value)) {
+      const isTimeslotList =
+        itemPrimitive === 'timeslot' || (itemPrimitive === undefined && isTimeslotListValue(value));
+      if (isTimeslotList) {
+        // The shipped `FormCopy.display` catalogue intentionally leaves timeslots to the UTC
+        // fallback below; skip its generic array loop when forwarded as `FormProvider.valueDisplay`.
+        const listAnswer =
+          formDisplay === undefined || isShippedFormDisplay(formDisplay)
+            ? undefined
+            : formDisplay(value, primitive, itemPrimitive);
+        if (listAnswer !== undefined) return listAnswer;
+        return value
+          .map((entry) =>
+            entry === null
+              ? ''
+              : (formatSingle(entry, 'timeslot') ?? renderValueText(entry, undefined, 'timeslot')),
+          )
+          .join(separator);
+      }
+    }
+    return formatSingle(value, primitive, itemPrimitive);
   };
 }

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
+import { FormProvider, seededIdFactory, useAsyncOptions, useField } from '@azx-pbc/axiom-react';
+import type { OptionLoader } from '@azx-pbc/axiom-react';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
-import { RenderedForm } from '@azx-pbc/axiom-web';
+import { HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
 import { message } from './compiled-message.js';
 
 /**
@@ -259,5 +260,213 @@ describe('a list control with a declared domain', () => {
     expect(boxes.map((box) => box.checked)).toEqual([false, true]);
     expect(boxes.map((box) => box.closest('label')?.textContent)).toEqual(['a', 'b']);
     expect(document.querySelector('[data-binding="f_tags"] select')).toBeNull();
+  });
+});
+
+describe('paginated host list and rank deduplication', () => {
+  const overlappingLoader: OptionLoader = async (request) =>
+    request.cursor === null
+      ? {
+          items: [{ value: 'a', labelKey: 'l.a' }],
+          nextCursor: 'page-2',
+        }
+      : {
+          items: [
+            { value: 'a', labelKey: 'l.a' },
+            { value: 'b', labelKey: 'l.b' },
+          ],
+          nextCursor: null,
+        };
+
+  function FieldStateProbe({ fieldId }: { readonly fieldId: string }): ReactElement {
+    const field = useField(fieldId);
+    const pages = useAsyncOptions(fieldId);
+    return (
+      <>
+        <output data-testid={`value:${fieldId}`}>{JSON.stringify(field.value)}</output>
+        <output data-testid={`errors:${fieldId}`}>
+          {JSON.stringify(field.errors.map((error) => error.kind))}
+        </output>
+        {pages.hasMore ? (
+          <button type="button" data-testid={`more:${fieldId}`} onClick={() => pages.loadMore()}>
+            Load page
+          </button>
+        ) : null}
+      </>
+    );
+  }
+
+  it.each([false, true] as const)(
+    'deduplicates overlapping host list pages with nativeMultiSelect=%s and selects page-2 entries cleanly',
+    async (nativeMultiSelect) => {
+      const schema: CompiledSchema = {
+        schemaId: 'host_list_overlap',
+        schemaVersion: 1,
+        exprVersion: 1,
+        fields: [
+          {
+            fieldId: 'f_host_multi',
+            primitive: 'array',
+            control: 'multiselect',
+            labelKey: 'l.multi',
+            rowKey: { mode: 'assigned' },
+            items: { primitive: 'string' },
+            optionSource: { kind: 'host', sourceId: 's_list' },
+          },
+        ],
+        layout: [
+          {
+            kind: 'section',
+            titleKey: 'l.section',
+            columns: 1,
+            children: [{ kind: 'field', fieldId: 'f_host_multi', colSpan: 1 }],
+          },
+        ],
+        messages: MESSAGES,
+      };
+
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        render(
+          <FormProvider
+            compiled={schema}
+            initialValues={{ f_host_multi: ['a'] }}
+            access={[{ fieldId: 'f_host_multi', access: 'read_write' }]}
+            optionSources={{ s_list: overlappingLoader }}
+            showErrors="always"
+            idPrefix="host-list"
+            idFactory={seededIdFactory('host-list')}
+          >
+            <HostActionsContext.Provider value={{ nativeMultiSelect }}>
+              <RenderedForm fields={schema.fields} translate={translate} />
+              <FieldStateProbe fieldId="f_host_multi" />
+            </HostActionsContext.Provider>
+          </FormProvider>,
+        );
+
+        await waitFor(() => {
+          expect(
+            screen.getByRole('button', { name: formCopy('en').loadMoreOptions() }),
+          ).toBeTruthy();
+        });
+        fireEvent.click(screen.getByRole('button', { name: formCopy('en').loadMoreOptions() }));
+        await waitFor(() => {
+          expect(
+            screen.queryByRole('button', { name: formCopy('en').loadMoreOptions() }),
+          ).toBeNull();
+        });
+
+        if (nativeMultiSelect) {
+          const select = document.querySelector<HTMLSelectElement>(
+            '[data-binding="f_host_multi"] select',
+          );
+          if (select === null) throw new Error('native multi-select did not render');
+          expect([...select.options].map((option) => option.textContent)).toEqual([
+            'Cheddar',
+            'Brie',
+          ]);
+          const first = select.options[0];
+          const second = select.options[1];
+          if (first === undefined || second === undefined) {
+            throw new Error('expected two deduplicated options');
+          }
+          first.selected = true;
+          second.selected = true;
+          fireEvent.change(select);
+        } else {
+          const boxes = [
+            ...document.querySelectorAll<HTMLInputElement>(
+              '[data-binding="f_host_multi"] input[type="checkbox"]',
+            ),
+          ];
+          expect(boxes).toHaveLength(2);
+          expect(boxes.map((box) => box.closest('label')?.textContent)).toEqual([
+            'Cheddar',
+            'Brie',
+          ]);
+          const second = boxes[1];
+          if (second === undefined) throw new Error('expected second checkbox');
+          fireEvent.click(second);
+        }
+
+        expect(screen.getByTestId('value:f_host_multi').textContent).toBe('["a","b"]');
+        expect(screen.getByTestId('errors:f_host_multi').textContent).toBe('[]');
+        expect(consoleError).not.toHaveBeenCalled();
+      } finally {
+        consoleError.mockRestore();
+      }
+    },
+  );
+
+  it('deduplicates overlapping host rank pages without duplicate keys and adds page-2 entries cleanly', async () => {
+    const schema: CompiledSchema = {
+      schemaId: 'host_rank_overlap',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'f_host_rank',
+          primitive: 'array',
+          control: 'rank',
+          labelKey: 'l.rank',
+          rowKey: { mode: 'assigned' },
+          items: { primitive: 'string' },
+          optionSource: { kind: 'host', sourceId: 's_rank' },
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_host_rank', colSpan: 1 }],
+        },
+      ],
+      messages: MESSAGES,
+    };
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      render(
+        <FormProvider
+          compiled={schema}
+          initialValues={{ f_host_rank: [] }}
+          access={[{ fieldId: 'f_host_rank', access: 'read_write' }]}
+          optionSources={{ s_rank: overlappingLoader }}
+          showErrors="always"
+          idPrefix="host-rank"
+          idFactory={seededIdFactory('host-rank')}
+        >
+          <RenderedForm fields={schema.fields} translate={translate} />
+          <FieldStateProbe fieldId="f_host_rank" />
+        </FormProvider>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('more:f_host_rank')).toBeTruthy();
+      });
+      fireEvent.click(screen.getByTestId('more:f_host_rank'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('more:f_host_rank')).toBeNull();
+      });
+
+      const add = document.querySelector<HTMLSelectElement>(
+        '[data-binding="f_host_rank"] select.ax-control--rank',
+      );
+      if (add === null) throw new Error('the host ranking has no add picker');
+      // Placeholder + 2 unique options (`a`, `b`), never a duplicate `a`.
+      expect([...add.options].map((option) => option.textContent)).toEqual([
+        'Add an option…',
+        'Cheddar',
+        'Brie',
+      ]);
+
+      fireEvent.change(add, { target: { value: '1' } });
+      expect(screen.getByTestId('value:f_host_rank').textContent).toBe('["b"]');
+      expect(screen.getByTestId('errors:f_host_rank').textContent).toBe('[]');
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });

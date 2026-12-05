@@ -24,6 +24,7 @@ import type { FormRenderError } from './FormErrorBoundary.js';
 import { HostRenderErrorContext } from './render-error-context.js';
 import { FormStore } from './form-store.js';
 import type { PublishTrace, WriteProposal } from './form-store.js';
+import { isPreviewIdentity } from './session-source.js';
 import { WizardCursor } from './store/wizard-cursor.js';
 import type { FormStoreConfig, FormStoreOverrides, SessionMountInputs } from './store/inputs.js';
 import type { DisplayOptions } from './store/derive.js';
@@ -346,6 +347,10 @@ export function SessionProvider(props: SessionProviderProps): ReactElement {
 function sameMount(store: FormStore, mount: FormStoreConfig): boolean {
   if ('preview' in mount) {
     return (
+      isPreviewIdentity(store.source.sourceHash) &&
+      isPreviewIdentity(store.source.datasetHash) &&
+      isPreviewIdentity(mount.preview.sourceHash) &&
+      isPreviewIdentity(mount.preview.datasetHash) &&
       store.source.sourceHash === mount.preview.sourceHash &&
       store.source.datasetHash === mount.preview.datasetHash
     );
@@ -357,6 +362,12 @@ function sameMount(store: FormStore, mount: FormStoreConfig): boolean {
 function mountMismatchMessage(store: FormStore, mount: FormStoreConfig): string {
   if (!('preview' in mount)) {
     return '@azx-pbc/axiom-react: FormProvider received a different compiled artifact; mount a new provider (a new key) so the session starts from the new artifact';
+  }
+  if (!isPreviewIdentity(mount.preview.sourceHash)) {
+    return '@azx-pbc/axiom-react: PreviewFormProvider requires a non-empty string sourceHash on the preview source';
+  }
+  if (!isPreviewIdentity(mount.preview.datasetHash)) {
+    return '@azx-pbc/axiom-react: PreviewFormProvider requires a non-empty string datasetHash on the preview source';
   }
   return store.source.sourceHash === mount.preview.sourceHash
     ? '@azx-pbc/axiom-react: PreviewFormProvider received a draft compiled against different datasets; mount a new provider (a new key) so the session starts from the new datasets'

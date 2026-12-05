@@ -254,7 +254,8 @@ describe('a Mantine control bound to an Axiom binding', () => {
     await waitFor(() => {
       expect(recordLine('f_signature')).not.toBe('—');
     });
-    expect(recordLine('f_signature')).toContain('sig_');
+    expect(recordLine('f_signature')).toContain('Signed');
+    expect(recordLine('f_signature')).not.toContain('sig_');
   });
 });
 

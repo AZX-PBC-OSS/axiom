@@ -15,15 +15,3 @@ export function chromeLocaleAttributesOf(locale: string | undefined): LocaleAttr
   const resolved = resolveChromeLocale(locale);
   return { lang: resolved, dir: directionOf(resolved) };
 }
-
-/**
- * The `lang` and `dir` a preview subtree states when no form provider resolves them.
- *
- * `useLocaleAttributes` answers this under a `<FormProvider>` or a `<PreviewFormProvider>`, where
- * the session's own catalogue decides which of the requested languages the text is really in. The
- * opaque preview exists precisely because the draft compiled no preview at all, so it states the
- * resolved preview locale and takes its direction from the runtime's own map.
- */
-export function localeAttributesOf(locale: string): LocaleAttributes {
-  return { lang: locale, dir: directionOf(locale) };
-}

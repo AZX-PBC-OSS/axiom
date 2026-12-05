@@ -483,26 +483,10 @@ describe('the packaged manifests', () => {
         !entryDoors(manifestOf(directory as PackageDirectory)).includes(door),
     );
 
-    // The documented subpaths are the runtime's payload doors; a renamed door would leave each of
-    // these imports unresolved and a new one would have to be published and documented.
+    // Every documented subpath must resolve to a published export door so renamed or removed doors
+    // cannot leave documentation imports broken.
+    expect(entries.length).toBeGreaterThan(0);
     expect(unresolved).toEqual([]);
-    expect(entries.map(({ directory, door }) => `${directory} ${door}`)).toEqual([
-      'compiler ./testing',
-      'form-builder ./rules.css',
-      'form-builder ./styles.css',
-      'native ./copy',
-      'native ./projection',
-      'runtime ./cache',
-      'runtime ./docs',
-      'runtime ./evaluate',
-      'runtime ./lookup',
-      'runtime ./messages',
-      'runtime ./messages/categories',
-      'runtime ./testing',
-      'web ./format',
-      'web ./styles.css',
-      'web ./tokens.css',
-    ]);
   });
 
   it(

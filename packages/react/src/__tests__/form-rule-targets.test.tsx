@@ -124,4 +124,99 @@ describe('the rule-to-control map a warning dialog links through', () => {
 
     expect([...targetsOf(maps)]).toEqual([['r_amount_warn', 'f_amount']]);
   });
+
+  it('maps an item-scoped rule to its targetFieldId rather than its enclosing array container', () => {
+    const itemSchema: CompiledSchema = {
+      schemaId: 'react_item_rule_targets_fixture',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        {
+          fieldId: 'readings',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'label' },
+          fields: [
+            { fieldId: 'label', primitive: 'string', control: 'text' },
+            { fieldId: 'value', primitive: 'decimal', control: 'decimal' },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_reading_value_warn',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'readings',
+          targetFieldId: 'value',
+          severity: 'warn',
+          evaluateOn: 'client',
+          messageKey: 'm.reading_warn',
+          expr: ALWAYS,
+        },
+        {
+          ruleId: 'r_reading_row_warn',
+          kind: 'validate',
+          scope: 'item',
+          fieldId: 'readings',
+          severity: 'warn',
+          evaluateOn: 'client',
+          messageKey: 'm.reading_row_warn',
+          expr: ALWAYS,
+        },
+      ],
+      messages: {
+        'm.reading_warn': {
+          en: {
+            source: 'Check reading value',
+            locale: 'en',
+            nodes: [{ kind: 'content', value: 'Check reading value' }],
+          },
+        },
+        'm.reading_row_warn': {
+          en: {
+            source: 'Check reading row',
+            locale: 'en',
+            nodes: [{ kind: 'content', value: 'Check reading row' }],
+          },
+        },
+      },
+    };
+    const itemValues: Readonly<Record<string, WireValue>> = {
+      readings: [{ label: 'r1', value: '1' }],
+    };
+    const itemAccess: readonly AccessEntry[] = [
+      { fieldId: 'readings', access: 'read_write' },
+      { fieldId: 'label', access: 'read_write' },
+      { fieldId: 'value', access: 'read_write' },
+    ];
+
+    const compiledMaps: ReadonlyMap<string, string>[] = [];
+    render(
+      <FormProvider
+        compiled={itemSchema}
+        initialValues={itemValues}
+        access={itemAccess}
+        idPrefix="ci"
+      >
+        <RuleTargetsRecorder onTargets={(map) => compiledMaps.push(map)} />
+      </FormProvider>,
+    );
+    expect(targetsOf(compiledMaps).get('r_reading_value_warn')).toBe('value');
+    expect(targetsOf(compiledMaps).get('r_reading_row_warn')).toBe('readings');
+
+    cleanup();
+    const previewMaps: ReadonlyMap<string, string>[] = [];
+    render(
+      <PreviewFormProvider
+        preview={previewSource(itemSchema)}
+        initialValues={itemValues}
+        access={itemAccess}
+        idPrefix="pi"
+      >
+        <RuleTargetsRecorder onTargets={(map) => previewMaps.push(map)} />
+      </PreviewFormProvider>,
+    );
+    expect(targetsOf(previewMaps).get('r_reading_value_warn')).toBe('value');
+    expect(targetsOf(previewMaps).get('r_reading_row_warn')).toBe('readings');
+  });
 });

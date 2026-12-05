@@ -285,6 +285,29 @@ export class UnreadableDraftError extends Error {
 }
 
 /**
+ * Whether a SQLite failure is a transient lock refusal (`SQLITE_BUSY` / `database is locked`).
+ *
+ * When two connections open a brand-new file at once and both run `PRAGMA journal_mode = WAL`,
+ * SQLite can detect a SHARED-to-EXCLUSIVE upgrade deadlock and return `SQLITE_BUSY` immediately
+ * without waiting on `busy_timeout`. Retrying after the failed statement unwinds its lock lets
+ * SQLite's native `busy_timeout` wait for the winner's header write (or see WAL already active).
+ */
+function isSqliteBusyError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (
+    'errstr' in error &&
+    typeof error.errstr === 'string' &&
+    /database is locked|busy/iu.test(error.errstr)
+  ) {
+    return true;
+  }
+  return /database is locked|SQLITE_BUSY/iu.test(error.message);
+}
+
+/** Maximum retries for the one-time brand-new-file `DELETE -> WAL` header transition race. */
+const WAL_INIT_MAX_ATTEMPTS = 8;
+
+/**
  * The device's SQLite store.
  *
  * A host opens one through `openDeviceStore`; the class is exported so a test or a host that
@@ -300,7 +323,14 @@ export class SqliteDeviceStore implements ClosableOfflineStore {
   /** Applies every pending migration. Idempotent, so a reopen is the normal path. */
   async migrate(): Promise<void> {
     await this.db.execAsync(`PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)};`);
-    await this.db.execAsync('PRAGMA journal_mode = WAL;');
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await this.db.execAsync('PRAGMA journal_mode = WAL;');
+        break;
+      } catch (error) {
+        if (!isSqliteBusyError(error) || attempt >= WAL_INIT_MAX_ATTEMPTS) throw error;
+      }
+    }
     await this.db.execAsync('PRAGMA synchronous = FULL;');
     await this.db.execAsync('PRAGMA foreign_keys = ON;');
     await this.inWriteTransaction(async (txn) => {

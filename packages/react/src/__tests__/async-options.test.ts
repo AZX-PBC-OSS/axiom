@@ -761,6 +761,40 @@ describe('load failures', () => {
       scale: 2,
     });
   });
+
+  it('replaces duplicate canonical values within a single page at their first-seen position in offered', async () => {
+    const pages = new OptionPages(
+      {
+        s_choice: () =>
+          Promise.resolve({
+            items: [
+              { value: 'slot-a', labelKey: 'option.a', available: true },
+              { value: 'slot-b', labelKey: 'option.b', available: true },
+              {
+                value: 'slot-a',
+                labelKey: 'option.a',
+                available: false,
+                unavailableMessageKey: 'reason.taken',
+              },
+            ],
+            nextCursor: null,
+          }),
+      },
+      createCancellationPort,
+    );
+    pages.ensure('f_choice', basis, 50);
+    await settle();
+
+    expect(pages.stateOf('f_choice').offered).toEqual([
+      {
+        value: 'slot-a',
+        labelKey: 'option.a',
+        available: false,
+        unavailableMessageKey: 'reason.taken',
+      },
+      { value: 'slot-b', labelKey: 'option.b', available: true },
+    ]);
+  });
 });
 
 describe('the reload basis', () => {

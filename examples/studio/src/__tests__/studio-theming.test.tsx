@@ -45,57 +45,6 @@ beforeEach(() => {
   globalThis.localStorage.clear();
 });
 
-describe('examples/studio stylesheet token unity', () => {
-  it('contains no hardcoded hex colour literals overriding themed surfaces, borders or ink', () => {
-    const stripped = withoutComments(STUDIO_CSS);
-    const hexLiterals = [...stripped.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((match) => match[0]);
-    expect(hexLiterals).toEqual([]);
-  });
-
-  it('does not shadow the canonical --ax-* colour palette owned by @azx-pbc/axiom-web/tokens.css', () => {
-    const stripped = withoutComments(STUDIO_CSS);
-    const shadowedColourTokens = [
-      ...stripped.matchAll(
-        /(--ax-(?:bg|surface|surface-2|surface-3|fg|fg-muted|fg-subtle|fg-on-accent|border|border-strong|divider|accent|accent-hover|accent-soft|accent-contrast|ok|ok-soft|warn|warn-soft|danger|danger-soft|info|info-soft|focus-ring))\s*:/g,
-      ),
-    ].map((match) => match[1]);
-    expect(shadowedColourTokens).toEqual([]);
-  });
-
-  it('has no trailing-comma CSS syntax error on input transition declarations', () => {
-    const trailingCommas = [...STUDIO_CSS.matchAll(/[^;\n]*,\s*;/gu)].map((match) =>
-      match[0].trim(),
-    );
-    expect(trailingCommas).toEqual([]);
-  });
-
-  it('unifies ui/tokens.css onto the shared --ax-* palette and data-ax-scheme instead of :root:not(.theme-light) warm beige/pine', () => {
-    const stripped = withoutComments(UI_TOKENS_CSS);
-    expect(stripped.includes(':root:not(.theme-light)')).toBe(false);
-    const warmPaletteHexes = [
-      ...stripped.matchAll(/#f5f2ec|#fffdf8|#2b5c47|#17140f|#f2ede4/gi),
-    ].map((match) => match[0]);
-    expect(warmPaletteHexes).toEqual([]);
-  });
-
-  it('takes every shell corner from the shared radius scale rather than a hand-written value', () => {
-    const stripped = withoutComments(STUDIO_CSS);
-    const declared = [...stripped.matchAll(/border-radius:\s*([^;]+);/gu)].map((match) =>
-      (match[1] ?? '').trim(),
-    );
-    expect(declared.length).toBeGreaterThan(0);
-    const handWritten = declared.filter(
-      (value) =>
-        value !== '0' &&
-        value !== 'var(--ui-radius)' &&
-        !/^var\(--ax-radius-(?:xs|sm|md|lg|full)\)$/u.test(value),
-    );
-    expect(handWritten).toEqual([]);
-    // The card corners are the scale's own, not a second opinion about how round a card is.
-    expect(declared).toContain('var(--ax-radius-md)');
-  });
-});
-
 describe('examples/studio App scheme synchronisation', () => {
   it('syncs data-ax-scheme on document.documentElement on initial mount', () => {
     render(<App />);

@@ -233,9 +233,9 @@ The module closure graph, measured on the 0.0.1 release tree (`pnpm exec tsx too
 | `door-form-provider`         | 1.97 MiB  | 502.2 KiB |
 | `door-create-empty`          | 3.15 MiB  | 748.7 KiB |
 
-The adoption ladder, pinned in `test/packaging/ladder-baseline.json` with a 10% growth budget, was
-re-seeded on the 0.0.1 release tree (2026-11-28); all five levels moved within
-+3.9% of seed #4:
+The five adoption-ladder consumers (`test/packaging/ladder.test.ts`, which verifies Vite module
+isolation across levels while `.size-limit.ts` enforces per-door gzipped byte ceilings) were
+measured on the 0.0.1 release tree (2026-11-28); all five levels moved within +3.9% of seed #4:
 
 | Level | seed #4    | measured   | change |
 | ----- | ---------- | ---------- | ------ |

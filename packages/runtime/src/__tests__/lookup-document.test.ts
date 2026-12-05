@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  AxiomError,
   canonicalHash,
   isLookupTableDocument,
   parseLookupTableDocument,
@@ -737,5 +738,55 @@ describe('the store admits through the same reader', () => {
     expect(refusal).toBeInstanceOf(Error);
     if (!(refusal instanceof Error)) return;
     expect(refusal.message).toContain(result.reason);
+  });
+
+  it('refuses null with AxiomError instead of dereferencing tableId', () => {
+    let thrown: unknown;
+    try {
+      new MemoryLookupStore([null as never]);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(AxiomError);
+    if (!(thrown instanceof AxiomError)) return;
+    expect(thrown.code).toBe('ENGINE_ERROR');
+    expect(thrown.path).toBe('$');
+  });
+
+  it('refuses a throwing tableId getter with AxiomError without invoking the getter', () => {
+    let read = false;
+    const document = {
+      ...lookupDocument(),
+      get tableId(): string {
+        read = true;
+        throw new Error('a document is data, never a trap');
+      },
+    };
+    let thrown: unknown;
+    try {
+      new MemoryLookupStore([document as never]);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(read).toBe(false);
+    expect(thrown).toBeInstanceOf(AxiomError);
+    if (!(thrown instanceof AxiomError)) return;
+    expect(thrown.code).toBe('ENGINE_ERROR');
+    expect(thrown.path).toBe('$');
+  });
+
+  it('refuses a revoked proxy with AxiomError instead of a raw TypeError', () => {
+    const revocable = Proxy.revocable({}, {});
+    revocable.revoke();
+    let thrown: unknown;
+    try {
+      new MemoryLookupStore([revocable.proxy as never]);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(AxiomError);
+    if (!(thrown instanceof AxiomError)) return;
+    expect(thrown.code).toBe('ENGINE_ERROR');
+    expect(thrown.path).toBe('$');
   });
 });

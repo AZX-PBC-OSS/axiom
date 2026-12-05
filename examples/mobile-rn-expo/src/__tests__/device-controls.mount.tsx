@@ -639,6 +639,79 @@ describe('a barcode control', () => {
     fireEvent.change(entry, { target: { value: 'TR-4471' } });
     expect(JSON.parse(valueOf('f_code'))).toBe('TR-4471');
   });
+
+  it('retires an in-flight scanBarcode promise on form.reset() without writing or painting stale errors', async () => {
+    const BARCODE_FIELD: CompiledField = {
+      fieldId: 'f_code',
+      primitive: 'string',
+      control: 'barcode',
+      labelKey: 'l.code',
+    };
+    const settlements: Array<{
+      readonly resolve: (value: string | undefined) => void;
+      readonly reject: (error: Error) => void;
+    }> = [];
+    const scanBarcode = vi.fn<NonNullable<HostActions['scanBarcode']>>().mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          settlements.push({ resolve, reject });
+        }),
+    );
+    const compiled = schemaOf([BARCODE_FIELD]);
+    function ResettableBarcode(): ReactElement {
+      const form = useForm();
+      return (
+        <>
+          <button type="button" onClick={() => form.reset({})}>
+            Reset barcode
+          </button>
+          <RenderedForm fields={compiled.fields} translate={translate} />
+          <FieldValueReader fieldId="f_code" />
+        </>
+      );
+    }
+    render(
+      <HostActionsContext.Provider value={{ scanBarcode }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_code', access: 'read_write' }]}
+          idFactory={seededIdFactory('barcode-reset')}
+        >
+          <ResettableBarcode />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    const scanButton = screen.getByLabelText(hostCopy('en').scanBarcode('Asset barcode'));
+    fireEvent.click(scanButton);
+    expect(scanButton.getAttribute('aria-busy')).toBe('true');
+
+    // Reset retires the in-flight scan immediately so a late decode cannot populate the new session.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset barcode' }));
+    expect(scanButton.getAttribute('aria-busy')).toBe('false');
+
+    await act(async () => {
+      settlements[0]?.resolve('STALE-999');
+    });
+    expect(valueOf('f_code')).toBe('null');
+
+    // A second in-flight scan retired by reset must also drop a late rejection cleanly.
+    fireEvent.click(scanButton);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset barcode' }));
+    await act(async () => {
+      settlements[1]?.reject(new Error('Camera hardware lost'));
+    });
+    expect(screen.queryByText(/Camera hardware lost/u)).toBeNull();
+    expect(valueOf('f_code')).toBe('null');
+
+    // A fresh scan after reset completes normally.
+    fireEvent.click(scanButton);
+    await act(async () => {
+      settlements[2]?.resolve('FRESH-123');
+    });
+    expect(JSON.parse(valueOf('f_code'))).toBe('FRESH-123');
+  });
 });
 
 describe('a phone control', () => {
@@ -1082,6 +1155,65 @@ describe('a list whose domain a host pages', () => {
     expect(valueOf('f_pick')).toBe('["Held elsewhere","Beta"]');
     expect(controlOf('f_pick').querySelector('input, textarea')).toBeNull();
   });
+
+  it('deduplicates overlapping host list pages without duplicate keys and selects page-2 entries cleanly', async () => {
+    const loader: OptionLoader = async (request) =>
+      request.cursor === null
+        ? {
+            items: [{ value: 'a', labelKey: 'Alpha' }],
+            nextCursor: 'page-2',
+          }
+        : {
+            items: [
+              { value: 'a', labelKey: 'Alpha' },
+              { value: 'b', labelKey: 'Beta' },
+            ],
+            nextCursor: null,
+          };
+
+    function ErrorsProbe(): ReactElement {
+      const field = useField('f_pick');
+      return (
+        <span data-testid="errors:f_pick">
+          {JSON.stringify(field.errors.map((error) => error.kind))}
+        </span>
+      );
+    }
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mountCompiled({
+        compiled: schemaOf([
+          {
+            fieldId: 'f_pick',
+            primitive: 'array',
+            control: 'multiselect',
+            items: { primitive: 'string' },
+            optionSource: { kind: 'host', sourceId: 's_choices' },
+            labelKey: 'l.pick',
+          },
+        ]),
+        initialValues: { f_pick: ['a'] },
+        observedFieldId: 'f_pick',
+        optionSources: { s_choices: loader },
+        showErrors: 'always',
+        accessory: <ErrorsProbe />,
+      });
+
+      expect(await screen.findByText('Alpha')).toBeDefined();
+      fireEvent.click(screen.getByLabelText('Load more options'));
+      expect(await screen.findByText('Beta')).toBeDefined();
+
+      expect(controlOf('f_pick').querySelectorAll('[role="checkbox"]')).toHaveLength(2);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Pick one: Beta' }));
+
+      expect(valueOf('f_pick')).toBe('["a","b"]');
+      expect(screen.getByTestId('errors:f_pick').textContent).toBe('[]');
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
 });
 
 /**
@@ -1141,6 +1273,65 @@ describe('a ranking whose domain a host pages', () => {
     expect(await screen.findByText('The options did not load.')).toBeDefined();
     expect(controlOf('f_host_rank').querySelectorAll('[role="checkbox"]')).toHaveLength(0);
     expect(controlOf('f_host_rank').textContent).not.toContain('SQLITE_BUSY');
+  });
+
+  it('deduplicates overlapping host rank pages without duplicate keys and selects page-2 entries cleanly', async () => {
+    const overlappingLoader: OptionLoader = async (request) =>
+      request.cursor === null
+        ? {
+            items: [{ value: 'a', labelKey: 'Alpha' }],
+            nextCursor: 'page-2',
+          }
+        : {
+            items: [
+              { value: 'a', labelKey: 'Alpha' },
+              { value: 'b', labelKey: 'Beta' },
+            ],
+            nextCursor: null,
+          };
+
+    function ErrorsProbe(): ReactElement {
+      const field = useField('f_host_rank');
+      return (
+        <span data-testid="errors:f_host_rank">
+          {JSON.stringify(field.errors.map((error) => error.kind))}
+        </span>
+      );
+    }
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mountCompiled({
+        compiled: schemaOf([
+          {
+            fieldId: 'f_host_rank',
+            primitive: 'array',
+            control: 'rank',
+            items: { primitive: 'string' },
+            labelKey: 'l.rank',
+            optionSource: { kind: 'host', sourceId: 's_rank' },
+          },
+        ]),
+        initialValues: { f_host_rank: ['a'] },
+        observedFieldId: 'f_host_rank',
+        optionSources: { s_rank: overlappingLoader },
+        showErrors: 'always',
+        accessory: <ErrorsProbe />,
+      });
+
+      expect(await screen.findByText('Alpha')).toBeDefined();
+      fireEvent.click(screen.getByLabelText('Load more options'));
+      expect(await screen.findByText('Beta')).toBeDefined();
+
+      expect(controlOf('f_host_rank').querySelectorAll('[role="checkbox"]')).toHaveLength(2);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Priority order: Beta' }));
+
+      expect(valueOf('f_host_rank')).toBe('["a","b"]');
+      expect(screen.getByTestId('errors:f_host_rank').textContent).toBe('[]');
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });
 
@@ -1470,6 +1661,79 @@ describe('a host-offered slot', () => {
     });
     expect(heldAfterLoadMore).toHaveLength(1);
     expect(heldAfterLoadMore[0]?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('deduplicates repeated items from later pages while keeping first position and latest state', async () => {
+    const slotA = {
+      slotId: 'slot_a',
+      localDate: '2026-09-09',
+      start: '2026-09-09T09:00:00.000Z',
+      end: '2026-09-09T11:00:00.000Z',
+    } as const;
+    const slotB = {
+      slotId: 'slot_b',
+      localDate: '2026-09-09',
+      start: '2026-09-09T12:00:00.000Z',
+      end: '2026-09-09T14:00:00.000Z',
+    } as const;
+    const pagedSource: OptionLoader = async (request) => {
+      if (request.cursor === null) {
+        return {
+          items: [
+            { value: slotA, labelKey: 'l.first', available: true },
+            { value: slotB, labelKey: 'l.second', available: true },
+          ],
+          nextCursor: 'page_2',
+        };
+      }
+      return {
+        items: [
+          {
+            value: slotA,
+            labelKey: 'l.first',
+            available: false,
+            unavailableMessageKey: 'l.unavailable',
+          },
+        ],
+        nextCursor: null,
+      };
+    };
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mount(
+        [
+          {
+            fieldId: 'f_slot',
+            primitive: 'timeslot',
+            control: 'timeslot',
+            optionSource: { kind: 'host', sourceId: 's_dedup_slots' },
+            labelKey: 'l.slot',
+          },
+        ],
+        {},
+        'f_slot',
+        { s_dedup_slots: pagedSource },
+      );
+
+      expect(await screen.findByText('First')).toBeDefined();
+      fireEvent.click(screen.getByRole('button', { name: hostCopy('en').loadMoreOptions() }));
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: hostCopy('en').loadMoreOptions() })).toBeNull();
+      });
+
+      const radios = screen.getAllByRole('radio');
+      expect(radios).toHaveLength(2);
+      // Slot A stays in its original first position with the latest unavailable reason and cannot be chosen.
+      expect(radios[0]?.getAttribute('aria-label')).toContain('First');
+      expect(radios[0]?.getAttribute('aria-disabled')).toBe('true');
+      expect(radios[1]?.getAttribute('aria-label')).toContain('Second');
+      expect(radios[1]?.getAttribute('aria-disabled')).toBeNull();
+      expect(screen.getByText('Not available with this record')).toBeDefined();
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });
 
@@ -3566,6 +3830,72 @@ describe('a signature capture', () => {
     });
     expect(screen.getByLabelText('Sign Second').getAttribute('aria-busy')).toBe('false');
   });
+
+  it('retires an in-flight captureSignature promise on form.reset() and falls back to signerFailed on empty Error', async () => {
+    const settlements: Array<{
+      readonly resolve: (detail: string | undefined) => void;
+      readonly reject: (error: Error) => void;
+    }> = [];
+    const captureSignature = vi
+      .fn<NonNullable<HostActions['captureSignature']>>()
+      .mockImplementation(
+        () =>
+          new Promise((resolve, reject) => {
+            settlements.push({ resolve, reject });
+          }),
+      );
+    const compiled = schemaOf([SIGNATURE_FIELD]);
+    function ResettableSignature(): ReactElement {
+      const form = useForm();
+      return (
+        <>
+          <button type="button" onClick={() => form.reset({})}>
+            Reset signature
+          </button>
+          <RenderedForm fields={compiled.fields} translate={translate} />
+        </>
+      );
+    }
+    render(
+      <HostActionsContext.Provider value={{ captureSignature }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_sig', access: 'read_write' }]}
+          idFactory={seededIdFactory('signature-reset')}
+        >
+          <ResettableSignature />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    const sign = screen.getByLabelText('Sign Note');
+    fireEvent.click(sign);
+    expect(sign.getAttribute('aria-busy')).toBe('true');
+
+    // Reset retires the in-flight ceremony so a late failure detail never paints in the new session.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset signature' }));
+    expect(sign.getAttribute('aria-busy')).toBe('false');
+    await act(async () => {
+      settlements[0]?.resolve('Stale signer refusal');
+    });
+    expect(screen.queryByText('Stale signer refusal')).toBeNull();
+
+    // A second in-flight ceremony retired by reset also drops a late rejection.
+    fireEvent.click(sign);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset signature' }));
+    await act(async () => {
+      settlements[1]?.reject(new Error('Stale signer crash'));
+    });
+    expect(screen.queryByText('Stale signer crash')).toBeNull();
+
+    // Rejecting with an empty-message Error renders the catalogue fallback sentence.
+    fireEvent.click(sign);
+    await act(async () => {
+      settlements[2]?.reject(new Error(''));
+    });
+    expect(await screen.findByText(hostCopy('en').signerFailed())).toBeDefined();
+  });
 });
 
 describe('a position capture', () => {
@@ -3744,6 +4074,75 @@ describe('a position capture', () => {
     expect(JSON.parse(valueOf('f_other_location'))).toEqual({
       latitude: '3.5',
       longitude: '4.5',
+    });
+  });
+
+  it('retires an in-flight capturePosition promise on form.reset() without writing or painting stale errors', async () => {
+    const settlements: Array<{
+      readonly resolve: (result: HostPositionResult) => void;
+      readonly reject: (error: Error) => void;
+    }> = [];
+    const capturePosition = vi.fn<NonNullable<HostActions['capturePosition']>>().mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          settlements.push({ resolve, reject });
+        }),
+    );
+    const compiled = schemaOf([POSITION_FIELD]);
+    function ResettablePosition(): ReactElement {
+      const form = useForm();
+      return (
+        <>
+          <button type="button" onClick={() => form.reset({})}>
+            Reset position
+          </button>
+          <RenderedForm fields={compiled.fields} translate={translate} />
+          <FieldValueReader fieldId="f_location" />
+        </>
+      );
+    }
+    render(
+      <HostActionsContext.Provider value={{ capturePosition }}>
+        <FormProvider
+          compiled={compiled}
+          initialValues={{}}
+          access={[{ fieldId: 'f_location', access: 'read_write' }]}
+          idFactory={seededIdFactory('position-reset')}
+        >
+          <ResettablePosition />
+        </FormProvider>
+      </HostActionsContext.Provider>,
+    );
+
+    const button = screen.getByLabelText('Use my location for Site location');
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+
+    // Reset retires the in-flight position reading so a late granted fix cannot write to the reset form.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset position' }));
+    expect(button.getAttribute('aria-busy')).toBe('false');
+    await act(async () => {
+      settlements[0]?.resolve({ outcome: 'granted', latitude: 51.5, longitude: -0.12 });
+    });
+    expect(valueOf('f_location')).toBe('null');
+
+    // A second in-flight reading retired by reset also drops a late denial or rejection cleanly.
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset position' }));
+    await act(async () => {
+      settlements[1]?.reject(new Error('GPS offline'));
+    });
+    expect(screen.queryByText(hostCopy('en').positionFailed())).toBeNull();
+    expect(valueOf('f_location')).toBe('null');
+
+    // A fresh position capture after reset writes normally.
+    fireEvent.click(button);
+    await act(async () => {
+      settlements[2]?.resolve({ outcome: 'granted', latitude: 35.68, longitude: 139.76 });
+    });
+    expect(JSON.parse(valueOf('f_location'))).toEqual({
+      latitude: '35.68',
+      longitude: '139.76',
     });
   });
 });

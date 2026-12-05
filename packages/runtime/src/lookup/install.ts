@@ -69,13 +69,40 @@ function problem(
 }
 
 /**
+ * Reads an own non-empty string `tableId` data property from an untrusted value without invoking
+ * accessors or throwing on non-objects or revoked proxies.
+ */
+function ownTableIdOf(document: unknown): string | undefined {
+  if (typeof document !== 'object' || document === null) return undefined;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(document, 'tableId');
+    if (descriptor === undefined || descriptor.get !== undefined || descriptor.set !== undefined) {
+      return undefined;
+    }
+    return typeof descriptor.value === 'string' && descriptor.value !== ''
+      ? descriptor.value
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The reader's refusal as the store's own: the table named in the error path, or the one value
  * whose wire form was read, and the late-bound code when a cell belongs to another domain than
  * its column declares.
  */
-function documentRefusalError(tableId: string, refusal: LookupTableRefusal): AxiomError {
+function documentRefusalError(
+  tableId: string | undefined,
+  refusal: LookupTableRefusal,
+): AxiomError {
   // `$.rows[0].key[0]` becomes `t_x.rows[0].key[0]`: a refused value is named inside its table.
-  const path = refusal.at === 'value' ? `${tableId}${refusal.path.slice(1)}` : tableId;
+  const path =
+    tableId === undefined
+      ? refusal.path || '$'
+      : refusal.at === 'value'
+        ? `${tableId}${refusal.path.slice(1)}`
+        : tableId;
   const domains = refusal.domains;
   return domains === undefined
     ? new AxiomError('ENGINE_ERROR', refusal.reason, path)
@@ -93,7 +120,7 @@ export function prepareInstallation(
   const read: ReadLookupTableDocument[] = [];
   for (const document of documents) {
     const reading = readLookupTableDocument(document);
-    if (!reading.ok) throw documentRefusalError(document.tableId, reading);
+    if (!reading.ok) throw documentRefusalError(ownTableIdOf(document), reading);
     read.push(reading.document);
   }
   const problems = datasetInstallationProblems(read);

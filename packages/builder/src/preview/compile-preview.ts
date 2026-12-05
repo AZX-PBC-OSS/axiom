@@ -19,7 +19,6 @@ import type {
   EngineCandidate,
   EvaluationEnv,
   EvaluationInput,
-  EvaluationReport,
   FieldRef,
   FormState,
   LocaleCatalogue,
@@ -310,12 +309,6 @@ function previewFacts(report: ReportFacts): PreviewReportFacts {
   return facts;
 }
 
-/** A sealed report narrowed to the same body, for the members that answer from one. */
-function factsOf(report: EvaluationReport): PreviewReportFacts {
-  const { reportHash: _reportHash, ...facts } = report;
-  return previewFacts(facts);
-}
-
 /** The runtime's derived state with its report narrowed, for every member that answers with one. */
 function formStateOf(state: FormState): PreviewFormState {
   return { ...state, report: previewFacts(state.report) };
@@ -339,11 +332,17 @@ function ruleReadsOf(artifact: CompiledSchema): ReadonlyMap<string, readonly Fie
  *
  * The runtime's own `ruleTargets` states the one field a scoped rule names, or the list a
  * `visible`/`enabled` rule names; a rule that names several bindings has no single control a
- * `ruleId` could link to, so it states no entry.
+ * `ruleId` could link to, so it states no entry. An item-scoped rule names its array container in
+ * `fieldId` and its row member in `targetFieldId`, so when `targetFieldId` is present it is the
+ * binding the rule decides.
  */
 function ruleTargetMapOf(rules: readonly CompiledRule[]): ReadonlyMap<string, string> {
   const targets = new Map<string, string>();
   for (const rule of rules) {
+    if (rule.scope === 'item' && rule.targetFieldId !== undefined) {
+      targets.set(rule.ruleId, rule.targetFieldId);
+      continue;
+    }
     const [only, ...rest] = ruleTargets(rule);
     if (only === undefined || rest.length > 0) continue;
     targets.set(rule.ruleId, only);
@@ -440,7 +439,7 @@ function previewEngine(engine: Engine): PreviewEngine {
   return {
     ...engine,
     getFormState: formState,
-    report: () => factsOf(engine.report()),
+    report: () => formState().report,
     explainField: (fieldId, rowKey) => {
       const {
         reportHash: _reportHash,

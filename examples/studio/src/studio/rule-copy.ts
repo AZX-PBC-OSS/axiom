@@ -50,9 +50,14 @@ type ConditionHelpTemplate = (typeof CONDITION_HELP_TEMPLATES)[number];
 /** The comparison words a sentence states, keyed by the operator they name. */
 type SentenceOperatorKey = keyof RuleSentenceLabels['operator'];
 
+/** Every rule builder label required and defined, so optional host overrides cannot stay omitted. */
+type CompleteRuleBuilderLabels = {
+  readonly [Key in keyof Required<RuleBuilderLabels>]: Exclude<RuleBuilderLabels[Key], undefined>;
+};
+
 /** One language's catalogues for the rule builder, the check list and the conditions they read. */
 export interface RuleSurfaceWords {
-  readonly builder: RuleBuilderLabels;
+  readonly builder: CompleteRuleBuilderLabels;
   readonly condition: ConditionEditorLabels;
   readonly validation: ValidationEditorLabels;
   readonly referencePicker: ReferencePickerLabels;
@@ -181,6 +186,12 @@ const EN: RuleSurfaceWords = {
     expression: 'What must be true',
     diagnosticsLabel: 'Problems with this check',
     hardHelp: 'People cannot submit while this is false.',
+    severity: 'Severity',
+    severityBlock: 'Block submission',
+    severityWarn: 'Warn',
+    severityInfo: 'Info',
+    overrideField: 'Override question (optional)',
+    noOverrideField: 'None (always calculated)',
     templateLabel: (template) => EN_TEMPLATES.names[template.id],
     templateDescription: (template) => EN_TEMPLATES.descriptions[template.id],
     conditionHelp: EN_CONDITION_HELP,
@@ -343,6 +354,12 @@ const ES: RuleSurfaceWords = {
     chooseTable: 'Elige una tabla',
     noField: 'No hay ninguna pregunta que elegir.',
     noColumn: 'Esta tabla no tiene columnas.',
+    severity: 'Gravedad',
+    severityBlock: 'Bloquear el envío',
+    severityWarn: 'Avisar',
+    severityInfo: 'Información',
+    overrideField: 'Pregunta de anulación (opcional)',
+    noOverrideField: 'Ninguna (siempre calculada)',
     templateLabel: (template) => ES_TEMPLATES.names[template.id],
     templateDescription: (template) => ES_TEMPLATES.descriptions[template.id],
     conditionHelp: ES_CONDITION_HELP,
@@ -614,6 +631,12 @@ const PT: RuleSurfaceWords = {
     chooseTable: 'Escolhe uma tabela',
     noField: 'Não há nenhuma pergunta para escolher.',
     noColumn: 'Esta tabela não tem colunas.',
+    severity: 'Gravidade',
+    severityBlock: 'Bloquear o envio',
+    severityWarn: 'Avisar',
+    severityInfo: 'Informação',
+    overrideField: 'Pergunta de substituição (opcional)',
+    noOverrideField: 'Nenhuma (sempre calculada)',
     templateLabel: (template) => PT_TEMPLATES.names[template.id],
     templateDescription: (template) => PT_TEMPLATES.descriptions[template.id],
     conditionHelp: PT_CONDITION_HELP,
@@ -885,6 +908,12 @@ const FR: RuleSurfaceWords = {
     chooseTable: 'Choisissez un tableau',
     noField: 'Il n’y a aucune question à choisir.',
     noColumn: 'Ce tableau n’a aucune colonne.',
+    severity: 'Gravité',
+    severityBlock: 'Bloquer l’envoi',
+    severityWarn: 'Avertir',
+    severityInfo: 'Information',
+    overrideField: 'Question de remplacement (facultatif)',
+    noOverrideField: 'Aucune (toujours calculée)',
     templateLabel: (template) => FR_TEMPLATES.names[template.id],
     templateDescription: (template) => FR_TEMPLATES.descriptions[template.id],
     conditionHelp: FR_CONDITION_HELP,

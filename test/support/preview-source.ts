@@ -111,7 +111,7 @@ function previewEngineOf(engine: Engine): PreviewEngine {
   };
   return {
     ...engine,
-    report: () => reportFactsOf(engine.report()),
+    report: () => currentForm().report,
     getFormState: currentForm,
     preview: (operations: readonly EngineOperation[]): PreviewCandidate | SessionRefusal => {
       const previewed = engine.preview(operations);
@@ -180,6 +180,10 @@ function ruleReadsOf(
 function ruleTargetMapOf(rules: readonly CompiledRule[]): ReadonlyMap<string, string> {
   const targets = new Map<string, string>();
   for (const rule of rules) {
+    if (rule.scope === 'item' && rule.targetFieldId !== undefined) {
+      targets.set(rule.ruleId, rule.targetFieldId);
+      continue;
+    }
     const [only, ...rest] = ruleTargets(rule);
     if (only === undefined || rest.length > 0) continue;
     targets.set(rule.ruleId, only);

@@ -696,46 +696,108 @@ describe('SqliteDeviceStore connection handling', () => {
     timeout: 30_000,
   }, async () => {
     const file = nextDatabasePath('device-contended-publish');
-    const { store } = await openDeviceStoreOnNode(file);
-    const holdMs = 400;
+    const { db } = await openDeviceStoreOnNode(file);
+    const adapter = wrapNodeSqliteForDeviceStore(db);
     // The holder is a real OS process, so it can release the lock while this process is blocked
     // in SQLite's busy wait: `node:sqlite` is synchronous and a second connection here could not.
     const holderScript = `
 import { DatabaseSync } from 'node:sqlite';
-const [file, holdMs, at] = process.argv.slice(1);
+const [file, at] = process.argv.slice(1);
 const db = new DatabaseSync(file, { timeout: 5000 });
 db.exec('BEGIN IMMEDIATE');
 db.prepare(
   \`INSERT INTO draft (draft_id, schema_id, schema_version, values_json, row_keys_json, updated_at)
    VALUES ('draft_from_holder', 's_device_parity', 1, '{}', '{}', ?)\`,
 ).run(at);
-process.stdout.write('held');
-await new Promise((resolve) => setTimeout(resolve, Number(holdMs)));
+process.stdout.write('held\\n');
+await new Promise((resolve) => {
+  process.stdin.resume();
+  process.stdin.once('data', resolve);
+  process.stdin.once('end', resolve);
+});
+await new Promise((resolve) => setTimeout(resolve, 50));
 db.exec('COMMIT');
+process.stdout.write('committed\\n');
 db.close();
 `;
-    const holder = spawn(
-      process.execPath,
-      ['--input-type=module', '-e', holderScript, file, String(holdMs), AT],
-      {
-        stdio: ['ignore', 'pipe', 'inherit'],
+    const holder = spawn(process.execPath, ['--input-type=module', '-e', holderScript, file, AT], {
+      stdio: ['pipe', 'pipe', 'inherit'],
+    });
+    if (holder.stdin === null || holder.stdout === null) {
+      throw new Error('the holder exposes no stdio streams');
+    }
+    const holderStdin = holder.stdin;
+    const holderStdout = holder.stdout;
+    const holderHeld = new Promise<void>((resolve, reject) => {
+      let buffer = '';
+      const cleanup = (): void => {
+        holderStdout.off('data', onData);
+        holder.off('exit', onExit);
+      };
+      const onData = (chunk: Buffer | string): void => {
+        buffer += String(chunk);
+        if (!buffer.includes('held\n')) return;
+        cleanup();
+        resolve();
+      };
+      const onExit = (code: number | null): void => {
+        cleanup();
+        reject(new Error(`lock holder exited (${String(code)}) before acquiring the write lock`));
+      };
+      holderStdout.on('data', onData);
+      holder.once('exit', onExit);
+    });
+
+    let holderCommittedBeforeLock: unknown;
+    let holderCommittedWhenLockAcquired: unknown;
+    const store = new SqliteDeviceStore({
+      ...adapter,
+      withExclusiveTransactionAsync: async (task) => {
+        await adapter.withExclusiveTransactionAsync(async (txn) => {
+          await task({
+            ...txn,
+            execAsync: async (source: string): Promise<void> => {
+              if (/^BEGIN\s+IMMEDIATE\b/iu.test(source.trim())) {
+                // Observe the uncommitted holder state before signalling release so the test
+                // proves deterministically that `BEGIN IMMEDIATE` started under contention and
+                // only succeeded once the holder committed.
+                holderCommittedBeforeLock = db
+                  .prepare(
+                    "SELECT COUNT(*) AS count FROM draft WHERE draft_id = 'draft_from_holder'",
+                  )
+                  .get()?.['count'];
+                holderStdin.write('release\n');
+                await txn.execAsync(source);
+                holderCommittedWhenLockAcquired = (
+                  await txn.getFirstAsync(
+                    "SELECT COUNT(*) AS count FROM draft WHERE draft_id = 'draft_from_holder'",
+                  )
+                )?.['count'];
+                return;
+              }
+              await txn.execAsync(source);
+            },
+          });
+        });
       },
-    );
-    if (holder.stdout === null) throw new Error('the holder exposes no output stream');
+    });
+
     try {
-      await once(holder.stdout, 'data');
+      await holderHeld;
       const artifact = artifactOf();
-      const startedAt = Date.now();
       await expect(store.publish(requestOf(artifact))).resolves.toMatchObject({
         kind: 'published',
       });
 
-      // The lock was held when the publication began, so a successful write after a wait proves
-      // the transaction took the write lock up front and let the busy timeout absorb the wait.
-      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(holdMs / 2);
+      // The holder had not committed when `BEGIN IMMEDIATE` began, and its row became visible
+      // inside the write transaction as soon as the lock was acquired, proving deterministically
+      // that the busy timeout waited for the holder's commit without relying on wall-clock timing.
+      expect(holderCommittedBeforeLock).toBe(0);
+      expect(holderCommittedWhenLockAcquired).toBe(1);
       await expect(store.readArtifact(artifactPinOf(artifact))).resolves.toBeDefined();
       await expect(store.readDraft('draft_from_holder')).resolves.toBeDefined();
     } finally {
+      holderStdin.end();
       if (holder.exitCode === null && holder.signalCode === null) {
         holder.kill();
         await once(holder, 'exit');

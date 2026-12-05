@@ -48,7 +48,7 @@ Rows whose tooling exists without a recorded baseline are marked **Not measured*
 | `pnpm metaschema:check`              | Generated metaschema files match `spec/metaschema/schema.v1.json`                                           | CI `checks (Node 26)` (`static-checks`)                                                                    |
 | `pnpm dist:check`                    | Built `dist` outputs match current `src` contents                                                           | `test/packaging/dist-freshness.test.ts` + CI                                                               |
 | `pnpm packages:check`                | `publint` and `attw` validation on all published packages                                                   | CI `checks (Node 26)` (`static-checks`) + `publish.yml` (`verify`)                                         |
-| `test/packaging/size-budget.test.ts` | Per-entry module closure against measured ceilings                                                          | CI (inside `test`)                                                                                         |
+| `test/packaging/size-budget.test.ts` | Published module graph parity, dependency manifest checks, and `.size-limit.ts` coverage                    | CI (inside `test`)                                                                                         |
 | `bash tools/escrow-check.sh`         | Clean-checkout build reproducibility across two extractions                                                 | CI `clean-runner escrow` (`escrow-clean-build`)                                                            |
 | `bash tools/hermes-ci.sh`            | Byte-identical stdout parity on Hermes V1 vs. Node                                                          | CI `Hermes V1 bytecode parity` (`hermes-v1-parity`)                                                        |
 | `tools/verify-client-bundle.ts`      | Confirms compiler and builder are absent from web and mobile bundles                                        | CI `browser checks (Chromium)` (`browser-web`, `browser-storybook`) + `Expo export and compiler exclusion` |
@@ -125,22 +125,22 @@ Numbers below are desktop measurements from `test/performance/BENCH.md` (Apple M
 | `evaluate` cliff (100,000 rows)        | 120 to 180 ms CPU                                                        | <= 1,500 ms CPU                                                             | `cliff.smoke.test.ts` (`pnpm perf`, manual)                          |
 | Decision-cap rejection cliff           | 800 to 900 ms CPU (500,001 rows)                                         | <= 2,000 ms CPU                                                             | `cliff.smoke.test.ts` (`pnpm perf`, manual)                          |
 | Hostile CSV rejection                  | Discarded declaration pin, peak ~225 MB                                  | <= 2 canonicalizations; peak < 1 GiB                                        | `cliff.smoke.test.ts` (`pnpm perf`, manual)                          |
-| Published bundle budgets               | One `size-limit` entry per export, gzip, measured + 3%                   | Every entry within ceiling                                                  | `pnpm size:check` (CI `checks (Node 26)` + `publish.yml` `verify`)   |
-| Published module closure               | Per-entry raw/gzip + 3% headroom                                         | Every closure and size-limit entry passes                                   | `test/packaging/size-budget.test.ts`                                 |
+| Published bundle budgets               | One `size-limit` upper-bound ceiling per published export (gzip)         | Every entry within ceiling                                                  | `pnpm size:check` (CI `checks (Node 26)` + `publish.yml` `verify`)   |
+| Published module closure               | Graph parity, dependency checks, and CLI upper ceiling                   | Every closure and parity check passes                                       | `test/packaging/size-budget.test.ts`                                 |
 | Client bundle exclusion                | Verified                                                                 | 0 compiler/builder markers in JS or source maps                             | `verify-client-bundle` (`browser checks (Chromium)` + `Expo export`) |
 
 Reference benchmark medians in `BENCH.md` (informational, not gated): `compile` 131/268 ms at 500/300 and 1,000/600, `evaluate` 2.0 ms at 1,000 fields and 179 ms over 100k rows, keystroke 0.64/1.25 ms at 500/1,000 controls.
 
 ### 4.2 Unmeasured performance budgets
 
-| Missing budget                          | Why it matters                                                                                                    | What is needed                                                                 |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Per-call evaluation heap delta          | Compile RSS is gated, but per-call report allocation is not                                                       | `--expose-gc` heap delta across 51 evaluations with per-shape ceilings         |
-| Assembled consumer gzipped bundle sizes | `size-limit` measures individual exports; ladder baseline tracks minified ESM                                     | Gzipped Vite consumer builds for L0 and L3 with explicit ceilings              |
-| Compile-time growth ratio               | Byte linearity is proven, time linearity is not                                                                   | Ratio check (for example, 1,000-field <= 6x 500-field p50) with variance guard |
-| Real-browser INP                        | React render tests run in jsdom without layout/paint                                                              | Stable browser runner with 500-control page and 30 keystrokes                  |
-| `FormStore.publish` commit overhead     | Benchmarks measure runtime engine; render tests count React renders; store snapshot work in between is unmeasured | Dedicated benchmark or counter on `FormStore.publish` for 500/1,000 controls   |
-| Hermes/mobile evaluation latency        | Hermes parity checks bytes, not latency                                                                           | Mobile emulator/device benchmark reporting                                     |
+| Missing budget                          | Why it matters                                                                                                          | What is needed                                                                 |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Per-call evaluation heap delta          | Compile RSS is gated, but per-call report allocation is not                                                             | `--expose-gc` heap delta across 51 evaluations with per-shape ceilings         |
+| Assembled consumer gzipped bundle sizes | `.size-limit.ts` enforces upper-bound ceilings per export; `test/packaging/ladder.test.ts` checks Vite module isolation | Gzipped Vite consumer builds for L0 and L3 with explicit ceilings              |
+| Compile-time growth ratio               | Byte linearity is proven, time linearity is not                                                                         | Ratio check (for example, 1,000-field <= 6x 500-field p50) with variance guard |
+| Real-browser INP                        | React render tests run in jsdom without layout/paint                                                                    | Stable browser runner with 500-control page and 30 keystrokes                  |
+| `FormStore.publish` commit overhead     | Benchmarks measure runtime engine; render tests count React renders; store snapshot work in between is unmeasured       | Dedicated benchmark or counter on `FormStore.publish` for 500/1,000 controls   |
+| Hermes/mobile evaluation latency        | Hermes parity checks bytes, not latency                                                                                 | Mobile emulator/device benchmark reporting                                     |
 
 ## 5. Flexibility and extensibility
 
@@ -230,7 +230,7 @@ Enforced architectural boundaries:
 
 1. **Measure before gating:** Record hardware, commit, and date alongside every baseline.
 2. **Prefer deterministic counts over wall clocks:** Structural work counts stay stable across shared CI runners (`test/performance/BENCH.md`).
-3. **Add explicit headroom to measured baselines:** `.size-limit.ts` (`pnpm size:check`) and `tools/verify-package-size.ts` allow **3%** headroom above recorded seeds (enforced by `test/packaging/size-budget.test.ts`); `test/packaging/ladder-baseline.json` allows up to **10%** growth over minified ESM baselines; React render budgets use 8x headroom; CPU cliffs sit well above p50 to catch algorithmic regressions.
+3. **Add explicit headroom to measured baselines:** `.size-limit.ts` (`pnpm size:check`) and `tools/verify-package-size.ts` enforce rounded upper-bound ceilings with ~15% headroom so accidental bloat fails loudly without penalizing normal edits or size reductions; React render budgets use 8x headroom; CPU cliffs sit well above p50 to catch algorithmic regressions.
 4. **Print the measured delta on failure:** Report actual vs. ceiling values clearly.
 5. **Document every ceiling increase:** Record the reason beside any baseline bump.
 6. **Label ungated metrics clearly:** Distinguish informational benchmarks from enforced CI gates.

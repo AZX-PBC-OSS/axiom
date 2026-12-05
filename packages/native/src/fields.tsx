@@ -937,6 +937,26 @@ function BooleanChoiceEntry({
  * matched by the wire contract's own equality, because a timeslot is an object rather than a
  * code.
  */
+/**
+ * Deduplicates paginated host items by canonical wire value, keeping each value's first position
+ * while taking the latest page's item so updated labels or availability replace stale entries.
+ */
+function deduplicateOptionItems(items: readonly OptionItem[]): readonly OptionItem[] {
+  const indexByKey = new Map<string, number>();
+  const unique: OptionItem[] = [];
+  for (const item of items) {
+    const key = canonicalizeRestricted(item.value);
+    const existing = indexByKey.get(key);
+    if (existing === undefined) {
+      indexByKey.set(key, unique.length);
+      unique.push(item);
+    } else {
+      unique[existing] = item;
+    }
+  }
+  return unique;
+}
+
 function AsyncChoice({
   node,
   field,
@@ -957,12 +977,13 @@ function AsyncChoice({
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
   const display = useHostValueDisplay();
+  const items = deduplicateOptionItems(pages.items);
   const heldValue =
     field.value === undefined || field.value === null || field.withheld === true
       ? undefined
       : field.value;
   const heldInItems =
-    heldValue !== undefined && pages.items.some((item) => sameWireValue(item.value, heldValue));
+    heldValue !== undefined && items.some((item) => sameWireValue(item.value, heldValue));
   const heldOffered =
     heldValue === undefined || heldInItems
       ? undefined
@@ -979,10 +1000,10 @@ function AsyncChoice({
     (!pages.resolved || pages.error !== undefined || pages.hasMore);
   const displayedItems: readonly OptionItem[] =
     heldOffered !== undefined
-      ? [...pages.items, heldOffered]
+      ? [...items, heldOffered]
       : keepUnloadedHeld
-        ? [...pages.items, { value: heldValue, labelKey: '' }]
-        : pages.items;
+        ? [...items, { value: heldValue, labelKey: '' }]
+        : items;
   const selected = displayedItems.findIndex((item) => sameWireValue(item.value, field.value));
   return (
     <View
@@ -998,25 +1019,27 @@ function AsyncChoice({
           item.labelKey === ''
             ? renderValueText(item.value, display, node.declaration.primitive)
             : translate(item.labelKey);
-        const answer = availabilityOf(
-          field,
-          item.value,
-          node.label,
-          label,
-          translate,
-          copy,
-          node.declaration,
-        );
+        const itemUnavailable =
+          item.available !== false
+            ? undefined
+            : item.unavailableMessageKey !== undefined
+              ? translate(item.unavailableMessageKey, item.unavailableParams)
+              : copy.unavailableOption(label);
+        const answer =
+          availabilityOf(field, item.value, node.label, label, translate, copy, node.declaration) ??
+          itemUnavailable;
         return (
           <OptionChip
             key={canonicalizeRestricted(item.value)}
             role="radio"
             selected={chosen}
-            enabled={field.mayWrite}
+            enabled={field.mayWrite && item.available !== false}
             label={label}
             {...(answer === undefined ? {} : { answer })}
             a11y={a11y}
-            onPress={() => write(item.value)}
+            onPress={() => {
+              if (item.available !== false) write(item.value);
+            }}
             styles={styles}
           />
         );
@@ -1130,14 +1153,11 @@ function SignatureEntry({
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const inFlight = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      inFlight.current = false;
-    };
-  }, []);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlight.current = false;
+    setPending(false);
+    setFailure(undefined);
+  });
   // A read-only or disabled viewer must not be offered the signer, matching the Web adapter.
   if (!field.enabled || field.access !== 'read_write')
     return <ReadOnlyValue field={field} styles={styles} />;
@@ -1150,27 +1170,35 @@ function SignatureEntry({
       </>
     );
   }
-  const settle = (detail: string | undefined): void => {
+  const settle = (detail: string | undefined, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
     inFlight.current = false;
-    if (!mounted.current) return;
     setPending(false);
     setFailure(detail);
+  };
+  const fail = (error: unknown, attempt: number): void => {
+    settle(
+      error instanceof Error && error.message !== '' ? error.message : copy.signerFailed(),
+      attempt,
+    );
   };
   const capture = (): void => {
     if (inFlight.current) return;
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
+    const attempt = asyncBinding.begin();
     const request: SignatureCaptureRequest = {
       label,
       ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
     };
     try {
-      void captureSignature(field.fieldId, request).then(settle, (error: unknown) => {
-        settle(error instanceof Error ? error.message : copy.signerFailed());
-      });
+      void captureSignature(field.fieldId, request).then(
+        (detail) => settle(detail, attempt),
+        (error: unknown) => fail(error, attempt),
+      );
     } catch (error) {
-      settle(error instanceof Error ? error.message : copy.signerFailed());
+      fail(error, attempt);
     }
   };
   return (
@@ -1813,14 +1841,12 @@ function BarcodeEntry({
   const [failure, setFailure] = useState<BarcodeFailure | undefined>(undefined);
   const inFlight = useRef(false);
   const manualEditVersion = useRef(0);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      inFlight.current = false;
-    };
-  }, []);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlight.current = false;
+    manualEditVersion.current += 1;
+    setScanning(false);
+    setFailure(undefined);
+  });
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
   const failureId = `${field.a11y.errorId}-barcode`;
@@ -1844,6 +1870,7 @@ function BarcodeEntry({
     inFlight.current = true;
     setScanning(true);
     const editVersion = manualEditVersion.current;
+    const attempt = asyncBinding.begin();
     const request: BarcodeScanRequest = {
       label,
       ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
@@ -1853,8 +1880,8 @@ function BarcodeEntry({
       field.fieldId,
       request,
       (scanned) => {
+        if (!asyncBinding.owns(attempt)) return;
         inFlight.current = false;
-        if (!mounted.current) return;
         setScanning(false);
         // A newer manual answer owns the field. The old scan still settles its pending state, but
         // neither its value nor its failure may replace what the reader has since typed.
@@ -1872,8 +1899,8 @@ function BarcodeEntry({
         setFailure(undefined);
       },
       (error) => {
+        if (!asyncBinding.owns(attempt)) return;
         inFlight.current = false;
-        if (!mounted.current) return;
         setScanning(false);
         if (editVersion !== manualEditVersion.current) return;
         const detail = error instanceof Error && error.message !== '' ? error.message : undefined;
@@ -2011,28 +2038,25 @@ function PositionEntry({
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const inFlight = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      inFlight.current = false;
-    };
-  }, []);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlight.current = false;
+    setPending(false);
+    setFailure(undefined);
+  });
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
 
   if (capturePosition === undefined || !field.mayWrite)
     return <ReadOnlyValue field={field} styles={styles} />;
 
-  const fail = (sentence: string): void => {
+  const fail = (sentence: string, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
     inFlight.current = false;
-    if (!mounted.current) return;
     setPending(false);
     setFailure(sentence);
   };
-  const settle = (result: HostPositionResult): void => {
+  const settle = (result: HostPositionResult, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
     inFlight.current = false;
-    if (!mounted.current) return;
     setPending(false);
     switch (result.outcome) {
       case 'granted': {
@@ -2064,16 +2088,20 @@ function PositionEntry({
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
+    const attempt = asyncBinding.begin();
     const request: PositionCaptureRequest = {
       label,
       ...(field.rowKey === undefined ? {} : { rowKey: field.rowKey }),
     };
     try {
-      void capturePosition(field.fieldId, request).then(settle, () => {
-        fail(copy.positionFailed());
-      });
+      void capturePosition(field.fieldId, request).then(
+        (result) => settle(result, attempt),
+        () => {
+          fail(copy.positionFailed(), attempt);
+        },
+      );
     } catch {
-      fail(copy.positionFailed());
+      fail(copy.positionFailed(), attempt);
     }
   };
 
@@ -2394,7 +2422,8 @@ function AsyncRankEntry({
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
   const display = useHostValueDisplay();
-  const domain: readonly RankOption[] = pages.items.map((item) => {
+  const items = deduplicateOptionItems(pages.items);
+  const domain: readonly RankOption[] = items.map((item) => {
     const label =
       item.labelKey === ''
         ? renderValueText(item.value, display, node.declaration.items?.primitive)
@@ -2563,15 +2592,16 @@ function AsyncListEntry({
   const pages = useAsyncOptions(node.fieldId, rowKey);
   const copy = useHostCopy();
   const display = useHostValueDisplay();
+  const items = deduplicateOptionItems(pages.items);
   const held: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   const toggle = (value: WireValue): void => {
     const selected = held.some((entry) => sameWireValue(entry, value));
-    const painted = new Set(pages.items.map((item) => canonicalizeRestricted(item.value)));
+    const painted = new Set(items.map((item) => canonicalizeRestricted(item.value)));
     const next = [
       // A page is a window onto the domain, not the whole record: values outside it were not
       // toggled and keep their existing order ahead of the painted entries' declaration order.
       ...held.filter((entry) => !painted.has(canonicalizeRestricted(entry))),
-      ...pages.items
+      ...items
         .filter((item) =>
           sameWireValue(item.value, value)
             ? !selected
@@ -2583,7 +2613,7 @@ function AsyncListEntry({
   };
   return (
     <View style={styles.row} accessibilityRole="group" {...controlA11yProps(a11y.props, a11y)}>
-      {pages.items.map((item) => {
+      {items.map((item) => {
         const selected = held.some((entry) => sameWireValue(entry, item.value));
         const label =
           item.labelKey === ''

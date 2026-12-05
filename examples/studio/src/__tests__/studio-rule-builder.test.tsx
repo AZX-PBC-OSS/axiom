@@ -379,6 +379,44 @@ describe('the Checks page in Spanish', () => {
     const remove = within(scope).getByRole('button', { name: copy.list.remove(sentence) });
     expect(remove.textContent).toBe(copy.list.removeText);
   });
+
+  it.each(['es', 'pt', 'fr'] as const)(
+    'localises severity and formula override controls in %s with no English defaults',
+    (locale) => {
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'Feedback survey (4 languages)' }));
+      fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }), { button: 0 });
+      fireEvent.click(
+        within(screen.getByRole('navigation', { name: 'Language' })).getByText(locale),
+      );
+      const fullCopy = studioCopy(locale);
+      fireEvent.mouseDown(screen.getByRole('tab', { name: fullCopy.section.rules }), { button: 0 });
+
+      const copy = fullCopy.ruleSurfaces.builder;
+      const scope = within(builder());
+
+      chooseTemplate('check');
+      const severity = scope.getByRole('combobox', {
+        name: copy.severity,
+      }) as HTMLSelectElement;
+      const severityOptions = [...severity.options].map((option) => option.textContent);
+      expect(severityOptions).toEqual([copy.severityBlock, copy.severityWarn, copy.severityInfo]);
+      for (const english of ['Block submission', 'Warn', 'Info']) {
+        expect(severityOptions, `severity options in ${locale} leaked "${english}"`).not.toContain(
+          english,
+        );
+      }
+      expect(scope.queryByLabelText('Severity')).toBeNull();
+
+      chooseTemplate('calculate-formula');
+      const override = scope.getByRole('combobox', {
+        name: copy.overrideField,
+      }) as HTMLSelectElement;
+      expect(override.options[0]?.textContent).toBe(copy.noOverrideField);
+      expect(override.options[0]?.textContent).not.toBe('None (always calculated)');
+      expect(scope.queryByLabelText('Override question (optional)')).toBeNull();
+    },
+  );
 });
 
 /**
