@@ -988,10 +988,9 @@ Media lines (`mediaLine`, `mediaDisplayLine`) state the reference's host-supplie
 
 ### Error summary companion
 
-`RenderedForm` renders the layout tree. The tree carries an `error_summary` node only when the
-compiled layout declares one, and every artifact in the business-process corpus declares none. A
-host that mounts `<RenderedForm>` alone therefore paints no announcement and gets no focus
-handoff when a submit is refused.
+`RenderedForm` renders the compiled layout tree. The compiled layout grammar has no
+`error_summary` declaration, so a host that mounts `<RenderedForm>` alone paints no announcement
+and gets no focus handoff when a submit is refused.
 
 Mount the adapter's `ErrorSummary` above the form, with the same `fields` and `translate` the body
 receives: `<ErrorSummary fields={compiled.fields} translate={translate} />`. It derives the same
@@ -1000,9 +999,10 @@ entry to the control it names, accepts host-stated `extraItems`, and after a ref
 focus to the first control marked `aria-invalid="true"` (or to the summary itself when no control
 can take it).
 
-A layout may declare an `error_summary` node, which `<RenderedForm>` paints in place. Do not mount
-the standalone companion beside it. That node renders the presentation tree's list but does not
-perform the refused-submit focus handoff, so a host that declares it owns that focus behaviour.
+A host constructing `RenderNode[]` itself may include an `error_summary` node in a custom
+`LayoutTree`. That node renders the presentation tree's list but does not perform the refused-submit
+focus handoff, so that custom composition owns the focus behaviour and must not also mount the
+standalone companion beside it.
 
 ---
 

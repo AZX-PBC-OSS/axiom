@@ -803,7 +803,7 @@ describe('full-featured residential intake end-to-end journey', () => {
     expect(booked.getAttribute('aria-selected')).toBe('false');
 
     // A press on the booked window reaches no write.
-    fireEvent.mouseDown(booked);
+    fireEvent.click(booked);
     expect(booked.getAttribute('aria-selected')).toBe('false');
 
     // Cursor paging loads page 2 without dropping page 1.
@@ -819,7 +819,7 @@ describe('full-featured residential intake end-to-end journey', () => {
     });
     const nextDay = await screen.findByRole('option', { name: /11:00 AM–1:00 PM UTC/ });
     expect(screen.queryByRole('option', { name: /2:00 PM–4:00 PM UTC/ })).toBeNull();
-    fireEvent.mouseDown(nextDay);
+    fireEvent.click(nextDay);
     // The controlled write replaces the navigation session, so read the option now painted.
     expect(
       screen.getByRole('option', { name: /11:00 AM–1:00 PM UTC/ }).getAttribute('aria-selected'),
@@ -906,7 +906,7 @@ describe('full-featured residential intake end-to-end journey', () => {
     // 4. Host-backed availability slot dependent on address and preferred date.
     enter(screen.getByLabelText(/^Preferred visit date/), '2026-07-20');
     const morningSlot = await screen.findByRole('option', { name: /11:00 AM–1:00 PM UTC/ });
-    fireEvent.mouseDown(morningSlot);
+    fireEvent.click(morningSlot);
     expect(
       screen.getByRole('option', { name: /11:00 AM–1:00 PM UTC/ }).getAttribute('aria-selected'),
     ).toBe('true');

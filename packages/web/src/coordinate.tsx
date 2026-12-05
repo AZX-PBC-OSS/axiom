@@ -10,6 +10,7 @@ import {
   sameWireValue,
 } from '@azx-pbc/axiom-runtime';
 import type { WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
+import { useBindingAttempt } from './async-binding.js';
 import { useHostCopy } from './copy.js';
 import { resolveLocale } from './format/locale.js';
 import { formatDecimal, isDecimalString } from './format/number.js';
@@ -44,6 +45,8 @@ export interface CoordinateEditorProps {
   readonly label: string;
   readonly value: WireValue | undefined;
   readonly setValue: (value: WireValue) => boolean;
+  /** The binding's stable writer, retired when reset starts a fresh session. */
+  readonly sessionWriter: (value: WireValue) => void;
   readonly describedBy: string | undefined;
   readonly required: boolean;
   readonly invalid: boolean;
@@ -202,6 +205,7 @@ export function CoordinateEditor({
   label,
   value,
   setValue,
+  sessionWriter,
   describedBy,
   required,
   invalid,
@@ -223,6 +227,11 @@ export function CoordinateEditor({
    * announce a capture over it.
    */
   const manualEditVersion = useRef(0);
+  const asyncBinding = useBindingAttempt(sessionWriter, () => {
+    manualEditVersion.current += 1;
+    setDraft(undefined);
+    setState(IDLE);
+  });
   const shown = draft ?? published;
   const latitudeParse = parseCoordinateMember(shown.latitude, LATITUDE_LOW, LATITUDE_HIGH);
   const longitudeParse = parseCoordinateMember(shown.longitude, LONGITUDE_LOW, LONGITUDE_HIGH);
@@ -276,7 +285,8 @@ export function CoordinateEditor({
     if (complete !== undefined && sameWireValue(complete, value)) setDraft(undefined);
     onBlur();
   };
-  const settle = (result: HostPositionResult, editVersion: number): void => {
+  const settle = (result: HostPositionResult, editVersion: number, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
     if (editVersion !== manualEditVersion.current) {
       // The reader typed the point while this request was pending. The request is over, so the
       // control stops claiming to wait, and its fix cannot replace the typed answer.
@@ -333,7 +343,8 @@ export function CoordinateEditor({
         return;
     }
   };
-  const failure = (error: unknown, editVersion: number): void => {
+  const failure = (error: unknown, editVersion: number, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
     if (editVersion !== manualEditVersion.current) {
       setState(IDLE);
       return;
@@ -347,16 +358,17 @@ export function CoordinateEditor({
   const capture = (): void => {
     if (capturePosition === undefined) return;
     const editVersion = manualEditVersion.current;
+    const attempt = asyncBinding.begin();
     setState({ kind: 'requesting' });
     // The action is host code on the other side of a boundary: a synchronous throw and a
     // rejected promise are the same failure, and neither may escape an event handler unhandled.
     try {
       void capturePosition(fieldId).then(
-        (result) => settle(result, editVersion),
-        (error: unknown) => failure(error, editVersion),
+        (result) => settle(result, editVersion, attempt),
+        (error: unknown) => failure(error, editVersion, attempt),
       );
     } catch (error) {
-      failure(error, editVersion);
+      failure(error, editVersion, attempt);
     }
   };
   const status = ((): ReactNode => {

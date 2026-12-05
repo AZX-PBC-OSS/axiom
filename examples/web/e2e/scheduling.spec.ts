@@ -40,9 +40,9 @@ test.describe('scheduling', () => {
     await expect(booked).toContainText('12:00 PM–2:00 PM');
     await expect(booked).toContainText('is not available for this answer');
     await expect(booked).toHaveAttribute('aria-disabled', 'true');
-    // The card is announced as disabled, so an automated click refuses to reach it; a pointer on
-    // the element still starts a press, and the control is what has to refuse that press.
-    await booked.dispatchEvent('mousedown');
+    // The card is announced as disabled, so an automated pointer action may refuse to reach it.
+    // Dispatching the activation itself proves the control refuses it before writing.
+    await booked.dispatchEvent('click');
     await expect(booked).toHaveAttribute('aria-selected', 'false');
     await expect(firstCard).toHaveAttribute('aria-selected', 'true');
 

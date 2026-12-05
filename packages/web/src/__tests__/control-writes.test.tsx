@@ -445,7 +445,7 @@ const CASES: readonly Case[] = [
       );
       const slot = container.querySelector<HTMLElement>('[data-binding="f_value"] [role="option"]');
       if (slot === null) throw new Error('no offered slot');
-      fireEvent.mouseDown(slot);
+      fireEvent.click(slot);
     },
     expected: SLOT,
   },

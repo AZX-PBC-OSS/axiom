@@ -115,6 +115,43 @@ describe('the served option boundary', () => {
     });
   });
 
+  it('keeps response-body consumption cancellable after the headers arrive', async () => {
+    const cancellation = createCancellationPort();
+    const signal = cancellation.begin();
+    const reading = Promise.withResolvers<void>();
+    let responseController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    let requestSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation((_input, init) => {
+        requestSignal = init?.signal ?? undefined;
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            responseController = controller;
+            requestSignal?.addEventListener('abort', () => {
+              controller.error(new DOMException('the response was aborted', 'AbortError'));
+            });
+          },
+          pull() {
+            reading.resolve();
+          },
+        });
+        return Promise.resolve(new Response(body));
+      }),
+    );
+
+    const pending = loader()(request(signal));
+    await reading.promise;
+    signal.abort();
+    const aborted = requestSignal?.aborted === true;
+    if (!aborted) {
+      // Let the broken path settle without turning the assertion into a timeout.
+      responseController?.error(new DOMException('the test ended the response', 'AbortError'));
+    }
+    await expect(pending).rejects.toThrow(/aborted/u);
+    expect(aborted).toBe(true);
+  });
+
   it('refuses a malformed option instead of casting it to the wire contract', async () => {
     fetching({ items: [{ labelKey: '', value: { localDate: 20260901 } }], nextCursor: null });
 

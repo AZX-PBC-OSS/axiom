@@ -462,6 +462,25 @@ describe('a scan whose write access is revoked while it is in flight', () => {
   });
 });
 
+describe('a scan whose record resets while it is in flight', () => {
+  it('writes neither the fresh record nor its entry when the old scan settles', async () => {
+    const pending = Promise.withResolvers<string | undefined>();
+    const { container, handle } = mountRevocable({ scanBarcode: () => pending.promise });
+    fireEvent.click(trigger());
+    act(() => {
+      handle.current?.reset({ f_value: 'OLD-1' });
+    });
+
+    await act(async () => {
+      pending.resolve('LATE-5');
+      await pending.promise;
+    });
+
+    expect(storedValue(container)).toBe('OLD-1');
+    expect(entry(container).value).toBe('OLD-1');
+  });
+});
+
 describe('a scan that settles after its control unmounted', () => {
   it('writes neither the record nor the state it no longer has', async () => {
     const pending = Promise.withResolvers<string | undefined>();

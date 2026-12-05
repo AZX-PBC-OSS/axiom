@@ -549,25 +549,32 @@ export function servedOptionLoader(
     const release = request.signal.onAbort(() => {
       controller.abort();
     });
-    const response = await fetch(
-      apiPath(`/options/${encodeURIComponent(sourceId)}?${query.toString()}`),
-      { signal: controller.signal, headers: { accept: 'application/json' } },
-    ).finally(release);
-    if (!response.ok) throw new Error(`the option source answered ${String(response.status)}`);
-    const body: unknown = await response.json();
-    const items = isRecord(body) ? body['items'] : undefined;
-    if (!Array.isArray(items)) throw new Error('the option source sent no items list');
-    const nextCursor = isRecord(body) ? body['nextCursor'] : undefined;
-    if (nextCursor !== null && typeof nextCursor !== 'string') {
-      throw new Error('the option source sent an invalid cursor');
+    try {
+      const response = await fetch(
+        apiPath(`/options/${encodeURIComponent(sourceId)}?${query.toString()}`),
+        { signal: controller.signal, headers: { accept: 'application/json' } },
+      );
+      if (!response.ok) throw new Error(`the option source answered ${String(response.status)}`);
+      const body: unknown = await response.json();
+      const items = isRecord(body) ? body['items'] : undefined;
+      if (!Array.isArray(items)) throw new Error('the option source sent no items list');
+      const nextCursor = isRecord(body) ? body['nextCursor'] : undefined;
+      if (nextCursor !== null && typeof nextCursor !== 'string') {
+        throw new Error('the option source sent an invalid cursor');
+      }
+      const field = declarationOf(artifact.fields, request.fieldId);
+      if (field === undefined)
+        throw new Error(`the option field ${request.fieldId} is not declared`);
+      const declaration = itemDeclaration(field);
+      return {
+        items: items.map((item, index) => optionItemOf(item, declaration, index)),
+        nextCursor: typeof nextCursor === 'string' ? nextCursor : null,
+      };
+    } finally {
+      // Headers are not the whole answer: keep cancellation linked until the body has been read
+      // and narrowed, so a superseded search cannot leave a stalled response consuming resources.
+      release();
     }
-    const field = declarationOf(artifact.fields, request.fieldId);
-    if (field === undefined) throw new Error(`the option field ${request.fieldId} is not declared`);
-    const declaration = itemDeclaration(field);
-    return {
-      items: items.map((item, index) => optionItemOf(item, declaration, index)),
-      nextCursor: typeof nextCursor === 'string' ? nextCursor : null,
-    };
   };
 }
 

@@ -612,7 +612,7 @@ describe('a window the host refuses', () => {
     expect(refused.getAttribute('aria-disabled')).toBe('true');
     expect(refused.textContent).toContain('Another party booked this window (another party)');
     // A refused window stays pressable, and the press must reach no write.
-    fireEvent.mouseDown(refused);
+    fireEvent.click(refused);
     expect(committed(container)).toBeNull();
 
     // The listbox opens on the refused entry, so Enter refuses it too.
@@ -625,6 +625,32 @@ describe('a window the host refuses', () => {
     await waitFor(() => expect(committed(container)).toEqual(free));
     // Committing the controlled value must not strand the keyboard on a removed listbox.
     expect(document.activeElement).toBe(container.querySelector('[role="listbox"]'));
+  });
+
+  it('ignores a secondary-button press on an available window', async () => {
+    const container = mountSchedule({ page: pageOf(free) });
+    await listbox(container);
+    const option = offered(container)[0];
+    if (option === undefined) throw new Error('the available window is not painted');
+
+    fireEvent.click(option, { button: 2 });
+
+    expect(committed(container)).toBeNull();
+    expect(option.getAttribute('aria-selected')).toBe('false');
+  });
+
+  it('selects an available window on a click without a preceding mouse down', async () => {
+    const container = mountSchedule({ page: pageOf(free) });
+    await listbox(container);
+    const option = offered(container)[0];
+    if (option === undefined) throw new Error('the available window is not painted');
+
+    // Assistive technology activates an option with a click, not with the pointer's down/up
+    // sequence. The activation itself must commit the booking.
+    fireEvent.click(option);
+
+    expect(committed(container)).toEqual(free);
+    expect(offered(container)[0]?.getAttribute('aria-selected')).toBe('true');
   });
 
   it('names the refusal with the host sentence when the page states no key', async () => {
@@ -1145,7 +1171,7 @@ describe('the calendar and the chosen window', () => {
     const second = options[1];
     if (second === undefined) throw new Error('only one window was offered');
 
-    fireEvent.mouseDown(second);
+    fireEvent.click(second);
 
     // The controlled write can replace the option nodes; read the currently painted listbox.
     const currentOptions = offered(container);

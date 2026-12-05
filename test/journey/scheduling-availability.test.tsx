@@ -842,7 +842,7 @@ describe('live scheduling availability with record-valued timeslots', () => {
       name: /Already claimed by another booking/,
     });
     expect(booked.getAttribute('aria-disabled')).toBe('true');
-    fireEvent.mouseDown(booked);
+    fireEvent.click(booked);
     expect(booked.getAttribute('aria-selected')).toBe('false');
     // A record-valued item the host marks unavailable states no scalar `unavailableOption` code,
     // so the picker is what refuses the press and the field stays unanswered.
@@ -864,7 +864,7 @@ describe('live scheduling availability with record-valued timeslots', () => {
 
     const morning = offeredWindows()[0];
     if (morning === undefined) throw new Error('expected the morning window');
-    fireEvent.mouseDown(morning);
+    fireEvent.click(morning);
     // Committing the controlled value replaces the navigation session and its option nodes.
     expect(
       screen.getByRole('option', { name: /9:00 AM–11:00 AM UTC/ }).getAttribute('aria-selected'),
@@ -969,7 +969,7 @@ describe('live scheduling availability with record-valued timeslots', () => {
 
     const evening = offeredWindows()[2];
     if (evening === undefined) throw new Error('expected the evening window');
-    fireEvent.mouseDown(evening);
+    fireEvent.click(evening);
     expect(screen.getByTestId('verdict').textContent).toBe('SUBMIT');
 
     fireEvent.click(screen.getByRole('button', { name: 'Book visit' }));
@@ -1030,7 +1030,7 @@ describe('live scheduling availability with record-valued timeslots', () => {
     expect(screen.getByTestId('blocker-kinds').textContent).toBe('');
 
     // A press on the booked window reaches no write, and the record keeps what it held.
-    fireEvent.mouseDown(booked);
+    fireEvent.click(booked);
     expect(offeredWindows()[0]?.getAttribute('aria-selected')).toBe('true');
   });
 });

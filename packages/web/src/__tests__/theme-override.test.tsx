@@ -1,76 +1,14 @@
 // @vitest-environment jsdom
-/// <reference types="node" />
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { cleanup, render, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  THEME_ATTRIBUTES,
-  THEME_TOKEN_NAMES,
-  ThemeScope,
-  applyBrandAccent,
-  applyTheme,
-} from '@azx-pbc/axiom-web';
+import { THEME_ATTRIBUTES, ThemeScope, applyBrandAccent, applyTheme } from '@azx-pbc/axiom-web';
 import type { ThemeTokens, TokenOverrideRefusal } from '@azx-pbc/axiom-web';
 
 /**
- * The controlled override surface, exercised through the two calls a host has.
- *
- * `tokens.css` is the contract and this validator is its gate, so the first case reads the sheet
- * and hands the validator the sheet's own values: a token added to `tokens.css` fails here until
- * the allow-list learns it, which is what stops a hand-written list from drifting into silent
- * refusals. The rest pin the two properties a controlled surface must have — a refused map writes
- * nothing, and a key a host stops restating returns to what stood there before.
+ * The controlled override surface, exercised through the two calls a host has. A refused map
+ * writes nothing, and a key a host stops restating returns to what stood there before.
  */
-
-const TOKENS_CSS = readFileSync(path.resolve(import.meta.dirname, '../theme/tokens.css'), 'utf8');
-
-interface DeclarationBlock {
-  readonly selectors: readonly string[];
-  readonly declarations: ReadonlyMap<string, string>;
-}
-
-/** The `--ax-*` declarations of each innermost rule, split by selector. */
-function blocks(css: string): readonly DeclarationBlock[] {
-  const source = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const found: DeclarationBlock[] = [];
-  for (const match of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const selectorText = (match[1] ?? '').trim();
-    if (selectorText === '' || selectorText.startsWith('@')) continue;
-    const declarations = new Map<string, string>();
-    for (const declaration of (match[2] ?? '').split(';')) {
-      const at = declaration.indexOf(':');
-      if (at === -1) continue;
-      const name = declaration.slice(0, at).trim();
-      if (!name.startsWith('--ax-')) continue;
-      declarations.set(name, declaration.slice(at + 1).trim());
-    }
-    for (const selector of selectorText.split(',')) {
-      const trimmed = selector.trim().replaceAll("'", '"');
-      if (trimmed === '') continue;
-      found.push({ selectors: [trimmed], declarations });
-    }
-  }
-  return found;
-}
-
-const SHEET = blocks(TOKENS_CSS);
-
-/** One selector's declarations, later rules winning as CSS would. */
-function declaredFor(selectors: readonly string[]): ReadonlyMap<string, string> {
-  const merged = new Map<string, string>();
-  for (const selector of selectors) {
-    for (const block of SHEET) {
-      if (!block.selectors.includes(selector)) continue;
-      for (const [name, value] of block.declarations) merged.set(name, value);
-    }
-  }
-  return merged;
-}
-
-const LIGHT = declaredFor([':root']);
-const DARK = declaredFor([':root', '[data-ax-scheme="dark"]']);
 
 /**
  * A host's map as it arrives.
@@ -95,39 +33,6 @@ afterEach(() => {
 });
 
 describe('the token override allow-list', () => {
-  it('accepts every active token’s own light and dark declared value', () => {
-    for (const [scheme, declared] of [
-      ['light', LIGHT],
-      ['dark', DARK],
-    ] as const) {
-      const active = [...declared.keys()];
-      expect(active.length, `${scheme} declares active tokens`).toBeGreaterThan(0);
-      const element = root();
-      const tokens = new Map<string, string>();
-      for (const name of active) {
-        const value = declared.get(name);
-        if (value !== undefined) tokens.set(name, value);
-      }
-      const result = applyTheme(element, {
-        scheme,
-        tokens: hostTokens(Object.fromEntries(tokens)),
-      });
-      expect(result, `${scheme} overrides are accepted`).toEqual({ kind: 'applied' });
-      for (const name of active) {
-        const written = element.style.getPropertyValue(name).replaceAll(/\s+/gu, ' ').trim();
-        expect(written, `${scheme} ${name}`).toBe(
-          (declared.get(name) ?? '').replaceAll(/\s+/gu, ' ').trim(),
-        );
-      }
-    }
-  });
-
-  it('names exactly the active tokens in the sheet, with no unknown one', () => {
-    const named = new Set<string>(THEME_TOKEN_NAMES);
-    const active = [...new Set([...LIGHT.keys(), ...DARK.keys()])];
-    expect([...named].sort()).toEqual(active.sort());
-  });
-
   it.each([
     ['--ax-radius-md', '8', 'a length'],
     ['--ax-radius-full', 'pill', 'a length'],

@@ -41,6 +41,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, Context, KeyboardEvent, ReactElement } from 'react';
+import { useBindingAttempt } from './async-binding.js';
 import { formCopy, useHostCopy } from './copy.js';
 import type { FormCopy, HostCopy, WebBufferReason } from './copy.js';
 import { valueDirection } from './direction.js';
@@ -1254,6 +1255,7 @@ function Entry({
           label={node.label}
           value={field.value}
           setValue={(value) => write(value).kind === 'accepted'}
+          sessionWriter={field.setValue}
           describedBy={describedBy}
           required={field.a11y.required}
           invalid={field.a11y.invalid || refused}
@@ -2500,13 +2502,11 @@ function MediaEntry({
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlight.current = false;
+    setPending(false);
+    setFailure(undefined);
+  });
   const value = field.value;
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const hasValue = value !== undefined && value !== null;
@@ -2522,6 +2522,7 @@ function MediaEntry({
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
+    const attempt = asyncBinding.begin();
     try {
       void captureMedia(field.fieldId, {
         label,
@@ -2530,10 +2531,10 @@ function MediaEntry({
         ...(maxBytes === undefined ? {} : { maxBytes }),
       }).then(
         (reference) => {
+          // A picker can outlive the control or record that opened it. Its answer belongs to
+          // neither a later binding nor a reset session.
+          if (!asyncBinding.owns(attempt)) return;
           inFlight.current = false;
-          // A picker can outlive the control that opened it. Its answer belongs to neither a
-          // later binding nor a session record the reader has already left.
-          if (!mounted.current) return;
           setPending(false);
           if (reference === undefined) return;
           const refused = mediaOutsideDeclared(reference, bounds);
@@ -2544,13 +2545,14 @@ function MediaEntry({
           setFailure(writeTo(field, reference).kind === 'accepted' ? undefined : { kind: 'write' });
         },
         (error: unknown) => {
+          if (!asyncBinding.owns(attempt)) return;
           inFlight.current = false;
-          if (!mounted.current) return;
           setPending(false);
           setFailure(mediaCaptureFailure(error, bounds));
         },
       );
     } catch (error) {
+      if (!asyncBinding.owns(attempt)) return;
       inFlight.current = false;
       setPending(false);
       setFailure(mediaCaptureFailure(error, bounds));
@@ -2714,13 +2716,11 @@ function MediaListEntryCore({
   const [failure, setFailure] = useState<MediaFailure | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlight.current = false;
+    setPending(false);
+    setFailure(undefined);
+  });
   const values: readonly WireValue[] = Array.isArray(field.value) ? field.value : [];
   // The rows are the session's identities where the container has them, so a removal keeps every
   // surviving row's player. A row-bound or otherwise unaddressed list has no identity to read, so
@@ -2810,6 +2810,7 @@ function MediaListEntryCore({
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
+    const attempt = asyncBinding.begin();
     try {
       void captureMedia(field.fieldId, {
         label,
@@ -2818,8 +2819,8 @@ function MediaListEntryCore({
         ...(maxBytes === undefined ? {} : { maxBytes }),
       }).then(
         (reference) => {
+          if (!asyncBinding.owns(attempt)) return;
           inFlight.current = false;
-          if (!mounted.current) return;
           setPending(false);
           if (reference === undefined) return;
           const refused = mediaOutsideDeclared(reference, bounds);
@@ -2830,13 +2831,14 @@ function MediaListEntryCore({
           appendCaptured(reference);
         },
         (error: unknown) => {
+          if (!asyncBinding.owns(attempt)) return;
           inFlight.current = false;
-          if (!mounted.current) return;
           setPending(false);
           setFailure(mediaCaptureFailure(error, bounds));
         },
       );
     } catch (error) {
+      if (!asyncBinding.owns(attempt)) return;
       inFlight.current = false;
       setPending(false);
       setFailure(mediaCaptureFailure(error, bounds));
@@ -3414,13 +3416,12 @@ function BarcodeEntry({
   const [scanning, setScanning] = useState(false);
   const inFlight = useRef(false);
   const manualEditVersion = useRef(0);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const asyncBinding = useBindingAttempt(field.setValue, () => {
+    inFlight.current = false;
+    manualEditVersion.current += 1;
+    setScanning(false);
+    setFailure(undefined);
+  });
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   // A scan is a write, so it is offered exactly where a write would be accepted: `mayWrite`,
   // which admits an empty `write_only` value that an equality against `read_write` hid.
@@ -3436,15 +3437,15 @@ function BarcodeEntry({
     setFailure(undefined);
     write(value);
   };
-  const settle = (scanned: unknown, editVersion: number): void => {
+  const settle = (scanned: unknown, editVersion: number, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
     // The host is a runtime boundary too: JavaScript can answer outside the Promise's type. Only
     // a string is a decoded code; in particular, null must not become the authored empty value.
     if (scanned !== undefined && typeof scanned !== 'string') {
-      fail(scanned, editVersion);
+      fail(scanned, editVersion, attempt);
       return;
     }
     inFlight.current = false;
-    if (!mounted.current) return;
     setScanning(false);
     // The reader's newer manual answer owns the field. The old scan still clears its pending
     // state, but neither its value nor its failure may replace what the reader has since typed.
@@ -3453,9 +3454,9 @@ function BarcodeEntry({
     if (scanned === undefined || scanned === '') return;
     commit(scanned);
   };
-  const fail = (error: unknown, editVersion: number): void => {
+  const fail = (error: unknown, editVersion: number, attempt: number): void => {
+    if (!asyncBinding.owns(attempt)) return;
     inFlight.current = false;
-    if (!mounted.current) return;
     setScanning(false);
     if (editVersion !== manualEditVersion.current) return;
     setFailure({
@@ -3468,13 +3469,14 @@ function BarcodeEntry({
     inFlight.current = true;
     setScanning(true);
     const editVersion = manualEditVersion.current;
+    const attempt = asyncBinding.begin();
     try {
       void scanBarcode(field.fieldId, { label }).then(
-        (scanned) => settle(scanned, editVersion),
-        (error: unknown) => fail(error, editVersion),
+        (scanned) => settle(scanned, editVersion, attempt),
+        (error: unknown) => fail(error, editVersion, attempt),
       );
     } catch (error) {
-      fail(error, editVersion);
+      fail(error, editVersion, attempt);
     }
   };
   const entry = (

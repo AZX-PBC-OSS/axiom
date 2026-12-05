@@ -115,3 +115,27 @@ test('the integer stepper paints one focus ring around the group', async ({ page
   expect(rings.group.outlineWidth).not.toBe('0px');
   expect(rings.input.outlineStyle).toBe('none');
 });
+
+test('the integer stepper paints no second ring on a focused step button', async ({ page }) => {
+  await openFixture(page, 'signup');
+  const group = page.locator('[data-binding="f_visits"] .ax-stepper');
+  const increase = group.getByRole('button', { name: 'Increase Visits per year' });
+  await expect(increase).toBeEnabled();
+
+  // Keyboard focus is the path that matches :focus-visible; a programmatic focus alone would
+  // make this assertion pass without exercising the rule a reader reaches with Tab.
+  await group.locator('input').focus();
+  await page.keyboard.press('Tab');
+  await expect(increase).toBeFocused();
+
+  const rings = await group.evaluate((element) => {
+    const button = element.querySelector('button:last-child');
+    if (button === null) throw new Error('the stepper has no increase button');
+    return {
+      group: getComputedStyle(element).outlineStyle,
+      button: getComputedStyle(button).outlineStyle,
+    };
+  });
+  expect(rings.group).toBe('solid');
+  expect(rings.button).toBe('none');
+});

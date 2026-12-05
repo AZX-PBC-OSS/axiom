@@ -359,7 +359,8 @@ function ScheduleView({
                   className="ax-schedule-slot"
                   data-active={index === active ? '' : undefined}
                   data-selected={chosen ? '' : undefined}
-                  onMouseDown={(event) => {
+                  onClick={(event) => {
+                    if (event.button !== 0) return;
                     event.preventDefault();
                     setMovedTo(index);
                     choose(choice);

@@ -767,6 +767,9 @@ export function MediaCapture(props: MediaCaptureProps): ReactElement {
   };
 
   const save = async (review: Review): Promise<void> => {
+    // The saving repaint is too late to reject a second press in the same task. The controller's
+    // presence is the synchronous in-flight guard; reset, cancel and settlement all clear it.
+    if (saveRef.current !== null) return;
     const refused = declaredRefusal(review.blob.size, review.mime, review.fileName);
     if (refused !== undefined) {
       setView({ kind: 'error', review, sentence: refused });

@@ -362,8 +362,8 @@
 }
 
 .ax-stepper__button:focus-visible {
-  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
-  outline-offset: calc(-1 * var(--ax-focus-ring-width));
+  /* The group paints the one ring; a second outline on the pressed cell would cross its text. */
+  outline: none;
 }
 
 .ax-stepper:has(.ax-stepper__button:focus-visible) {
@@ -2025,10 +2025,10 @@ button.ax-checkpoint__item:focus-visible {
   border: 0;
 }
 
-/* The fallback ring for anything the sheet has not styled itself. It is `:where()` on purpose:
- * zero specificity keeps it below every component rule, so a component that suppresses or moves
- * its own ring (the stepper does) is not overridden by a catch-all several sections later. */
-.ax-form
+/* The fallback ring for anything the sheet has not styled itself. Both the root and element
+ * lists use `:where()`, so only `:focus-visible` carries specificity and every component's own
+ * ring or suppression wins without depending on source order. */
+:where(.ax-form)
   :where(
     a,
     button,
@@ -2101,7 +2101,7 @@ button.ax-checkpoint__item:focus-visible {
     background: Canvas;
   }
 
-  .ax-form
+  :where(.ax-form)
     :where(
       a,
       button,

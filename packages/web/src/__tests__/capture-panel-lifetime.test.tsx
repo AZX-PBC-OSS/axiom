@@ -369,6 +369,40 @@ describe('an attempt the reader abandoned', () => {
     for (const stop of fake.stops) expect(stop).toHaveBeenCalled();
   });
 
+  it('stores one capture when Use is pressed twice before the host answers', async () => {
+    installStubs({ play: () => Promise.resolve() });
+    const stored = Promise.withResolvers<WireRecord | undefined>();
+    const store = vi.fn(() => stored.promise);
+    const captured = vi.fn();
+    render(
+      <MediaCapture
+        name="Cover photo"
+        accept={['image/*']}
+        platform={platformWith({})}
+        store={store}
+        onCaptured={captured}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Choose a photo you already have'), {
+      target: {
+        files: [new File([new ArrayBuffer(8)], 'evidence.png', { type: 'image/png' })],
+      },
+    });
+    const use = await screen.findByRole('button', { name: 'Use this photo' });
+
+    // Both presses arrive in one task, before the saving repaint can disable the button.
+    act(() => {
+      use.click();
+      use.click();
+    });
+    expect(store).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      stored.resolve(MEDIA);
+      await Promise.resolve();
+    });
+    expect(captured).toHaveBeenCalledTimes(1);
+  });
+
   it('stops a store request when the panel is left', async () => {
     installStubs({ play: () => Promise.resolve() });
     const signals: AbortSignal[] = [];

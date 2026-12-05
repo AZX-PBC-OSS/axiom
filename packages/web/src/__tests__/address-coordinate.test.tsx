@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
+import { FormProvider, seededIdFactory, useField, useFormHandle } from '@azx-pbc/axiom-react';
+import type { FormHandle } from '@azx-pbc/axiom-react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
@@ -9,8 +10,9 @@ import type {
   ExprNode,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { useLayoutEffect } from 'react';
 import type { ReactElement } from 'react';
 import {
   FormCopyContext,
@@ -106,6 +108,7 @@ interface MountOptions {
   /** Sibling fields a rule reads, opened read/write beside the field under test. */
   readonly companions?: readonly CompiledField[];
   readonly companionValues?: Readonly<Record<string, WireValue>>;
+  readonly handle?: { current: FormHandle | undefined };
 }
 
 function mount({
@@ -118,6 +121,7 @@ function mount({
   locale = 'en',
   companions = [],
   companionValues = {},
+  handle,
 }: MountOptions): HTMLElement {
   const fields = [field, ...companions];
   const compiled: CompiledSchema = {
@@ -161,10 +165,23 @@ function mount({
           />
         </FormCopyContext.Provider>
         <ValueProbe fieldId={field.fieldId} />
+        {handle === undefined ? null : <CaptureHandle targetRef={handle} />}
       </FormProvider>
     </HostActionsContext.Provider>,
   );
   return container;
+}
+
+function CaptureHandle({
+  targetRef,
+}: {
+  readonly targetRef: { current: FormHandle | undefined };
+}): null {
+  const handle = useFormHandle();
+  useLayoutEffect(() => {
+    targetRef.current = handle;
+  }, [handle, targetRef]);
+  return null;
 }
 
 function stored(container: HTMLElement): WireValue {
@@ -423,6 +440,76 @@ describe('a coordinate editor', () => {
     expect(labelled(/Longitude.*Location/)).toHaveProperty('value', '20');
     expect(screen.queryByText('a stale location failure')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('discards a position fix that arrives after the field leaves the page', async () => {
+    const pending = Promise.withResolvers<HostPositionResult>();
+    const container = mount({
+      field: COORDINATE,
+      actions: { capturePosition: () => pending.promise },
+      companions: [
+        { fieldId: 'f_locked', primitive: 'boolean', control: 'checkbox', labelKey: 'l.locked' },
+      ],
+      companionValues: { f_locked: false },
+      rules: [
+        {
+          ruleId: 'r_location_visible',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_location',
+          evaluateOn: 'client',
+          expr: {
+            kind: 'compare',
+            op: '==',
+            args: [
+              { kind: 'path', path: 'f_locked' },
+              { kind: 'literal', domain: 'boolean', value: false },
+            ],
+          },
+        },
+      ],
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Use my location/ }));
+    fireEvent.click(screen.getByLabelText(/Locked/));
+    expect(screen.queryByRole('button', { name: /Use my location/ })).toBeNull();
+
+    await act(async () => {
+      pending.resolve({
+        outcome: 'granted',
+        latitude: -33.8688,
+        longitude: 151.2093,
+        capturedAt: '2026-09-01T09:00:00.000Z',
+      });
+      await pending.promise;
+    });
+
+    expect(stored(container)).toBeNull();
+  });
+
+  it('discards a position fix that arrives after the record resets', async () => {
+    const pending = Promise.withResolvers<HostPositionResult>();
+    const handle: { current: FormHandle | undefined } = { current: undefined };
+    const container = mount({
+      field: COORDINATE,
+      actions: { capturePosition: () => pending.promise },
+      handle,
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Use my location/ }));
+    act(() => {
+      handle.current?.reset({ f_location: null });
+    });
+
+    await act(async () => {
+      pending.resolve({
+        outcome: 'granted',
+        latitude: -33.8688,
+        longitude: 151.2093,
+        capturedAt: '2026-09-01T09:00:00.000Z',
+      });
+      await pending.promise;
+    });
+
+    expect(stored(container)).toBeNull();
   });
 
   it('drops a captured accuracy when the point is edited by hand', async () => {

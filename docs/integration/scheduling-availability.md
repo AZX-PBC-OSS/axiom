@@ -145,7 +145,7 @@ Specification rule `[RULES-7.1.5]` distinguishes scalar coded options from struc
 Use these two patterns to keep `timeslot` booking strict and accessible under `[RULES-7.1.5]`:
 
 1. **Omit taken windows when reloading:** Structural option validation (`invalidOption`) checks offered items using deep wire-value equality, which supports `TimeslotValue` records. When a refreshed availability response omits a window that another booking claimed, Axiom marks the currently selected `timeslot` as `invalidOption` and sets the form verdict to `BLOCKED` until the user selects a valid offered window.
-2. **Customize the presentation only when your host needs it:** The shipped `ScheduleField` already pages and refuses unavailable windows. A custom `timeslot` component passed through `RenderedForm`'s `components` prop can change that presentation while reading the same pages through `useAsyncOptions`. `@azx-pbc/axiom-web` exports two formatting helpers for a custom control: `slotOf(value)` validates a wire `TimeslotValue` and extracts its local date and start/end minutes, and `rangeLabel(slot, locale)` formats the window (for example, `9:00-11:00 AM` or `09:00-11:00`) using built-in copy without calling `Intl`.
+2. **Customize the presentation only when your host needs it:** The shipped `ScheduleField` already pages and refuses unavailable windows. A custom `timeslot` component passed through `RenderedForm`'s `components` prop can change that presentation while reading the same pages through `useAsyncOptions`. `@azx-pbc/axiom-web` exports two formatting helpers for a custom control: `slotOf(value)` validates a wire `TimeslotValue` and extracts its service-local date and UTC start/end minutes, and `rangeLabel(slot, locale)` formats that UTC clock range (for example, `9:00-11:00 AM` or `09:00-11:00`) using built-in copy without calling `Intl`. The range helper does not add a timezone marker, so a custom control must either mark those digits as UTC or rebase them onto a service clock it owns.
 
 ```tsx
 import type { ReactElement } from 'react';
@@ -201,7 +201,7 @@ export function PagedTimeslotControl({
                 setValue(item.value);
               }}
             >
-              <span>{`${parsed.localDate} ${rangeLabel(parsed, locale)}`}</span>
+              <span>{`${parsed.localDate} ${rangeLabel(parsed, locale)} UTC`}</span>
               {isUnavailable && reason !== '' ? <span>{` (${reason})`}</span> : null}
             </button>
           );

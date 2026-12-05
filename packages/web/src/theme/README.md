@@ -440,8 +440,7 @@ failure sentence while its label gains an underline.
 - A checked checkbox, radio or switch, and the current checkpoint marker, take `Highlight` as
   their background and `HighlightText` as their ink. A complete checkpoint marker takes
   `Highlight` for its border and glyph.
-- The signature pad's decorative hatching and the schedule skeleton are replaced by `Canvas`, so
-  the platform owns the pixels.
+- The signature pad's decorative hatching is replaced by `Canvas`, so the platform owns its pixels.
 - The combobox's selected option keeps a `Highlight` border, and the schedule's selected slot
   takes both a `Highlight` border and outline.
 

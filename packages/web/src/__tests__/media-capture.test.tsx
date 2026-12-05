@@ -717,6 +717,55 @@ describe('a capture already in flight', () => {
   );
 });
 
+describe('a capture whose record resets while it is in flight', () => {
+  it.each([
+    { name: 'scalar', compiled: VOICE, fieldId: 'f_voice', initialValues: { f_voice: null } },
+    { name: 'list', compiled: DOCUMENT, fieldId: 'f_photos', initialValues: { f_photos: [] } },
+  ])(
+    'writes no $name capture into the fresh session',
+    async ({ compiled, fieldId, initialValues }) => {
+      const pending = Promise.withResolvers<WireRecord | undefined>();
+      let handle: FormHandle | undefined;
+      const initial: WireRecord = initialValues;
+      render(
+        <HostActionsContext.Provider value={{ captureMedia: () => pending.promise }}>
+          <FormProvider
+            compiled={compiled}
+            initialValues={initial}
+            access={compiled.fields.map((field) => ({
+              fieldId: field.fieldId,
+              access: 'read_write',
+            }))}
+            idFactory={seededIdFactory(`reset-${compiled.schemaId}`)}
+            idPrefix={`reset-${compiled.schemaId}`}
+          >
+            <RenderedForm fields={compiled.fields} translate={translate} />
+            <FieldProbe fieldId={fieldId} />
+            <HandleProbe
+              capture={(next) => {
+                handle = next;
+              }}
+            />
+          </FormProvider>
+        </HostActionsContext.Provider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: formCopy('en').attachMedia() }));
+      act(() => {
+        handle?.reset(initial);
+      });
+
+      await act(async () => {
+        pending.resolve(AUDIO);
+        await pending.promise;
+      });
+
+      expect(JSON.parse(screen.getByTestId(`probe:${fieldId}`).textContent ?? 'null')).toEqual(
+        initial[fieldId] ?? null,
+      );
+    },
+  );
+});
+
 describe('a capture whose write access is revoked while it is in flight', () => {
   it('keeps the record unchanged and states the refusal', async () => {
     const pending = Promise.withResolvers<WireRecord | undefined>();
