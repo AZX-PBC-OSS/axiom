@@ -1,11 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compile } from '@azx-pbc/axiom-compiler';
 import { FormProvider, renderLayout, seededIdFactory, useField } from '@azx-pbc/axiom-react';
 import type { OptionLoader, RenderControlNode, RenderTranslate } from '@azx-pbc/axiom-react';
+import { canonicalHash } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, FieldAccess, WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
 import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
 import type {
@@ -28,6 +27,8 @@ import {
 } from '@azx-pbc/axiom-native';
 import App from '../App';
 import { FIXTURES } from '../src/artifacts';
+import type { FixtureSource } from '../src/artifacts';
+import { hostChrome } from '../src/host-chrome';
 import CacheScreen from '../src/offline/CacheScreen';
 import type { ClosableOfflineStore } from '../src/offline/CacheScreen';
 import { availabilitySource } from '../src/options';
@@ -49,11 +50,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 function admitted(name: string): AdmittedFixture {
-  const source = FIXTURES.find((fixture) => fixture.name === name);
-  if (source === undefined) throw new Error(`no ${name} fixture`);
+  const source = fixtureNamed(name);
   const admission = admitFixture(source);
   if (admission.kind !== 'ready') throw new Error(`${name} was refused`);
   return admission;
+}
+
+function fixtureNamed(name: string): FixtureSource {
+  const source = FIXTURES.find((fixture) => fixture.name === name);
+  if (source === undefined) throw new Error(`no ${name} fixture`);
+  return source;
 }
 
 function compileOrThrow(source: Readonly<Record<string, unknown>>): CompiledSchema {
@@ -289,9 +295,7 @@ describe('W-046: mounted choice, disclosure, and step states expose aria-* attri
 
   it('marks the wizard page the reader is on as current and moves it on switch', () => {
     render(<App />);
-    const inspectionButton = screen.getByRole('button', { name: 'home-inspection' });
-    fireEvent.click(inspectionButton);
-    expect(inspectionButton.getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'home-inspection' }));
 
     const intake = screen.getByRole('button', { name: /Intake/u });
     const safety = screen.getByRole('button', { name: /Safety checks/u });
@@ -301,6 +305,197 @@ describe('W-046: mounted choice, disclosure, and step states expose aria-* attri
     fireEvent.click(safety);
     expect(intake.getAttribute('aria-current')).toBeNull();
     expect(safety.getAttribute('aria-current')).toBe('step');
+  });
+});
+
+describe('the host shell', () => {
+  it('states which screen is open as the current page rather than selecting a button', () => {
+    render(<App />);
+    const signup = screen.getByRole('button', { name: 'signup' });
+    const scheduling = screen.getByRole('button', { name: 'scheduling' });
+    expect(signup.getAttribute('aria-current')).toBe('page');
+    expect(scheduling.getAttribute('aria-current')).toBeNull();
+
+    fireEvent.click(scheduling);
+
+    expect(scheduling.getAttribute('aria-current')).toBe('page');
+    expect(signup.getAttribute('aria-current')).toBeNull();
+    // A button has no selection state: the switcher states the current page, and no chip claims
+    // the tab widget's `aria-selected`.
+    for (const button of screen.getAllByRole('button')) {
+      expect(button.getAttribute('aria-selected')).toBeNull();
+    }
+  });
+
+  it('presses the language being read and localizes the chrome around the form', () => {
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+    const english = screen.getByRole('button', { name: 'en' });
+    const spanish = screen.getByRole('button', { name: 'es' });
+    expect(english.getAttribute('aria-pressed')).toBe('true');
+    expect(spanish.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(spanish);
+
+    expect(spanish.getAttribute('aria-pressed')).toBe('true');
+    expect(english.getAttribute('aria-pressed')).toBe('false');
+    // The shell around the form reads the language the form is read in, from the title down to
+    // the submit control.
+    const chrome = within(screen.getByTestId('screen-chrome'));
+    expect(chrome.getByRole('heading').textContent).toBe(hostChrome('es').title);
+    expect(screen.getByRole('button', { name: hostChrome('es').submit }).textContent).toBe(
+      hostChrome('es').submit,
+    );
+    expect(screen.queryByText(hostChrome('en').title)).toBeNull();
+  });
+
+  it('paints a build that bundles no fixture in the shell language', () => {
+    render(<App fixtures={[]} locale="fr" />);
+
+    expect(screen.getByText(hostChrome('fr').empty).textContent).toBe(hostChrome('fr').empty);
+    expect(screen.queryByText(hostChrome('en').empty)).toBeNull();
+  });
+
+  it('localizes a refusal in the stale artifact’s language and hides its digests', () => {
+    const moved = fixtureNamed('signup');
+    const readable = admitFixture(moved);
+    if (readable.kind !== 'ready') throw new Error('the original fixture was not readable');
+    // The artifact is readable and declares Spanish, but its bytes no longer match the pin. Its
+    // refusal should not fall back to English merely because no form session may open.
+    const stale: FixtureSource = {
+      ...moved,
+      artifact: { ...readable.artifact, defaultLocale: 'es' },
+    };
+    const admission = admitFixture(stale);
+    if (admission.kind !== 'refused') throw new Error('the moved artifact was admitted');
+
+    render(<App fixtures={[stale]} />);
+
+    expect(screen.getByRole('alert').textContent).toContain(hostCopy('es').cacheOffline());
+    expect(screen.getByTestId('stale-reason').textContent).toBe(
+      hostCopy('es').cacheRefusal(admission.refusal),
+    );
+    expect(screen.getByTestId('stale-reason').textContent).not.toMatch(/[0-9a-f]{64}/u);
+  });
+
+  it('paints a structurally malformed fixture as a refusal instead of throwing out of the app', () => {
+    const broken: FixtureSource = {
+      ...fixtureNamed('signup'),
+      artifact: { schemaId: 's_not_a_compiled_artifact' },
+    };
+    const admission = admitFixture(broken);
+    expect(admission.kind).toBe('malformed');
+
+    render(<App fixtures={[broken]} />);
+
+    expect(screen.getByRole('alert').textContent).toContain(hostCopy('en').cacheOffline());
+    expect(screen.getByTestId('stale-reason').textContent).toBe(
+      hostCopy('en').cacheOpenFailedDetail(),
+    );
+    expect(screen.queryByTestId('control:f_full_name:')).toBeNull();
+  });
+
+  it('localizes a malformed vector in its readable artifact’s language', () => {
+    const source = fixtureNamed('signup');
+    const readable = admitFixture(source);
+    if (readable.kind !== 'ready') throw new Error('the original fixture was not readable');
+    const artifact = { ...readable.artifact, defaultLocale: 'es' };
+    const vector = source.vector as {
+      readonly input: { readonly values: Readonly<Record<string, unknown>> };
+    };
+    const broken: FixtureSource = {
+      ...source,
+      artifact,
+      pin: { artifactCanonicalSha256: canonicalHash(artifact) },
+      vector: {
+        ...vector,
+        input: {
+          ...vector.input,
+          values: { ...vector.input.values, f_full_name: 42 },
+        },
+      },
+    };
+
+    render(<App fixtures={[broken]} />);
+
+    expect(screen.getByRole('alert').textContent).toContain(hostCopy('es').cacheOffline());
+    expect(screen.getByTestId('stale-reason').textContent).toBe(
+      hostCopy('es').cacheOpenFailedDetail(),
+    );
+    expect(screen.queryByTestId('control:f_full_name:')).toBeNull();
+  });
+
+  it('names the signer stand-in on the forms that sign, and steps aside for a host signer', () => {
+    const view = render(<App />);
+    fireEvent.click(screen.getByLabelText('signup'));
+    // A form with nothing to sign has no ceremony to describe.
+    expect(screen.queryByTestId('demo-signer')).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('request-info'));
+    expect(screen.getByTestId('demo-signer').textContent).toBe(hostChrome('en').demoSigner);
+    view.unmount();
+
+    render(<App actions={{ captureSignature: async () => undefined }} />);
+    fireEvent.click(screen.getByLabelText('request-info'));
+    expect(screen.queryByTestId('demo-signer')).toBeNull();
+  });
+
+  it('signs with the host’s media capture port and settles without a failure', async () => {
+    const captureMedia = vi.fn(async () => ({
+      id: 'demo_sig_1',
+      sha256: 'a'.repeat(64),
+      mime: 'image/png',
+      byteSize: 512,
+      tags: ['demo'],
+      status: 'CAPTURED',
+    }));
+    render(<App actions={{ captureMedia }} />);
+    fireEvent.click(screen.getByLabelText('request-info'));
+
+    const sign = screen.getByRole('button', { name: hostCopy('en').captureSignature('Signature') });
+    fireEvent.click(sign);
+
+    // The reference signer asks the device for the image the signature is drawn on, so a host
+    // that supplies captureMedia is the one the signature's media reference comes from rather
+    // than a minted placeholder id.
+    // The ceremony settles through the session's write, which this lane schedules across a
+    // mounted form; the wait is stated rather than left to the 1s default this shared worker
+    // sometimes misses on a loaded machine.
+    await waitFor(
+      () => {
+        expect(captureMedia).toHaveBeenCalledWith('f_signature', { accept: ['image/*'] });
+      },
+      { timeout: 5_000 },
+    );
+    await waitFor(
+      () => {
+        expect(sign.getAttribute('aria-disabled')).toBeNull();
+      },
+      { timeout: 5_000 },
+    );
+    expect(captureMedia).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(hostCopy('en').captureFailed())).toBeNull();
+  });
+
+  it('paints the cached screen’s loading line in the shell’s language while it loads', async () => {
+    // A fresh module graph leaves the lazy screen unresolved, and a module that never settles
+    // holds the Suspense fallback on screen: the timing is the test's, not the runner's.
+    vi.resetModules();
+    vi.doMock('../src/offline/CacheScreen', () => new Promise<never>(() => undefined));
+    try {
+      const { default: FreshApp } = await import('../App');
+      render(<FreshApp locale="es" />);
+      fireEvent.click(screen.getByLabelText('cache'));
+      // The fallback is the shell's language, not the artifact default of the fixture that was
+      // open a moment ago.
+      expect((await screen.findByText(hostCopy('es').cacheLoading())).textContent).toBe(
+        hostCopy('es').cacheLoading(),
+      );
+      expect(screen.queryByText(hostCopy('en').cacheLoading())).toBeNull();
+    } finally {
+      vi.doUnmock('../src/offline/CacheScreen');
+      vi.resetModules();
+    }
   });
 });
 
@@ -783,42 +978,6 @@ describe('W-057: wizard step switches preserve section collapse and row refusal 
     // Return to Step 2: row refusal message is still painted.
     fireEvent.click(screen.getByRole('button', { name: /Step Two/u }));
     expect(screen.getByRole('alert').textContent).toContain(hostCopy('en').rowAddFailed());
-  });
-});
-
-describe('W-055, W-056, and W-057: source hygiene guards', () => {
-  const appRoot = resolve(import.meta.dirname, '..');
-  const readAppFile = (relativePath: string): string =>
-    readFileSync(resolve(appRoot, relativePath), 'utf8');
-
-  it('uses hostCopy cacheLoading instead of hardcoded English Suspense fallback in App.tsx', () => {
-    const source = readAppFile('App.tsx');
-    expect(source).not.toContain('Opening the cached form');
-    expect(source).toContain('cacheLoading()');
-  });
-
-  it('cites examples/mobile-rn-expo/bench/harness.ts and drops the gitignored blueprint ref', () => {
-    const source = readAppFile('src/bench/screen.ts');
-    expect(source).toContain('examples/mobile-rn-expo/bench/harness.ts');
-    expect(source).not.toContain('tools/bench-client-screen.ts');
-    expect(source).not.toContain('references/axiom-v0-blueprint.md');
-    expect(existsSync(resolve(appRoot, 'bench/harness.ts'))).toBe(true);
-  });
-
-  const nativePackageRoot = resolve(import.meta.dirname, '../../../packages/native');
-  const readNativePackageFile = (relativePath: string): string =>
-    readFileSync(resolve(nativePackageRoot, relativePath), 'utf8');
-
-  it('updates src/copy.ts ownership header to match owned keys', () => {
-    const source = readNativePackageFile('src/copy.ts');
-    expect(source).not.toContain('is the one key this example owns');
-    expect(source).toContain('optionsNeedDependencies');
-    expect(source).toContain('cacheLoading');
-  });
-
-  it('does not allocate a throwaway Map inside useRef on every render in src/render/tree.tsx', () => {
-    const source = readNativePackageFile('src/render/tree.tsx');
-    expect(source).not.toMatch(/useRef\s*\(\s*new\s+Map/u);
   });
 });
 

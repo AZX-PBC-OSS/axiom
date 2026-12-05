@@ -165,6 +165,17 @@ function summaryTargetsOf(focusable: ReadonlySet<string>): ReadonlyMap<string, s
 }
 
 /**
+ * The submit attempt the summary has already handled, shared when a host moves the summary.
+ *
+ * The summary is painted only while reasons stand, so it leaves when the last one is answered and
+ * returns when another is decided. One refusal must not be spoken twice when the summary returns,
+ * or when a responsive layout moves it between containers without starting a new attempt.
+ */
+const HandledSubmitContext = createContext<RefObject<number | null> | undefined>(undefined);
+// Storage lives above `ErrorSummary`; only that component activates it for the painted view.
+const SharedHandledSubmitContext = createContext<RefObject<number | null> | undefined>(undefined);
+
+/**
  * Shares one focus registry between a form and the controls a host paints beside it.
  *
  * A `LayoutTree` opens its own registry when none encloses it, which is enough for the return-key
@@ -172,11 +183,17 @@ function summaryTargetsOf(focusable: ReadonlySet<string>): ReadonlyMap<string, s
  * it on a narrow device, docked beside it on a wide one), and a summary item that moves focus to
  * the field it names needs the same registry. A host that places a summary around its form wraps
  * both in this provider; without one the summary states each reason as plain text rather than
- * offering a control that cannot act.
+ * offering a control that cannot act. The provider also holds the handled submit attempt, so
+ * moving that summary between containers does not replay the refusal or steal focus again.
  */
 export function FormFocusProvider({ children }: { readonly children: ReactNode }): ReactElement {
   const [chain] = useState(createInputChain);
-  return <InputChainContext.Provider value={chain}>{children}</InputChainContext.Provider>;
+  const handledSubmitRef = useRef<number | null>(null);
+  return (
+    <SharedHandledSubmitContext.Provider value={handledSubmitRef}>
+      <InputChainContext.Provider value={chain}>{children}</InputChainContext.Provider>
+    </SharedHandledSubmitContext.Provider>
+  );
 }
 
 /** Props for `LayoutTree`. */
@@ -1136,17 +1153,6 @@ function withKeys<T>(
 }
 
 /**
- * The submit attempt the summary has already handled, owned by `ErrorSummary`.
- *
- * The summary is painted only while reasons stand, so it leaves when the last one is answered and
- * returns when another is decided. Held inside the painted summary, one refusal would be spoken
- * twice when the summary came back without a new submit behind it, and the second time would take
- * focus out of the control the reader is typing in. An attempt with no summary is handled too:
- * a later edit must not turn that successful submit into a refusal.
- */
-const HandledSubmitContext = createContext<RefObject<number | null> | undefined>(undefined);
-
-/**
  * The announced failures.
  *
  * A refused submit is the one failure worth interrupting a reader for. Android says so through the
@@ -1315,9 +1321,11 @@ export function ErrorSummary({
     translate,
     idPrefix,
   });
-  // This component outlives the painted summary, so it is where "this attempt has been handled"
-  // belongs: a summary that leaves and returns states the same attempt once.
-  const handledSubmitRef = useRef<number | null>(null);
+  // A surrounding focus session survives responsive moves of the summary. Standalone hosts keep
+  // the same marker here, which still outlives the painted summary as its reasons leave and return.
+  const sharedHandledSubmitRef = useContext(SharedHandledSubmitContext);
+  const localHandledSubmitRef = useRef<number | null>(null);
+  const handledSubmitRef = sharedHandledSubmitRef ?? localHandledSubmitRef;
   useEffect(() => {
     // A reset starts the attempt counter over. The next first refusal is a new attempt even when
     // its number equals the attempt spoken before the reset, including when no summary is painted
@@ -1329,7 +1337,7 @@ export function ErrorSummary({
     // An attempt with no summary was not refused. Remember it even though there is no painted
     // child to do so, or a reason decided by a later edit would steal focus for that old success.
     if (node === undefined) handledSubmitRef.current = summary.submitCount;
-  }, [node, summary.submitCount]);
+  }, [handledSubmitRef, node, summary.submitCount]);
   return node === undefined ? null : (
     <HandledSubmitContext.Provider value={handledSubmitRef}>
       <NodeView node={node} translate={translate} enclosingLevel={2} orderPath="0" />

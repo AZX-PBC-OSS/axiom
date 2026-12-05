@@ -1,20 +1,24 @@
 import { FormProvider, seededIdFactory, useForm, useFormatMessage } from '@azx-pbc/axiom-react';
-import type { OptionLoader, ValueDisplay } from '@azx-pbc/axiom-react';
-import { assertNever, toWireValue, wireDeclarationOf } from '@azx-pbc/axiom-runtime';
-import type { AccessEntry, CompiledField, CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
+import type { LocaleAttributes, OptionLoader, ValueDisplay } from '@azx-pbc/axiom-react';
+import { assertNever, directionOf } from '@azx-pbc/axiom-runtime';
+import type { AccessEntry, CompiledField } from '@azx-pbc/axiom-runtime';
 import type { ReactElement, ReactNode } from 'react';
 import { lazy, Suspense, useContext, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
 } from 'react-native';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  initialWindowMetrics,
+} from 'react-native-safe-area-context';
 import {
   ErrorSummary,
   FormFocusProvider,
@@ -35,6 +39,7 @@ import {
 import type {
   ConfirmationStage,
   HostActions,
+  HostCopy,
   NativeSizeClass,
   NativeTheme,
 } from '@azx-pbc/axiom-native';
@@ -42,9 +47,16 @@ import { SERVED_FIXTURES } from './src/artifacts';
 import { DEMO_HOST_ACTIONS } from './src/demo-host';
 import { ScaleScreen } from './src/bench/mounted';
 import type { FixtureSource } from './src/artifacts';
+import { hostChrome } from './src/host-chrome';
+import type { HostChrome } from './src/host-chrome';
 import { DEVICE_OPTION_SOURCES } from './src/options';
 import { admitFixture, evaluateAdmitted } from './src/readiness';
-import type { AdmittedFixture, FixtureAdmission } from './src/readiness';
+import type {
+  AdmittedFixture,
+  FixtureAdmission,
+  MalformedFixture,
+  RefusedFixture,
+} from './src/readiness';
 import { createReferenceSigner } from './src/signer';
 
 /**
@@ -55,6 +67,12 @@ const CachedScreen = lazy(() => import('./src/offline/CacheScreen'));
 
 /**
  * Offline device example app rendering committed fixtures under `NativeThemeProvider scheme="auto"`.
+ *
+ * `SafeAreaProvider` owns the insets on both platforms: React Native's own `SafeAreaView` is
+ * iOS-only and deprecated, while `react-native-safe-area-context` also answers Android's
+ * edge-to-edge window, where the status and navigation bars paint over an unpadded root.
+ * `initialWindowMetrics` is the platform's first measurement on a device and `null` on the
+ * web-mapped lane, where the provider measures its own element after mount.
  */
 export default function App({
   fixtures = SERVED_FIXTURES,
@@ -78,18 +96,23 @@ export default function App({
    * app wires the reference signer (`createReferenceSigner`) into `HostActionsContext`.
    */
   readonly actions?: HostActions;
-  /** Locale used for host-level chrome such as the lazy cache screen fallback. */
+  /**
+   * Fallback locale for host chrome when the current screen has no readable artifact locale and
+   * the reader has not picked one, such as the empty, cache, or unreadable-fixture screens.
+   */
   readonly locale?: string;
 } = {}): ReactElement {
   return (
-    <NativeThemeProvider scheme="auto">
-      <AppShell
-        fixtures={fixtures}
-        optionSources={optionSources}
-        actions={actions}
-        locale={hostLocale}
-      />
-    </NativeThemeProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+      <NativeThemeProvider scheme="auto">
+        <AppShell
+          fixtures={fixtures}
+          optionSources={optionSources}
+          actions={actions}
+          locale={hostLocale}
+        />
+      </NativeThemeProvider>
+    </SafeAreaProvider>
   );
 }
 
@@ -110,23 +133,45 @@ function AppShell({
   const sizeClass = useNativeSizeClass();
   const containerWidth = useContainerWidth();
   const [name, setName] = useState(fixtures[0]?.name ?? '');
-  const source = fixtures.find((fixture) => fixture.name === name) ?? fixtures[0];
-  const chromeCopy = hostCopy(hostLocale);
+  // One locale for the whole screen. Keeping the reader's choice here preserves it while the
+  // form re-renders; selecting another fixture clears it so the next artifact opens in its own
+  // default language rather than the one a previous form was read in.
+  const [chosenLocale, setChosenLocale] = useState<string | undefined>(undefined);
+  const builtin = SCREENS.find((screen) => screen.key === name);
+  const source =
+    builtin === undefined
+      ? (fixtures.find((fixture) => fixture.name === name) ?? fixtures[0])
+      : undefined;
+  const admission = useMemo(
+    () => (source === undefined ? undefined : admitFixture(source)),
+    [source],
+  );
+  const locale = chosenLocale ?? defaultLocaleOf(admission) ?? hostLocale;
+  const chromeCopy = hostChrome(locale);
+  const localeAttributes: LocaleAttributes = {
+    lang: locale ?? 'en',
+    dir: directionOf(locale ?? 'en'),
+  };
   const split = sizeClass !== 'compact';
   // The detail pane, not the screen, is the container an authored form is painted in, so a
   // two-column section stacks on a tablet whose rail and dock leave a phone-width pane.
   const paneWidth = split ? detailWidthFor(containerWidth, sizeClass) : undefined;
+  const select = (key: string): void => {
+    if (key === name) return;
+    setName(key);
+    setChosenLocale(undefined);
+  };
   const entries: readonly NavEntry[] = [
     ...fixtures.map((fixture) => ({ key: fixture.name, label: fixture.name })),
     ...SCREENS,
   ];
   const destinations = entries.map((entry) => (
-    <NavChip key={entry.key} entry={entry} selected={entry.key === name} onSelect={setName} />
+    <NavChip key={entry.key} entry={entry} selected={entry.key === name} onSelect={select} />
   ));
   const chrome = (
     <>
       <Text accessibilityRole="header" style={styles.heading}>
-        Axiom client fixtures
+        {chromeCopy.title}
       </Text>
       {split ? (
         <View style={styles.railList}>{destinations}</View>
@@ -142,31 +187,17 @@ function AppShell({
       )}
     </>
   );
-  const page =
-    name === 'scale' ? (
-      <PageFrame>
-        <ScaleScreen />
-      </PageFrame>
-    ) : name === 'cache' ? (
-      <PageFrame>
-        <Suspense fallback={<Text style={styles.body}>{chromeCopy.cacheLoading()}</Text>}>
-          <CachedScreen {...(hostLocale === undefined ? {} : { locale: hostLocale })} />
-        </Suspense>
-      </PageFrame>
-    ) : source === undefined ? (
-      <PageFrame>
-        <Text style={styles.body}>No fixtures are bundled.</Text>
-      </PageFrame>
-    ) : (
-      <FixturePage
-        key={source.name}
-        source={source}
-        optionSources={optionSources}
-        actions={actions}
-        sizeClass={sizeClass}
-        paneWidth={paneWidth}
-      />
-    );
+  const page = (
+    <ScreenPage
+      page={selectedPageOf(builtin, admission)}
+      locale={locale}
+      optionSources={optionSources}
+      actions={actions}
+      sizeClass={sizeClass}
+      paneWidth={paneWidth}
+      onLocale={setChosenLocale}
+    />
+  );
   return (
     <SafeAreaView style={styles.frame} testID="screen-safe-area">
       {/* iOS uses KeyboardAvoidingView padding; Android relies on the pinned
@@ -178,7 +209,18 @@ function AppShell({
         testID="screen-keyboard"
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View testID="screen-body" style={split ? styles.rowBody : styles.columnBody}>
+        {/* The language and direction facts describe everything below them: the `dir` attribute
+            mirrors logical edges for the web-mapped target, the `direction` style is what Yoga
+            mirrors `borderStartWidth` and `borderEndWidth` from, and `accessibilityLanguage` is
+            what voices an Arabic form as Arabic. `lang` and `dir` reach the DOM through
+            react-native-web, which is the only target that reads them. `direction` stays inline because
+            react-native-web's development-only style validator drops it from a created sheet. */}
+        <View
+          {...localeAttributes}
+          accessibilityLanguage={localeAttributes.lang}
+          testID="screen-body"
+          style={[split ? styles.rowBody : styles.columnBody, { direction: localeAttributes.dir }]}
+        >
           {split ? (
             <ScrollView
               testID="fixture-rail"
@@ -251,8 +293,10 @@ function NavChip({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={entry.label}
+      // A button has no `aria-selected`; `aria-current` is the state a screen switcher states on
+      // the web target, and the selection trait is what iOS and Android announce.
       accessibilityState={{ selected }}
-      aria-selected={selected}
+      aria-current={selected ? 'page' : undefined}
       onPress={() => onSelect(entry.key)}
       style={selected ? styles.selected : styles.option}
     >
@@ -283,90 +327,135 @@ function PageFrame({ children }: { readonly children: ReactNode }): ReactElement
   );
 }
 
-/** One fixture: its admission answer, then its form or the stale screen that replaces it. */
-function FixturePage({
-  source,
+/** The locale a readable fixture's artifact declares, including one another document invalidates. */
+function defaultLocaleOf(admission: FixtureAdmission | undefined): string | undefined {
+  if (admission === undefined) return undefined;
+  return admission.kind === 'ready' ? admission.artifact.defaultLocale : admission.defaultLocale;
+}
+
+/**
+ * The one page the switcher's current entry names.
+ *
+ * The switcher selects exactly one of these, so the states are a union rather than a pair of
+ * optional props that could both be set: a built-in screen, a fixture's form, a fixture this
+ * device refuses, or a build that bundles no fixture at all.
+ */
+type SelectedPage =
+  | { readonly kind: 'builtin'; readonly screen: NavEntry }
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'form'; readonly fixture: AdmittedFixture }
+  | { readonly kind: 'refusal'; readonly admission: RefusedFixture | MalformedFixture };
+
+function selectedPageOf(
+  screen: NavEntry | undefined,
+  admission: FixtureAdmission | undefined,
+): SelectedPage {
+  if (screen !== undefined) return { kind: 'builtin', screen };
+  if (admission === undefined) return { kind: 'empty' };
+  if (admission.kind === 'ready') return { kind: 'form', fixture: admission };
+  return { kind: 'refusal', admission };
+}
+
+/**
+ * The page the switcher's current entry names.
+ *
+ * A refusal is painted here rather than thrown, because the composition root is above the
+ * boundary that renders it.
+ */
+function ScreenPage({
+  page,
+  locale,
   optionSources,
   actions,
   sizeClass,
   paneWidth,
+  onLocale,
 }: {
-  readonly source: FixtureSource;
+  readonly page: SelectedPage;
+  readonly locale: string | undefined;
   readonly optionSources: Readonly<Record<string, OptionLoader>>;
   readonly actions: HostActions | undefined;
   readonly sizeClass: NativeSizeClass;
   readonly paneWidth: number | undefined;
+  readonly onLocale: (locale: string) => void;
 }): ReactElement {
-  const admission = useMemo(() => admitFixture(source), [source]);
-  if (admission.kind === 'refused') {
-    return (
-      <PageFrame>
-        <StaleScreen admission={admission} />
-      </PageFrame>
-    );
+  const styles = useAppStyles();
+  switch (page.kind) {
+    case 'builtin':
+      return (
+        <PageFrame>
+          {page.screen.key === 'scale' ? (
+            <ScaleScreen />
+          ) : (
+            <Suspense fallback={<Text style={styles.body}>{hostCopy(locale).cacheLoading()}</Text>}>
+              <CachedScreen {...(locale === undefined ? {} : { locale })} />
+            </Suspense>
+          )}
+        </PageFrame>
+      );
+    case 'empty':
+      return (
+        <PageFrame>
+          <Text style={styles.body}>{hostChrome(locale).empty}</Text>
+        </PageFrame>
+      );
+    case 'form':
+      return (
+        <FormPage
+          key={page.fixture.name}
+          fixture={page.fixture}
+          optionSources={optionSources}
+          actions={actions}
+          sizeClass={sizeClass}
+          paneWidth={paneWidth}
+          locale={locale}
+          onLocale={onLocale}
+        />
+      );
+    case 'refusal':
+      return (
+        <PageFrame>
+          <RefusedScreen admission={page.admission} copy={hostCopy(locale)} />
+        </PageFrame>
+      );
+    default:
+      return assertNever(page);
   }
-  return (
-    <FormPage
-      fixture={admission}
-      optionSources={optionSources}
-      actions={actions}
-      sizeClass={sizeClass}
-      paneWidth={paneWidth}
-    />
-  );
 }
 
-function StaleScreen({
+/**
+ * The screen that replaces a form this device may not open, and the reason in the reader's words.
+ *
+ * Both refusal arms are sentences from the host catalogue, so the stale screen names the failure
+ * without printing the digests, table ids or document paths that describe it internally.
+ */
+function RefusedScreen({
   admission,
+  copy,
 }: {
-  readonly admission: Extract<FixtureAdmission, { kind: 'refused' }>;
+  readonly admission: RefusedFixture | MalformedFixture;
+  readonly copy: HostCopy;
 }): ReactElement {
   const styles = useAppStyles();
   return (
-    <View accessibilityRole="alert" accessibilityLabel="This form cannot be opened offline">
-      <Text style={styles.subheading}>This form cannot be opened offline</Text>
+    <View accessibilityRole="alert" accessibilityLabel={copy.cacheOffline()}>
+      <Text style={styles.subheading}>{copy.cacheOffline()}</Text>
       <Text testID="stale-reason" style={styles.body}>
-        {detailOf(admission.refusal)}
+        {refusalDetailOf(admission, copy)}
       </Text>
     </View>
   );
 }
 
-function detailOf(refusal: Extract<FixtureAdmission, { kind: 'refused' }>['refusal']): string {
-  switch (refusal.reason) {
-    case 'artifact_hash':
-      return `The artifact is not the one this build was pinned to (expected ${refusal.expected}, found ${refusal.actual}).`;
-    case 'no_record_date':
-      return `The artifact pins ${refusal.tables.join(', ')} and this device holds no record date to check them against.`;
-    case 'table_digest_missing':
-      return `The artifact pins ${tableNamesOf(refusal.tables)} without a digest, so this device cannot verify the table it holds.`;
-    case 'table_digest_mismatch':
-      return refusal.tables
-        .map(
-          (table) =>
-            `${table.tableId} v${String(table.tableVersion)} (expected ${table.expected}, found ${table.actual})`,
-        )
-        .join(', ');
-    case 'table_missing':
-      return `This device is missing ${namesOf(refusal.missing)}.`;
-    case 'table_stale':
-      return `${namesOf(refusal.stale)} does not cover this record's date.`;
+function refusalDetailOf(admission: RefusedFixture | MalformedFixture, copy: HostCopy): string {
+  switch (admission.kind) {
+    case 'refused':
+      return copy.cacheRefusal(admission.refusal);
+    case 'malformed':
+      return copy.cacheOpenFailedDetail();
     default:
-      return assertNever(refusal);
+      return assertNever(admission);
   }
-}
-
-function namesOf(
-  entries: readonly { readonly artifactId: string; readonly artifactVersion: number }[],
-): string {
-  return entries.map((entry) => `${entry.artifactId} v${String(entry.artifactVersion)}`).join(', ');
-}
-
-/** A table refusal names the table and version; its digest arms carry `tableId`, not `artifactId`. */
-function tableNamesOf(
-  entries: readonly { readonly tableId: string; readonly tableVersion: number }[],
-): string {
-  return entries.map((entry) => `${entry.tableId} v${String(entry.tableVersion)}`).join(', ');
 }
 
 function FormPage({
@@ -375,25 +464,28 @@ function FormPage({
   actions,
   sizeClass,
   paneWidth,
+  locale,
+  onLocale,
 }: {
   readonly fixture: AdmittedFixture;
   readonly optionSources: Readonly<Record<string, OptionLoader>>;
   readonly actions: HostActions | undefined;
   readonly sizeClass: NativeSizeClass;
   readonly paneWidth: number | undefined;
+  readonly locale: string | undefined;
+  readonly onLocale: (locale: string) => void;
 }): ReactElement {
-  const [locale, setLocale] = useState(fixture.artifact.defaultLocale ?? undefined);
   const accessProps =
     fixture.vector.input.overlay === undefined
       ? { access: fixture.vector.input.access ?? editableAccess(fixture) }
       : { overlay: fixture.vector.input.overlay };
-  const copy = useMemo(() => hostCopy(locale), [locale]);
+  const copy = hostCopy(locale);
   const stage = useConfirmationStage();
   return (
     <HostCopyContext.Provider value={copy}>
       <FormProvider
         compiled={fixture.artifact}
-        initialValues={initialValuesOf(fixture.artifact, fixture.vector.input.values)}
+        initialValues={fixture.initialValues}
         idFactory={seededIdFactory(fixture.artifact.schemaId)}
         env={{ ...fixture.vector.env, lookup: fixture.store }}
         renderError={renderNativeFormError}
@@ -412,7 +504,7 @@ function FormPage({
         <FormSession
           fixture={fixture}
           locale={locale}
-          onLocale={setLocale}
+          onLocale={onLocale}
           stage={stage}
           actions={actions}
           sizeClass={sizeClass}
@@ -451,8 +543,12 @@ function FormSession({
   const translate = useFormatMessage(locale);
   const form = useForm();
   const styles = useAppStyles();
+  const chrome = hostChrome(locale);
   const locales = fixture.artifact.locales ?? [];
   const fields = fixture.artifact.fields;
+  // The reference signer links a captured media reference when the host can produce one, so the
+  // `SIGNED` record names a real `media_ref` rather than a minted placeholder id.
+  const captureMedia = actions?.captureMedia ?? DEMO_HOST_ACTIONS.captureMedia;
   const defaultSigner = useMemo(
     () =>
       createReferenceSigner({
@@ -462,8 +558,13 @@ function FormSession({
           ? {}
           : { signedAt: `${fixture.vector.env.recordDate}T00:00:00.000Z` }),
         translate,
+        captureMediaRef: async (fieldId) => {
+          const media = await captureMedia(fieldId, { accept: ['image/*'] });
+          const id = media?.['id'];
+          return typeof id === 'string' ? id : undefined;
+        },
       }),
-    [form, fixture.artifact, fixture.vector.env.recordDate, translate],
+    [form, fixture.artifact, fixture.vector.env.recordDate, translate, captureMedia],
   );
   // The device answers the capture ports itself, and a host that passes one keeps it: a caller
   // that supplies a scanner, a media store or a signer overrides that capability by name.
@@ -475,6 +576,8 @@ function FormSession({
     }),
     [actions, defaultSigner],
   );
+  const usesDemoSigner = actions?.captureSignature === undefined;
+  const standInSigner = usesDemoSigner && declaresSignature(fields);
   const docked = sizeClass === 'expanded';
   const [report, setReport] = useState<string | undefined>(undefined);
   const [submissionError, setSubmissionError] = useState<string | undefined>(undefined);
@@ -482,6 +585,8 @@ function FormSession({
   const submit = (
     <SubmitPanel
       fixture={fixture}
+      chrome={chrome}
+      standInSigner={standInSigner}
       report={report}
       submissionError={submissionError}
       onReport={setReport}
@@ -511,8 +616,10 @@ function FormSession({
             key={option}
             accessibilityRole="button"
             accessibilityLabel={option}
+            // A language switch is a toggle-like button, so `aria-pressed` states whether this is
+            // the language being read; `aria-selected` belongs to tabs and options, not buttons.
             accessibilityState={{ selected: option === locale }}
-            aria-selected={option === locale}
+            aria-pressed={option === locale}
             onPress={() => onLocale(option)}
             style={option === locale ? styles.selected : styles.option}
           >
@@ -566,7 +673,7 @@ function FormSession({
  *
  * The runtime resolves every field an overlay does not mention to `read_only`, because failing
  * closed is the only safe default when a host has not decided. This example is the host, and it
- * grants `read_write` on every field the artifact declares — a repeating record's members
+ * grants `read_write` on every field the artifact declares, a repeating record's members
  * included, because a member is its own field reference and an unmentioned one resolves just as
  * read-only as an unmentioned top-level field.
  */
@@ -583,30 +690,33 @@ function editableAccess(fixture: AdmittedFixture): readonly AccessEntry[] {
 }
 
 /**
- * The record an artifact starts from: every declared field the vector carries, read through the
- * runtime's own wire boundary so a value is canonical before a session adopts it.
+ * Whether any field in the artifact is signed.
+ *
+ * The stand-in note describes a capability, so it belongs on the forms that use it and nowhere
+ * else; a records member is a field declaration like any other, so the walk descends into them.
  */
-function initialValuesOf(
-  artifact: CompiledSchema,
-  values: Readonly<Record<string, unknown>>,
-): Readonly<Record<string, WireValue>> {
-  const wire: Record<string, WireValue> = {};
-  for (const field of artifact.fields) {
-    const raw = values[field.fieldId];
-    if (raw === undefined) continue;
-    wire[field.fieldId] = toWireValue(raw, `$.values.${field.fieldId}`, wireDeclarationOf(field));
-  }
-  return wire;
+function declaresSignature(fields: readonly CompiledField[]): boolean {
+  return fields.some((field) =>
+    field.primitive === 'signature_ref'
+      ? true
+      : field.fields === undefined
+        ? false
+        : declaresSignature(field.fields),
+  );
 }
 
 function SubmitPanel({
   fixture,
+  chrome,
+  standInSigner,
   report,
   submissionError,
   onReport,
   onSubmissionError,
 }: {
   readonly fixture: AdmittedFixture;
+  readonly chrome: HostChrome;
+  readonly standInSigner: boolean;
   readonly report: string | undefined;
   readonly submissionError: string | undefined;
   readonly onReport: (report: string | undefined) => void;
@@ -616,9 +726,14 @@ function SubmitPanel({
   const styles = useAppStyles();
   return (
     <>
+      {standInSigner ? (
+        <Text testID="demo-signer" style={styles.body}>
+          {chrome.demoSigner}
+        </Text>
+      ) : null}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Submit"
+        accessibilityLabel={chrome.submit}
         onPress={() => {
           onReport(undefined);
           onSubmissionError(undefined);
@@ -627,14 +742,12 @@ function SubmitPanel({
               onReport(evaluateAdmitted(fixture, values));
             })
             .catch((error: unknown) => {
-              onSubmissionError(
-                error instanceof Error ? error.message : 'The form could not be submitted.',
-              );
+              onSubmissionError(error instanceof Error ? error.message : chrome.submitFailed);
             });
         }}
         style={styles.submit}
       >
-        <Text style={styles.submitText}>Submit</Text>
+        <Text style={styles.submitText}>{chrome.submit}</Text>
       </Pressable>
       {submissionError === undefined ? null : (
         <Text accessibilityRole="alert" style={styles.danger}>
@@ -643,7 +756,7 @@ function SubmitPanel({
       )}
       {report === undefined ? null : (
         <View>
-          <Text style={styles.subheading}>Report</Text>
+          <Text style={styles.subheading}>{chrome.report}</Text>
           <Text testID="report" style={styles.body}>
             {report}
           </Text>
@@ -670,8 +783,10 @@ function createStyles(active: NativeTheme) {
       width: RAIL_WIDTH,
       flexGrow: 0,
       flexShrink: 0,
-      borderRightWidth: 1,
-      borderRightColor: active.color.border,
+      // Logical edges, so a right-to-left screen keeps the divider on the seam between the rail
+      // and the detail pane instead of on the outside of the window.
+      borderEndWidth: 1,
+      borderEndColor: active.color.border,
     },
     railContent: { padding: active.space.section, gap: active.space.small },
     railList: { gap: active.space.small },
@@ -681,8 +796,8 @@ function createStyles(active: NativeTheme) {
     dock: {
       width: DOCK_WIDTH,
       flexGrow: 0,
-      borderLeftWidth: 1,
-      borderLeftColor: active.color.border,
+      borderStartWidth: 1,
+      borderStartColor: active.color.border,
     },
     dockContent: { padding: active.space.section, gap: active.space.small },
     stack: { gap: active.space.small },

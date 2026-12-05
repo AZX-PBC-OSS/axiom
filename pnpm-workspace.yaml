@@ -79,9 +79,15 @@ catalog:
   # Web target tooling
   "@rolldown/plugin-babel": 0.3.2
   "@vitejs/plugin-react": 6.3.0
-  # Babel host and React Compiler plugin for `packages/react` compiler verification tests.
-  # Kept in `packages/react` devDependencies (never root) so host peer resolution stays isolated.
-  "@babel/core": 8.1.4
+  # Babel host and React Compiler plugin for `packages/react` compiler verification tests, kept in
+  # that package's devDependencies (never root) so host peer resolution stays isolated. Babel 7 is
+  # the host `babel-plugin-react-compiler@1.0.0` is built and typed against: its declarations take
+  # `@types/babel__core`'s API, while Babel 8 ships its own `@babel/traverse` types, so the plugin
+  # cannot be handed to a Babel 8 `transformSync`. Nothing else imports this host, and
+  # `test/packaging/dependency-versions.test.ts` does not pin it, so the pair moves with the plugin.
+  "@babel/core": 7.29.13
+  # The declarations Babel 7 does not ship (DefinitelyTyped, MIT, types only).
+  "@types/babel__core": 7.20.5
   babel-plugin-react-compiler: 1.0.0
   vite: 8.4.0
   # The browser lane: one Chromium project, traces on failure. Apache-2.0.

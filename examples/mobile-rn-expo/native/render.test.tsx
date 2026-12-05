@@ -29,6 +29,7 @@ import {
   NativeConfigurator,
   NativeViewportProvider,
   RenderedForm,
+  hostCopy,
   useConfirmationStage,
 } from '@azx-pbc/axiom-native';
 import App from '../App';
@@ -272,9 +273,13 @@ describe('the device application, mounted', () => {
       ...signup,
       pin: { artifactCanonicalSha256: '0'.repeat(64) },
     };
+    const admission = admitFixture(stale);
+    if (admission.kind !== 'refused') throw new Error('the moved pin was admitted');
+
     render(<App fixtures={[stale]} />);
-    expect(screen.getByTestId('stale-reason').textContent).toContain(
-      'not the one this build was pinned to',
+
+    expect(screen.getByTestId('stale-reason').textContent).toBe(
+      hostCopy('en').cacheRefusal(admission.refusal),
     );
     expect(paintedControls()).toEqual([]);
   });
@@ -1216,6 +1221,31 @@ describe('the summary of a refused submit', () => {
     await waitFor(() => expect(within(summary).getAllByRole('button').length).toBeGreaterThan(0));
     expect(summary.textContent).toContain('Full name: Full name is required');
     await waitFor(() => expect(document.activeElement).toBe(summary));
+  });
+
+  it('does not replay a refused submit when the summary moves into the dock', async () => {
+    const view = render(
+      <NativeViewportProvider width={NATIVE_BREAKPOINTS.medium}>
+        <App />
+      </NativeViewportProvider>,
+    );
+    fireEvent.click(screen.getByLabelText('signup'));
+    const input = document.querySelector('[data-testid="control:f_full_name:"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no full name input');
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(screen.getByLabelText('Submit'));
+    const summary = await screen.findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toBe(summary));
+    input.focus();
+
+    view.rerender(
+      <NativeViewportProvider width={NATIVE_BREAKPOINTS.expanded + SPLIT_CHROME}>
+        <App />
+      </NativeViewportProvider>,
+    );
+
+    expect(within(screen.getByTestId('validation-panel')).getByRole('alert')).toBeDefined();
+    expect(document.activeElement).toBe(input);
   });
 
   it('addresses iOS accessibility focus to the first accessible reason', async () => {

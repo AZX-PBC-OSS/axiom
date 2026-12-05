@@ -6,10 +6,11 @@ For a complete runnable Expo application wiring these APIs together, see the [Ex
 
 ## 1. Install and runtime constraints
 
-Install the runtime, headless React bindings, and React Native renderer:
+Install the runtime, headless React bindings, and React Native renderer. Add `react-native-safe-area-context` when you follow the safe-area guidance in the next section, as the Expo example does:
 
 ```sh
 pnpm add @azx-pbc/axiom-native @azx-pbc/axiom-react @azx-pbc/axiom-runtime react@^19 react-native
+pnpm add react-native-safe-area-context
 ```
 
 `@azx-pbc/axiom-native` targets React 19 (`^19.0.0`), React Native `>=0.78.0` (verified on 0.88), and Expo `>=53.0.0` (optional peer, verified on 58) running on Hermes:
@@ -21,12 +22,16 @@ pnpm add @azx-pbc/axiom-native @azx-pbc/axiom-react @azx-pbc/axiom-runtime react
 
 ## 2. Mount a form screen
 
-Wrap your screen in `HostActionsContext.Provider`, `HostCopyContext.Provider`, and `FormProvider`, then render `ErrorSummary` and `RenderedForm` inside a `FormFocusProvider` in a `ScrollView` with `keyboardShouldPersistTaps="handled"`, nested inside `SafeAreaView` and `KeyboardAvoidingView`. For consistent safe-area insets on both iOS and Android, import `SafeAreaView` from `react-native-safe-area-context` instead of React Native's legacy iOS-only export:
+Wrap your screen in `HostActionsContext.Provider`, `HostCopyContext.Provider`, and `FormProvider`, then render `ErrorSummary` and `RenderedForm` inside a `FormFocusProvider` in a `ScrollView` with `keyboardShouldPersistTaps="handled"`, nested inside `SafeAreaView` and `KeyboardAvoidingView`. For consistent safe-area insets on both iOS and Android, use `react-native-safe-area-context` (MIT) instead of React Native's legacy `SafeAreaView`, which is iOS-only and deprecated: mount `SafeAreaProvider` at the root with `initialWindowMetrics` so the first paint already carries the device's insets, and import `SafeAreaView` from the same package. On Android this is what keeps the chrome and the scrolling form out from under the status and navigation bars in an edge-to-edge window.
 
 ```tsx no-extract
 import type { ReactElement } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  initialWindowMetrics,
+} from 'react-native-safe-area-context';
 import { FormProvider, useFormatMessage } from '@azx-pbc/axiom-react';
 import type { AccessEntry, CompiledSchema, WireRecord } from '@azx-pbc/axiom-runtime';
 import {
@@ -64,35 +69,60 @@ export function FormScreen(props: {
 }): ReactElement {
   const copy = hostCopy(props.locale);
   return (
-    <SafeAreaView style={{ flex: 1 }}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView keyboardShouldPersistTaps="handled">
-          <NativeThemeProvider
-            {...(props.themeOverrides === undefined ? {} : { theme: props.themeOverrides })}
-          >
-            <HostActionsContext.Provider value={props.hostActions}>
-              <HostCopyContext.Provider value={copy}>
-                <FormProvider
-                  compiled={props.compiled}
-                  initialValues={props.initialValues}
-                  access={props.access}
-                  valueDisplay={copy.display}
-                  renderError={renderNativeFormError}
-                >
-                  <FormBody compiled={props.compiled} locale={props.locale} />
-                </FormProvider>
-              </HostCopyContext.Provider>
-            </HostActionsContext.Provider>
-          </NativeThemeProvider>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+      <SafeAreaView style={{ flex: 1 }}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView keyboardShouldPersistTaps="handled">
+            <NativeThemeProvider
+              {...(props.themeOverrides === undefined ? {} : { theme: props.themeOverrides })}
+            >
+              <HostActionsContext.Provider value={props.hostActions}>
+                <HostCopyContext.Provider value={copy}>
+                  <FormProvider
+                    compiled={props.compiled}
+                    initialValues={props.initialValues}
+                    access={props.access}
+                    valueDisplay={copy.display}
+                    renderError={renderNativeFormError}
+                  >
+                    <FormBody compiled={props.compiled} locale={props.locale} />
+                  </FormProvider>
+                </HostCopyContext.Provider>
+              </HostActionsContext.Provider>
+            </NativeThemeProvider>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 ```
+
+Wrap the shell, not just the form, in the safe area. State the reading language and direction on that same container with `useLocaleAttributes`, `accessibilityLanguage`, and a `direction` style, so a screen reader voices the form in its own language and Yoga resolves `borderStartWidth`, `paddingEnd` and every other logical edge from the direction the row runs in. Keep `direction` in an inline style: react-native-web's development-only style validator drops it from a `StyleSheet.create` sheet.
+
+```tsx
+import type { ReactElement, ReactNode } from 'react';
+import { View } from 'react-native';
+import { useLocaleAttributes } from '@azx-pbc/axiom-react';
+
+function LocaleFrame(props: {
+  readonly locale: string;
+  readonly children: ReactNode;
+}): ReactElement {
+  // Mounted under `FormProvider`: the attributes describe the locale the artifact actually renders.
+  const { lang, dir } = useLocaleAttributes(props.locale);
+  return (
+    <View {...{ lang, dir }} accessibilityLanguage={lang} style={{ direction: dir }}>
+      {props.children}
+    </View>
+  );
+}
+```
+
+An Arabic form then paints right to left, and the rail and the dock keep their dividers on the pane seam instead of moving them to the window edge.
 
 `FormFocusProvider` shares one focus registry between the summary and the form, which is what lets a summary reason move the reader to the field it names: activate a reason naming a text or numeric answer and focus lands in that control. A reason about a control the registry cannot address (a choice, a rank, a repeating record) stays plain text rather than offering a control that cannot act. Without the provider each reason is plain text and the form's own return-key chain is unaffected.
 
@@ -287,6 +317,10 @@ Axiom performs no device I/O, file storage, or permission prompts. Provide nativ
 - `scanBarcode(fieldId, request?)`: Runs your barcode scanning flow for a `barcode` field and resolves with the decoded code as a string, or `undefined` when the user cancels. The renderer commits a non-empty result through the field's normal write path, treats an empty string or `undefined` as a cancel, and shows the localized `barcodeFailed` copy while keeping manual keyboard entry editable if your callback throws or rejects. The request accepts an optional `label` so your scanning UI can name the field it scans for.
 
 If you omit a capability from `HostActions`, its control stays read-only so users never see an action button that cannot succeed. The `barcode` control is the exception: an editable binding keeps manual keyboard entry, and omitting `scanBarcode` only hides the scan button.
+
+### The Expo example's stand-in signer
+
+The Expo example ships a reference signer (`examples/mobile-rn-expo/src/signer.ts`) so its signature fields are reachable with no native signing product wired in, and it says so on screen. The stand-in reads every covered target, hashes the exact values it attests, commits the record with `origin: 'system'`, and links a media reference it obtains through `captureMediaRef`: with no host recorder that reference is the demo media port's stand-in image rather than bytes a camera produced. A fixture that declares a record date signs at that date; otherwise the reference signer's usual clock applies. It demonstrates the contract rather than performing a signing ceremony; a shipped application supplies its own `captureSignature`, and the notice disappears as soon as it does.
 
 ## 6. Responsive breakpoints and container width
 

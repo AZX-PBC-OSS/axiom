@@ -23,8 +23,11 @@ function admitted(name: string): AdmittedFixture {
   const source = SERVED_FIXTURES.find((fixture) => fixture.name === name);
   if (source === undefined) throw new Error(`no ${name} fixture`);
   const admission = admitFixture(source);
-  if (admission.kind !== 'ready') {
+  if (admission.kind === 'refused') {
     throw new Error(`${name} was refused: ${admission.refusal.reason}`);
+  }
+  if (admission.kind === 'malformed') {
+    throw new Error(`${name} is not readable: ${admission.detail}`);
   }
   return admission;
 }
@@ -231,5 +234,55 @@ describe('offline readiness on the device', () => {
     expect(admission.kind).toBe('refused');
     if (admission.kind !== 'refused') return;
     expect(admission.refusal.reason).toBe('artifact_hash');
+  });
+
+  it('answers a malformed document as a refusal that names where it was unreadable', () => {
+    const source = SERVED_FIXTURES.find((fixture) => fixture.name === 'signup');
+    if (source === undefined) throw new Error('no signup fixture');
+    // A fixture compiled by some other tool, or an installation whose files were replaced, is a
+    // shape the readers refuse by throwing. The fixture browser is above them, so the admission
+    // gate answers instead of letting the throw reach the composition root.
+    const admission = admitFixture({ ...source, artifact: { schemaId: 's_not_compiled' } });
+    expect(admission.kind).toBe('malformed');
+    if (admission.kind !== 'malformed') return;
+    expect(admission.detail).toContain('signup/artifact.json');
+  });
+
+  it('refuses a starting value that does not satisfy its field declaration', () => {
+    const source = SERVED_FIXTURES.find((fixture) => fixture.name === 'signup');
+    if (source === undefined) throw new Error('no signup fixture');
+    const vector = source.vector as {
+      readonly input: { readonly values: Readonly<Record<string, unknown>> };
+    };
+    const admission = admitFixture({
+      ...source,
+      vector: {
+        ...vector,
+        input: {
+          ...vector.input,
+          values: { ...vector.input.values, f_full_name: 42 },
+        },
+      },
+    });
+
+    expect(admission.kind).toBe('malformed');
+    if (admission.kind !== 'malformed') return;
+    expect(admission.detail).toContain('$.values.f_full_name');
+  });
+
+  it('refuses a dataset whose values have no restricted JSON form', () => {
+    const source = SERVED_FIXTURES.find((fixture) => fixture.name === 'scheduling');
+    if (source === undefined) throw new Error('no scheduling fixture');
+    const dataset = source.tables as { readonly tables: readonly Record<string, unknown>[] };
+    const [first, ...rest] = dataset.tables;
+    if (first === undefined) throw new Error('no scheduling table');
+    const admission = admitFixture({
+      ...source,
+      tables: { tables: [{ ...first, values: [1.5] }, ...rest] },
+    });
+
+    expect(admission.kind).toBe('malformed');
+    if (admission.kind !== 'malformed') return;
+    expect(admission.detail).not.toBe('');
   });
 });

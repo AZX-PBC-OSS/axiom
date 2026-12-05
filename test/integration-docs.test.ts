@@ -296,6 +296,7 @@ const FOREIGN_IDENTIFIERS: ReadonlySet<string> = new Set([
   'DateInput', // Mantine's date control
   'DatabaseSync', // node:sqlite
   'KeyboardAvoidingView', // react-native layout primitive
+  'SafeAreaProvider', // react-native-safe-area-context's root provider
   'SafeAreaView', // react-native layout primitive
   'ScrollView', // react-native layout primitive
   'View', // react-native layout primitive
