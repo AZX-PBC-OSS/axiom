@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -330,7 +330,7 @@ describe('ControlComponents override seam', () => {
     expect(observedRefusal).toBe('ACCESS_DENIED');
   });
 
-  it('keeps masked and computed fields static even when a custom control slot is registered', () => {
+  it('keeps a masked field static even when a custom control slot is registered', () => {
     const compiled = makeBaseSchema();
     function ShouldNotMount(): ReactElement {
       return <Text testID="forbidden-custom-slot">Should not mount</Text>;
@@ -357,6 +357,116 @@ describe('ControlComponents override seam', () => {
 
     expect(screen.queryByTestId('forbidden-custom-slot')).toBeNull();
     expect(screen.getByTestId('control:f_title:').textContent).toContain('****');
+  });
+
+  it('offers a writable stored write_only binding to its custom slot without revealing the value', () => {
+    function BlindWriteSlot({
+      value,
+      mayWrite,
+      a11y,
+      trySetValue,
+    }: ControlComponentProps): ReactElement {
+      return (
+        <>
+          <TextInput
+            {...a11y}
+            testID="blind-write-slot"
+            editable={mayWrite}
+            value={typeof value === 'string' ? value : ''}
+            onChangeText={(next) => {
+              trySetValue(next === '' ? null : next);
+            }}
+          />
+          <Text
+            testID="blind-write-native-hint"
+            accessibilityLabel={a11y.accessibilityHint ?? ''}
+          />
+        </>
+      );
+    }
+
+    const compiled = makeBaseSchema();
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{ f_title: 'Stored secret', f_priority: 'low' }}
+        access={[
+          { fieldId: 'f_title', access: 'write_only' },
+          { fieldId: 'f_priority', access: 'read_write' },
+        ]}
+        redacted={[{ fieldId: 'f_title' }]}
+        idFactory={seededIdFactory('blind-write-slot')}
+      >
+        <RenderedForm
+          fields={compiled.fields}
+          translate={translate}
+          components={{ text: BlindWriteSlot }}
+        />
+        <Probe fieldId="f_title" />
+      </FormProvider>,
+    );
+
+    const control = screen.getByTestId('control:f_title:');
+    const slot = screen.getByTestId('blind-write-slot');
+    if (!(slot instanceof HTMLInputElement)) throw new Error('expected the text slot input');
+    expect(slot.value).toBe('');
+    expect(slot.disabled).toBe(false);
+    const note = within(control).getByText(/The server did not send this value/u);
+    expect((slot.getAttribute('aria-describedby') ?? '').split(/\s+/u)).toContain(note.id);
+    // A native screen reader reads the hint; aria-describedby is the react-native-web relation.
+    expect(screen.getByTestId('blind-write-native-hint').getAttribute('aria-label')).toContain(
+      'The server did not send this value.',
+    );
+    expect(control.textContent).toContain('The server did not send this value.');
+    expect(control.textContent).not.toContain('Stored secret');
+    expect(control.textContent).not.toContain('*');
+
+    fireEvent.change(slot, { target: { value: 'Blind value' } });
+    expect(screen.getByTestId('probe:f_title').textContent).toBe('"Blind value"');
+    expect(slot.value).toBe('Blind value');
+    expect(screen.getByTestId('blind-write-native-hint').getAttribute('aria-label')).toBe('');
+    expect((slot.getAttribute('aria-describedby') ?? '').split(/\s+/u)).not.toContain(note.id);
+    expect(control.textContent).not.toContain('The server did not send this value.');
+    expect(control.textContent).not.toContain('*');
+  });
+
+  it('keeps a stored write_only binding the access answer refuses static, bypassing its slot', () => {
+    const lockedRule: CompiledRule = {
+      ruleId: 'r_title_locked',
+      kind: 'enabled',
+      scope: 'field',
+      fieldId: 'f_title',
+      evaluateOn: 'client',
+      expr: { kind: 'literal', domain: 'boolean', value: false },
+    };
+    const compiled = makeBaseSchema([lockedRule]);
+    function ShouldNotMount(): ReactElement {
+      return <Text testID="forbidden-custom-slot">Should not mount</Text>;
+    }
+
+    render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{ f_title: 'Stored secret', f_priority: 'low' }}
+        access={[
+          { fieldId: 'f_title', access: 'write_only' },
+          { fieldId: 'f_priority', access: 'read_write' },
+        ]}
+        idFactory={seededIdFactory('locked-slot')}
+      >
+        <RenderedForm
+          fields={compiled.fields}
+          translate={translate}
+          components={{ text: ShouldNotMount }}
+        />
+      </FormProvider>,
+    );
+
+    const control = screen.getByTestId('control:f_title:');
+    expect(screen.queryByTestId('forbidden-custom-slot')).toBeNull();
+    expect(control.querySelector('input, textarea')).toBeNull();
+    expect(control.textContent).toContain('The server did not send this value.');
+    expect(control.textContent).not.toContain('Stored secret');
   });
 });
 
@@ -491,7 +601,7 @@ describe('LayoutComponents override seam', () => {
     expect(screen.getByTestId('probe:f_title').textContent).toBe('"Plant 4"');
 
     // Switch wizard step and interact with repeating records inside the custom records wrapper.
-    fireEvent.click(screen.getByRole('button', { name: 'Step 2: Review' }));
+    fireEvent.click(screen.getByRole('button', { name: /Step 2: Review/u }));
     expect(screen.getByTestId('custom-step-wrapper:step_items')).toBeDefined();
     expect(screen.getByTestId('custom-records-wrapper')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
@@ -499,7 +609,7 @@ describe('LayoutComponents override seam', () => {
     const rows: WireValue = JSON.parse(screen.getByTestId('probe:f_items').textContent ?? '[]');
     expect(Array.isArray(rows) ? rows.length : 0).toBe(1);
     // Returning to Step 1 preserves the edited field state.
-    fireEvent.click(screen.getByRole('button', { name: 'Step 1: Basics' }));
+    fireEvent.click(screen.getByRole('button', { name: /Step 1: Basics/u }));
     expect(screen.getByTestId('probe:f_title').textContent).toBe('"Plant 4"');
   });
 });

@@ -140,6 +140,13 @@ safely (for example, prompt for explicit re-authentication or user discard).
     principal), or delete all `draft` and `report` rows on sign-out so the next user cannot read
     another user's drafts or sealed reports.
 
+    A host that shares one file scopes the draft id instead: `draftIdOf` in
+    [`examples/mobile-rn-expo/src/offline/drafts.ts`](../../examples/mobile-rn-expo/src/offline/drafts.ts)
+    percent-encodes both parts into the row's primary key, so one principal's key cannot spell
+    another's and the cached screen neither reads nor replaces a draft it did not write. Report
+    ids remain the host's, since nothing lists them: a host that offers a saved-report view scopes
+    or wipes them on sign-out itself.
+
 ## 3. Atomic publishing
 
 `publish()` writes the artifact and its supplied datasets inside a single write transaction so a
@@ -164,8 +171,15 @@ same check and inserting conflicting bytes. Any mismatch rolls back the entire t
 Republishing identical bytes is idempotent, so retrying after a crash succeeds cleanly.
 
 - In Node, wrap the transaction in `BEGIN IMMEDIATE` with a busy timeout.
-- In Expo, use `withExclusiveTransactionAsync` to prevent interleaved async writes on the same
-  connection.
+- In Expo, `withExclusiveTransactionAsync` runs the transaction on a connection of its own, but
+  it opens that connection with a deferred `BEGIN`: the transaction holds no lock until its first
+  write, and a publication that read before it wrote can lose its read snapshot to another
+  process's commit. SQLite answers that with `SQLITE_BUSY_SNAPSHOT`, which the busy handler cannot
+  absorb. The device adapter therefore states its connection pragmas on the transaction
+  connection, closes the empty transaction, and reopens it as `BEGIN IMMEDIATE` before the first
+  read. The write lock is then held for the conflict checks, and `busy_timeout` gives another
+  writer up to five seconds to release it. Longer contention still fails with "database is locked"
+  and remains subject to the host's retry policy.
 
 `publish()` does **not** require every dataset pin in the artifact to be passed at once. Rule
 reachability is already checked by `admitOfflineArtifact()`; publishing an artifact without a
@@ -293,11 +307,50 @@ process restarts.
 `examples/mobile-rn-expo/src/offline/store.ts` implements `OfflineStore` over `expo-sqlite` using
 the exact schema and transactions above. `openDeviceStore()` opens the database and applies
 migrations before returning, and `src/offline/CacheScreen.tsx` demonstrates publishing a fixture,
-admitting it, rendering the form, sealing the report, and enqueueing the submission.
+admitting it, rendering the form, offering the saved answers one principal kept, sealing the
+report, and enqueueing the submission.
+
+Four device-specific facts are worth knowing when you port this adapter:
+
+- **The exclusive transaction has its own connection.** `withExclusiveTransactionAsync` opens a
+  fresh native connection, so the pragmas applied to the store's connection do not reach it. The
+  adapter sets `busy_timeout`, `synchronous`, and `foreign_keys` again on the transaction
+  connection, and takes the write lock (see section 3) before reading.
+- **A failed migration releases the handle.** `openDeviceStore()` closes the connection it opened
+  when `migrate()` rejects, so a persistent schema refusal or I/O failure does not leak one native
+  connection per retry. A failure while closing is discarded; the migration error is the one that
+  reaches the caller.
+- **Submit writes the queue entry last.** `commitSubmission()` (`src/offline/submit.ts`) writes the
+  draft, then the sealed report, then the queue entry. Every interruption short of the last write
+  leaves a state no sender can claim, so a queued row never names a report that was not already
+  durable. A stop after the report write can leave a sealed report no queue row references; the
+  host's retention policy owns its eventual cleanup.
+- **A read failure is not a missing draft.** The cached screen separates the two: a draft the
+  store could not read stops the screen with a retry, because opening an empty form would
+  overwrite answers nobody has read, while a draft that was read and cannot seed this version of
+  the form is passed over and reported through the screen's `onDiagnostic` channel. A resume
+  replays the saved row ids as the provider's `rowManifest`, and a submit files the ids the open
+  session holds, so a row that survives a removal keeps its identity and a row added since keeps
+  the one it was minted.
+
+`test/offline/device-store-parity.test.ts` runs this module against real SQLite files through
+`test/offline/device-sqlite-adapter.ts`, which models Expo's fresh-connection, deferred-`BEGIN`
+transaction rather than taking `BEGIN IMMEDIATE` on the opening connection. The adapter cases
+cover publication round trips and refusals, draft read/write/delete, corrupt stored bytes,
+contention with another OS process holding the write lock, and handle release when migration
+fails.
+
+`examples/mobile-rn-expo/src/__tests__/cache-screen-submit.mount.tsx` mounts the shipping screen
+over that same adapter, so the whole journey is one test against a real database file: publish the
+cached artifact, admit it, offer the saved answers its principal kept, answer the timeslot the host
+source offers, submit through `commitSubmission`, read the queue row, the sealed report and the
+draft back, reopen to resume, and open as a second principal to find a fresh record.
 
 Because `expo-sqlite` is a native module, the Expo example lazy-loads the cache screen via `React.lazy`
 so the jsdom test lane mounts the app without importing native bindings. The adapter is typechecked
-with `pnpm exec tsc -b examples/mobile-rn-expo` and exercised by the native render suite
+by the Node store project (`test/offline/tsconfig.device-store.json`, reached through the root
+`tsc -b`) and by the native lane's `tsc -p tsconfig.native.json`, which compiles the assembled
+journey that imports it; it is exercised by the native render suite
 (`pnpm --dir examples/mobile-rn-expo run test:native`).
 
 ## 8. Performance benchmarks

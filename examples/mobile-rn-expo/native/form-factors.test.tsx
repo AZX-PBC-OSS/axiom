@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NATIVE_BREAKPOINTS, NativeViewportProvider, hostCopy } from '@azx-pbc/axiom-native';
 import App from '../App';
 import { SERVED_FIXTURES } from '../src/artifacts';
 import { DEMO_SCAN_CODE } from '../src/demo-host';
+import { cellWidthPercent } from './rendered-cells';
 
 /**
  * The application at each form factor, and the workflows its default fixture list reaches.
@@ -39,11 +40,21 @@ function renderAt(width: number): void {
   );
 }
 
-/** The percentage width of one field's grid cell, which is how a section states its columns. */
-function cellWidthOf(fieldId: string): string {
-  const cell = screen.getByTestId(`control:${fieldId}:`).parentElement;
-  if (!(cell instanceof HTMLElement)) throw new Error(`control ${fieldId} has no cell`);
-  return cell.style.width;
+/** Which physical edges the split view paints its single-pixel dividers on. */
+function dividerSides(): { readonly rail: string; readonly dock: string } {
+  return {
+    rail: paintedSide(screen.getByTestId('fixture-rail')),
+    dock: paintedSide(screen.getByTestId('validation-panel')),
+  };
+}
+
+function paintedSide(element: HTMLElement): string {
+  const painted = ['left', 'right'].filter(
+    (side) => getComputedStyle(element).getPropertyValue(`border-${side}-width`) === '1px',
+  );
+  if (painted.length !== 1)
+    throw new Error(`expected one painted divider, found ${painted.length}`);
+  return painted[0] ?? '';
 }
 
 function openFixture(name: string): void {
@@ -101,9 +112,8 @@ describe('the application at a compact width', () => {
     openFixture('signup');
     fireEvent.change(inputOf('f_full_name'), { target: { value: '' } });
     const scroll = screen.getByTestId('detail-scroll');
-    expect(
-      await within(scroll).findByRole('alert', { name: 'Full name: Full name is required' }),
-    ).toBeDefined();
+    const summary = await within(scroll).findByRole('alert');
+    expect(summary.textContent).toContain('Full name: Full name is required');
     const panel = within(scroll).getByTestId('validation-panel');
     expect(within(panel).getByLabelText('Submit')).toBeDefined();
   });
@@ -148,6 +158,34 @@ describe('the application at an expanded width', () => {
     expect(body.contains(screen.getByTestId('fixture-rail'))).toBe(true);
   });
 
+  it('applies the safe-area insets the provider measures', async () => {
+    // jsdom has no CSS safe-area environment, so answer the provider's hidden measurement element
+    // with device-like values. The real provider, context and SafeAreaView still own the path.
+    const computed = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const style = computed(element, pseudo);
+      if (element instanceof HTMLElement && element.style.transitionProperty === 'padding') {
+        Object.defineProperties(style, {
+          paddingTop: { value: '24px' },
+          paddingRight: { value: '7px' },
+          paddingBottom: { value: '16px' },
+          paddingLeft: { value: '5px' },
+        });
+      }
+      return style;
+    });
+    renderAt(WIDE_SCREEN);
+
+    const safeArea = screen.getByTestId('screen-safe-area');
+    await waitFor(() => {
+      expect(getComputedStyle(safeArea).paddingTop).toBe('24px');
+    });
+    const painted = getComputedStyle(safeArea);
+    expect(painted.paddingRight).toBe('7px');
+    expect(painted.paddingBottom).toBe('16px');
+    expect(painted.paddingLeft).toBe('5px');
+  });
+
   it('docks the validation summary and panel beside the scrolling form', async () => {
     renderAt(WIDE_SCREEN);
     openFixture('signup');
@@ -160,17 +198,16 @@ describe('the application at an expanded width', () => {
     expect(
       within(screen.getByTestId('detail-scroll')).queryByTestId('validation-panel'),
     ).toBeNull();
-    expect(
-      await within(panel).findByRole('alert', { name: 'Full name: Full name is required' }),
-    ).toBeDefined();
+    const summary = await within(panel).findByRole('alert');
+    expect(summary.textContent).toContain('Full name: Full name is required');
     expect(within(panel).getByLabelText('Submit')).toBeDefined();
   });
 
   it('paints authored columns at the detail pane width', () => {
     renderAt(WIDE_SCREEN);
     openFixture('audio-note');
-    expect(cellWidthOf('f_voice_note')).toBe('50%');
-    expect(cellWidthOf('f_written_note')).toBe('50%');
+    expect(cellWidthPercent('f_voice_note')).toBe(50);
+    expect(cellWidthPercent('f_written_note')).toBe(50);
   });
 
   it('stacks authored columns when the rail and the dock leave the pane a compact width', () => {
@@ -178,8 +215,8 @@ describe('the application at an expanded width', () => {
     // form were painted at the screen; the pane it is actually painted in is 340dp.
     renderAt(NATIVE_BREAKPOINTS.expanded);
     openFixture('audio-note');
-    expect(cellWidthOf('f_voice_note')).toBe('100%');
-    expect(cellWidthOf('f_written_note')).toBe('100%');
+    expect(cellWidthPercent('f_voice_note')).toBe(100);
+    expect(cellWidthPercent('f_written_note')).toBe(100);
   });
 
   it('uses the pane band when the host explicitly states the screen band', () => {
@@ -190,8 +227,8 @@ describe('the application at an expanded width', () => {
     );
     openFixture('audio-note');
 
-    expect(cellWidthOf('f_voice_note')).toBe('100%');
-    expect(cellWidthOf('f_written_note')).toBe('100%');
+    expect(cellWidthPercent('f_voice_note')).toBe(100);
+    expect(cellWidthPercent('f_written_note')).toBe(100);
   });
 
   it('keeps the rail and the submit control at the touch-target floor', () => {
@@ -208,6 +245,25 @@ describe('the application at an expanded width', () => {
     );
     expect(Number.parseFloat(submit.minHeight)).toBe(44);
     expect(Number.parseFloat(submit.minWidth)).toBe(44);
+  });
+
+  it('states the reading language and mirrors the split-view dividers with it', () => {
+    renderAt(WIDE_SCREEN);
+    openFixture('signup');
+    const body = screen.getByTestId('screen-body');
+    expect(body.getAttribute('lang')).toBe('en');
+    expect(body.getAttribute('dir')).toBe('ltr');
+    expect(dividerSides()).toEqual({ rail: 'right', dock: 'left' });
+
+    fireEvent.click(screen.getByLabelText('ar'));
+
+    // The language and direction of the form are facts about the whole screen: a screen reader
+    // voices the Arabic form as Arabic, and the row runs from the right.
+    expect(body.getAttribute('lang')).toBe('ar');
+    expect(body.getAttribute('dir')).toBe('rtl');
+    // The rail's divider faces the detail pane and the dock's faces the form, whichever way the
+    // row runs: logical edges keep both on the pane seam instead of off the window edge.
+    expect(dividerSides()).toEqual({ rail: 'left', dock: 'right' });
   });
 });
 

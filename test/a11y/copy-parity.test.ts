@@ -293,6 +293,12 @@ const NATIVE_SHARED = [
   'notEditable',
   'rowKey',
   'sectionToggle',
+  'stepsLabel',
+  'stepAnnouncement',
+  'stepStateCurrent',
+  'stepStateComplete',
+  'stepStateUnvisited',
+  'stepStateBlocked',
   'rowsEmpty',
   'nestedListRefused',
   'rowRemoved',
@@ -303,6 +309,8 @@ const NATIVE_SHARED = [
   'rowRemoveFailed',
   'rowAddFailed',
   'rowRefused',
+  'loadingOptions',
+  'optionsFailed',
   'rankMoveUp',
   'rankMoveDown',
   'rankRemove',
@@ -330,6 +338,7 @@ const NATIVE_SHARED = [
   'positionTimedOut',
   'positionFailed',
   'positionInvalidReading',
+  'durationUnit',
   'buffer',
   'display',
 ] as const satisfies readonly (keyof HostCopy & CopyKey)[];
@@ -350,6 +359,7 @@ const NATIVE_OWNED = [
   'cacheLoading',
   'cacheOpenFailed',
   'cacheOpenFailedDetail',
+  'cacheReopenFailed',
   'cacheOffline',
   'cacheRetry',
   'cacheSubmit',
@@ -361,9 +371,85 @@ const NATIVE_OWNED = [
   'cacheDraftBody',
   'cacheDraftResume',
   'cacheDraftDiscard',
+  'cacheDraftDiscardFailed',
+  'cacheDraftReadFailed',
   'cacheRefusal',
   'cachePublishRefusal',
 ] as const satisfies readonly (keyof HostCopy)[];
+
+/**
+ * The sentences `FormCopy` states and the native example deliberately does not.
+ *
+ * A key belongs here only when the native renderer paints no surface that would say it, and never
+ * as a placeholder for an omission still to be filled: the list is the whole of the difference
+ * between the two catalogues, so a case below asserts that nothing in `COPY_KEYS` sits outside
+ * `NATIVE_SHARED`, `NATIVE_OWNED` and this table.
+ *
+ * - A picker's chrome is a browser's. A device paints every offered option as a visible radio, so
+ *   it has no placeholder, no combobox hint, no matches line, no freeform tag entry, no
+ *   deprecated suffix, and no country dropdown to name or expand (`selectPlaceholder`,
+ *   `comboboxHint`, `noMatches`, `freeformTagsHint`, `freeformTagsCount`, `deprecatedSuffix`,
+ *   `addressCountryPlaceholder`, `countryName`).
+ * - The error summary states its reasons and no heading (`summaryHeading`), and native paints no
+ *   tally line of its own for signatures, unanswered fields, held values, refused writes, added
+ *   rows or a row's heading: a control shows the value it holds, the summary names each failing
+ *   field, and a row is named by `rowAtPosition` (`signed`, `invalidSelection`, `withheldValue`,
+ *   `writeRefused`, `notAnswered`, `unanswered`, `rowAdded`, `rowHeading`).
+ * - A captured file or coordinate states its failure through `mediaFailed` and the position
+ *   sentences, and its value through the display port, which formats a coordinate, a byte size
+ *   and a media type itself (`mediaTypeName`, `mediaTooLarge`, `mediaServerRefused`,
+ *   `coordinateLatitude`, `coordinateLongitude`, `coordinateRange`, `coordinateOutOfRange`,
+ *   `coordinateNotDecimal`, `positionIdleHint`, `positionManualHint`, `positionAccuracyLabel`,
+ *   `positionCapturedAtLabel`, `positionMetres`, `positionCapturedAt`).
+ * - A quantity is an amount entry with a unit choice and a ranking is a list reordered by move
+ *   controls, so the browser's stepper and picker sentences are not said (`rankAdd`, `rankEmpty`,
+ *   `rankAddTo`, `rankMoved`, `rankRemoved`, `quantityAmount`, `quantityUnit`, `quantityStep`,
+ *   `integerStep`, `percentageSign`, `memberScope`).
+ */
+const NATIVE_OMITS = [
+  'mediaTypeName',
+  'invalidSelection',
+  'withheldValue',
+  'unanswered',
+  'notAnswered',
+  'rowAdded',
+  'selectPlaceholder',
+  'comboboxHint',
+  'noMatches',
+  'deprecatedSuffix',
+  'freeformTagsHint',
+  'freeformTagsCount',
+  'summaryHeading',
+  'signed',
+  'mediaTooLarge',
+  'mediaServerRefused',
+  'rowHeading',
+  'writeRefused',
+  'rankAdd',
+  'rankEmpty',
+  'rankAddTo',
+  'rankMoved',
+  'rankRemoved',
+  'quantityAmount',
+  'quantityUnit',
+  'quantityStep',
+  'integerStep',
+  'percentageSign',
+  'addressCountryPlaceholder',
+  'memberScope',
+  'countryName',
+  'coordinateLatitude',
+  'coordinateLongitude',
+  'coordinateRange',
+  'coordinateOutOfRange',
+  'coordinateNotDecimal',
+  'positionIdleHint',
+  'positionManualHint',
+  'positionAccuracyLabel',
+  'positionCapturedAtLabel',
+  'positionMetres',
+  'positionCapturedAt',
+] as const satisfies readonly Exclude<CopyKey, keyof HostCopy>[];
 
 /** A refusal with one reason, so a per-reason sentence can be read without a fixture. */
 const OFFLINE_REFUSAL: OfflineRefusal = {
@@ -426,6 +512,7 @@ const NATIVE_OWNED_PROBES = {
   cacheLoading: (copy) => copy.cacheLoading(),
   cacheOpenFailed: (copy) => copy.cacheOpenFailed(),
   cacheOpenFailedDetail: (copy) => copy.cacheOpenFailedDetail(),
+  cacheReopenFailed: (copy) => copy.cacheReopenFailed(),
   cacheOffline: (copy) => copy.cacheOffline(),
   cacheRetry: (copy) => copy.cacheRetry(),
   cacheSubmit: (copy) => copy.cacheSubmit(),
@@ -437,6 +524,8 @@ const NATIVE_OWNED_PROBES = {
   cacheDraftBody: (copy) => copy.cacheDraftBody('2026-09-01'),
   cacheDraftResume: (copy) => copy.cacheDraftResume(),
   cacheDraftDiscard: (copy) => copy.cacheDraftDiscard(),
+  cacheDraftDiscardFailed: (copy) => copy.cacheDraftDiscardFailed(),
+  cacheDraftReadFailed: (copy) => copy.cacheDraftReadFailed(),
   cacheRefusal: (copy) => copy.cacheRefusal(OFFLINE_REFUSAL),
   cachePublishRefusal: (copy) => copy.cachePublishRefusal(PUBLISH_REFUSAL),
 } satisfies Readonly<Record<(typeof NATIVE_OWNED)[number], (copy: HostCopy) => string>>;
@@ -988,6 +1077,36 @@ describe('the native example copy', () => {
     }
   });
 
+  it('accounts for every sentence in the reference catalogue exactly once', () => {
+    const lists = [
+      ['NATIVE_SHARED', NATIVE_SHARED],
+      ['NATIVE_OWNED', NATIVE_OWNED],
+      ['NATIVE_OMITS', NATIVE_OMITS],
+    ] as const satisfies readonly (readonly [string, readonly string[]])[];
+    const seen = new Set<string>();
+    const statedTwice: string[] = [];
+    for (const [name, keys] of lists) {
+      for (const key of keys) {
+        if (seen.has(key)) statedTwice.push(`${name}:${key}`);
+        seen.add(key);
+      }
+    }
+    // Two lists stating one key state two different facts about it: a sentence shared with the
+    // reference and omitted from this example cannot both be true.
+    expect(statedTwice, 'stated in more than one list').toEqual([]);
+    expect(
+      [...COPY_KEYS].filter((key) => !seen.has(key)),
+      'a key the native example silently drops',
+    ).toEqual([]);
+    // The omission list is a claim about the table, so it is read against it: a key that is
+    // omitted and declared would be a sentence this example paints in English.
+    const english = hostCopy('en');
+    expect(
+      NATIVE_OMITS.filter((key) => key in english),
+      'declared omitted and declared in the native table',
+    ).toEqual([]);
+  });
+
   it('matches the reference arity and sentence for every shared key', () => {
     for (const locale of FORM_COPY_LOCALES) {
       const reference = formCopy(locale);
@@ -999,6 +1118,12 @@ describe('the native example copy', () => {
       for (const key of NATIVE_SHARED) {
         expect(native[key].length, `${locale}:${key} arity`).toBe(reference[key].length);
         expect(PROBES[key](mixed), `${locale}:${key}`).toBe(PROBES[key](reference));
+      }
+      // The shared probe reads hours; the other two units are separate cells in every table.
+      for (const unit of ['hours', 'minutes', 'seconds'] as const) {
+        expect(native.durationUnit(unit), `${locale}:durationUnit:${unit}`).toBe(
+          reference.durationUnit(unit),
+        );
       }
       // Byte-size media constraints (bytes, kilobytes, and fractional megabytes) and localized
       // display formatting must agree across web and native in every shipped locale.
@@ -1350,7 +1475,7 @@ describe('display parity across all primitives and all nine locales', () => {
     }
   });
 
-  it('summarizes declared record[] with duration-overlapping keys as row counts and formats untyped timeslot[] items across all nine locales', () => {
+  it('summarizes declared record[] with duration-overlapping keys as row counts, and states a timeslot window the reference renderer leaves as wire text', () => {
     const overlappingRows: WireValue = [
       { amount: 2, unit: 'hours', note: 'work' },
       { amount: 3, unit: 'minutes', note: 'prep' },
@@ -1387,33 +1512,31 @@ describe('display parity across all primitives and all nine locales', () => {
       expect(webOverlapping, `${locale}:overlapping record[] web`).toBe(expectedTwoRows);
       expect(nativeOverlapping, `${locale}:overlapping record[] native`).toBe(expectedTwoRows);
 
-      // Untyped timeslot[] must format its items identically across web and native rather than "1 row".
-      const webOneSlotTyped = renderValueText(singleTimeslot, web, 'array', 'timeslot');
-      const webOneSlotUntyped = renderValueText(singleTimeslot, web);
-      const nativeOneSlotUntyped = renderValueText(singleTimeslot, native);
-      expect(webOneSlotUntyped, `${locale}:untyped timeslot[1] web != 1 row`).not.toBe(
-        expectedOneRow,
+      // A browser hands a timeslot to its schedule picker and leaves `display` without a window
+      // arm, so its text is the wire's ISO pair. A device paints the option's own label instead,
+      // and a host that offers none gets the clean fallback below rather than that ISO pair.
+      expect(renderValueText(singleTimeslot, web), `${locale}:web timeslot`).toContain(
+        '2026-09-09T09:00:00.000Z',
       );
-      expect(webOneSlotUntyped, `${locale}:untyped timeslot[1] matches typed`).toBe(
-        webOneSlotTyped,
-      );
-      expect(nativeOneSlotUntyped, `${locale}:untyped timeslot[1] native parity`).toBe(
-        webOneSlotUntyped,
-      );
-      expect(webOneSlotUntyped).toContain('2026-09-09');
 
-      const webTwoSlotsTyped = renderValueText(twoTimeslots, web, 'array', 'timeslot');
-      const webTwoSlotsUntyped = renderValueText(twoTimeslots, web);
-      const nativeTwoSlotsUntyped = renderValueText(twoTimeslots, native);
-      expect(webTwoSlotsUntyped, `${locale}:untyped timeslot[2] web != 2 rows`).not.toBe(
-        expectedTwoRows,
+      const dayText = formCopy(locale).display('2026-09-09') ?? '';
+      const secondDayText = formCopy(locale).display('2026-09-10') ?? '';
+      const nativeOneSlot = renderValueText(singleTimeslot, native);
+      expect(nativeOneSlot, `${locale}:timeslot[1] is a row count`).not.toBe(expectedOneRow);
+      expect(nativeOneSlot, `${locale}:timeslot[1] states no service day`).toContain(dayText);
+      expect(nativeOneSlot, `${locale}:timeslot[1] states no window`).toContain('09:00–10:00 UTC');
+      expect(nativeOneSlot, `${locale}:timeslot[1] prints the wire window`).not.toMatch(
+        /\d{4}-\d{2}-\d{2}T/u,
       );
-      expect(webTwoSlotsUntyped, `${locale}:untyped timeslot[2] matches typed`).toBe(
-        webTwoSlotsTyped,
-      );
-      expect(nativeTwoSlotsUntyped, `${locale}:untyped timeslot[2] native parity`).toBe(
-        webTwoSlotsUntyped,
-      );
+      // The declared item primitive must not change the answer: a timeslot is a timeslot whether
+      // the caller knows the array's item type or not.
+      expect(renderValueText(singleTimeslot, native, 'array', 'timeslot')).toBe(nativeOneSlot);
+
+      const nativeTwoSlots = renderValueText(twoTimeslots, native);
+      expect(nativeTwoSlots, `${locale}:timeslot[2] is a row count`).not.toBe(expectedTwoRows);
+      expect(nativeTwoSlots, `${locale}:timeslot[2] first day`).toContain(dayText);
+      expect(nativeTwoSlots, `${locale}:timeslot[2] second day`).toContain(secondDayText);
+      expect(nativeTwoSlots, `${locale}:timeslot[2] second window`).toContain('14:00–15:00 UTC');
     }
   });
 });

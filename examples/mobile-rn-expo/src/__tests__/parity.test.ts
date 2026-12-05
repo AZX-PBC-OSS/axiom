@@ -15,8 +15,12 @@ function admitted(name: string): AdmittedFixture {
   const source = FIXTURES.find((fixture) => fixture.name === name);
   if (source === undefined) throw new Error(`no ${name} fixture`);
   const admission = admitFixture(source);
-  if (admission.kind !== 'ready')
+  if (admission.kind === 'refused') {
     throw new Error(`${name} was refused: ${admission.refusal.reason}`);
+  }
+  if (admission.kind === 'malformed') {
+    throw new Error(`${name} is not readable: ${admission.detail}`);
+  }
   return admission;
 }
 

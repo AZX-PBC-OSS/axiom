@@ -33,9 +33,9 @@ import type { BarcodeScanRequest, HostActions } from '@azx-pbc/axiom-native';
  * than about a timer.
  *
  * The access branches are pinned separately because they are the ones a scan trigger can break: a
- * masked or stored `write_only` value has no editable control at all, a computed binding is a
- * writer's, and a read-only, disabled or redacted read-only binding keeps its entry without a
- * trigger.
+ * masked value has no editable control at all, a stored `write_only` one keeps the entry and the
+ * trigger without reading the stored text, a computed binding is a writer's, and a read-only,
+ * disabled or redacted read-only binding keeps its entry without a trigger.
  */
 
 afterEach(cleanup);
@@ -286,23 +286,30 @@ describe('a barcode with a host scan action', () => {
 
   it('treats an undefined answer as a cancel that keeps the code and permits a retry', async () => {
     let attempts = 0;
+    const first = Promise.withResolvers<string | undefined>();
     mount({
       initial: 'OLD-1',
       actions: {
         scanBarcode: () => {
           attempts += 1;
-          return Promise.resolve(attempts === 1 ? undefined : 'NEW-2');
+          return attempts === 1 ? first.promise : Promise.resolve('NEW-2');
         },
       },
     });
-    fireEvent.click(triggerOrThrow());
+    const trigger = triggerOrThrow();
+    fireEvent.click(trigger);
+    // The first answer settles on a promise this case owns, so the retry below is pressed only
+    // after the first scan has really finished and the trigger is idle again.
+    expect(trigger.getAttribute('aria-busy')).toBe('true');
+    first.resolve(undefined);
     await waitFor(() => {
-      expect(scanStatus()).toBe('');
+      expect(trigger.getAttribute('aria-busy')).toBe('false');
     });
+    expect(scanStatus()).toBe('');
     expect(JSON.parse(storedValue())).toBe('OLD-1');
     expect(failureAlert()).toBeNull();
 
-    fireEvent.click(triggerOrThrow());
+    fireEvent.click(trigger);
     await waitFor(() => {
       expect(JSON.parse(storedValue())).toBe('NEW-2');
     });
@@ -311,23 +318,28 @@ describe('a barcode with a host scan action', () => {
 
   it('treats an empty answer as a cancel that keeps the code and permits a retry', async () => {
     let attempts = 0;
+    const first = Promise.withResolvers<string | undefined>();
     mount({
       initial: 'OLD-1',
       actions: {
         scanBarcode: () => {
           attempts += 1;
-          return Promise.resolve(attempts === 1 ? '' : 'NEW-2');
+          return attempts === 1 ? first.promise : Promise.resolve('NEW-2');
         },
       },
     });
-    fireEvent.click(triggerOrThrow());
+    const trigger = triggerOrThrow();
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-busy')).toBe('true');
+    first.resolve('');
     await waitFor(() => {
-      expect(scanStatus()).toBe('');
+      expect(trigger.getAttribute('aria-busy')).toBe('false');
     });
+    expect(scanStatus()).toBe('');
     expect(JSON.parse(storedValue())).toBe('OLD-1');
     expect(failureAlert()).toBeNull();
 
-    fireEvent.click(triggerOrThrow());
+    fireEvent.click(trigger);
     await waitFor(() => {
       expect(JSON.parse(storedValue())).toBe('NEW-2');
     });
@@ -632,15 +644,23 @@ describe('the access branches a barcode preserves', () => {
     expect(scanTrigger()).toBeNull();
   });
 
-  it('paints a stored write-only value with no entry and no trigger', () => {
+  it('keeps manual entry and scanning for a stored write-only code without reading it', async () => {
     mount({
       initial: 'SECRET',
       access: 'write_only',
-      actions: { scanBarcode: async () => 'X' },
+      redacted: true,
+      actions: { scanBarcode: async () => 'NEW-2' },
     });
-    expect(controlOf().querySelector('input')).toBeNull();
+    const input = inputOf();
+    expect(input.readOnly).toBe(false);
+    expect(input.value).toBe('');
     expect(controlOf().textContent).not.toContain('SECRET');
-    expect(scanTrigger()).toBeNull();
+    expect(controlOf().textContent).toContain('The server did not send this value.');
+    fireEvent.click(triggerOrThrow());
+    await waitFor(() => {
+      expect(JSON.parse(storedValue())).toBe('NEW-2');
+    });
+    expect(controlOf().textContent).not.toContain('The server did not send this value.');
   });
 
   it('paints a computed binding with no entry and no trigger', () => {

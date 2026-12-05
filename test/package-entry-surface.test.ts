@@ -278,6 +278,7 @@ const NATIVE_ROOT_EXPORTS: readonly string[] = [
   'Control',
   'ControlComponentsContext',
   'ErrorSummary',
+  'FormFocusProvider',
   'HOST_COPY_LOCALES',
   'HostActionsContext',
   'HostCopyContext',

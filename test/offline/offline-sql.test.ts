@@ -592,7 +592,7 @@ function seedV1Database(file: string): void {
   openDatabases.splice(openDatabases.indexOf(db), 1);
 }
 
-describe('schema v1 to v2 migration and persisted principal authority (C-08)', () => {
+describe('schema v1 to v2 migration and persisted principal authority', () => {
   it('migrates a v1 queue to v2 without fabricating a principal', async () => {
     const file = databasePath('v1-to-v2-sqlite');
     seedV1Database(file);

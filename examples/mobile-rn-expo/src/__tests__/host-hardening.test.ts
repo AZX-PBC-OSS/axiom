@@ -5,17 +5,18 @@ import { isRecord } from '@azx-pbc/axiom-runtime';
 import appConfig from '../../app.json';
 import { HOST_COPY_LOCALES, hostCopy } from '@azx-pbc/axiom-native/copy';
 import { controlA11yProps, toNativeProps } from '@azx-pbc/axiom-native/projection';
+import { hostChrome } from '../host-chrome';
 
 /**
  * Pure platform-configuration, projection, and localization guards for the native device host.
  *
  * Runs inside the app's own Hermes/RN-typed project (`tsconfig.json`, no Node/DOM globals) to pin
  * the Android soft-input resize setting in `app.json`, `controlA11yProps` composing
- * `accessibilityHint` alongside `aria-describedby` and `aria-invalid`, and nine-locale
- * prerequisite dependency copy.
+ * `accessibilityHint` alongside `aria-describedby` and `aria-invalid`, and the nine-locale copy
+ * the renderer and the shell read.
  */
 
-describe('Android keyboard avoidance configuration (W-053)', () => {
+describe('Android keyboard avoidance configuration', () => {
   it('pins expo.android.softwareKeyboardLayoutMode to resize in app.json', () => {
     const parsed: unknown = appConfig;
     expect(isRecord(parsed)).toBe(true);
@@ -30,7 +31,7 @@ describe('Android keyboard avoidance configuration (W-053)', () => {
   });
 });
 
-describe('controlA11yProps error hint and invalid projection (W-049)', () => {
+describe('controlA11yProps error hint and invalid projection', () => {
   const fieldNode: RenderControlNode = {
     kind: 'field',
     nodeId: 'layout[0].children[0]',
@@ -86,7 +87,7 @@ describe('controlA11yProps error hint and invalid projection (W-049)', () => {
   });
 });
 
-describe('prerequisite dependency copy across all nine locales (W-052)', () => {
+describe('prerequisite dependency copy across all nine locales', () => {
   it.each(HOST_COPY_LOCALES)(
     'states missing prerequisite labels and handles an empty list in %s',
     (locale) => {
@@ -103,4 +104,30 @@ describe('prerequisite dependency copy across all nine locales (W-052)', () => {
       }
     },
   );
+});
+
+describe('the shell copy across all nine locales', () => {
+  it.each(HOST_COPY_LOCALES)('states every shell sentence in %s', (locale) => {
+    const chrome = hostChrome(locale);
+    for (const sentence of Object.values(chrome)) {
+      expect(sentence.trim(), `${locale}: ${sentence}`).not.toBe('');
+    }
+    if (locale !== 'en') {
+      const english = new Map(Object.entries(hostChrome('en')));
+      for (const [key, sentence] of Object.entries(chrome)) {
+        expect(sentence, `${locale}:${key}`).not.toBe(english.get(key));
+      }
+    }
+  });
+
+  it('reads the language of a regional, underscored, or padded tag', () => {
+    expect(hostChrome('es-MX').title).toBe(hostChrome('es').title);
+    expect(hostChrome('PT_br').title).toBe(hostChrome('pt').title);
+    expect(hostChrome('  fr  ').title).toBe(hostChrome('fr').title);
+  });
+
+  it('reads English for no locale and for one the table does not carry', () => {
+    expect(hostChrome(undefined)).toBe(hostChrome('en'));
+    expect(hostChrome('ja')).toBe(hostChrome('en'));
+  });
 });

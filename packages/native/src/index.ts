@@ -46,7 +46,13 @@ export {
   useNativeSizeClass,
 } from './render/viewport.js';
 export type { NativeViewport, NativeViewportProviderProps } from './render/viewport.js';
-export { ErrorSummary, LayoutTree, RenderedForm, renderNativeFormError } from './render/tree.js';
+export {
+  ErrorSummary,
+  FormFocusProvider,
+  LayoutTree,
+  RenderedForm,
+  renderNativeFormError,
+} from './render/tree.js';
 export type { LayoutTreeProps, RenderedFormProps } from './render/tree.js';
 export {
   NativeThemeContext,

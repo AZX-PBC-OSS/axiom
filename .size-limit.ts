@@ -121,11 +121,13 @@ import type { SizeLimitConfig } from 'size-limit';
  *    text. Every other door measured inside its 1% band, so its earlier exact seed stands.
  *    Ceilings derive from the new measurements as always.
  * 22. Client-safe dataset reader and downstream runtime/React preview APIs: re-measured
- *    `runtime-root` (142,557 to 145,346 B), `runtime-lookup` (28,186 to 31,792 B), `axiom-root`
- *    (181,979 to 184,810 B), and `native-root` (84,518 to 82,654 B).
+ *    `runtime-root` (142,557 to 145,346 B), `runtime-lookup` (28,186 to 31,792 B), and `axiom-root`
+ *    (181,979 to 184,810 B).
  * 23. Web scheduler overhaul and downstream contract/accessibility fixes: re-measured `web-root`
- *    (177,453 to 181,114 B) and `web-styles` (10,732 to 11,353 B). Every other door measured
- *    inside its 1% band; ceilings derive from the new measurements as always.
+ *    (177,453 to 181,114 B) and `web-styles` (10,732 to 11,353 B).
+ * 24. Native hardening, localization, timeslot display, and writable `write_only` pass: re-measured
+ *    `native-root` (84,518 to 93,056 B), `native-copy` (36,104 to 37,783 B), and
+ *    `native-projection` (896 to 901 B). Ceilings derive from the new measurements as always.
  */
 
 /**
@@ -137,9 +139,9 @@ import type { SizeLimitConfig } from 'size-limit';
  * re-measures every door through `pnpm exec size-limit --json` and refuses a seed more than 1% away
  * from it, which no stale commit reference can satisfy.
  */
-export const SIZE_SEED_BASE = '1626d83';
+export const SIZE_SEED_BASE = '36cb810';
 /** The date of the `SIZE_SEED_BASE` measurement. */
-export const SIZE_SEED_DATE = '2026-12-02';
+export const SIZE_SEED_DATE = '2026-12-05';
 
 export interface SizeDoorSeed {
   readonly name: string;
@@ -270,19 +272,19 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'native-root',
     path: 'packages/native/dist/index.js',
     ignore: ['react-native'],
-    measuredBytes: 82_654,
-    limitKb: 85.2,
+    measuredBytes: 93_056,
+    limitKb: 95.9,
   },
   {
     name: 'native-copy',
     path: 'packages/native/dist/copy.js',
-    measuredBytes: 36_104,
-    limitKb: 37.2,
+    measuredBytes: 37_783,
+    limitKb: 39.0,
   },
   {
     name: 'native-projection',
     path: 'packages/native/dist/render/native.js',
-    measuredBytes: 896,
+    measuredBytes: 901,
     limitKb: 1.0,
   },
   {

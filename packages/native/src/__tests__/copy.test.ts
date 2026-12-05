@@ -4,6 +4,7 @@ import type { FieldAccess } from '@azx-pbc/axiom-runtime';
 import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
 import { HOST_COPY_LOCALES, hostCopy } from '@azx-pbc/axiom-native/copy';
 import type { ExtraBufferReason } from '@azx-pbc/axiom-native/copy';
+import { columnStyle, controlA11yProps, toNativeProps } from '@azx-pbc/axiom-native/projection';
 
 const ALL_BUFFER_REASONS: readonly (BufferRefusalReason | ExtraBufferReason)[] = [
   'buffer.decimal.one_point',
@@ -204,6 +205,7 @@ describe('the shipped nine-locale native host copy catalogue', () => {
     expect(copy.cacheLoading().length).toBeGreaterThan(0);
     expect(copy.cacheOpenFailed().length).toBeGreaterThan(0);
     expect(copy.cacheOpenFailedDetail().length).toBeGreaterThan(0);
+    expect(copy.cacheReopenFailed().length).toBeGreaterThan(0);
     expect(copy.cacheOffline().length).toBeGreaterThan(0);
     expect(copy.cacheRetry().length).toBeGreaterThan(0);
     expect(copy.cacheSubmit().length).toBeGreaterThan(0);
@@ -262,6 +264,15 @@ describe('the shipped nine-locale native host copy catalogue', () => {
     );
   });
 
+  it('translates the loading and failed lines a host domain picker states', () => {
+    for (const locale of HOST_COPY_LOCALES) {
+      expect(hostCopy(locale).loadingOptions().length, `${locale}:loading`).toBeGreaterThan(0);
+      expect(hostCopy(locale).optionsFailed().length, `${locale}:failed`).toBeGreaterThan(0);
+    }
+    expect(hostCopy('es').loadingOptions()).toBe('Cargando opciones…');
+    expect(hostCopy('es').optionsFailed()).toBe('Las opciones no se cargaron.');
+  });
+
   it('uses the consonant article for word-pronounced uppercase audio names like FLAC', () => {
     expect(
       hostCopy('en').mediaConstraint('Recording', 'accept', ['audio/wav'], 'audio/flac'),
@@ -272,5 +283,122 @@ describe('the shipped nine-locale native host copy catalogue', () => {
     expect(
       hostCopy('en').mediaConstraint('Document', 'accept', ['application/pdf'], 'application/xml'),
     ).toContain('an XML file');
+  });
+});
+
+/**
+ * The timeslot a host offers without a label.
+ *
+ * The wire states the service's civil day in its own calendar and the window as UTC instants, so
+ * the fallback a device can give is those two facts and no third: the service day in the locale's
+ * date words, then the window in UTC clocks.
+ */
+describe('a timeslot in the display port', () => {
+  const SLOT = {
+    slotId: 'slot_1',
+    localDate: '2026-09-09',
+    start: '2026-09-09T09:00:00.000Z',
+    end: '2026-09-09T11:00:00.000Z',
+  } as const;
+
+  it.each([
+    ['en', '9 September 2026, 09:00–11:00 UTC'],
+    ['es', '9 de septiembre de 2026, 09:00–11:00 UTC'],
+    ['pt', '9 de setembro de 2026, 09:00–11:00 UTC'],
+    ['fr', '9 septembre 2026, 09:00–11:00 UTC'],
+    ['ar', '9 سبتمبر 2026، 09:00–11:00 UTC'],
+    ['de', '9. September 2026, 09:00–11:00 UTC'],
+    ['it', '9 settembre 2026, 09:00–11:00 UTC'],
+    ['ru', '9 сентября 2026, 09:00–11:00 UTC'],
+    ['zh', '2026年9月9日 09:00–11:00 UTC'],
+  ] as const)('%s states the service day and the UTC window', (locale, sentence) => {
+    // The declared primitive and an untyped read answer the same text: a timeslot carries the
+    // same facts whichever caller names its type.
+    expect(hostCopy(locale).display(SLOT)).toBe(sentence);
+    expect(hostCopy(locale).display(SLOT, 'timeslot')).toBe(sentence);
+  });
+
+  it.each([...HOST_COPY_LOCALES])('never prints the wire window in %s', (locale) => {
+    const text = hostCopy(locale).display(SLOT) ?? '';
+    expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}T/u);
+    expect(text).not.toContain('slot_1');
+  });
+
+  it("states the service's day rather than the instant's UTC day", () => {
+    // A service two hours ahead of UTC sells the local morning of the tenth, which is still the
+    // ninth in UTC. The fallback names the day the service sells, which is the day the reader
+    // booked, and states the window as the UTC hours the wire carries.
+    expect(
+      hostCopy('en').display({
+        slotId: 'slot_2',
+        localDate: '2026-09-10',
+        start: '2026-09-09T23:00:00.000Z',
+        end: '2026-09-10T01:00:00.000Z',
+      }),
+    ).toBe('10 September 2026, 23:00–01:00 UTC');
+  });
+
+  it('states the seconds a window start carries', () => {
+    expect(
+      hostCopy('en').display({
+        slotId: 'slot_3',
+        localDate: '2026-09-09',
+        start: '2026-09-09T09:00:30.000Z',
+        end: '2026-09-09T11:00:00.000Z',
+      }),
+    ).toBe('9 September 2026, 09:00:30–11:00 UTC');
+  });
+
+  it.each([
+    ['a day no calendar states', { ...SLOT, localDate: '2026-02-30' }],
+    ['a window that is not an instant', { ...SLOT, start: '09:00' }],
+    ['a record with no window', { slotId: SLOT.slotId, localDate: SLOT.localDate }],
+    ['a record with no slot id', { localDate: SLOT.localDate, start: SLOT.start, end: SLOT.end }],
+    ['an empty slot id', { ...SLOT, slotId: '' }],
+    ['a zero-length window', { ...SLOT, end: SLOT.start }],
+    ['a backward window', { ...SLOT, start: SLOT.end, end: SLOT.start }],
+  ] as const)('leaves %s to the renderer rather than inventing prose', (_name, value) => {
+    expect(hostCopy('en').display(value)).toBeUndefined();
+  });
+
+  it('reads a timeslot list as its windows rather than as a count of rows', () => {
+    const later = {
+      ...SLOT,
+      slotId: 'slot_2',
+      start: '2026-09-09T14:00:00.000Z',
+      end: '2026-09-09T16:00:00.000Z',
+    };
+    expect(hostCopy('en').display([SLOT, later])).toBe(
+      '9 September 2026, 09:00–11:00 UTC, 9 September 2026, 14:00–16:00 UTC',
+    );
+  });
+
+  it('keeps a slot whose window it cannot read out of the row count', () => {
+    // A record shaped like a timeslot is a slot the device cannot police, not a repeating record:
+    // counting it as one would claim the record holds a table where it holds a broken window.
+    const unreadable = { ...SLOT, localDate: '2026-02-30' };
+    const text = hostCopy('en').display([unreadable]) ?? '';
+    expect(text).toContain('2026-02-30');
+    expect(text).not.toBe('1 row');
+  });
+});
+
+/**
+ * The two doors a host may load without a device: the copy catalogue and the projection.
+ *
+ * This suite runs in the Node lane, which cannot resolve `react-native` at all, so reaching both
+ * doors here is itself the proof that neither pulls the renderer in: a formatter or a projector
+ * that imported it would fail to load the file rather than fail an assertion.
+ */
+describe('the platform-free doors', () => {
+  it('exposes the pure copy and projection doors without loading react-native', () => {
+    expect(HOST_COPY_LOCALES).toHaveLength(9);
+    expect(hostCopy('es').attachMedia()).toBe('Adjuntar archivo');
+    expect(columnStyle(2, 1)).toEqual({ width: '50%' });
+    const projected = toNativeProps({
+      kind: 'divider',
+      nodeId: 'layout[0]',
+    });
+    expect(controlA11yProps(projected)).toEqual({ accessibilityLabel: '' });
   });
 });

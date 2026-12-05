@@ -7,8 +7,9 @@ import type { WireRecord } from '@azx-pbc/axiom-runtime';
  *
  * A denial and an absent device are different facts, so the result is a tagged union rather than
  * `undefined`: a control that collapsed them would tell the reader nothing about why the action
- * did nothing or whether asking again could help. The adapter owns canonical decimal text; the
- * host reports the platform's numbers and the instant it read them.
+ * did nothing or whether asking again could help. The adapter owns canonical decimal text for the
+ * coordinates, and the coordinate wire record it writes carries no reading time, so a host that
+ * needs the instant stored keeps it in a field of its own.
  */
 export type HostPositionResult =
   | {
@@ -18,8 +19,14 @@ export type HostPositionResult =
       readonly longitude: number;
       /** The horizontal radius in metres, when the platform reports one. */
       readonly accuracy?: number;
-      /** The instant the reading was taken, as an ISO 8601 UTC instant. */
-      readonly capturedAt: string;
+      /**
+       * The instant the reading was taken, when the platform reports one.
+       *
+       * The coordinate wire record holds latitude, longitude and an optional accuracy, with no
+       * member for a timestamp, so the adapter does not store it: accepted for a host that
+       * passes the platform's reading straight through, and dropped on the way to the record.
+       */
+      readonly capturedAt?: string;
     }
   | { readonly outcome: 'denied' }
   | { readonly outcome: 'unavailable' }
@@ -87,6 +94,10 @@ export interface HostActions {
   ) => Promise<WireRecord | undefined>;
   /**
    * The preview URI a captured `media_ref` can be displayed from, when the host keeps one.
+   *
+   * An image reference whose handler answers a URI is painted as a thumbnail labelled with the
+   * file's own name; a reference of any other type, or a handler that answers `undefined`, keeps
+   * the text-only row the renderer always draws.
    */
   readonly mediaSrc?: (reference: WireRecord) => string | undefined;
   /**

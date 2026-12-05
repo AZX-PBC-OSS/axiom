@@ -1,23 +1,98 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { canonicalHash, canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
-import type { EvaluationReport } from '@azx-pbc/axiom-runtime';
-import type { StoredReport, SubmissionEnvelope } from '@azx-pbc/axiom-runtime/cache';
+import type { CompiledSchema, EvaluationReport, LookupTableDocument } from '@azx-pbc/axiom-runtime';
+import type {
+  ArtifactPin,
+  DatasetPin,
+  PublishRequest,
+  StoredDraft,
+  StoredReport,
+  SubmissionEnvelope,
+} from '@azx-pbc/axiom-runtime/cache';
 import { afterAll, describe, expect, it } from 'vitest';
-import { SqliteDeviceStore } from '../../examples/mobile-rn-expo/src/offline/store.js';
+import {
+  SqliteDeviceStore,
+  UnreadableDraftError,
+  openMigratedStore,
+} from '../../examples/mobile-rn-expo/src/offline/store.js';
 import { wrapNodeSqliteForDeviceStore } from './device-sqlite-adapter.js';
 
 /**
- * Contract parity, crash-restart stale-claim recovery (C-07), and v1-to-v2 principal authority
- * migration (C-08) executed directly against `examples/mobile-rn-expo/src/offline/store.ts`
- * (`SqliteDeviceStore`) over real SQLite files.
+ * Contract parity executed directly against `examples/mobile-rn-expo/src/offline/store.ts`
+ * (`SqliteDeviceStore`) over real SQLite files: artifact and dataset publication and reads,
+ * draft round trips, queue claiming, crash-restart stale-claim recovery, the v1-to-v2 principal
+ * authority migration, contention with another process holding the write lock, and handle
+ * release when opening fails.
  */
 
 const AT = '2026-09-01T09:00:00.000Z';
+
+/** The one table the parity artifact pins; its window and values are irrelevant to storage. */
+const DATASET: LookupTableDocument = {
+  tableId: 't_parity',
+  tableVersion: 1,
+  binding: 'data',
+  kind: 'set',
+  values: ['one', 'two'],
+};
+
+/** A stored artifact that pins the datasets it is published with. */
+function artifactOf(
+  schemaVersion = 1,
+  datasets: readonly LookupTableDocument[] = [DATASET],
+): CompiledSchema {
+  return {
+    schemaId: 's_device_parity',
+    schemaVersion,
+    exprVersion: 1,
+    fields: [],
+    datasets: datasets.map((document) => ({
+      tableId: document.tableId,
+      tableVersion: document.tableVersion,
+      sha256: canonicalHash(document),
+    })),
+  };
+}
+
+function requestOf(
+  artifact: CompiledSchema,
+  datasets: readonly LookupTableDocument[] = [DATASET],
+): PublishRequest {
+  return { artifact, expectedSha256: canonicalHash(artifact), datasets };
+}
+
+function datasetPinOf(document: LookupTableDocument): DatasetPin {
+  return {
+    tableId: document.tableId,
+    tableVersion: document.tableVersion,
+    sha256: canonicalHash(document),
+  };
+}
+
+function artifactPinOf(artifact: CompiledSchema): ArtifactPin {
+  return {
+    artifactId: artifact.schemaId,
+    artifactVersion: artifact.schemaVersion,
+    sha256: canonicalHash(artifact),
+  };
+}
+
+function draftOf(values: Record<string, unknown>, updatedAt = AT): StoredDraft {
+  return {
+    draftId: 'draft_parity',
+    schemaId: 's_device_parity',
+    schemaVersion: 1,
+    values,
+    rowKeys: { f_rows: [7, 'row_b'] },
+    updatedAt,
+  };
+}
 
 function envelopeOf(
   submissionId: string,
@@ -60,6 +135,13 @@ let databaseCount = 0;
 function nextDatabasePath(prefix: string): string {
   databaseCount += 1;
   return path.join(scratchRoot, `${prefix}-${String(databaseCount)}.db`);
+}
+
+/** A file that already declares a schema newer than this build can read. */
+function seedNewerSchema(file: string): void {
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA user_version = 99;');
+  db.close();
 }
 
 async function openDeviceStoreOnNode(file = nextDatabasePath('device')): Promise<{
@@ -206,7 +288,7 @@ describe('SqliteDeviceStore contract parity', () => {
     ).resolves.toBe(false);
   });
 
-  it('enumerates submissions and recovers a dead claimant across crash and restart (C-07)', async () => {
+  it('enumerates submissions and recovers a dead claimant across crash and restart', async () => {
     const file = nextDatabasePath('device-crash-reclaim');
     const first = await openDeviceStoreOnNode(file);
     await first.store.enqueue(
@@ -291,7 +373,7 @@ describe('SqliteDeviceStore contract parity', () => {
     }
   });
 
-  it('migrates schema v1 to v2 without fabricating a principal and enforces principal authority on restart flush (C-08)', async () => {
+  it('migrates schema v1 to v2 without fabricating a principal and enforces principal authority on restart flush', async () => {
     const file = nextDatabasePath('device-v1-v2');
     seedV1Database(file);
 
@@ -392,9 +474,304 @@ await store.close();
           await txn.runAsync('INSERT INTO t_rollback (id) VALUES (1)');
         }),
       ).rejects.toThrow(/UNIQUE constraint failed/);
-      expect(db.isTransaction).toBe(false);
     } finally {
       db.close();
     }
+  });
+});
+
+describe('SqliteDeviceStore artifact, dataset, and draft storage', () => {
+  it('publishes an artifact and its dataset, and reads both back by pin', async () => {
+    const { db, store } = await openDeviceStoreOnNode();
+    const artifact = artifactOf();
+    const pin = artifactPinOf(artifact);
+
+    await expect(store.publish(requestOf(artifact))).resolves.toEqual({
+      kind: 'published',
+      artifact: { ...pin, document: artifact },
+      datasets: [{ ...datasetPinOf(DATASET), document: DATASET }],
+    });
+
+    await expect(store.readArtifact(pin)).resolves.toEqual({ ...pin, document: artifact });
+    // The pin is the bytes, so the same version under another digest is a miss rather than a hit.
+    await expect(store.readArtifact({ ...pin, sha256: 'f'.repeat(64) })).resolves.toBeUndefined();
+    await expect(store.readDatasets([datasetPinOf(DATASET)])).resolves.toEqual([
+      { ...datasetPinOf(DATASET), document: DATASET },
+    ]);
+    const absent: DatasetPin = { tableId: 't_absent', tableVersion: 1, sha256: 'e'.repeat(64) };
+    await expect(store.readDatasets([absent, datasetPinOf(DATASET)])).resolves.toHaveLength(1);
+
+    // Republishing identical bytes is idempotent: one row per version, not two.
+    await expect(store.publish(requestOf(artifact))).resolves.toMatchObject({ kind: 'published' });
+    expect(db.prepare('SELECT COUNT(*) AS held FROM artifact').get()?.['held']).toBe(1);
+    expect(db.prepare('SELECT COUNT(*) AS held FROM dataset').get()?.['held']).toBe(1);
+  });
+
+  it('refuses an artifact or dataset whose bytes do not match their pins', async () => {
+    const { store } = await openDeviceStoreOnNode();
+    const artifact = artifactOf();
+    const pin = artifactPinOf(artifact);
+
+    await expect(
+      store.publish({ ...requestOf(artifact), expectedSha256: 'f'.repeat(64) }),
+    ).resolves.toMatchObject({
+      kind: 'refused',
+      reason: 'artifact_digest_mismatch',
+      actual: pin.sha256,
+    });
+    await expect(store.readArtifact(pin)).resolves.toBeUndefined();
+
+    const unpinned: LookupTableDocument = { ...DATASET, tableId: 't_unpinned' };
+    await expect(store.publish(requestOf(artifact, [unpinned]))).resolves.toMatchObject({
+      kind: 'refused',
+      reason: 'dataset_unpinned',
+      tables: [{ tableId: 't_unpinned', tableVersion: 1 }],
+    });
+    await expect(store.readArtifact(pin)).resolves.toBeUndefined();
+
+    const edited: LookupTableDocument = { ...DATASET, values: ['one'] };
+    await expect(store.publish(requestOf(artifact, [edited]))).resolves.toMatchObject({
+      kind: 'refused',
+      reason: 'dataset_digest_mismatch',
+    });
+    await expect(store.readArtifact(pin)).resolves.toBeUndefined();
+    await expect(store.readDatasets([datasetPinOf(DATASET)])).resolves.toEqual([]);
+  });
+
+  it('refuses to replace bytes already held under an artifact or dataset version', async () => {
+    const { store } = await openDeviceStoreOnNode();
+    const first = artifactOf();
+    await expect(store.publish(requestOf(first))).resolves.toMatchObject({ kind: 'published' });
+
+    // Same artifact version, different bytes: the file already answers with the held digest.
+    const editedArtifact = artifactOf(1, []);
+    await expect(store.publish(requestOf(editedArtifact, []))).resolves.toMatchObject({
+      kind: 'refused',
+      reason: 'artifact_conflict',
+      held: canonicalHash(first),
+      offered: canonicalHash(editedArtifact),
+    });
+
+    // A new artifact version that pins bytes a held dataset version already disagrees with.
+    const alternate: LookupTableDocument = { ...DATASET, values: ['one', 'two', 'three'] };
+    const secondEdition = artifactOf(2, [alternate]);
+    await expect(store.publish(requestOf(secondEdition, [alternate]))).resolves.toMatchObject({
+      kind: 'refused',
+      reason: 'dataset_conflict',
+      tables: [{ tableId: DATASET.tableId, tableVersion: DATASET.tableVersion }],
+    });
+    await expect(store.readArtifact(artifactPinOf(secondEdition))).resolves.toBeUndefined();
+    await expect(store.readDatasets([datasetPinOf(alternate)])).resolves.toEqual([]);
+  });
+
+  it('rolls a publication back when a later statement in its transaction fails', async () => {
+    const { db, store } = await openDeviceStoreOnNode();
+    const artifact = artifactOf();
+    // The artifact row is written before the dataset row, so a failure on the dataset write has
+    // to undo the artifact too: a publication is all of its rows or none of them.
+    db.exec('DROP TABLE dataset');
+
+    await expect(store.publish(requestOf(artifact))).rejects.toThrow(/no such table/);
+    await expect(store.readArtifact(artifactPinOf(artifact))).resolves.toBeUndefined();
+  });
+
+  it('refuses stored bytes that no longer hash to the pin that served them', async () => {
+    const { db, store } = await openDeviceStoreOnNode();
+    const artifact = artifactOf();
+    await store.publish(requestOf(artifact));
+
+    db.prepare('UPDATE artifact SET document = ?').run(canonicalizeRestricted(artifactOf(1, [])));
+    await expect(store.readArtifact(artifactPinOf(artifact))).rejects.toThrow(
+      /does not hash to its recorded digest/,
+    );
+
+    db.prepare('UPDATE dataset SET document = ?').run(
+      canonicalizeRestricted({ ...DATASET, values: ['tampered'] }),
+    );
+    await expect(store.readDatasets([datasetPinOf(DATASET)])).rejects.toThrow(
+      /does not hash to its recorded digest/,
+    );
+  });
+
+  it('saves, replaces, reads, and deletes a draft', async () => {
+    const { store } = await openDeviceStoreOnNode();
+    await expect(store.readDraft('draft_parity')).resolves.toBeUndefined();
+
+    await store.saveDraft(draftOf({ f_name: 'first' }));
+    await expect(store.readDraft('draft_parity')).resolves.toEqual(draftOf({ f_name: 'first' }));
+
+    const replaced = draftOf({ f_name: 'second', f_rows: [] }, '2026-09-02T09:00:00.000Z');
+    await store.saveDraft(replaced);
+    await expect(store.readDraft('draft_parity')).resolves.toEqual(replaced);
+
+    await expect(store.deleteDraft('draft_parity')).resolves.toBe(true);
+    await expect(store.readDraft('draft_parity')).resolves.toBeUndefined();
+    await expect(store.deleteDraft('draft_parity')).resolves.toBe(false);
+  });
+
+  it('refuses to read a draft row this build cannot parse', async () => {
+    const { db, store } = await openDeviceStoreOnNode();
+    await store.saveDraft(draftOf({ f_name: 'kept' }));
+
+    // The class is the contract a caller branches on: bytes that were read and are not a draft
+    // are discarded, while a store that could not read at all is retried.
+    db.prepare('UPDATE draft SET values_json = ?').run('[]');
+    await expect(store.readDraft('draft_parity')).rejects.toBeInstanceOf(UnreadableDraftError);
+
+    db.prepare('UPDATE draft SET values_json = ?, row_keys_json = ?').run(
+      '{}',
+      '{"f_rows":[true]}',
+    );
+    await expect(store.readDraft('draft_parity')).rejects.toBeInstanceOf(UnreadableDraftError);
+
+    db.prepare('UPDATE draft SET values_json = ?').run('{"f_name":');
+    const malformed = await store.readDraft('draft_parity').catch((error: unknown) => error);
+    expect(malformed).toBeInstanceOf(UnreadableDraftError);
+    if (!(malformed instanceof UnreadableDraftError)) {
+      throw new Error('the store refused unreadable bytes with something else');
+    }
+    // The parse refusal that named the offending text stays attached to the reported cause.
+    expect(malformed.cause).toBeInstanceOf(Error);
+  });
+});
+
+describe('SqliteDeviceStore connection handling', () => {
+  it('applies lock, durability, and foreign-key settings to the migration transaction connection', async () => {
+    const db = new DatabaseSync(nextDatabasePath('device-transaction-pragmas'));
+    openDatabases.push(db);
+    const adapter = wrapNodeSqliteForDeviceStore(db);
+    let transactionSettings: unknown;
+    const store = new SqliteDeviceStore({
+      ...adapter,
+      withExclusiveTransactionAsync: async (task) => {
+        await adapter.withExclusiveTransactionAsync(async (txn) => {
+          await task(txn);
+          transactionSettings = {
+            busyTimeout: (await txn.getFirstAsync('PRAGMA busy_timeout'))?.['timeout'],
+            synchronous: (await txn.getFirstAsync('PRAGMA synchronous'))?.['synchronous'],
+            foreignKeys: (await txn.getFirstAsync('PRAGMA foreign_keys'))?.['foreign_keys'],
+          };
+        });
+      },
+    });
+
+    await store.migrate();
+
+    expect(transactionSettings).toEqual({ busyTimeout: 5000, synchronous: 2, foreignKeys: 1 });
+  });
+
+  it('runs an exclusive transaction on a connection of its own, as expo-sqlite does', async () => {
+    const { db } = await openDeviceStoreOnNode();
+    const adapter = wrapNodeSqliteForDeviceStore(db);
+    let busyTimeout: unknown;
+    let foreignKeys: unknown;
+    let visibleFromOpeningConnection: unknown;
+
+    await adapter.withExclusiveTransactionAsync(async (txn) => {
+      busyTimeout = (await txn.getFirstAsync('PRAGMA busy_timeout'))?.['timeout'];
+      foreignKeys = (await txn.getFirstAsync('PRAGMA foreign_keys'))?.['foreign_keys'];
+      await txn.runAsync(
+        `INSERT INTO draft (draft_id, schema_id, schema_version, values_json, row_keys_json, updated_at)
+         VALUES ('draft_in_transaction', 's_device_parity', 1, '{}', '{}', ?)`,
+        AT,
+      );
+      visibleFromOpeningConnection = db
+        .prepare("SELECT COUNT(*) AS held FROM draft WHERE draft_id = 'draft_in_transaction'")
+        .get()?.['held'];
+    });
+
+    // The transaction connection starts with no busy timeout and foreign keys disabled, as on
+    // Expo, so the store has to configure it; uncommitted work is invisible until commit.
+    expect(busyTimeout).toBe(0);
+    expect(foreignKeys).toBe(0);
+    expect(visibleFromOpeningConnection).toBe(0);
+    expect(
+      db
+        .prepare("SELECT COUNT(*) AS held FROM draft WHERE draft_id = 'draft_in_transaction'")
+        .get()?.['held'],
+    ).toBe(1);
+  });
+
+  it('publishes while another process holds the write lock, waiting rather than failing', {
+    timeout: 30_000,
+  }, async () => {
+    const file = nextDatabasePath('device-contended-publish');
+    const { store } = await openDeviceStoreOnNode(file);
+    const holdMs = 400;
+    // The holder is a real OS process, so it can release the lock while this process is blocked
+    // in SQLite's busy wait: `node:sqlite` is synchronous and a second connection here could not.
+    const holderScript = `
+import { DatabaseSync } from 'node:sqlite';
+const [file, holdMs, at] = process.argv.slice(1);
+const db = new DatabaseSync(file, { timeout: 5000 });
+db.exec('BEGIN IMMEDIATE');
+db.prepare(
+  \`INSERT INTO draft (draft_id, schema_id, schema_version, values_json, row_keys_json, updated_at)
+   VALUES ('draft_from_holder', 's_device_parity', 1, '{}', '{}', ?)\`,
+).run(at);
+process.stdout.write('held');
+await new Promise((resolve) => setTimeout(resolve, Number(holdMs)));
+db.exec('COMMIT');
+db.close();
+`;
+    const holder = spawn(
+      process.execPath,
+      ['--input-type=module', '-e', holderScript, file, String(holdMs), AT],
+      {
+        stdio: ['ignore', 'pipe', 'inherit'],
+      },
+    );
+    if (holder.stdout === null) throw new Error('the holder exposes no output stream');
+    try {
+      await once(holder.stdout, 'data');
+      const artifact = artifactOf();
+      const startedAt = Date.now();
+      await expect(store.publish(requestOf(artifact))).resolves.toMatchObject({
+        kind: 'published',
+      });
+
+      // The lock was held when the publication began, so a successful write after a wait proves
+      // the transaction took the write lock up front and let the busy timeout absorb the wait.
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(holdMs / 2);
+      await expect(store.readArtifact(artifactPinOf(artifact))).resolves.toBeDefined();
+      await expect(store.readDraft('draft_from_holder')).resolves.toBeDefined();
+    } finally {
+      if (holder.exitCode === null && holder.signalCode === null) {
+        holder.kill();
+        await once(holder, 'exit');
+      }
+    }
+  });
+
+  it('closes the handle it opened when the migration refuses a newer schema', async () => {
+    const file = nextDatabasePath('device-newer-schema');
+    seedNewerSchema(file);
+
+    const db = new DatabaseSync(file, { timeout: 5_000 });
+    openDatabases.push(db);
+    await expect(
+      openMigratedStore(() => Promise.resolve(wrapNodeSqliteForDeviceStore(db))),
+    ).rejects.toThrow(/schema 99, newer than this build/);
+    expect(db.isOpen).toBe(false);
+  });
+
+  it('reports the migration failure when closing the failed handle also fails', async () => {
+    const file = nextDatabasePath('device-newer-schema-close-failure');
+    seedNewerSchema(file);
+
+    const db = new DatabaseSync(file, { timeout: 5_000 });
+    openDatabases.push(db);
+    const opened = wrapNodeSqliteForDeviceStore(db);
+    const unclosable = {
+      ...opened,
+      closeAsync: async (): Promise<void> => {
+        throw new Error('the connection could not be closed');
+      },
+    };
+
+    await expect(openMigratedStore(() => Promise.resolve(unclosable))).rejects.toThrow(
+      /schema 99, newer than this build/,
+    );
+    db.close();
   });
 });

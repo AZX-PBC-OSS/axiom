@@ -3,11 +3,14 @@ import type { Context } from 'react';
 import type { TextInputInstance } from 'react-native';
 
 /**
- * Per-form return-key focus chain.
+ * Per-form focus registry.
  *
  * Each mounted `LayoutTree` creates its own registry so two `FormProvider` trees on one screen
- * never collide in a module-global map. Registration happens in a callback ref at commit time and
- * focus moves only from `onSubmitEditing`, so render never reads or writes mutable refs.
+ * never collide in a module-global map. A host that paints the announced error summary beside the
+ * form shares one registry between the two with `FormFocusProvider`, which is what lets a summary
+ * item move focus to the control it names. Registration happens in a callback ref at commit time
+ * and focus moves only from an event handler or effect, so render never reads or writes mutable
+ * refs.
  *
  * Inputs supply a dot-separated structural render-order path (for example `"0.0.1.0"` for row 1,
  * member 0 inside section 0's first child) so dynamically appended or reordered repeating rows
@@ -17,6 +20,27 @@ export interface InputChainRegistry {
   readonly register: (key: string, target: TextInputInstance, order?: string) => void;
   readonly unregister: (key: string) => void;
   readonly focusAfter: (key: string) => void;
+  /**
+   * Moves focus to the control registered for one binding, answering whether one was mounted.
+   *
+   * A summary item paints itself as a control only while this answers, so a shortcut to a field
+   * never becomes a press that goes nowhere.
+   */
+  readonly focusBinding: (key: string) => boolean;
+  /** The binding keys a mounted control has registered, identity-stable until the next commit. */
+  readonly focusableBindings: () => ReadonlySet<string>;
+  /** Notified when a control registers or unregisters, so a shortcut can appear or retire. */
+  readonly subscribe: (listener: () => void) => () => void;
+}
+
+/**
+ * The key one control registers under: the field it binds and the row it is bound to.
+ *
+ * Runtime row keys are non-empty, so the empty suffix belongs only to a rowless binding. The
+ * separator belongs to neither half and cannot be confused with either field or row text.
+ */
+export function bindingKeyOf(fieldId: string, rowKey?: string | number): string {
+  return `${fieldId}\u0000${String(rowKey ?? '')}`;
 }
 
 interface ChainEntry {
@@ -51,18 +75,37 @@ function compareEntries(left: ChainEntry, right: ChainEntry): number {
   return left.seq - right.seq;
 }
 
-/** Creates an isolated return-key registry for one form tree. */
+/**
+ * A snapshot of no registered controls.
+ *
+ * Exported so a summary painted outside any form tree can answer with one identity-stable empty
+ * snapshot instead of inventing its own, which `useSyncExternalStore` would treat as a change.
+ */
+export const NO_FOCUSABLE_BINDINGS: ReadonlySet<string> = new Set<string>();
+
+/** Creates an isolated focus registry for one form tree. */
 export function createInputChain(): InputChainRegistry {
   let nextSeq = 0;
   const entries = new Map<string, ChainEntry>();
+  const listeners = new Set<() => void>();
+  let focusable: ReadonlySet<string> = NO_FOCUSABLE_BINDINGS;
+  let focusableIsStale = false;
+  // A snapshot has to keep its identity between changes, so it is rebuilt on the next read after
+  // a registration rather than on every registration: a form mounts all of its controls in one
+  // commit, and a subscriber re-rendering per control would be work nobody asked for.
+  const changed = (): void => {
+    focusableIsStale = true;
+    for (const listener of listeners) listener();
+  };
   return {
     register(key, target, order) {
       const existing = entries.get(key);
       const seq = existing === undefined ? nextSeq++ : existing.seq;
       entries.set(key, { key, target, order, seq });
+      changed();
     },
     unregister(key) {
-      entries.delete(key);
+      if (entries.delete(key)) changed();
     },
     focusAfter(key) {
       const current = entries.get(key);
@@ -74,10 +117,30 @@ export function createInputChain(): InputChainRegistry {
       const method = Reflect.get(target, next === undefined ? 'blur' : 'focus');
       if (typeof method === 'function') Reflect.apply(method, target, []);
     },
+    focusBinding(key) {
+      const entry = entries.get(key);
+      if (entry === undefined) return false;
+      const focus = Reflect.get(entry.target, 'focus');
+      if (typeof focus !== 'function') return false;
+      Reflect.apply(focus, entry.target, []);
+      return true;
+    },
+    focusableBindings() {
+      if (!focusableIsStale) return focusable;
+      focusable = new Set(entries.keys());
+      focusableIsStale = false;
+      return focusable;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
   };
 }
 
-/** The active form tree's return-key registry, or `undefined` outside a `LayoutTree`. */
+/** The active form tree's focus registry, or `undefined` outside a `LayoutTree`. */
 export const InputChainContext: Context<InputChainRegistry | undefined> = createContext<
   InputChainRegistry | undefined
 >(undefined);
