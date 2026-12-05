@@ -18,6 +18,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import path from 'node:path';
 import {
   canonicalizeRestricted,
+  compareCodePoints,
   describeFormState,
   evaluate,
   evaluateSubmission,
@@ -722,10 +723,32 @@ function availabilityDays(
  * one by id as well as by its instants, and the same hours on two days are two different bookings.
  * The ids are a function of the served days alone, so they are stable for the same basis.
  */
-function offeredWindows(days: readonly string[]): readonly OptionItem<TimeslotValue>[] {
+function offeredWindows(
+  days: readonly string[],
+  held: TimeslotValue | undefined,
+): readonly OptionItem<TimeslotValue>[] {
   const windows: OptionItem<TimeslotValue>[] = [];
   for (const [index, day] of days.entries()) {
-    for (const [windowIndex, window] of (SERVICE_ROTA[index] ?? []).entries()) {
+    // Reordering days to put a booking first must not move that booking to another rota. When one
+    // of the rotas contains the exact held value, it is the rota that admitted this booking; other
+    // days keep their existing position in the served sequence.
+    const admitting =
+      held?.localDate === day
+        ? SERVICE_ROTA.find((rota) =>
+            rota.some((window, windowIndex) =>
+              sameWireValue(
+                serviceWindow({
+                  slotId: `slot_${String(windowIndex + 1)}_${day}`,
+                  localDate: day,
+                  fromMinutes: window.fromMinutes,
+                  toMinutes: window.toMinutes,
+                }),
+                held,
+              ),
+            ),
+          )
+        : undefined;
+    for (const [windowIndex, window] of (admitting ?? SERVICE_ROTA[index] ?? []).entries()) {
       windows.push({
         value: serviceWindow({
           slotId: `slot_${String(windowIndex + 1)}_${day}`,
@@ -741,6 +764,22 @@ function offeredWindows(days: readonly string[]): readonly OptionItem<TimeslotVa
     }
   }
   return windows;
+}
+
+/** The held booking, whose four members the server admitted with the record that carries it. */
+function heldTimeslotOf(held: Readonly<Record<string, WireValue>>): TimeslotValue | undefined {
+  const slot = held['f_slot'];
+  if (!isRecord(slot)) return undefined;
+  const { slotId, localDate, start, end } = slot;
+  if (
+    typeof slotId !== 'string' ||
+    typeof localDate !== 'string' ||
+    typeof start !== 'string' ||
+    typeof end !== 'string'
+  ) {
+    return undefined;
+  }
+  return { slotId, localDate, start, end };
 }
 
 /**
@@ -774,7 +813,26 @@ function optionsFor(
       detail: 'the requested window is not an ordered pair of civil dates',
     };
   }
-  const windows = offeredWindows(availabilityDays(start, end, held));
+  const days = availabilityDays(start, end, held);
+  const heldWindow = heldTimeslotOf(held);
+  const offered = offeredWindows(days, heldWindow);
+  const heldIsOffered =
+    heldWindow !== undefined && offered.some((item) => sameWireValue(item.value, heldWindow));
+  // Reordering the served days to keep a booking offered must not move that booking into another
+  // rota. The exact held value replaces a conflicting projection of its id, and joins the domain
+  // whenever regeneration did not already include it.
+  const windows =
+    heldWindow !== undefined && days.includes(heldWindow.localDate) && !heldIsOffered
+      ? offered.filter((item) => item.value.slotId !== heldWindow.slotId)
+      : [...offered];
+  if (heldWindow !== undefined && days.includes(heldWindow.localDate) && !heldIsOffered) {
+    windows.push({ value: heldWindow, labelKey: '' });
+    windows.sort(
+      (left, right) =>
+        compareCodePoints(left.value.start, right.value.start) ||
+        compareCodePoints(left.value.slotId, right.value.slotId),
+    );
+  }
   const pages = Math.ceil(windows.length / AVAILABILITY_PAGE_SIZE);
   const cursor = query.get('cursor');
   const index = cursor === null ? 0 : AVAILABILITY_CURSOR.test(cursor) ? Number(cursor) : -1;
