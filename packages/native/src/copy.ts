@@ -51,14 +51,15 @@ import type { HostCopyLocale } from './locale.js';
  * date words and the window as UTC clocks, which is every fact the value carries and no zone the
  * device would have to invent.
  *
- * This example owns twenty keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
+ * This example owns twenty-one keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
  * `test/a11y/copy-parity.test.ts`: `screenUnavailable` (states the screen id when no artifact
  * catalogue is at hand), `optionsNeedDependencies` (prompts for unanswered host-source
- * prerequisite fields), and the eighteen offline cache screen keys (`cacheLoading`,
- * `cacheOpenFailed`, `cacheOpenFailedDetail`, `cacheOffline`, `cacheRetry`, `cacheSubmit`,
- * `cacheSubmitWriteFailed`, `cacheSubmitInvalid`, `cacheSavedQueued`, `cacheSavedExisting`,
- * `cacheDraftTitle`, `cacheDraftBody`, `cacheDraftResume`, `cacheDraftDiscard`,
- * `cacheDraftDiscardFailed`, `cacheDraftReadFailed`, `cacheRefusal`, `cachePublishRefusal`).
+ * prerequisite fields), and the nineteen offline cache screen keys (`cacheLoading`,
+ * `cacheOpenFailed`, `cacheOpenFailedDetail`, `cacheReopenFailed`, `cacheOffline`, `cacheRetry`,
+ * `cacheSubmit`, `cacheSubmitWriteFailed`, `cacheSubmitInvalid`, `cacheSavedQueued`,
+ * `cacheSavedExisting`, `cacheDraftTitle`, `cacheDraftBody`, `cacheDraftResume`,
+ * `cacheDraftDiscard`, `cacheDraftDiscardFailed`, `cacheDraftReadFailed`, `cacheRefusal`,
+ * `cachePublishRefusal`).
  *
  * The two ports below follow the same rule. A buffered entry refuses with a stable reason key,
  * which the host translates here; and a boolean or a list has no locale-neutral spelling, so the
@@ -239,6 +240,14 @@ export interface HostCopy {
   readonly cacheOpenFailed: () => string;
   /** The sentence for a generic open failure, naming no code and no digest. */
   readonly cacheOpenFailedDetail: () => string;
+  /**
+   * A replacement store that could not take over, stated over the form it left standing.
+   *
+   * It is not `cacheOpenFailed`: the form is open and the answers are on screen, so the sentence
+   * says the store could not be reopened and that nothing typed was lost. The retry control sits
+   * beside it, so the sentence itself does not ask for one.
+   */
+  readonly cacheReopenFailed: () => string;
   /** The title shown when the offline gate refuses the held copy. */
   readonly cacheOffline: () => string;
   /** The retry control on the failed and refused branches. */
@@ -1821,6 +1830,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'This form cannot be opened from the cache.',
     cacheOpenFailedDetail: () =>
       'The saved copy could not be read. Try again, and check for an update if it keeps failing.',
+    cacheReopenFailed: () =>
+      'The cache could not be reopened. Your answers are still on this screen.',
     cacheOffline: () => 'This form cannot be opened offline.',
     cacheRetry: () => 'Try again',
     cacheSubmit: () => 'Submit',
@@ -2008,6 +2019,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'Este formulario no se puede abrir desde la memoria.',
     cacheOpenFailedDetail: () =>
       'La copia guardada no se pudo leer. Inténtalo de nuevo y busca una actualización si sigue fallando.',
+    cacheReopenFailed: () =>
+      'No se pudo volver a abrir la memoria. Tus respuestas siguen en esta pantalla.',
     cacheOffline: () => 'Este formulario no se puede abrir sin conexión.',
     cacheRetry: () => 'Reintentar',
     cacheSubmit: () => 'Enviar',
@@ -2196,6 +2209,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'Este formulário não pode ser aberto a partir da memória.',
     cacheOpenFailedDetail: () =>
       'A cópia guardada não pôde ser lida. Tenta de novo e procura uma atualização se continuar a falhar.',
+    cacheReopenFailed: () =>
+      'Não foi possível reabrir a memória. As tuas respostas continuam neste ecrã.',
     cacheOffline: () => 'Este formulário não pode ser aberto sem ligação.',
     cacheRetry: () => 'Tentar de novo',
     cacheSubmit: () => 'Enviar',
@@ -2417,6 +2432,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'تعذّر فتح هذا النموذج من الذاكرة.',
     cacheOpenFailedDetail: () =>
       'تعذّرت قراءة النسخة المحفوظة. حاول مجددًا، وابحث عن تحديث إذا استمر الفشل.',
+    cacheReopenFailed: () => 'تعذّرت إعادة فتح الذاكرة. إجاباتك ما زالت على هذه الشاشة.',
     cacheOffline: () => 'تعذّر فتح هذا النموذج دون اتصال.',
     cacheRetry: () => 'حاول مجددًا',
     cacheSubmit: () => 'إرسال',
@@ -2604,6 +2620,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'Ce formulaire ne peut pas être ouvert depuis la mémoire.',
     cacheOpenFailedDetail: () =>
       "La copie enregistrée n'a pas pu être lue. Réessayez, et cherchez une mise à jour si cela persiste.",
+    cacheReopenFailed: () =>
+      "La mémoire n'a pas pu être rouverte. Vos réponses sont toujours sur cet écran.",
     cacheOffline: () => 'Ce formulaire ne peut pas être ouvert hors connexion.',
     cacheRetry: () => 'Réessayer',
     cacheSubmit: () => 'Envoyer',
@@ -2805,6 +2823,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'Dieses Formular kann nicht aus dem lokalen Speicher geöffnet werden.',
     cacheOpenFailedDetail: () =>
       'Die gespeicherte Kopie konnte nicht gelesen werden. Versuchen Sie es erneut und suchen Sie nach einer Aktualisierung, wenn es weiter fehlschlägt.',
+    cacheReopenFailed: () =>
+      'Der lokale Speicher konnte nicht erneut geöffnet werden. Ihre Antworten bleiben auf diesem Bildschirm.',
     cacheOffline: () => 'Dieses Formular kann offline nicht geöffnet werden.',
     cacheRetry: () => 'Erneut versuchen',
     cacheSubmit: () => 'Absenden',
@@ -3008,6 +3028,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => "Questo modulo non può essere aperto dall'archivio locale.",
     cacheOpenFailedDetail: () =>
       'Non è stato possibile leggere la copia salvata. Riprova e cerca un aggiornamento se il problema continua.',
+    cacheReopenFailed: () =>
+      "Non è stato possibile riaprire l'archivio locale. Le tue risposte sono ancora su questa schermata.",
     cacheOffline: () => 'Questo modulo non può essere aperto senza connessione.',
     cacheRetry: () => 'Riprova',
     cacheSubmit: () => 'Invia',
@@ -3231,6 +3253,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheOpenFailed: () => 'Эту форму нельзя открыть из локального хранилища.',
     cacheOpenFailedDetail: () =>
       'Не удалось прочитать сохранённую копию. Повторите попытку и проверьте наличие обновлений, если ошибка останется.',
+    cacheReopenFailed: () =>
+      'Не удалось снова открыть локальное хранилище. Ваши ответы остаются на этом экране.',
     cacheOffline: () => 'Эту форму нельзя открыть без сети.',
     cacheRetry: () => 'Повторить',
     cacheSubmit: () => 'Отправить',
@@ -3409,6 +3433,7 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     cacheLoading: () => '正在打开已保存的表单……',
     cacheOpenFailed: () => '无法从本地存储打开此表单。',
     cacheOpenFailedDetail: () => '无法读取已保存的副本。请重试；如果仍然失败，请检查更新。',
+    cacheReopenFailed: () => '无法重新打开本地存储。你的回答仍在此屏幕上。',
     cacheOffline: () => '无法离线打开此表单。',
     cacheRetry: () => '重试',
     cacheSubmit: () => '提交',

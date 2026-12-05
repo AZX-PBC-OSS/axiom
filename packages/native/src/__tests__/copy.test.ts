@@ -205,6 +205,7 @@ describe('the shipped nine-locale native host copy catalogue', () => {
     expect(copy.cacheLoading().length).toBeGreaterThan(0);
     expect(copy.cacheOpenFailed().length).toBeGreaterThan(0);
     expect(copy.cacheOpenFailedDetail().length).toBeGreaterThan(0);
+    expect(copy.cacheReopenFailed().length).toBeGreaterThan(0);
     expect(copy.cacheOffline().length).toBeGreaterThan(0);
     expect(copy.cacheRetry().length).toBeGreaterThan(0);
     expect(copy.cacheSubmit().length).toBeGreaterThan(0);

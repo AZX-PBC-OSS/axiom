@@ -286,6 +286,31 @@ describe('the cached screen answers a draft it cannot use', () => {
     expect(diagnostics.map((diagnostic) => diagnostic.event)).toContain('draft-discarded');
   });
 
+  it('passes over the whole draft when any saved value is not declared', async () => {
+    const backing = new MemoryOfflineStore();
+    await saveDraft(backing, {
+      values: { ...valuesWithCustomer('Grace Hopper'), f_unknown: 'not declared by this version' },
+    });
+    const diagnostics: CacheDiagnostic[] = [];
+
+    render(
+      <CacheScreen
+        openStore={async () => closableStore(backing)}
+        principal={PRINCIPAL}
+        locale="en"
+        onDiagnostic={(diagnostic) => {
+          diagnostics.push(diagnostic);
+        }}
+      />,
+    );
+
+    // A same-version draft carrying an undeclared member is not a record this artifact can read.
+    // Resuming only its recognised members would silently discard the rest of the saved record.
+    expect(await screen.findByDisplayValue('Ada')).toBeDefined();
+    expect(screen.queryByRole('button', { name: hostCopy('en').cacheDraftResume() })).toBeNull();
+    expect(diagnostics.map((diagnostic) => diagnostic.event)).toContain('draft-discarded');
+  });
+
   it('opens the artifact record and reports a draft recorded for another version', async () => {
     const backing = new MemoryOfflineStore();
     await saveDraft(backing, { schemaVersion: 99 });

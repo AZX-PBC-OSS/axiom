@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
+import type { PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
 import type { CompiledSchema, EvaluationInput, WireValue } from '@azx-pbc/axiom-runtime';
 import type { OptionLoader } from '@azx-pbc/axiom-react';
 import { hostCopy } from '@azx-pbc/axiom-native';
@@ -127,9 +128,10 @@ describe('the cached screen reports store and handle failures', () => {
       <CacheScreen openStore={() => replacementOpened} principal="user:ana" locale="en" />,
     );
 
-    // The first handle is already closed. Leaving the old form enabled would write through it
-    // while the replacement is still opening.
-    expect(firstCloses).toBe(1);
+    // The working handle stays open while its replacement opens: a replacement that never
+    // arrives must leave the answers with a store behind them. Submit stays unavailable, because
+    // a write would land in the store being replaced.
+    expect(firstCloses).toBe(0);
     expect(submit.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(submit);
 
@@ -137,11 +139,214 @@ describe('the cached screen reports store and handle failures', () => {
     await waitFor(() => {
       expect(submit.getAttribute('aria-disabled')).not.toBe('true');
     });
+    // The replacement has everything it needs, so the handle it superseded is released once.
+    expect(firstCloses).toBe(1);
     expect(screen.getByDisplayValue('Grace Hopper')).toBeDefined();
     fireEvent.click(submit);
     await screen.findByTestId(/^cache-status:/u);
     expect(await first.readSubmissions()).toHaveLength(0);
     expect(await replacement.readSubmissions()).toHaveLength(1);
+  });
+
+  it('keeps live answers when the replacement store cannot read a saved draft', async () => {
+    const first = new MemoryOfflineStore();
+    const replacement = new MemoryOfflineStore();
+    const openFirst = async (): Promise<ReturnType<typeof closableStore>> => closableStore(first);
+    const openReplacement = async (): Promise<ReturnType<typeof closableStore>> =>
+      closableStore(replacement, {
+        readDraft: async () => {
+          throw new Error('SQLITE_IOERR: the replacement cannot answer');
+        },
+      });
+    const view = render(<CacheScreen openStore={openFirst} principal="user:ana" locale="en" />);
+    fireEvent.change(await screen.findByDisplayValue('Ada'), {
+      target: { value: 'Grace Hopper' },
+    });
+
+    view.rerender(<CacheScreen openStore={openReplacement} principal="user:ana" locale="en" />);
+
+    // The live provider already holds the record being edited. A replacement handle does not need
+    // to answer the startup draft question, and failing that read must not throw those edits away.
+    await waitFor(() => {
+      expect(
+        screen
+          .getByRole('button', { name: hostCopy('en').cacheSubmit() })
+          .getAttribute('aria-disabled'),
+      ).not.toBe('true');
+    });
+    expect(screen.getByDisplayValue('Grace Hopper')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: hostCopy('en').cacheSubmit() }));
+    await screen.findByTestId(/^cache-status:/u);
+    const submissions = await replacement.readSubmissions();
+    expect(submissions[0]?.submission.payload['f_customer_name']).toBe('Grace Hopper');
+  });
+
+  it('keeps live answers visible when the replacement store cannot open, and reopens in place', async () => {
+    const first = new MemoryOfflineStore();
+    const replacement = new MemoryOfflineStore();
+    const copy = hostCopy('en');
+    const diagnostics: CacheDiagnostic[] = [];
+    let replacementOpens = 0;
+    const openFirst = async (): Promise<ReturnType<typeof closableStore>> => closableStore(first);
+    const openReplacement = async (): Promise<ReturnType<typeof closableStore>> => {
+      replacementOpens += 1;
+      // The first attempt is a store that cannot be opened at all; the retry finds one.
+      if (replacementOpens === 1) throw new Error('SQLITE_BUSY: the replacement cannot open');
+      return closableStore(replacement);
+    };
+    const view = render(
+      <CacheScreen
+        openStore={openFirst}
+        principal="user:ana"
+        locale="en"
+        onDiagnostic={(diagnostic) => {
+          diagnostics.push(diagnostic);
+        }}
+      />,
+    );
+    fireEvent.change(await screen.findByDisplayValue('Ada'), {
+      target: { value: 'Grace Hopper' },
+    });
+
+    view.rerender(
+      <CacheScreen
+        openStore={openReplacement}
+        principal="user:ana"
+        locale="en"
+        onDiagnostic={(diagnostic) => {
+          diagnostics.push(diagnostic);
+        }}
+      />,
+    );
+
+    // The replacement failed, so the reader is told in place: the mounted provider still holds
+    // every edit, and the failure is a sentence over the form rather than a reason to unmount it.
+    const notice = await screen.findByTestId('cache-replacement-failure');
+    expect(notice.textContent).toContain(copy.cacheReopenFailed());
+    expect(notice.textContent).not.toContain('SQLITE_BUSY');
+    expect(diagnostics.map((diagnostic) => diagnostic.event)).toContain('open-failed');
+    expect(screen.getByDisplayValue('Grace Hopper')).toBeDefined();
+
+    // The retry runs against the same mounted form, so the answers survive it and the store that
+    // does open is the one the next submit writes to.
+    fireEvent.click(screen.getByRole('button', { name: copy.cacheRetry() }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('cache-replacement-failure')).toBeNull();
+    });
+    expect(screen.getByDisplayValue('Grace Hopper')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: copy.cacheSubmit() }));
+    await screen.findByTestId(/^cache-status:/u);
+    const submissions = await replacement.readSubmissions();
+    expect(submissions[0]?.submission.payload['f_customer_name']).toBe('Grace Hopper');
+  });
+
+  it('keeps live answers when a replacement store refuses the copy, and states its reason', async () => {
+    const first = new MemoryOfflineStore();
+    const replacement = new MemoryOfflineStore();
+    const copy = hostCopy('en');
+    const refusal = {
+      kind: 'refused',
+      reason: 'dataset_conflict',
+      tables: [
+        {
+          tableId: 't_schedule',
+          tableVersion: 1,
+          expected: 'a'.repeat(64),
+          actual: 'b'.repeat(64),
+        },
+      ],
+    } as const satisfies PublishRefusal;
+    const openFirst = async (): Promise<ReturnType<typeof closableStore>> => closableStore(first);
+    const openReplacement = async (): Promise<ReturnType<typeof closableStore>> =>
+      closableStore(replacement, { publish: async () => refusal });
+    const view = render(<CacheScreen openStore={openFirst} principal="user:ana" locale="en" />);
+    fireEvent.change(await screen.findByDisplayValue('Ada'), {
+      target: { value: 'Grace Hopper' },
+    });
+
+    view.rerender(<CacheScreen openStore={openReplacement} principal="user:ana" locale="en" />);
+
+    // A store that answers instead of failing is the same loss if the screen unmounts the form,
+    // and the reason it gives is the detail the reader gets: the headline says the store could not
+    // be reopened, and the refusal sentence says what to do about it.
+    const notice = await screen.findByTestId('cache-replacement-failure');
+    expect(notice.textContent).toContain(copy.cacheReopenFailed());
+    expect(notice.textContent).toContain(copy.cachePublishRefusal(refusal));
+    expect(notice.textContent).not.toContain('dataset_conflict');
+    expect(screen.getByDisplayValue('Grace Hopper')).toBeDefined();
+  });
+
+  it('does not close the live handle when returning it for a replacement fails', async () => {
+    const backing = new MemoryOfflineStore();
+    const copy = hostCopy('en');
+    let closed = false;
+    let failPublish = false;
+    const shared = closableStore(backing, {
+      publish: async (request) => {
+        if (closed) throw new Error('the live handle was closed');
+        if (failPublish) throw new Error('SQLITE_BUSY: the replacement cannot publish');
+        return backing.publish(request);
+      },
+      close: async () => {
+        closed = true;
+      },
+    });
+    const openFirst = async (): Promise<ReturnType<typeof closableStore>> => shared;
+    const openReplacement = async (): Promise<ReturnType<typeof closableStore>> => shared;
+    const view = render(<CacheScreen openStore={openFirst} principal="user:ana" locale="en" />);
+    fireEvent.change(await screen.findByDisplayValue('Ada'), {
+      target: { value: 'Grace Hopper' },
+    });
+
+    failPublish = true;
+    view.rerender(<CacheScreen openStore={openReplacement} principal="user:ana" locale="en" />);
+
+    expect(await screen.findByTestId('cache-replacement-failure')).toBeDefined();
+    expect(screen.getByDisplayValue('Grace Hopper')).toBeDefined();
+    expect(closed).toBe(false);
+
+    failPublish = false;
+    fireEvent.click(screen.getByRole('button', { name: copy.cacheRetry() }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('cache-replacement-failure')).toBeNull();
+    });
+    expect(screen.getByDisplayValue('Grace Hopper')).toBeDefined();
+  });
+
+  it('releases a shared live handle once when unmount cancels its replacement', async () => {
+    const backing = new MemoryOfflineStore();
+    const publishStarted = Promise.withResolvers<void>();
+    const finishPublish = Promise.withResolvers<void>();
+    let replacement = false;
+    let closes = 0;
+    const shared = closableStore(backing, {
+      publish: async (request) => {
+        if (replacement) {
+          publishStarted.resolve();
+          await finishPublish.promise;
+        }
+        return backing.publish(request);
+      },
+      close: async () => {
+        closes += 1;
+      },
+    });
+    const openFirst = async (): Promise<ReturnType<typeof closableStore>> => shared;
+    const openReplacement = async (): Promise<ReturnType<typeof closableStore>> => shared;
+    const view = render(<CacheScreen openStore={openFirst} principal="user:ana" locale="en" />);
+    await screen.findByRole('button', { name: hostCopy('en').cacheSubmit() });
+
+    replacement = true;
+    view.rerender(<CacheScreen openStore={openReplacement} principal="user:ana" locale="en" />);
+    await publishStarted.promise;
+    view.unmount();
+    expect(closes).toBe(1);
+
+    await act(async () => {
+      finishPublish.resolve();
+      await finishPublish.promise;
+    });
+    expect(closes).toBe(1);
   });
 
   it('detaches an in-flight submit when its store is replaced', async () => {

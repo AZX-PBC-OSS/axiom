@@ -238,16 +238,16 @@ function deviceStoreOn(file: string): {
   return { openStore, handles };
 }
 
-/** One offered window of the requested fortnight, as the device's option source states it. */
-function offeredWindow(slots: readonly OptionItem[], slotId: string): OptionItem {
+/** One offered window of the requested fortnight, addressed by the day and the hour it opens. */
+function offeredWindow(slots: readonly OptionItem[], opensAt: string): OptionItem {
   const offered = slots.find(
     (item) =>
       isRecord(item.value) &&
       item.value['localDate'] === BOOKED_DAY &&
-      item.value['slotId'] === slotId,
+      item.value['start'] === `${BOOKED_DAY}T${opensAt}:00.000Z`,
   );
   if (offered === undefined) {
-    throw new Error(`the device offers no ${slotId} on ${BOOKED_DAY}`);
+    throw new Error(`the device offers no ${BOOKED_DAY} window opening at ${opensAt}`);
   }
   return offered;
 }
@@ -286,17 +286,18 @@ describe('the assembled cached journey over the device database', () => {
   it('books a cached slot into SQLite, resumes it for its principal, and starts the next one fresh', async () => {
     const copy = hostCopy('en');
     const slots = availabilityItems(REQUESTED_WINDOW.start, REQUESTED_WINDOW.end);
-    const startingWindow = offeredWindow(slots, 'slot_1');
-    const bookedWindow = offeredWindow(slots, 'slot_2');
+    const startingWindow = offeredWindow(slots, '09:00');
+    const bookedWindow = offeredWindow(slots, '11:00');
     const { openStore, handles } = deviceStoreOn(DATABASE_FILE);
 
     const first = render(<CacheScreen openStore={openStore} principal={CACHED_PRINCIPAL} />);
 
     // The cached artifact's host source answered for the window the record holds: the slot the
-    // record already books is on screen under the service's own words, and no option states the
-    // raw wire window instead.
+    // record already books is on screen under the service's own words, selected as the value the
+    // record carries, and no option states the raw wire window instead.
     expect(await screen.findByText(startingWindow.labelKey)).toBeDefined();
     expect(screen.getByText(bookedWindow.labelKey)).toBeDefined();
+    expect(chosenWindowLabel()).toContain(startingWindow.labelKey);
     expect(document.body.textContent ?? '').not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u);
 
     fireEvent.click(screen.getByText(bookedWindow.labelKey));

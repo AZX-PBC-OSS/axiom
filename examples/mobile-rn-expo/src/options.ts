@@ -23,7 +23,8 @@ import type { OptionLoader, OptionRequest } from '@azx-pbc/axiom-react';
  * The hours are the service's own, stated in UTC because that is what the wire holds: this device
  * has no zone database, so it publishes the clock its crews keep rather than copying the
  * requested date's wall hours into a `Z` stamp and calling them a local time. The numeric ids are
- * the service's existing booking identities; adding a display name must not orphan a held slot.
+ * the service's window identities; a booking is one window on one day, so the slot id below pairs
+ * the window with the day it falls on and a display name cannot orphan a held slot.
  */
 const BOOKABLE_WINDOWS = [
   { id: '1', name: 'Morning', start: '09:00', end: '11:00' },
@@ -63,17 +64,17 @@ function bookableDays(start: string, end: string): readonly string[] {
  * The slots a requested window offers; a window without a readable bound offers none rather than
  * a guessed date.
  *
- * A visit can fall on any day of the window the form states, so the offer states every day of it
- * and names the day in each label: two Morning callouts on two days are two different bookings,
- * and only the day separates them. The day is the wire's own civil date, because this device has
- * no locale date words to render one with; the value the reader picks is displayed back in their
- * own language by the renderer's `display` port.
+ * A visit can fall on any day of the window the form states, so the offer states every day of it,
+ * states the day in each label, and states it in each slot id: two Morning callouts on two days are
+ * two different bookings, and the id a consumer books by has to tell them apart. The day is the
+ * wire's own civil date, because this device has no locale date words to render one with; the value
+ * the reader picks is displayed back in their own language by the renderer's `display` port.
  */
 export function availabilityItems(start: string, end: string): readonly OptionItem[] {
   return bookableDays(start, end).flatMap((day) =>
     BOOKABLE_WINDOWS.map((window) => ({
       value: {
-        slotId: `slot_${window.id}`,
+        slotId: `slot_${window.id}_${day}`,
         localDate: day,
         start: `${day}T${window.start}:00.000Z`,
         end: `${day}T${window.end}:00.000Z`,

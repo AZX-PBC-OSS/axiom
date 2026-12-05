@@ -1,6 +1,6 @@
 import { FormProvider, seededIdFactory, useForm, useFormatMessage } from '@azx-pbc/axiom-react';
 import type { OptionLoader } from '@azx-pbc/axiom-react';
-import { assertNever, evaluate, toWireValue, wireDeclarationOf } from '@azx-pbc/axiom-runtime';
+import { assertNever, evaluate, toEvaluationRecord } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';
 import type {
@@ -21,7 +21,7 @@ import {
   hostCopy,
   useNativeTheme,
 } from '@azx-pbc/axiom-native';
-import type { HostActions, NativeTheme } from '@azx-pbc/axiom-native';
+import type { HostActions, HostCopy, NativeTheme } from '@azx-pbc/axiom-native';
 import { FIXTURES } from '../artifacts';
 import { sharedFormProps } from '../form-config';
 import { readArtifact, readArtifactPin, readTables, readVector } from '../schema';
@@ -53,6 +53,10 @@ import type { ResumedDraft } from './drafts';
  * differently: a store that cannot say whether a draft exists stops the screen with a retry,
  * because opening an empty form would overwrite answers nobody has read, while a draft that was
  * read and cannot seed this version of the form is discarded and reported to the host.
+ *
+ * A store the host replaces mid-visit is the one case that never costs the reader their work: the
+ * mounted provider is the only owner of the answers being typed, so a replacement that cannot
+ * open keeps the session, its record and the handle it already serves, and says so in place.
  */
 
 /**
@@ -106,19 +110,15 @@ function resolvePrincipal(principal: string | undefined): string {
   return trimmed === '' ? DEFAULT_CACHE_PRINCIPAL : trimmed;
 }
 
-/** Why the screen carries no form: the store, the held copy, or the saved answers failed. */
+/** Why the screen carries no form, or no replacement for the one it carries. */
 type CacheFailure =
   | { readonly kind: 'open' }
   | { readonly kind: 'draft-read' }
-  | { readonly kind: 'publish'; readonly refusal: PublishRefusal };
+  | { readonly kind: 'publish'; readonly refusal: PublishRefusal }
+  | { readonly kind: 'admission'; readonly refusal: OfflineRefusal };
 
 type CachedState =
   | { readonly kind: 'loading' }
-  | {
-      readonly kind: 'refused';
-      readonly refusal: OfflineRefusal;
-      readonly artifactLocale: string | undefined;
-    }
   | {
       readonly kind: 'failed';
       readonly failure: CacheFailure;
@@ -137,6 +137,12 @@ type CachedState =
       readonly choice: 'pending' | 'draft' | 'fresh';
       readonly draftId: string;
       readonly vector: VectorDocument;
+      /**
+       * The replacement store that did not get as far as taking over, while this session keeps
+       * serving the handle it opened. The reader is told, and `openStore` still names the opener
+       * that does not match this session until an attempt succeeds.
+       */
+      readonly replacement: CacheFailure | undefined;
     };
 
 /** The record an artifact starts from, read through the runtime's own wire boundary. */
@@ -144,13 +150,7 @@ function initialValuesOf(
   artifact: CompiledSchema,
   values: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, WireValue>> {
-  const wire: Record<string, WireValue> = {};
-  for (const field of artifact.fields) {
-    const raw = values[field.fieldId];
-    if (raw === undefined) continue;
-    wire[field.fieldId] = toWireValue(raw, `$.values.${field.fieldId}`, wireDeclarationOf(field));
-  }
-  return wire;
+  return toEvaluationRecord(artifact, values);
 }
 
 /**
@@ -198,12 +198,6 @@ async function readSavedDraft(
   }
   try {
     const values = initialValuesOf(artifact, saved.values);
-    if (Object.keys(values).length === 0) {
-      return {
-        kind: 'unusable',
-        cause: 'the saved answers name no field this form can resume',
-      };
-    }
     return {
       kind: 'resumed',
       draft: { values, rowKeys: saved.rowKeys, updatedAt: saved.updatedAt },
@@ -245,7 +239,12 @@ export default function CacheScreen({
   );
 }
 
-/** One open attempt against the device store; remounting via `key` restarts cleanly on retry. */
+/** One open attempt's cancellation flag, set when the attempt that supersedes it starts. */
+interface OpenAttempt {
+  cancelled: boolean;
+}
+
+/** The cached session; a full-screen retry remounts it, while a replacement retries in place. */
 function CacheSession({
   openStore,
   principal,
@@ -264,6 +263,16 @@ function CacheSession({
   readonly onRetry: () => void;
 }): ReactElement {
   const [state, setState] = useState<CachedState>({ kind: 'loading' });
+  // The store this session serves, and the only place its handle is released. It is a ref rather
+  // than only a member of `state` because the opener's continuations and the unmount cleanup read
+  // it, and it stays put until a replacement is ready: the mounted provider is the only owner of
+  // the answers being typed, so a replacement that fails must not close the handle behind them.
+  const served = useRef<
+    { readonly store: ClosableOfflineStore; readonly artifactSha256: string } | undefined
+  >(undefined);
+  // The attempt in flight. A retry supersedes it, and the effect's cleanup ends it on unmount or a
+  // changed opener, so only the latest attempt may take over the session.
+  const inFlight = useRef<OpenAttempt | undefined>(undefined);
   // The sink is reported to, never compared: a host that passes a fresh closure each render must
   // not make this screen reopen its store for it.
   const diagnostic = useRef(onDiagnostic);
@@ -273,150 +282,198 @@ function CacheSession({
   const report = useCallback((event: CacheDiagnostic): void => {
     diagnostic.current?.(event);
   }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    let opened: ClosableOfflineStore | undefined;
-    let closed = false;
-    // Guarantees every opened handle is released once across error, cancel, retry, and unmount.
-    const closeOnce = (): void => {
-      if (closed || opened === undefined) return;
-      closed = true;
-      const handle = opened;
-      opened = undefined;
-      void handle.close().catch((error: unknown) => {
+  // Opener cancellation and session teardown can converge on one shared handle. Release is
+  // idempotent by identity, so either owner can finish first without closing the handle twice.
+  const released = useRef(new WeakSet<ClosableOfflineStore>());
+  const release = useCallback(
+    (store: ClosableOfflineStore): void => {
+      if (released.current.has(store)) return;
+      released.current.add(store);
+      void store.close().catch((error: unknown) => {
         report({ event: 'close-failed', cause: error });
       });
+    },
+    [report],
+  );
+  // What this session served goes when the session itself does: a retry remounts by key, and a
+  // principal change is a new trust context rather than a live prop of the old form.
+  useEffect(
+    () => () => {
+      const handle = served.current;
+      served.current = undefined;
+      if (handle !== undefined) release(handle.store);
+    },
+    [release],
+  );
+
+  const openIntoSession = useCallback(async (): Promise<void> => {
+    const attempt: OpenAttempt = { cancelled: false };
+    const superseded = inFlight.current;
+    inFlight.current = attempt;
+    if (superseded !== undefined) superseded.cancelled = true;
+    // The handle this attempt opened, until this session serves it.
+    let pending: ClosableOfflineStore | undefined;
+    // Releases the handle this attempt opened, unless it returned the handle already served. That
+    // one remains the session's handle on failure and is released only when the session releases it.
+    const abandon = (): void => {
+      const handle = pending;
+      pending = undefined;
+      if (handle !== undefined && handle !== served.current?.store) release(handle);
+    };
+    // States the failure; the caller has already told the host its cause. A session that is
+    // already serving keeps its form, its record and its store: only the replacement failed, so
+    // the reader is told in place and can try again without losing what they typed.
+    const fail = (failure: CacheFailure, artifactLocale: string | undefined): void => {
+      abandon();
+      setState((previous) =>
+        previous.kind === 'ready'
+          ? { ...previous, replacement: failure }
+          : { kind: 'failed', failure, artifactLocale },
+      );
     };
 
-    void (async () => {
-      try {
-        const source = FIXTURES.find((fixture) => fixture.name === CACHED_FIXTURE);
-        if (source === undefined) throw new Error(`no ${CACHED_FIXTURE} fixture is bundled`);
-        const artifact = readArtifact(source.artifact, `${source.name}/artifact.json`);
-        const expectedSha256 = readArtifactPin(source.pin, `${source.name}/fixture.json`);
-        const tables = readTables(source.tables, `${source.name}/dataset.json`);
-        const vector = readVector(source.vector, `${source.name}/vector.json`);
-        const store = await openStore();
-        opened = store;
-        if (cancelled) {
-          closeOnce();
-          return;
-        }
-
-        // Idempotent on the bytes: a second visit finds the rows and writes nothing.
-        const published = await store.publish({
-          artifact,
-          expectedSha256,
-          datasets: tables,
-        });
-        if (cancelled) {
-          closeOnce();
-          return;
-        }
-        if (published.kind === 'refused') {
-          closeOnce();
-          setState({
-            kind: 'failed',
-            failure: { kind: 'publish', refusal: published },
-            artifactLocale: artifact.defaultLocale,
-          });
-          return;
-        }
-
-        const pin = {
-          artifactId: artifact.schemaId,
-          artifactVersion: artifact.schemaVersion,
-          sha256: expectedSha256,
-        };
-        const stored = await store.readArtifact(pin);
-        if (cancelled) {
-          closeOnce();
-          return;
-        }
-        if (stored === undefined) throw new Error('the artifact was published but not found');
-        const datasets = await store.readDatasets(
-          (stored.document.datasets ?? []).map((ref) => ({
-            tableId: ref.tableId,
-            tableVersion: ref.tableVersion,
-            sha256: ref.sha256,
-          })),
-        );
-        if (cancelled) {
-          closeOnce();
-          return;
-        }
-        const admission = admitOfflineArtifact({
-          artifact: stored.document,
-          expectedSha256: stored.sha256,
-          tables: datasets.map((dataset) => dataset.document),
-          recordDate: vector.env.recordDate,
-        });
-        if (admission.kind === 'refused') {
-          closeOnce();
-          setState({
-            kind: 'refused',
-            refusal: admission,
-            artifactLocale: stored.document.defaultLocale,
-          });
-          return;
-        }
-        const draftId = draftIdOf(stored.document.schemaId, principal);
-        const read = await readSavedDraft(store, stored.document, draftId);
-        if (cancelled) {
-          closeOnce();
-          return;
-        }
-        if (read.kind === 'unreadable') {
-          closeOnce();
-          report({ event: 'draft-read-failed', cause: read.cause });
-          setState({
-            kind: 'failed',
-            failure: { kind: 'draft-read' },
-            artifactLocale: stored.document.defaultLocale,
-          });
-          return;
-        }
-        if (read.kind === 'unusable') {
-          report({ event: 'draft-discarded', cause: read.cause });
-        }
-        const draft = read.kind === 'resumed' ? read.draft : undefined;
-        const lookup = new MemoryLookupStore(datasets.map((dataset) => dataset.document));
-        setState((previous) => {
-          if (previous.kind === 'ready' && previous.artifactSha256 === stored.sha256) {
-            // A replacement store returns a fresh object for the same bytes. Keep the live
-            // session's artifact and choice: a provider cannot exchange its compiled object, and
-            // a fresh draft prompt would discard the record being edited.
-            return { ...previous, store, openStore, lookup, vector };
-          }
-          return {
-            kind: 'ready',
-            artifact: stored.document,
-            artifactSha256: stored.sha256,
-            store,
-            openStore,
-            lookup,
-            initialValues: initialValuesOf(stored.document, vector.input.values),
-            draft,
-            choice: draft === undefined ? 'fresh' : 'pending',
-            draftId,
-            vector,
-          };
-        });
-      } catch (error) {
-        closeOnce();
-        if (!cancelled) {
-          report({ event: 'open-failed', cause: error });
-          setState({ kind: 'failed', failure: { kind: 'open' }, artifactLocale: undefined });
-        }
+    try {
+      const source = FIXTURES.find((fixture) => fixture.name === CACHED_FIXTURE);
+      if (source === undefined) throw new Error(`no ${CACHED_FIXTURE} fixture is bundled`);
+      const artifact = readArtifact(source.artifact, `${source.name}/artifact.json`);
+      const expectedSha256 = readArtifactPin(source.pin, `${source.name}/fixture.json`);
+      const tables = readTables(source.tables, `${source.name}/dataset.json`);
+      const vector = readVector(source.vector, `${source.name}/vector.json`);
+      const store = await openStore();
+      pending = store;
+      if (attempt.cancelled) {
+        abandon();
+        return;
       }
-    })();
 
+      // Idempotent on the bytes: a second visit finds the rows and writes nothing.
+      const published = await store.publish({
+        artifact,
+        expectedSha256,
+        datasets: tables,
+      });
+      if (attempt.cancelled) {
+        abandon();
+        return;
+      }
+      if (published.kind === 'refused') {
+        fail({ kind: 'publish', refusal: published }, artifact.defaultLocale);
+        return;
+      }
+
+      const pin = {
+        artifactId: artifact.schemaId,
+        artifactVersion: artifact.schemaVersion,
+        sha256: expectedSha256,
+      };
+      const stored = await store.readArtifact(pin);
+      if (attempt.cancelled) {
+        abandon();
+        return;
+      }
+      if (stored === undefined) throw new Error('the artifact was published but not found');
+      const datasets = await store.readDatasets(
+        (stored.document.datasets ?? []).map((ref) => ({
+          tableId: ref.tableId,
+          tableVersion: ref.tableVersion,
+          sha256: ref.sha256,
+        })),
+      );
+      if (attempt.cancelled) {
+        abandon();
+        return;
+      }
+      const admission = admitOfflineArtifact({
+        artifact: stored.document,
+        expectedSha256: stored.sha256,
+        tables: datasets.map((dataset) => dataset.document),
+        recordDate: vector.env.recordDate,
+      });
+      if (admission.kind === 'refused') {
+        fail({ kind: 'admission', refusal: admission }, stored.document.defaultLocale);
+        return;
+      }
+      const draftId = draftIdOf(stored.document.schemaId, principal);
+      // A replacement for the same bytes has nothing to ask: the provider already holds the
+      // record being edited, and a startup read could only offer to replace it.
+      const read =
+        served.current?.artifactSha256 === stored.sha256
+          ? undefined
+          : await readSavedDraft(store, stored.document, draftId);
+      if (attempt.cancelled) {
+        abandon();
+        return;
+      }
+      if (read?.kind === 'unreadable') {
+        report({ event: 'draft-read-failed', cause: read.cause });
+        fail({ kind: 'draft-read' }, stored.document.defaultLocale);
+        return;
+      }
+      if (read?.kind === 'unusable') {
+        report({ event: 'draft-discarded', cause: read.cause });
+      }
+      const draft = read?.kind === 'resumed' ? read.draft : undefined;
+      const lookup = new MemoryLookupStore(datasets.map((dataset) => dataset.document));
+      // This attempt's store takes over, and the one it supersedes is released only now that
+      // its replacement holds everything the session needs. An opener that hands back the same
+      // handle twice supersedes nothing.
+      const servedUntilNow = served.current;
+      served.current = { store, artifactSha256: stored.sha256 };
+      pending = undefined;
+      if (servedUntilNow !== undefined && servedUntilNow.store !== store) {
+        release(servedUntilNow.store);
+      }
+      setState((previous) => {
+        if (previous.kind === 'ready' && previous.artifactSha256 === stored.sha256) {
+          // A replacement store returns a fresh object for the same bytes. Keep the live
+          // session's artifact and choice: a provider cannot exchange its compiled object, and
+          // a fresh draft prompt would discard the record being edited.
+          return { ...previous, store, openStore, lookup, vector, replacement: undefined };
+        }
+        return {
+          kind: 'ready',
+          artifact: stored.document,
+          artifactSha256: stored.sha256,
+          store,
+          openStore,
+          lookup,
+          initialValues: initialValuesOf(stored.document, vector.input.values),
+          draft,
+          choice: draft === undefined ? 'fresh' : 'pending',
+          draftId,
+          vector,
+          replacement: undefined,
+        };
+      });
+    } catch (error) {
+      if (attempt.cancelled) {
+        abandon();
+        return;
+      }
+      report({ event: 'open-failed', cause: error });
+      fail({ kind: 'open' }, undefined);
+    }
+  }, [openStore, principal, report, release]);
+
+  // The effect starts the attempt and the cleanup ends whichever one is still in flight. The async
+  // wrapper is what keeps `react/set-state-in-effect` from reading the attempt's `setState` calls as
+  // state written during the effect pass.
+  useEffect(() => {
+    void (async () => {
+      await openIntoSession();
+    })();
     return () => {
-      cancelled = true;
-      closeOnce();
+      const attempt = inFlight.current;
+      inFlight.current = undefined;
+      if (attempt !== undefined) attempt.cancelled = true;
     };
-  }, [openStore, principal, report]);
+  }, [openIntoSession]);
+
+  // A replacement that failed gets another attempt without remounting the form: the same opener
+  // runs again into the session that is already holding the reader's answers.
+  const retryOpen = useCallback((): void => {
+    void openIntoSession();
+  }, [openIntoSession]);
 
   if (state.kind === 'loading') {
     const copy = hostCopy(hostLocale);
@@ -424,115 +481,139 @@ function CacheSession({
   }
   if (state.kind === 'failed') {
     const copy = hostCopy(state.artifactLocale ?? hostLocale);
-    const failure = state.failure;
-    switch (failure.kind) {
-      case 'draft-read':
-        return (
-          <FailureScreen
-            testID="cache-failure:draft-read"
-            headline={copy.cacheDraftReadFailed()}
-            retry={copy.cacheRetry()}
-            onRetry={onRetry}
-          />
-        );
-      case 'publish':
-        return (
-          <FailureScreen
-            testID={`cache-failure:${failure.refusal.reason}`}
-            headline={copy.cacheOpenFailed()}
-            body={copy.cachePublishRefusal(failure.refusal)}
-            retry={copy.cacheRetry()}
-            onRetry={onRetry}
-          />
-        );
-      case 'open':
-        return (
-          <FailureScreen
-            testID="cache-failure"
-            headline={copy.cacheOpenFailed()}
-            body={copy.cacheOpenFailedDetail()}
-            retry={copy.cacheRetry()}
-            onRetry={onRetry}
-          />
-        );
-      default:
-        return assertNever(failure);
-    }
-  }
-  if (state.kind === 'refused') {
-    const copy = hostCopy(state.artifactLocale ?? hostLocale);
+    const notice = failureNoticeOf(state.failure, copy);
     return (
-      <FailureScreen
-        testID={`cache-refusal:${state.refusal.reason}`}
-        headline={copy.cacheOffline()}
-        body={copy.cacheRefusal(state.refusal)}
+      <FailureNotice
+        testID={notice.testID}
+        headline={notice.headline}
+        {...(notice.body === undefined ? {} : { body: notice.body })}
         retry={copy.cacheRetry()}
         onRetry={onRetry}
       />
     );
   }
   const locale = state.artifact.defaultLocale ?? hostLocale;
-  // Derive this from the opener rather than waiting for the effect: the cleanup closes the old
-  // handle, so no press between the prop-changing render and the replacement's ready state may
-  // submit or discard through it.
+  const copy = hostCopy(locale);
+  // Derive this from the opener rather than waiting for the effect: a session that has not taken
+  // over from the opener it was built with must not write through the handle it holds.
   const storeOpening = state.openStore !== openStore;
+  // The form stays mounted under this notice, so the headline says the store could not be
+  // reopened rather than that the form could not be opened; the reason the attempt failed is the
+  // detail the full-screen failure would have stated.
+  const replacement = state.replacement;
+  const replacementReason =
+    replacement === undefined ? undefined : failureNoticeOf(replacement, copy).body;
+  const replacementNotice =
+    replacement === undefined ? null : (
+      <FailureNotice
+        testID="cache-replacement-failure"
+        headline={copy.cacheReopenFailed()}
+        {...(replacementReason === undefined ? {} : { body: replacementReason })}
+        retry={copy.cacheRetry()}
+        onRetry={retryOpen}
+      />
+    );
   if (state.choice === 'pending' && state.draft !== undefined) {
     const draft = state.draft;
     const store = state.store;
     const draftId = state.draftId;
     return (
-      <DraftChoice
-        draft={draft}
-        locale={locale}
-        store={state.store}
-        storeOpening={storeOpening}
-        onResume={() => {
-          setState((previous) =>
-            previous.kind === 'ready' ? { ...previous, choice: 'draft' } : previous,
-          );
-        }}
-        onDiscard={async () => {
-          let removed: boolean;
-          try {
-            removed = await store.deleteDraft(draftId);
-          } catch (error) {
-            report({ event: 'draft-discard-failed', cause: error });
-            return false;
-          }
-          if (!removed) {
-            report({
-              event: 'draft-discard-failed',
-              cause: 'the store held no saved answers under this draft id',
-            });
-            return false;
-          }
-          setState((previous) =>
-            previous.kind === 'ready' &&
-            previous.store === store &&
-            previous.openStore === openStore
-              ? { ...previous, draft: undefined, choice: 'fresh' }
-              : previous,
-          );
-          return true;
-        }}
-      />
+      <>
+        {replacementNotice}
+        <DraftChoice
+          draft={draft}
+          locale={locale}
+          store={state.store}
+          storeOpening={storeOpening}
+          onResume={() => {
+            setState((previous) =>
+              previous.kind === 'ready' ? { ...previous, choice: 'draft' } : previous,
+            );
+          }}
+          onDiscard={async () => {
+            let removed: boolean;
+            try {
+              removed = await store.deleteDraft(draftId);
+            } catch (error) {
+              report({ event: 'draft-discard-failed', cause: error });
+              return false;
+            }
+            if (!removed) {
+              report({
+                event: 'draft-discard-failed',
+                cause: 'the store held no saved answers under this draft id',
+              });
+              return false;
+            }
+            setState((previous) =>
+              previous.kind === 'ready' &&
+              previous.store === store &&
+              previous.openStore === openStore
+                ? { ...previous, draft: undefined, choice: 'fresh' }
+                : previous,
+            );
+            return true;
+          }}
+        />
+      </>
     );
   }
   return (
-    <CachedForm
-      state={state}
-      principal={principal}
-      locale={locale}
-      storeOpening={storeOpening}
-      optionSources={optionSources}
-      actions={actions}
-      onDiagnostic={report}
-    />
+    <>
+      {replacementNotice}
+      <CachedForm
+        state={state}
+        principal={principal}
+        locale={locale}
+        storeOpening={storeOpening}
+        optionSources={optionSources}
+        actions={actions}
+        onDiagnostic={report}
+      />
+    </>
   );
 }
 
-/** One failure the screen could not recover from in place: what happened, and the way back. */
-function FailureScreen({
+/** The words one failure states, under the test id its own case is pinned by. */
+function failureNoticeOf(
+  failure: CacheFailure,
+  copy: HostCopy,
+): { readonly testID: string; readonly headline: string; readonly body: string | undefined } {
+  switch (failure.kind) {
+    case 'open':
+      return {
+        testID: 'cache-failure',
+        headline: copy.cacheOpenFailed(),
+        body: copy.cacheOpenFailedDetail(),
+      };
+    case 'draft-read':
+      return {
+        testID: 'cache-failure:draft-read',
+        headline: copy.cacheDraftReadFailed(),
+        body: undefined,
+      };
+    case 'publish':
+      return {
+        testID: `cache-failure:${failure.refusal.reason}`,
+        headline: copy.cacheOpenFailed(),
+        body: copy.cachePublishRefusal(failure.refusal),
+      };
+    case 'admission':
+      return {
+        testID: `cache-refusal:${failure.refusal.reason}`,
+        headline: copy.cacheOffline(),
+        body: copy.cacheRefusal(failure.refusal),
+      };
+    default:
+      return assertNever(failure);
+  }
+}
+
+/**
+ * One failure sentence and the way back, wherever the screen states it: over the whole screen
+ * when there is nothing left to keep, and above a live form when only its store failed.
+ */
+function FailureNotice({
   testID,
   headline,
   body,
@@ -577,7 +658,7 @@ function DraftChoice({
   readonly locale: string | undefined;
   /** The handle whose saved answers this choice reads and deletes. */
   readonly store: ClosableOfflineStore;
-  /** The handle that owns this draft is closed while its replacement opens. */
+  /** The handle that owns this draft is not writable while its replacement opens. */
   readonly storeOpening: boolean;
   readonly onResume: () => void;
   /** Forgets the saved answers, answering whether they are gone. */

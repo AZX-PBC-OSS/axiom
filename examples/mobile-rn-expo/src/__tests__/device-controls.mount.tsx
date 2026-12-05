@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps, ReactElement } from 'react';
 import { FormProvider, seededIdFactory, useField, useForm } from '@azx-pbc/axiom-react';
 import type { OptionLoader, RenderTranslate, ShowErrorsPolicy } from '@azx-pbc/axiom-react';
-import { MEDIA_EXTENSION_TYPES } from '@azx-pbc/axiom-runtime';
+import { MEDIA_EXTENSION_TYPES, isRecord } from '@azx-pbc/axiom-runtime';
 import type {
   AccessEntry,
   CompiledField,
@@ -16,7 +16,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { HostActionsContext, HostCopyContext, RenderedForm, hostCopy } from '@azx-pbc/axiom-native';
 import type { HostActions, HostCopy, HostPositionResult } from '@azx-pbc/axiom-native';
-import { availabilitySource } from '../options.js';
+import { availabilityItems, availabilitySource } from '../options.js';
 
 /**
  * The native controls, mounted and driven over hand-built declarations.
@@ -1063,7 +1063,7 @@ describe('a host domain the device paints', () => {
  */
 describe('a host-offered slot', () => {
   const SLOT = {
-    slotId: 'slot_1',
+    slotId: 'slot_1_2026-09-09',
     localDate: '2026-09-09',
     start: '2026-09-09T09:00:00.000Z',
     end: '2026-09-09T11:00:00.000Z',
@@ -1165,11 +1165,23 @@ describe('a host-offered slot', () => {
     // The hours the service keeps are stamped as the UTC instants the wire carries, so the
     // window a reader picked is the one the record states.
     expect(JSON.parse(valueOf('f_slot'))).toEqual({
-      slotId: 'slot_1',
+      slotId: 'slot_1_2026-09-01',
       localDate: '2026-09-01',
       start: '2026-09-01T09:00:00.000Z',
       end: '2026-09-01T11:00:00.000Z',
     });
+  });
+
+  it('gives every offered day and window a distinct backend slot identity', () => {
+    const items = availabilityItems('2026-09-01', '2026-09-02');
+    const identities = items.map((item) =>
+      isRecord(item.value) ? item.value['slotId'] : undefined,
+    );
+
+    // The slot id is the booking identity a consumer keys by, so two days of the same window must
+    // never present one id twice.
+    expect(items).toHaveLength(6);
+    expect(new Set(identities).size).toBe(items.length);
   });
 
   it('keeps a slot booked before the service labels were added selected', async () => {
