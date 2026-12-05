@@ -438,7 +438,9 @@ describe('a keystroke the session refuses', () => {
       fireEvent.change(input, { target: { value: 'MANUAL-6' } });
     });
     expect(storedValue(container)).toBe('OLD-1');
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(ENGLISH.writeRefused());
+    const alert = container.querySelector('[data-write="refused"]');
+    expect(alert?.textContent).toContain(ENGLISH.writeRefused());
+    expect(container.querySelector('[data-write-detail]')?.textContent).toContain('ACCESS_DENIED');
   });
 });
 
@@ -456,7 +458,7 @@ describe('a scan whose write access is revoked while it is in flight', () => {
 
     pending.resolve('LATE-5');
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toBe(ENGLISH.writeRefused());
+    expect(alert.textContent).toContain(ENGLISH.writeRefused());
     expect(storedValue(container)).toBe('OLD-1');
     expect(entry(container).value).toBe('OLD-1');
   });

@@ -905,6 +905,42 @@ describe('an integer percentage names the percent', () => {
   });
 });
 
+describe('a time of day carried by the stored value', () => {
+  const TIME: CompiledField = {
+    fieldId: 'f_time',
+    primitive: 'time',
+    control: 'time',
+    labelKey: 'l.time',
+  };
+
+  it('shows a seconds segment only when the stored reading carries non-zero seconds', () => {
+    mount({ field: TIME, initial: '09:30:45', labels: { 'l.time': 'Start time' } });
+    const seconds = screen.getByRole('spinbutton', { name: 'Seconds' });
+    expect(seconds.getAttribute('aria-valuenow')).toBe('45');
+  });
+
+  it('keeps the stored seconds when another segment changes', () => {
+    const container = mount({
+      field: TIME,
+      initial: '09:30:45',
+      labels: { 'l.time': 'Start time' },
+    });
+    fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Minutes' }), { key: 'ArrowUp' });
+    expect(stored(container, 'f_time')).toBe('09:31:45');
+  });
+
+  it('paints no seconds segment for a reading whose seconds are zero', () => {
+    const container = mount({
+      field: TIME,
+      initial: '09:30',
+      labels: { 'l.time': 'Start time' },
+    });
+    expect(screen.queryByRole('spinbutton', { name: 'Seconds' })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Minutes' }), { key: 'ArrowUp' });
+    expect(stored(container, 'f_time')).toBe('09:31');
+  });
+});
+
 describe('the catalogue words for the restated refusals', () => {
   const LOCALES = ['en', 'es', 'pt', 'ar', 'fr'] as const;
 

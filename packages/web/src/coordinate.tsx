@@ -238,12 +238,9 @@ export function CoordinateEditor({
     const longitude = parseCoordinateMember(next.longitude, LONGITUDE_LOW, LONGITUDE_HIGH);
     if (latitude.kind === 'value' && longitude.kind === 'value') {
       const record: WireRecord = { latitude: latitude.value, longitude: longitude.value };
-      if (!sameWireValue(record, value)) {
-        const accepted = setValue(record);
-        if (!accepted) {
-          setState({ kind: 'failed', sentence: copy.writeRefused() });
-        }
-      }
+      // A refused point is the field's own refusal: the region beside the control states why the
+      // record kept its previous value, so the editor stays on the answer the reader typed.
+      if (!sameWireValue(record, value)) setValue(record);
       return;
     }
     // The stored value was a complete point and this edit no longer states one. Keeping it would
@@ -254,20 +251,17 @@ export function CoordinateEditor({
       parseCoordinateMember(published.latitude, LATITUDE_LOW, LATITUDE_HIGH).kind === 'value' &&
       parseCoordinateMember(published.longitude, LONGITUDE_LOW, LONGITUDE_HIGH).kind === 'value';
     if (storedComplete) {
-      const accepted = setValue(null);
-      if (!accepted) {
-        setState({ kind: 'failed', sentence: copy.writeRefused() });
-      }
+      setValue(null);
     }
   };
   const blur = (): void => {
-    if (
-      latitudeParse.kind === 'value' &&
-      longitudeParse.kind === 'value' &&
-      state.kind !== 'failed'
-    ) {
-      setDraft(undefined);
-    }
+    // A draft the record holds is the answer now, so the control may follow a reset again. A draft
+    // the record refused stays on screen so the reader can correct it rather than losing it.
+    const complete =
+      latitudeParse.kind === 'value' && longitudeParse.kind === 'value'
+        ? { latitude: latitudeParse.value, longitude: longitudeParse.value }
+        : undefined;
+    if (complete !== undefined && sameWireValue(complete, value)) setDraft(undefined);
     onBlur();
   };
   const settle = (result: HostPositionResult): void => {
@@ -297,7 +291,9 @@ export function CoordinateEditor({
           ...(accuracyText === undefined ? {} : { accuracy: accuracyText }),
         });
         if (!accepted) {
-          setState({ kind: 'failed', sentence: copy.writeRefused() });
+          // The field's refusal region states why the record kept its previous point; the
+          // capture itself is over, so the editor returns to its idle state.
+          setState(IDLE);
           return;
         }
         setDraft(undefined);

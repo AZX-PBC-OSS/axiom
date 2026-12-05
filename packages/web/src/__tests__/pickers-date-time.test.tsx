@@ -80,6 +80,40 @@ describe('the date picker', () => {
   });
 });
 
+describe('a numeric date entry', () => {
+  const typed = (value: string, locale: string) => {
+    const setValue = vi.fn();
+    render(<DatePicker {...dateProps} locale={locale} value={undefined} setValue={setValue} />);
+    const input = screen.getByRole('textbox');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value } });
+    fireEvent.blur(input);
+    return setValue;
+  };
+
+  it.each([
+    ['en', '03/09/2026', '2026-03-09'],
+    ['enUS', '03/09/2026', '2026-03-09'],
+    ['de', '03/09/2026', '2026-09-03'],
+    ['de', '03.09.2026', '2026-09-03'],
+    ['fr', '03/09/2026', '2026-09-03'],
+    ['es', '03/09/2026', '2026-09-03'],
+    ['it', '03/09/2026', '2026-09-03'],
+    ['pt', '03/09/2026', '2026-09-03'],
+    ['ru', '03.09.2026', '2026-09-03'],
+    ['ar', '03/09/2026', '2026-09-03'],
+    ['zh', '2026/03/09', '2026-03-09'],
+  ])('reads a numeric date in %s', (locale, text, expected) => {
+    expect(typed(text, locale)).toHaveBeenCalledWith(expected);
+  });
+
+  it('rejects letters between numeric parts instead of committing a different date', () => {
+    const setValue = typed('03x09/2026', 'en');
+    expect(setValue).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
 const timeProps = {
   seconds: false,
   locale: 'en-GB',

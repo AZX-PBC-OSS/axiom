@@ -25,17 +25,22 @@ const MESSAGES = {
   'l.section': { en: message('Record') },
   'l.rank': { en: message('Rank them') },
   'l.rank_async': { en: message('Rank the source') },
+  'l.rank_duration': { en: message('Rank the pauses') },
   'l.multi': { en: message('Choose several') },
   'l.tags': { en: message('Tags') },
   'l.source': { en: message('Source values') },
   'l.a': { en: message('Cheddar') },
   'l.b': { en: message('Brie') },
+  'l.five_min': { en: message('Five minutes') },
+  'l.ten_min': { en: message('Ten minutes') },
 };
 
 /** What the component's `translate` prop returns; the test reads the rendered label, not the key. */
 const LABELS: Readonly<Record<string, string>> = {
   'l.a': 'Cheddar',
   'l.b': 'Brie',
+  'l.five_min': 'Five minutes',
+  'l.ten_min': 'Ten minutes',
 };
 const translate = (key: string): string => LABELS[key] ?? key;
 
@@ -64,6 +69,18 @@ const DOCUMENT: CompiledSchema = {
       rowKey: { mode: 'assigned' },
       items: { primitive: 'string' },
       optionSource: { kind: 'field', fieldId: 'f_source' },
+    },
+    {
+      fieldId: 'f_rank_duration',
+      primitive: 'array',
+      control: 'rank',
+      labelKey: 'l.rank_duration',
+      rowKey: { mode: 'assigned' },
+      items: { primitive: 'duration', unit: 'minutes' },
+      options: [
+        { code: 5, labelKey: 'l.five_min' },
+        { code: 10, labelKey: 'l.ten_min' },
+      ],
     },
     {
       fieldId: 'f_multi',
@@ -103,6 +120,7 @@ const DOCUMENT: CompiledSchema = {
       children: [
         { kind: 'field', fieldId: 'f_rank', colSpan: 1 },
         { kind: 'field', fieldId: 'f_rank_async', colSpan: 1 },
+        { kind: 'field', fieldId: 'f_rank_duration', colSpan: 1 },
         { kind: 'field', fieldId: 'f_multi', colSpan: 1 },
         { kind: 'field', fieldId: 'f_tags', colSpan: 1 },
         { kind: 'field', fieldId: 'f_source', colSpan: 1 },
@@ -115,6 +133,7 @@ const DOCUMENT: CompiledSchema = {
 const ACCESS = [
   { fieldId: 'f_rank', access: 'read_write' as const },
   { fieldId: 'f_rank_async', access: 'read_write' as const },
+  { fieldId: 'f_rank_duration', access: 'read_write' as const },
   { fieldId: 'f_multi', access: 'read_write' as const },
   { fieldId: 'f_tags', access: 'read_write' as const },
   { fieldId: 'f_source', access: 'read_write' as const },
@@ -133,6 +152,7 @@ function surface(): ReactElement {
       initialValues={{
         f_rank: ['b', 'a'],
         f_rank_async: ['b'],
+        f_rank_duration: [{ amount: 5, unit: 'minutes' }],
         f_multi: ['b'],
         f_tags: ['b'],
         f_source: ['a', 'b'],
@@ -144,6 +164,7 @@ function surface(): ReactElement {
       <RenderedForm fields={DOCUMENT.fields} translate={translate} />
       <RankProbe fieldId="f_rank" />
       <RankProbe fieldId="f_rank_async" />
+      <RankProbe fieldId="f_rank_duration" />
     </FormProvider>
   );
 }
@@ -197,6 +218,31 @@ describe('a list control with a declared domain', () => {
     expect(labels()).toEqual(['b', 'a']);
     expect(document.querySelector('[data-testid="value:f_rank_async"]')?.textContent).toBe(
       '["b","a"]',
+    );
+  });
+
+  it('writes a declared duration code as its wire value and never offers a held one twice', () => {
+    render(surface());
+    const field = (): HTMLElement => {
+      const element = document.querySelector<HTMLElement>('[data-binding="f_rank_duration"]');
+      if (element === null) throw new Error('the duration ranking did not render');
+      return element;
+    };
+    expect(
+      [...field().querySelectorAll('.ax-rank-label')].map((element) => element.textContent),
+    ).toEqual(['Five minutes']);
+
+    const add = field().querySelector<HTMLSelectElement>('select.ax-control--rank');
+    if (add === null) throw new Error('the ranking has no add picker');
+    // The held five-minute item is recognised through its wire value, so it is not offered again.
+    expect([...add.options].map((option) => option.textContent)).toEqual([
+      'Add an option…',
+      'Ten minutes',
+    ]);
+
+    fireEvent.change(add, { target: { value: '0' } });
+    expect(document.querySelector('[data-testid="value:f_rank_duration"]')?.textContent).toBe(
+      '[{"amount":5,"unit":"minutes"},{"amount":10,"unit":"minutes"}]',
     );
   });
 

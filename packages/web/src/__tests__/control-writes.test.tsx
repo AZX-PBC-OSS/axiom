@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { FormProvider, seededIdFactory, useField } from '@azx-pbc/axiom-react';
+import { FormProvider, seededIdFactory, useField, useFormHandle } from '@azx-pbc/axiom-react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type {
   CompiledField,
@@ -11,8 +11,9 @@ import type {
   TimeslotValue,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { useLayoutEffect } from 'react';
 import type { ReactElement } from 'react';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 
@@ -25,10 +26,10 @@ import { RenderedForm } from '@azx-pbc/axiom-web';
  * boolean). `writeTo` absorbs a `WriteRefusedError`, so both looked like a dead control.
  *
  * Each case mounts the real adapter, performs the user's interaction, and asserts the record
- * through `useField`, not through the markup that agrees with itself. The three pairs the
- * reference host cannot write — `instant`/`datetime`, `media_ref`/`media_capture`,
- * `signature_ref`/`signature_capture` — are asserted as read-only outputs; that limit is reported
- * separately, because a media capture port and an instant buffer are capabilities, not plans.
+ * through `useField`, not through the markup that agrees with itself. The two pairs the reference
+ * host cannot write (`media_ref`/`media_capture` and `signature_ref`/`signature_capture`) are
+ * asserted as read-only outputs when access is read-only, because a capture port is a capability,
+ * not a plan.
  */
 
 afterEach(cleanup);
@@ -641,5 +642,61 @@ describe('the pairs the reference host cannot write', () => {
     expect(container.querySelector('[data-binding="f_value"] output')).not.toBeNull();
     expect(container.querySelector('[data-binding="f_value"] input')).toBeNull();
     expect(container.querySelector('[data-binding="f_value"] select')).toBeNull();
+  });
+});
+
+describe('a quantity after the record is reset', () => {
+  const QUANTITY: Case = {
+    label: 'quantity reset',
+    primitive: 'quantity',
+    control: 'quantity',
+    field: { units: ['sqm', 'lm'], scale: 0 },
+    initial: { value: '5', unit: 'sqm' },
+  };
+
+  it('paints and writes the committed unit, not a stale local choice', () => {
+    const compiled = compileCase(QUANTITY);
+    const handle: { current: ReturnType<typeof useFormHandle> | undefined } = {
+      current: undefined,
+    };
+    function Capture(): null {
+      const captured = useFormHandle();
+      useLayoutEffect(() => {
+        handle.current = captured;
+      }, [captured]);
+      return null;
+    }
+    const { container } = render(
+      <FormProvider
+        compiled={compiled}
+        initialValues={{ f_value: QUANTITY.initial ?? null }}
+        access={[{ fieldId: 'f_value', access: 'read_write' }]}
+        idPrefix="reset"
+        idFactory={seededIdFactory('reset')}
+      >
+        <RenderedForm fields={compiled.fields} translate={(key) => key} />
+        <Probe />
+        <Capture />
+      </FormProvider>,
+    );
+    const unitPicker = (): HTMLSelectElement => {
+      const element = container.querySelector<HTMLSelectElement>('[data-binding="f_value"] select');
+      if (element === null) throw new Error('no unit picker');
+      return element;
+    };
+
+    change(unitPicker(), 'lm');
+    expect(stored(container)).toEqual({ value: '5', unit: 'lm' });
+
+    // The reset re-baselines the record to a square-metre measurement while the entry is still
+    // mounted, so a local choice of `lm` must not survive it.
+    act(() => {
+      handle.current?.reset({ f_value: { value: '5', unit: 'sqm' } });
+    });
+    expect(unitPicker().value).toBe('sqm');
+    expect(container.querySelector('[data-value-display]')?.textContent).toBe('5 sqm');
+
+    typeBuffer(container, '6');
+    expect(stored(container)).toEqual({ value: '6', unit: 'sqm' });
   });
 });

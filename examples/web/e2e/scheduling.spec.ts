@@ -57,13 +57,22 @@ test.describe('scheduling', () => {
     const input = control(page, 'f_start_date').locator('input');
     const rail = page.locator('.rail-record [data-rail-field="f_start_date"] dd');
     // Three spellings of one day commit the same value, and the control paints it back in the
-    // locale's own reading: the month is spelled out, not abbreviated.
-    for (const typed of ['Sep 3, 2026', '03/09/2026', '2026-09-03']) {
+    // locale's own reading: the month is spelled out, not abbreviated. The numeric spelling is
+    // the locale's own order, so a month-first host reads 09/03 as 9 March.
+    for (const typed of ['Sep 3, 2026', '09/03/2026', '2026-09-03']) {
       await input.fill(typed);
       await input.blur();
       await expect(input).toHaveValue('3 September 2026');
       await expect(rail).toContainText('3 September 2026');
     }
+
+    // The same digits in the other order are the other day, not a second spelling of the first.
+    await input.fill('03/09/2026');
+    await input.blur();
+    await expect(input).toHaveValue('9 March 2026');
+    await input.fill('Sep 3, 2026');
+    await input.blur();
+    await expect(input).toHaveValue('3 September 2026');
 
     await input.fill('not a date');
     await input.blur();

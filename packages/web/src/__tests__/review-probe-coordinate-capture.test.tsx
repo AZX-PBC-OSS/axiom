@@ -141,9 +141,9 @@ describe('a coordinate capture that settles after the field stops taking writes'
     );
     expect(stored).toBeNull();
     expect(status(), 'the control does not claim a capture the record refused').not.toBe('granted');
-    expect(
-      container.querySelector('[data-position-status] [role="alert"]')?.textContent ?? '',
-    ).not.toBe('');
+    // The refusal is reported by the field's one refusal region, with the engine's own reason.
+    expect(container.querySelector('[data-write="refused"]')).not.toBeNull();
+    expect(container.querySelector('[data-write-detail]')?.textContent ?? '').not.toBe('');
   });
 
   it('paints a refusal alert and keeps the draft when a manual coordinate edit is refused', () => {
@@ -172,12 +172,8 @@ describe('a coordinate capture that settles after the field stops taking writes'
     fireEvent.change(lng, { target: { value: '151.2093' } });
     fireEvent.blur(lng);
 
-    expect(
-      container.querySelector('[data-position-status]')?.getAttribute('data-position-status'),
-    ).toBe('failed');
-    expect(
-      container.querySelector('[data-position-status] [role="alert"]')?.textContent ?? '',
-    ).not.toBe('');
+    expect(container.querySelector('[data-write="refused"]')).not.toBeNull();
+    expect(container.querySelector('[data-write="refused"]')?.textContent ?? '').not.toBe('');
     expect(lat.value).toBe('-33.8688');
     expect(lng.value).toBe('151.2093');
     expect(
