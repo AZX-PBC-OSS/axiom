@@ -27,7 +27,7 @@ import type {
   RenderTranslate,
   ValueDisplay,
 } from '@azx-pbc/axiom-react';
-import { directionOf, fieldKey, isRecord } from '@azx-pbc/axiom-runtime';
+import { directionOf, fieldKey } from '@azx-pbc/axiom-runtime';
 import type { CompiledField, FormBlocker, WireValue } from '@azx-pbc/axiom-runtime';
 import type { FocusEvent, ReactElement, ReactNode, Ref } from 'react';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
@@ -35,9 +35,10 @@ import { Control, ControlComponentsContext } from '../controls.js';
 import type { ControlComponents } from '../controls.js';
 import { useHostCopy } from '../copy.js';
 import type { HostCopy } from '../copy.js';
+import { valueDirection } from '../direction.js';
 import { useValueDisplay } from '../display.js';
-import { isDecimalString } from '../format/number.js';
 import { LocaleContext, useLocale } from '../host.js';
+import { holdInvalidMarks, releaseInvalidMarks } from './invalid-marks.js';
 import { LayoutComponentsContext, useLayoutComponents } from './layout.js';
 import type { LayoutComponents } from './layout.js';
 import { WizardCheckpoints } from '../wizard-checkpoints.js';
@@ -470,13 +471,6 @@ function StepView({
   );
 }
 
-/** The direction a readout's own value runs in: a number, decimal, or money amount is a left-to-right run. */
-function readoutDirection(value: unknown): 'ltr' | undefined {
-  if (typeof value === 'number' || isDecimalString(value)) return 'ltr';
-  if (isRecord(value) && typeof value['minor'] === 'string') return 'ltr';
-  return undefined;
-}
-
 /** A decided readout's text; a value the engine left undecided is a dash, never a blank cell. */
 function readoutTextOf(value: WireValue | undefined, display: ValueDisplay): string {
   return renderDisplayText(renderValueText(value, display));
@@ -500,7 +494,7 @@ function SummaryView({
           <div key={`${String(index)}:${readout.label}`}>
             <dt>{readout.label}</dt>
             <dd>
-              <bdi {...(readoutDirection(readout.value) === undefined ? {} : { dir: 'ltr' })}>
+              <bdi {...(valueDirection(readout.value) === undefined ? {} : { dir: 'ltr' })}>
                 {readoutTextOf(readout.value, display)}
               </bdi>
             </dd>
@@ -537,12 +531,9 @@ function SummaryField({
       <dt>{label}</dt>
       <dd>
         <bdi
-          {...(field.descriptor.primitive === 'integer' ||
-          field.descriptor.primitive === 'decimal' ||
-          field.descriptor.primitive === 'money' ||
-          field.descriptor.primitive === 'instant'
-            ? { dir: 'ltr' }
-            : {})}
+          {...(valueDirection(field.value, field.descriptor.primitive) === undefined
+            ? {}
+            : { dir: 'ltr' })}
         >
           {text}
         </bdi>
@@ -965,7 +956,8 @@ function ErrorSummaryView({
 }
 
 /**
- * The one issue list: every painted failure, then every question still waiting for an answer.
+ * The one issue list: every painted failure, then every question still waiting for an answer,
+ * then the issues the host states from outside the session.
  *
  * The chip, the floating action, the summary and its count are all this list, so they cannot
  * disagree about how many things stand in the way. A field named here carries `aria-invalid`,
@@ -983,9 +975,21 @@ export interface IssueList {
   readonly count: number;
 }
 
+/** The host's issues when it states none: one shared empty list, so the absent case allocates nothing. */
+const NO_EXTRA_ITEMS: readonly RenderErrorInput[] = [];
+
 export function useIssueList(
   fields: readonly CompiledField[],
   translate: RenderTranslate,
+  /**
+   * Issues the host states from outside the session, appended after the session's own.
+   *
+   * The demo's signature-coverage check is one: the runtime reports that the projection omits a
+   * covered value, and the host turns it into a line that links at the signature control. They
+   * are marked, counted and announced exactly like a session item, so the summary cannot accuse
+   * a control that does not corroborate it.
+   */
+  extraItems?: readonly RenderErrorInput[],
 ): IssueList {
   const summary = useFormState();
   const copy = useHostCopy();
@@ -1012,12 +1016,43 @@ export function useIssueList(
         : [],
     [summary, fields, translate, copy, idPrefix],
   );
-  const items = useMemo<readonly RenderErrorInput[]>(
+  const sessionItems = useMemo<readonly RenderErrorInput[]>(
     () => [...failures, ...waiting],
     [failures, waiting],
   );
+  const host = extraItems ?? NO_EXTRA_ITEMS;
+  // A host states its own list from its own state and may hand a fresh array on every paint, so
+  // the join is not memoised on that identity; the session's half keeps the one array it had.
+  const items: readonly RenderErrorInput[] =
+    host.length === 0 ? sessionItems : [...sessionItems, ...host];
   useInvalidMarking(items);
-  return { summaryId, items, failed: failures.length > 0, count: items.length };
+  return {
+    summaryId,
+    items,
+    // A host states an issue because the record stands blocked by something the session cannot
+    // see, so its own entry is a decided failure rather than a question.
+    failed: failures.length > 0 || host.length > 0,
+    count: items.length,
+  };
+}
+
+/** The separator between element ids in a marking signature. An element id never carries U+0000. */
+const NAME_SEPARATOR = '\u0000';
+
+/**
+ * The element ids one list names, as one comparable string.
+ *
+ * The marking acts on the names, so a repaint that names the same controls must not tear the
+ * marks off and put them back: the summary re-renders on every value change and a host may hand
+ * a fresh `extraItems` list each time. Sorted, so two reasons trading places is not a change of
+ * names either.
+ */
+function namedTargetsOf(items: readonly RenderErrorInput[]): string {
+  const ids = new Set<string>();
+  for (const item of items) {
+    if (item.targetId !== undefined) ids.add(item.targetId);
+  }
+  return [...ids].sort().join(NAME_SEPARATOR);
 }
 
 /**
@@ -1025,32 +1060,39 @@ export function useIssueList(
  *
  * The binding's own `aria-invalid` answers a decided field error; the list additionally names a
  * requirement that is merely unanswered, and a reader who is sent to that control must be told
- * it is what stands in the way. The marker is removed when the item leaves the list, so the
- * attribute is a state of the announcement and never a permanent accusation.
+ * it is what stands in the way. A control the page has not painted yet is not a reason to give
+ * up on the name: the list can be stated before the control exists.
  */
 function useInvalidMarking(items: readonly RenderErrorInput[]): void {
+  const names = namedTargetsOf(items);
+  // The list's own identity, so two lists over one page hold and release independently.
+  const [list] = useState(() => Symbol('issue-list'));
   useEffect(() => {
-    const marked: HTMLElement[] = [];
-    for (const item of items) {
-      if (item.targetId === undefined) continue;
-      const element = document.getElementById(item.targetId);
-      if (element === null) continue;
-      const control = element.matches('input, textarea, select')
-        ? element
-        : element.querySelector<HTMLElement>('input, textarea, select');
-      if (control === null || control.dataset['summaryInvalid'] === '') continue;
-      if (control.getAttribute('aria-invalid') === 'true') continue;
-      control.setAttribute('aria-invalid', 'true');
-      control.dataset['summaryInvalid'] = '';
-      marked.push(control);
-    }
-    return () => {
-      for (const control of marked) {
-        control.removeAttribute('aria-invalid');
-        delete control.dataset['summaryInvalid'];
-      }
+    const targetIds = names === '' ? [] : names.split(NAME_SEPARATOR);
+    holdInvalidMarks(list, targetIds);
+    // A list that names nothing states nothing, and most forms sit in that state: no observer is
+    // watched until the first reason is named.
+    if (targetIds.length === 0) return;
+    const hold = (): void => {
+      holdInvalidMarks(list, targetIds);
     };
-  }, [items]);
+    // A named control is often not painted when the list names it: a later wizard step arrives
+    // after the summary that links to it, and a loading domain's control replaces its own
+    // placeholder. The rendered tree is the authority on when a control exists, so the marks
+    // follow it and a name with no control yet is retried on the next change.
+    const observer = new MutationObserver(hold);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+    };
+  }, [list, names]);
+  // Only leaving the page releases a claim: `holdInvalidMarks` drops the names this list no
+  // longer states without disturbing the ones it still does.
+  useEffect(() => {
+    return () => {
+      releaseInvalidMarks(list);
+    };
+  }, [list]);
 }
 
 /**
@@ -1202,22 +1244,20 @@ export function ErrorSummary({
   readonly fields: readonly CompiledField[];
   readonly translate: RenderTranslate;
   /**
-   * Host-owned issues the shared adapter cannot derive, appended after its own.
+   * Host-owned issues the shared adapter cannot derive, stated as part of the same list.
    *
    * The demo's signature-coverage check is one: the runtime states that the projection omits a
    * covered value, and the host turns it into a line that links at the signature control. The
-   * summary, the chip and the floating action then count the same items.
+   * summary, the chip and the floating action then count and mark the same items, so an issue
+   * the host states is announced and corroborated by the control it names.
    */
   readonly extraItems?: readonly RenderErrorInput[];
 }): ReactElement | null {
   const summary = useFormState();
-  const issues = useIssueList(fields, translate);
-  const extras = extraItems ?? [];
-  // Appended on every render rather than memoised: `extras` is the caller's list and a fresh
-  // array is cheaper than a memo whose dependency changes identity anyway.
-  const items = extras.length === 0 ? issues.items : [...issues.items, ...extras];
-  const failed = issues.failed || extras.length > 0;
-  const hasStatement = items.length > 0;
+  // The extras are part of the one list, not a second list beside it: the summary paints, counts
+  // and marks the items the host states exactly as it does the session's own.
+  const issues = useIssueList(fields, translate, extraItems);
+  const hasStatement = issues.items.length > 0;
   // The submit this effect has already answered. A refusal is handled once; a later keystroke
   // that changes `failed` or the verdict must not move focus out of the control being typed in.
   const handledSubmit = useRef(0);
@@ -1241,7 +1281,7 @@ export function ErrorSummary({
     document.getElementById(issues.summaryId)?.focus();
   }, [summary.submitCount, summary.verdict, issues.summaryId, idPrefix]);
   return hasStatement ? (
-    <ErrorSummaryView items={items} failed={failed} summaryId={issues.summaryId} />
+    <ErrorSummaryView items={issues.items} failed={issues.failed} summaryId={issues.summaryId} />
   ) : null;
 }
 

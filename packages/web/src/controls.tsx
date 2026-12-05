@@ -43,6 +43,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ChangeEvent, Context, KeyboardEvent, ReactElement } from 'react';
 import { formCopy, useHostCopy } from './copy.js';
 import type { FormCopy, HostCopy, WebBufferReason } from './copy.js';
+import { valueDirection } from './direction.js';
 import { unavailableOptionReason, useValueDisplay } from './display.js';
 import { useHostActions, useLocale } from './host.js';
 import { OptionsMore } from './options-more.js';
@@ -686,26 +687,6 @@ function Errors({
 }
 
 /**
- * The direction a value's own script runs in, independent of the sentence around it.
- *
- * Digits, a decimal point and a sign are a left-to-right run even in an Arabic paragraph. A
- * numeric value is therefore stated `ltr` inside its `<bdi>` isolation; a string, a date's own
- * text or a host-formatted value keeps the container's direction.
- */
-function valueDirection(primitive: string): 'ltr' | undefined {
-  switch (primitive) {
-    case 'integer':
-    case 'decimal':
-    case 'money':
-    case 'instant':
-    case 'coordinate':
-      return 'ltr';
-    default:
-      return undefined;
-  }
-}
-
-/**
  * A freeform list of text entries, typed as one comma-separated line.
  *
  * The comma rule is stated beside the entry through the control's own description relation,
@@ -833,7 +814,11 @@ function ReadOnlyValue({
       {/* A value may be a number, a date, a money amount or a Latin identifier inside an RTL
           sentence. Isolating the run keeps its own direction and stops the punctuation around
           it from being reordered. */}
-      <bdi {...(valueDirection(field.descriptor.primitive) === undefined ? {} : { dir: 'ltr' })}>
+      <bdi
+        {...(valueDirection(field.value, field.descriptor.primitive) === undefined
+          ? {}
+          : { dir: 'ltr' })}
+      >
         {shown}
         {/* A percentage's canonical number is a ratio of one hundred; without its sign the
             reader cannot tell it from an ordinary decimal. */}
