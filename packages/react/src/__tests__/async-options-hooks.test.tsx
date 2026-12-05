@@ -298,6 +298,41 @@ describe('a host-loaded option domain', () => {
   });
 });
 
+describe('the resolved page’s metadata', () => {
+  it('surfaces the response’s meta on the list and clears it when the basis moves', async () => {
+    const source = loaders();
+    const log = createLog();
+    const zoneForKind = (kind: unknown): string =>
+      kind === 'b' ? 'Europe/Paris' : 'America/New_York';
+    const metaSource = {
+      ...source.sources,
+      s_choice: (request: OptionRequest) => {
+        source.requests.push(request);
+        return Promise.resolve({
+          items: CHOICE_ITEMS[String(request.dependsOn['f_kind'])] ?? [],
+          nextCursor: null,
+          meta: { eventZone: zoneForKind(request.dependsOn['f_kind']) },
+        });
+      },
+    };
+    render(<Harness sources={metaSource} log={log} fieldIds={['f_choice']} />);
+    await settle();
+
+    expect(listOf(log, 'f_choice').meta).toEqual({ eventZone: 'America/New_York' });
+
+    // The dependency edit drops the pages and the metadata that answered for them at once;
+    // the new response's own metadata replaces it once it resolves.
+    act(() => write(log, 'f_kind', 'b'));
+    expect(listOf(log, 'f_choice').meta).toBeUndefined();
+    await settle();
+    expect(listOf(log, 'f_choice').meta).toEqual({ eventZone: 'Europe/Paris' });
+    expect(listOf(log, 'f_choice').items.map((item) => String(item.value))).toEqual([
+      'b-first',
+      'b-second',
+    ]);
+  });
+});
+
 describe('the cancellation port', () => {
   it('creates one port per page list through the host factory', async () => {
     let created = 0;

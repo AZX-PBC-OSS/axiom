@@ -123,7 +123,7 @@ Subscriptions are granular: editing one field re-renders only that field and any
 | `FieldValue` / `RenderWizardNode` / `RenderErrorItem`                               | Tagged field value union, wizard render node with `currentStepId`, and error summary item with `targetId`.                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `PublishTrace`, `ShowErrorsPolicy`, `FieldA11y`, `AccessSourceError`                | Observer trace type, error-reveal policy union, accessibility id bag, and dual-access-source error class.                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
-`AsyncOptionList` also includes `resolved` (true once a page loads, even if empty) and `readable` (false when a withheld dependency prevents loading).
+`AsyncOptionList` also includes `resolved` (true once a page loads, even if empty), `readable` (false when a withheld dependency prevents loading), and `meta` (the resolved page's own metadata, such as the time zone a slot page was answered for; `undefined` until a page resolves, and cleared with the pages on a dependency change, search reset, reload, revocation, or unmount).
 
 ### Live props, imperative updates, and staged proposals
 
@@ -307,7 +307,7 @@ Misconfigured calls fail fast with explicit errors:
 - `field.setValue` throws `WriteRefusedError` with `ACCESS_DENIED`, `DISABLED`, `ROW_UNADDRESSABLE`, or `INVALID_VALUE` (with the boundary parse error attached as `cause`). Use `useBufferedInput` for partial text drafts like `"1."`. Duplicate natural row keys are the one exception: `setValue` returns without throwing, keeps the prior valid value, and surfaces an immediate non-blocking `row-key` error until fixed or reset.
 - Calling `useAsyncOptions` on a field without a `host` option source, `useFieldArray` on a non-array field, or `useLayoutNode`/`useSection` on an unknown id throws.
 - `useWizard().setStepId` throws for undeclared step ids. Setting a declared but hidden step reconciles automatically to the nearest visible step.
-- Malformed pages from an option loader (missing `items`, missing `labelKey`, or invalid `nextCursor`) populate `list.error`.
+- Malformed pages from an option loader (missing `items`, missing `labelKey`, invalid `nextCursor`, or a `meta` that is not a record) populate `list.error`.
 - Handle methods (`form.setValue`, `form.setNull`, `form.removeValue`, `form.batch`) return tagged result objects instead of throwing.
 - Access fails closed: any field omitted from `overlay` or `access` resolves to `read_only`.
 
