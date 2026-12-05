@@ -51,7 +51,7 @@ import type { HostChrome } from './src/host-chrome';
 import type { CacheDiagnostic } from './src/offline/CacheScreen';
 import { DEVICE_OPTION_SOURCES } from './src/options';
 import { sharedFormProps } from './src/form-config';
-import { admitFixture, evaluateAdmitted } from './src/readiness';
+import { admitFixture, artifactLocale, evaluateAdmitted } from './src/readiness';
 import type {
   AdmittedFixture,
   FixtureAdmission,
@@ -157,7 +157,7 @@ function AppShell({
     () => (source === undefined ? undefined : admitFixture(source)),
     [source],
   );
-  const locale = chosenLocale ?? defaultLocaleOf(admission) ?? hostLocale;
+  const locale = chosenLocale ?? localeOfAdmission(admission) ?? hostLocale;
   const chromeCopy = hostChrome(locale);
   const localeAttributes: LocaleAttributes = {
     lang: locale ?? 'en',
@@ -338,10 +338,10 @@ function PageFrame({ children }: { readonly children: ReactNode }): ReactElement
   );
 }
 
-/** The locale a readable fixture's artifact declares, including one another document invalidates. */
-function defaultLocaleOf(admission: FixtureAdmission | undefined): string | undefined {
+/** The locale a readable fixture's artifact resolves, including one another document invalidates. */
+function localeOfAdmission(admission: FixtureAdmission | undefined): string | undefined {
   if (admission === undefined) return undefined;
-  return admission.kind === 'ready' ? admission.artifact.defaultLocale : admission.defaultLocale;
+  return admission.kind === 'ready' ? artifactLocale(admission.artifact) : admission.locale;
 }
 
 /**

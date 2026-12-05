@@ -1,6 +1,11 @@
 import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';
 import { MemoryLookupStore } from '@azx-pbc/axiom-runtime/lookup';
-import { canonicalizeRestricted, evaluate, toEvaluationRecord } from '@azx-pbc/axiom-runtime';
+import {
+  canonicalizeRestricted,
+  evaluate,
+  resolveSchemaLocale,
+  toEvaluationRecord,
+} from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, EvaluationInput, WireValue } from '@azx-pbc/axiom-runtime';
 import type { OfflineRefusal } from '@azx-pbc/axiom-runtime/cache';
 import type { FixtureSource } from './artifacts';
@@ -34,7 +39,7 @@ export type RefusedFixture = {
   readonly name: string;
   readonly refusal: OfflineRefusal;
   /** The readable artifact's language, used to localize its refusal without opening a session. */
-  readonly defaultLocale: string | undefined;
+  readonly locale: string | undefined;
 };
 
 /**
@@ -49,7 +54,7 @@ export type MalformedFixture = {
   readonly name: string;
   readonly detail: string;
   /** The artifact's language when it was readable before another document failed. */
-  readonly defaultLocale: string | undefined;
+  readonly locale: string | undefined;
 };
 
 export type FixtureAdmission = AdmittedFixture | RefusedFixture | MalformedFixture;
@@ -58,15 +63,21 @@ function detailOf(error: unknown): string {
   return error instanceof Error ? error.message : 'the fixture documents could not be read';
 }
 
+/** The catalogue locale an artifact resolves with no host request, when it carries one. */
+export function artifactLocale(artifact: CompiledSchema): string | undefined {
+  const resolved = resolveSchemaLocale(artifact);
+  return resolved.ok ? resolved.locale : artifact.defaultLocale;
+}
+
 /** Admits one fixture's committed files, or reports why this device may not evaluate them. */
 export function admitFixture(source: FixtureSource): FixtureAdmission {
   // Every reader and installer below refuses malformed fixture data by throwing. The fixture
   // browser is the composition root above them, so this boundary turns any such throw into the
   // answer its refusal screen renders; no malformed document reaches a provider or evaluator.
-  let defaultLocale: string | undefined;
+  let locale: string | undefined;
   try {
     const artifact = readArtifact(source.artifact, `${source.name}/artifact.json`);
-    defaultLocale = artifact.defaultLocale;
+    locale = artifactLocale(artifact);
     const expectedSha256 = readArtifactPin(source.pin, `${source.name}/fixture.json`);
     const vector = readVector(source.vector, `${source.name}/vector.json`);
     const tables = readTables(source.tables, `${source.name}/dataset.json`);
@@ -81,7 +92,7 @@ export function admitFixture(source: FixtureSource): FixtureAdmission {
         kind: 'refused',
         name: source.name,
         refusal: admission,
-        defaultLocale: artifact.defaultLocale,
+        locale,
       };
     }
     return {
@@ -93,7 +104,7 @@ export function admitFixture(source: FixtureSource): FixtureAdmission {
       initialValues: toEvaluationRecord(artifact, vector.input.values),
     };
   } catch (error) {
-    return { kind: 'malformed', name: source.name, detail: detailOf(error), defaultLocale };
+    return { kind: 'malformed', name: source.name, detail: detailOf(error), locale };
   }
 }
 

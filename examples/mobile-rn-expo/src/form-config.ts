@@ -15,7 +15,7 @@ import type { VectorDocument } from './schema';
  * A form opened from the bundle and the same form opened from the device's cache are one form:
  * one host option registry, one value formatter, one error renderer, one access answer and one
  * redaction list. Each of those is read from the provider's own props and from nowhere else, so
- * two mounts that each state their own copy drift apart the moment one of them gains a fact —
+ * two mounts that each state their own copy drift apart the moment one of them gains a fact,
  * which is how the cached scheduling form came to offer no loader for `s_availability`.
  *
  * The access answer is the runtime's own `AccessSource`, so the two-alternatives rule keeps one

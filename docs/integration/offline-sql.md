@@ -340,9 +340,17 @@ cover publication round trips and refusals, draft read/write/delete, corrupt sto
 contention with another OS process holding the write lock, and handle release when migration
 fails.
 
+`examples/mobile-rn-expo/src/__tests__/cache-screen-submit.mount.tsx` mounts the shipping screen
+over that same adapter, so the whole journey is one test against a real database file: publish the
+cached artifact, admit it, offer the saved answers its principal kept, answer the timeslot the host
+source offers, submit through `commitSubmission`, read the queue row, the sealed report and the
+draft back, reopen to resume, and open as a second principal to find a fresh record.
+
 Because `expo-sqlite` is a native module, the Expo example lazy-loads the cache screen via `React.lazy`
 so the jsdom test lane mounts the app without importing native bindings. The adapter is typechecked
-with `pnpm exec tsc -b examples/mobile-rn-expo` and exercised by the native render suite
+by the Node store project (`test/offline/tsconfig.device-store.json`, reached through the root
+`tsc -b`) and by the native lane's `tsc -p tsconfig.native.json`, which compiles the assembled
+journey that imports it; it is exercised by the native render suite
 (`pnpm --dir examples/mobile-rn-expo run test:native`).
 
 ## 8. Performance benchmarks

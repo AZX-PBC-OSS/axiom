@@ -129,6 +129,8 @@ type CachedState =
       readonly artifact: CompiledSchema;
       readonly artifactSha256: string;
       readonly store: ClosableOfflineStore;
+      /** The opener this handle belongs to; a changed prop makes the old handle unwritable. */
+      readonly openStore: () => Promise<ClosableOfflineStore>;
       readonly lookup: MemoryLookupStore;
       readonly initialValues: Readonly<Record<string, WireValue>>;
       readonly draft: ResumedDraft | undefined;
@@ -385,13 +387,14 @@ function CacheSession({
             // A replacement store returns a fresh object for the same bytes. Keep the live
             // session's artifact and choice: a provider cannot exchange its compiled object, and
             // a fresh draft prompt would discard the record being edited.
-            return { ...previous, store, lookup, vector };
+            return { ...previous, store, openStore, lookup, vector };
           }
           return {
             kind: 'ready',
             artifact: stored.document,
             artifactSha256: stored.sha256,
             store,
+            openStore,
             lookup,
             initialValues: initialValuesOf(stored.document, vector.input.values),
             draft,
@@ -469,6 +472,10 @@ function CacheSession({
     );
   }
   const locale = state.artifact.defaultLocale ?? hostLocale;
+  // Derive this from the opener rather than waiting for the effect: the cleanup closes the old
+  // handle, so no press between the prop-changing render and the replacement's ready state may
+  // submit or discard through it.
+  const storeOpening = state.openStore !== openStore;
   if (state.choice === 'pending' && state.draft !== undefined) {
     const draft = state.draft;
     const store = state.store;
@@ -477,6 +484,8 @@ function CacheSession({
       <DraftChoice
         draft={draft}
         locale={locale}
+        store={state.store}
+        storeOpening={storeOpening}
         onResume={() => {
           setState((previous) =>
             previous.kind === 'ready' ? { ...previous, choice: 'draft' } : previous,
@@ -498,7 +507,9 @@ function CacheSession({
             return false;
           }
           setState((previous) =>
-            previous.kind === 'ready'
+            previous.kind === 'ready' &&
+            previous.store === store &&
+            previous.openStore === openStore
               ? { ...previous, draft: undefined, choice: 'fresh' }
               : previous,
           );
@@ -512,6 +523,7 @@ function CacheSession({
       state={state}
       principal={principal}
       locale={locale}
+      storeOpening={storeOpening}
       optionSources={optionSources}
       actions={actions}
       onDiagnostic={report}
@@ -556,18 +568,31 @@ function FailureScreen({
 function DraftChoice({
   draft,
   locale,
+  store,
+  storeOpening,
   onResume,
   onDiscard,
 }: {
   readonly draft: ResumedDraft;
   readonly locale: string | undefined;
+  /** The handle whose saved answers this choice reads and deletes. */
+  readonly store: ClosableOfflineStore;
+  /** The handle that owns this draft is closed while its replacement opens. */
+  readonly storeOpening: boolean;
   readonly onResume: () => void;
   /** Forgets the saved answers, answering whether they are gone. */
   readonly onDiscard: () => Promise<boolean>;
 }): ReactElement {
   const copy = hostCopy(locale);
-  const [discarding, setDiscarding] = useState(false);
-  const [discardFailed, setDiscardFailed] = useState(false);
+  // As with submit, an old handle's completion neither locks nor paints its replacement.
+  const [discardingStore, setDiscardingStore] = useState<ClosableOfflineStore | undefined>(
+    undefined,
+  );
+  const [discardFailedStore, setDiscardFailedStore] = useState<ClosableOfflineStore | undefined>(
+    undefined,
+  );
+  const unavailable = discardingStore === store || storeOpening;
+  const discardFailed = discardFailedStore === store && !storeOpening;
   return (
     <View accessibilityRole="alert">
       <ThemedText>{copy.cacheDraftTitle()}</ThemedText>
@@ -575,13 +600,13 @@ function DraftChoice({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={copy.cacheDraftResume()}
-        accessibilityState={{ disabled: discarding }}
-        disabled={discarding}
+        accessibilityState={{ disabled: unavailable }}
+        disabled={unavailable}
         onPress={() => {
           // The same stale-press guard the discard states: a platform can dispatch a press it
           // painted disabled, and resuming a record whose deletion is in flight is the one answer
           // this choice must not give.
-          if (discarding) return;
+          if (unavailable) return;
           onResume();
         }}
       >
@@ -590,18 +615,19 @@ function DraftChoice({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={copy.cacheDraftDiscard()}
-        accessibilityState={{ disabled: discarding }}
-        disabled={discarding}
+        accessibilityState={{ disabled: unavailable }}
+        disabled={unavailable}
         onPress={() => {
-          if (discarding) return;
-          setDiscarding(true);
-          setDiscardFailed(false);
+          if (unavailable) return;
+          const discardStore = store;
+          setDiscardingStore(discardStore);
+          setDiscardFailedStore(undefined);
           void onDiscard().then((removed) => {
             // A discarded draft replaces this choice with the fresh record, so only a failure
             // has an answer to paint here.
             if (removed) return;
-            setDiscarding(false);
-            setDiscardFailed(true);
+            setDiscardingStore((current) => (current === discardStore ? undefined : current));
+            setDiscardFailedStore(discardStore);
           });
         }}
       >
@@ -620,6 +646,7 @@ function CachedForm({
   state,
   principal,
   locale,
+  storeOpening,
   optionSources,
   actions,
   onDiagnostic,
@@ -627,6 +654,7 @@ function CachedForm({
   readonly state: Extract<CachedState, { kind: 'ready' }>;
   readonly principal: string;
   readonly locale: string | undefined;
+  readonly storeOpening: boolean;
   readonly optionSources: Readonly<Record<string, OptionLoader>> | undefined;
   readonly actions: HostActions;
   readonly onDiagnostic: (diagnostic: CacheDiagnostic) => void;
@@ -665,6 +693,7 @@ function CachedForm({
               state={state}
               principal={principal}
               locale={locale}
+              storeOpening={storeOpening}
               onDiagnostic={onDiagnostic}
             />
           </FormProvider>
@@ -682,11 +711,13 @@ function CachedBody({
   state,
   principal,
   locale,
+  storeOpening,
   onDiagnostic,
 }: {
   readonly state: Extract<CachedState, { kind: 'ready' }>;
   readonly principal: string;
   readonly locale: string | undefined;
+  readonly storeOpening: boolean;
   readonly onDiagnostic: (diagnostic: CacheDiagnostic) => void;
 }): ReactElement {
   const translate = useFormatMessage(locale);
@@ -700,6 +731,7 @@ function CachedBody({
         state={state}
         principal={principal}
         locale={locale}
+        storeOpening={storeOpening}
         translate={translate}
         onDiagnostic={onDiagnostic}
       />
@@ -711,36 +743,53 @@ function CachedSubmit({
   state,
   principal,
   locale,
+  storeOpening,
   translate,
   onDiagnostic,
 }: {
   readonly state: Extract<CachedState, { kind: 'ready' }>;
   readonly principal: string;
   readonly locale: string | undefined;
+  readonly storeOpening: boolean;
   readonly translate: (key: string) => string;
   readonly onDiagnostic: (diagnostic: CacheDiagnostic) => void;
 }): ReactElement {
   const copy = hostCopy(locale);
   const form = useForm();
   const styles = useCacheStyles();
-  const [submitting, setSubmitting] = useState(false);
-  const inFlight = useRef(false);
+  // Submit state belongs to the handle being written. A replacement neither inherits an old
+  // operation's lock or outcome, nor lets that operation's settlement clear a newer submit.
+  const [submittingStore, setSubmittingStore] = useState<ClosableOfflineStore | undefined>(
+    undefined,
+  );
+  const inFlight = useRef<ClosableOfflineStore | undefined>(undefined);
   const [status, setStatus] = useState<
-    { readonly outcome: EnqueueOutcome; readonly hash: string } | undefined
+    | {
+        readonly store: ClosableOfflineStore;
+        readonly outcome: EnqueueOutcome;
+        readonly hash: string;
+      }
+    | undefined
   >(undefined);
-  const [failure, setFailure] = useState<'invalid' | 'write' | undefined>(undefined);
+  const [failure, setFailure] = useState<
+    { readonly store: ClosableOfflineStore; readonly kind: 'invalid' | 'write' } | undefined
+  >(undefined);
+  const unavailable = submittingStore === state.store || storeOpening;
+  const visibleFailure = failure?.store === state.store && !storeOpening ? failure.kind : undefined;
+  const visibleStatus = status?.store === state.store && !storeOpening ? status : undefined;
   return (
     <View>
       <RenderedForm fields={state.artifact.fields} translate={translate} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={copy.cacheSubmit()}
-        accessibilityState={{ disabled: submitting }}
-        disabled={submitting}
+        accessibilityState={{ disabled: unavailable }}
+        disabled={unavailable}
         onPress={() => {
-          if (inFlight.current) return;
-          inFlight.current = true;
-          setSubmitting(true);
+          const submissionStore = state.store;
+          if (inFlight.current === submissionStore || storeOpening) return;
+          inFlight.current = submissionStore;
+          setSubmittingStore(submissionStore);
           setStatus(undefined);
           setFailure(undefined);
           void form
@@ -793,39 +842,43 @@ function CachedSubmit({
                     principal,
                   },
                 });
-                setStatus({ outcome: queued, hash: report.reportHash });
+                setStatus({
+                  store: submissionStore,
+                  outcome: queued,
+                  hash: report.reportHash,
+                });
               },
               () => {
-                setFailure('invalid');
+                setFailure({ store: submissionStore, kind: 'invalid' });
               },
             )
             .catch((error: unknown) => {
               // The reader sees the localized sentence; the cause reaches the host's diagnostics.
               onDiagnostic({ event: 'submit-failed', cause: error });
-              setFailure('write');
+              setFailure({ store: submissionStore, kind: 'write' });
             })
             .finally(() => {
-              inFlight.current = false;
-              setSubmitting(false);
+              if (inFlight.current === submissionStore) inFlight.current = undefined;
+              setSubmittingStore((current) => (current === submissionStore ? undefined : current));
             });
         }}
         style={styles.submit}
       >
         <Text style={styles.submitText}>{copy.cacheSubmit()}</Text>
       </Pressable>
-      {failure === undefined ? null : (
+      {visibleFailure === undefined ? null : (
         <View
           accessibilityRole="alert"
-          testID={failure === 'write' ? 'cache-submit-failure' : 'cache-submit-invalid'}
+          testID={visibleFailure === 'write' ? 'cache-submit-failure' : 'cache-submit-invalid'}
         >
           <ThemedText>
-            {failure === 'write' ? copy.cacheSubmitWriteFailed() : copy.cacheSubmitInvalid()}
+            {visibleFailure === 'write' ? copy.cacheSubmitWriteFailed() : copy.cacheSubmitInvalid()}
           </ThemedText>
         </View>
       )}
-      {status === undefined ? null : (
-        <Text testID={`cache-status:${status.hash}`} style={styles.text}>
-          {status.outcome === 'queued' ? copy.cacheSavedQueued() : copy.cacheSavedExisting()}
+      {visibleStatus === undefined ? null : (
+        <Text testID={`cache-status:${visibleStatus.hash}`} style={styles.text}>
+          {visibleStatus.outcome === 'queued' ? copy.cacheSavedQueued() : copy.cacheSavedExisting()}
         </Text>
       )}
     </View>

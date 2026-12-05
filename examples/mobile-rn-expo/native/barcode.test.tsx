@@ -286,23 +286,30 @@ describe('a barcode with a host scan action', () => {
 
   it('treats an undefined answer as a cancel that keeps the code and permits a retry', async () => {
     let attempts = 0;
+    const first = Promise.withResolvers<string | undefined>();
     mount({
       initial: 'OLD-1',
       actions: {
         scanBarcode: () => {
           attempts += 1;
-          return Promise.resolve(attempts === 1 ? undefined : 'NEW-2');
+          return attempts === 1 ? first.promise : Promise.resolve('NEW-2');
         },
       },
     });
-    fireEvent.click(triggerOrThrow());
+    const trigger = triggerOrThrow();
+    fireEvent.click(trigger);
+    // The first answer settles on a promise this case owns, so the retry below is pressed only
+    // after the first scan has really finished and the trigger is idle again.
+    expect(trigger.getAttribute('aria-busy')).toBe('true');
+    first.resolve(undefined);
     await waitFor(() => {
-      expect(scanStatus()).toBe('');
+      expect(trigger.getAttribute('aria-busy')).toBe('false');
     });
+    expect(scanStatus()).toBe('');
     expect(JSON.parse(storedValue())).toBe('OLD-1');
     expect(failureAlert()).toBeNull();
 
-    fireEvent.click(triggerOrThrow());
+    fireEvent.click(trigger);
     await waitFor(() => {
       expect(JSON.parse(storedValue())).toBe('NEW-2');
     });
@@ -311,23 +318,28 @@ describe('a barcode with a host scan action', () => {
 
   it('treats an empty answer as a cancel that keeps the code and permits a retry', async () => {
     let attempts = 0;
+    const first = Promise.withResolvers<string | undefined>();
     mount({
       initial: 'OLD-1',
       actions: {
         scanBarcode: () => {
           attempts += 1;
-          return Promise.resolve(attempts === 1 ? '' : 'NEW-2');
+          return attempts === 1 ? first.promise : Promise.resolve('NEW-2');
         },
       },
     });
-    fireEvent.click(triggerOrThrow());
+    const trigger = triggerOrThrow();
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-busy')).toBe('true');
+    first.resolve('');
     await waitFor(() => {
-      expect(scanStatus()).toBe('');
+      expect(trigger.getAttribute('aria-busy')).toBe('false');
     });
+    expect(scanStatus()).toBe('');
     expect(JSON.parse(storedValue())).toBe('OLD-1');
     expect(failureAlert()).toBeNull();
 
-    fireEvent.click(triggerOrThrow());
+    fireEvent.click(trigger);
     await waitFor(() => {
       expect(JSON.parse(storedValue())).toBe('NEW-2');
     });

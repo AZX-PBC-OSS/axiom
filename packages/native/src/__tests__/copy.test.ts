@@ -4,6 +4,7 @@ import type { FieldAccess } from '@azx-pbc/axiom-runtime';
 import type { OfflineRefusal, PublishRefusal } from '@azx-pbc/axiom-runtime/cache';
 import { HOST_COPY_LOCALES, hostCopy } from '@azx-pbc/axiom-native/copy';
 import type { ExtraBufferReason } from '@azx-pbc/axiom-native/copy';
+import { columnStyle, controlA11yProps, toNativeProps } from '@azx-pbc/axiom-native/projection';
 
 const ALL_BUFFER_REASONS: readonly (BufferRefusalReason | ExtraBufferReason)[] = [
   'buffer.decimal.one_point',
@@ -378,5 +379,25 @@ describe('a timeslot in the display port', () => {
     const text = hostCopy('en').display([unreadable]) ?? '';
     expect(text).toContain('2026-02-30');
     expect(text).not.toBe('1 row');
+  });
+});
+
+/**
+ * The two doors a host may load without a device: the copy catalogue and the projection.
+ *
+ * This suite runs in the Node lane, which cannot resolve `react-native` at all, so reaching both
+ * doors here is itself the proof that neither pulls the renderer in: a formatter or a projector
+ * that imported it would fail to load the file rather than fail an assertion.
+ */
+describe('the platform-free doors', () => {
+  it('exposes the pure copy and projection doors without loading react-native', () => {
+    expect(HOST_COPY_LOCALES).toHaveLength(9);
+    expect(hostCopy('es').attachMedia()).toBe('Adjuntar archivo');
+    expect(columnStyle(2, 1)).toEqual({ width: '50%' });
+    const projected = toNativeProps({
+      kind: 'divider',
+      nodeId: 'layout[0]',
+    });
+    expect(controlA11yProps(projected)).toEqual({ accessibilityLabel: '' });
   });
 });

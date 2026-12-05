@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
 import type { CompiledSchema, EvaluationInput, WireValue } from '@azx-pbc/axiom-runtime';
@@ -97,6 +97,91 @@ describe('the cached screen opens the bundled form', () => {
 });
 
 describe('the cached screen reports store and handle failures', () => {
+  it('keeps submit unavailable while a replacement store is opening', async () => {
+    const first = new MemoryOfflineStore();
+    const replacement = new MemoryOfflineStore();
+    let firstCloses = 0;
+    let openReplacement: ((store: ReturnType<typeof closableStore>) => void) | undefined;
+    const replacementOpened = new Promise<ReturnType<typeof closableStore>>((resolve) => {
+      openReplacement = resolve;
+    });
+    const view = render(
+      <CacheScreen
+        openStore={async () =>
+          closableStore(first, {
+            close: async () => {
+              firstCloses += 1;
+            },
+          })
+        }
+        principal="user:ana"
+        locale="en"
+      />,
+    );
+    const submit = await screen.findByRole('button', { name: hostCopy('en').cacheSubmit() });
+    fireEvent.change(await screen.findByDisplayValue('Ada'), {
+      target: { value: 'Grace Hopper' },
+    });
+
+    view.rerender(
+      <CacheScreen openStore={() => replacementOpened} principal="user:ana" locale="en" />,
+    );
+
+    // The first handle is already closed. Leaving the old form enabled would write through it
+    // while the replacement is still opening.
+    expect(firstCloses).toBe(1);
+    expect(submit.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(submit);
+
+    openReplacement?.(closableStore(replacement));
+    await waitFor(() => {
+      expect(submit.getAttribute('aria-disabled')).not.toBe('true');
+    });
+    expect(screen.getByDisplayValue('Grace Hopper')).toBeDefined();
+    fireEvent.click(submit);
+    await screen.findByTestId(/^cache-status:/u);
+    expect(await first.readSubmissions()).toHaveLength(0);
+    expect(await replacement.readSubmissions()).toHaveLength(1);
+  });
+
+  it('detaches an in-flight submit when its store is replaced', async () => {
+    const first = new MemoryOfflineStore();
+    const replacement = new MemoryOfflineStore();
+    const answer = Promise.withResolvers<'queued'>();
+    const openFirst = async (): Promise<ReturnType<typeof closableStore>> =>
+      closableStore(first, {
+        enqueue: async (submission) => {
+          await first.enqueue(submission);
+          return answer.promise;
+        },
+      });
+    const openReplacement = async (): Promise<ReturnType<typeof closableStore>> =>
+      closableStore(replacement);
+    const view = render(<CacheScreen openStore={openFirst} principal="user:ana" locale="en" />);
+    const submit = await screen.findByRole('button', { name: hostCopy('en').cacheSubmit() });
+    fireEvent.click(submit);
+    await waitFor(async () => {
+      expect(await first.readSubmissions()).toHaveLength(1);
+    });
+
+    view.rerender(<CacheScreen openStore={openReplacement} principal="user:ana" locale="en" />);
+
+    // The old operation still owns its own store, but it must not lock or paint the replacement.
+    await waitFor(() => {
+      expect(submit.getAttribute('aria-disabled')).not.toBe('true');
+    });
+    await act(async () => {
+      answer.resolve('queued');
+      await answer.promise;
+    });
+    expect(screen.queryByTestId(/^cache-status:/u)).toBeNull();
+
+    fireEvent.click(submit);
+    await screen.findByTestId(/^cache-status:/u);
+    expect(await first.readSubmissions()).toHaveLength(1);
+    expect(await replacement.readSubmissions()).toHaveLength(1);
+  });
+
   it('reports a handle whose close rejects', async () => {
     const backing = new MemoryOfflineStore();
     const diagnostics: CacheDiagnostic[] = [];

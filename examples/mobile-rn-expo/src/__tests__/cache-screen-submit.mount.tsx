@@ -1,17 +1,39 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { isRecord } from '@azx-pbc/axiom-runtime';
+import type { OptionItem } from '@azx-pbc/axiom-runtime';
 import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
-import type { EnqueueOutcome } from '@azx-pbc/axiom-runtime/cache';
+import type {
+  EnqueueOutcome,
+  StoredDraft,
+  StoredReport,
+  StoredSubmission,
+} from '@azx-pbc/axiom-runtime/cache';
 import { hostCopy } from '@azx-pbc/axiom-native';
+import { wrapNodeSqliteForDeviceStore } from '../../../../test/offline/device-sqlite-adapter.js';
 import CacheScreen from '../offline/CacheScreen';
+import { draftIdOf } from '../offline/drafts';
+import { openMigratedStore, SqliteDeviceStore } from '../offline/store';
+import type { ClosableOfflineStore, DeviceSqliteDatabase } from '../offline/store';
+import { availabilityItems } from '../options';
 import { closableStore } from './closable-store';
 
 /**
- * The cached form's submit path: one press at a time, and one visible outcome per attempt.
+ * The cached form's submit path, in the store the app ships with and one press at a time.
  *
  * An in-flight submit disables the control and ignores further taps until `commitSubmission`
  * settles, so rapid taps never mint duplicate reports or queue rows; a blocked form and a
  * refused write each paint their own sentence instead of a shared "something went wrong".
+ *
+ * The last case is the assembled journey: the production screen over `SqliteDeviceStore` on a
+ * real SQLite file, with only the native `expo-sqlite` binding replaced by Node's built-in one.
+ * The store, its migrations, the artifact publication, the host option source, the sealed report
+ * and the principal-scoped draft are the shipping ones, so a screen that stopped reaching any of
+ * them would fail here rather than in the field.
  */
 
 afterEach(() => {
@@ -160,5 +182,182 @@ describe('CacheScreen in-flight submit guard', () => {
     expect(await backing.readSubmissions()).toHaveLength(1);
 
     unmount();
+  });
+});
+
+/** A scratch directory the journey's SQLite file lives in, removed with the run. */
+const scratchRoot = mkdtempSync(path.join(tmpdir(), 'axiom-cache-journey-'));
+
+afterAll(() => {
+  rmSync(scratchRoot, { recursive: true, force: true });
+});
+
+/** The device database file: one file, reopened by every mount of the screen. */
+const DATABASE_FILE = path.join(scratchRoot, 'device.db');
+
+/** The two principals this device sees: the one who books, and the one who opens it after. */
+const CACHED_PRINCIPAL = 'user:ana';
+const OTHER_PRINCIPAL = 'user:ben';
+
+/** The day the committed record books a window on; the journey books another window of it. */
+const BOOKED_DAY = '2026-09-02';
+/** The window the record states, which is what the host option source answers for. */
+const REQUESTED_WINDOW = { start: '2026-09-01', end: '2026-09-05' } as const;
+/** The cached fixture's schema, which is what the screen files its draft ids under. */
+const SCHEDULING_SCHEMA = 's_scheduling';
+
+/**
+ * The app's store over Node's own SQLite module.
+ *
+ * `wrapNodeSqliteForDeviceStore` is the adapter the device-store parity suite uses: it models
+ * `expo-sqlite`'s connection, transaction and close surface over `DatabaseSync`, so the SQL the
+ * app ships is the SQL that runs. Each open takes a fresh handle on the same file, and the count
+ * of releases is kept because a mount that forgets to close would otherwise still pass.
+ */
+function deviceStoreOn(file: string): {
+  readonly openStore: () => Promise<ClosableOfflineStore>;
+  readonly handles: { opened: number; closed: number };
+} {
+  const handles = { opened: 0, closed: 0 };
+  const openStore = async (): Promise<ClosableOfflineStore> => {
+    handles.opened += 1;
+    return openMigratedStore(async (): Promise<DeviceSqliteDatabase> => {
+      const db = wrapNodeSqliteForDeviceStore(new DatabaseSync(file));
+      // The adapter hands back a plain object, so spreading it keeps every method and replaces
+      // the one release that has to be counted. A version rewritten as a class would drop the
+      // methods here and fail loudly on the first call.
+      return {
+        ...db,
+        closeAsync: async () => {
+          await db.closeAsync();
+          handles.closed += 1;
+        },
+      };
+    });
+  };
+  return { openStore, handles };
+}
+
+/** One offered window of the requested fortnight, as the device's option source states it. */
+function offeredWindow(slots: readonly OptionItem[], slotId: string): OptionItem {
+  const offered = slots.find(
+    (item) =>
+      isRecord(item.value) &&
+      item.value['localDate'] === BOOKED_DAY &&
+      item.value['slotId'] === slotId,
+  );
+  if (offered === undefined) {
+    throw new Error(`the device offers no ${slotId} on ${BOOKED_DAY}`);
+  }
+  return offered;
+}
+
+/** The option the reader holds in the timeslot group, as the platform names it to a reader. */
+function chosenWindowLabel(): string {
+  const chosen = screen.getByRole('radio', { name: /^Visit window:/u, checked: true });
+  return chosen.getAttribute('aria-label') ?? '';
+}
+
+/** What one journey left in the file, read back through a handle of its own. */
+async function committedJourney(file: string): Promise<{
+  readonly submissions: readonly StoredSubmission[];
+  readonly report: StoredReport | undefined;
+  readonly ownDraft: StoredDraft | undefined;
+  readonly otherDraft: StoredDraft | undefined;
+}> {
+  const store = new SqliteDeviceStore(wrapNodeSqliteForDeviceStore(new DatabaseSync(file)));
+  try {
+    const submissions = await store.readSubmissions();
+    const first = submissions[0];
+    const report =
+      first === undefined ? undefined : await store.readReport(first.submission.reportId);
+    return {
+      submissions,
+      report,
+      ownDraft: await store.readDraft(draftIdOf(SCHEDULING_SCHEMA, CACHED_PRINCIPAL)),
+      otherDraft: await store.readDraft(draftIdOf(SCHEDULING_SCHEMA, OTHER_PRINCIPAL)),
+    };
+  } finally {
+    await store.close();
+  }
+}
+
+describe('the assembled cached journey over the device database', () => {
+  it('books a cached slot into SQLite, resumes it for its principal, and starts the next one fresh', async () => {
+    const copy = hostCopy('en');
+    const slots = availabilityItems(REQUESTED_WINDOW.start, REQUESTED_WINDOW.end);
+    const startingWindow = offeredWindow(slots, 'slot_1');
+    const bookedWindow = offeredWindow(slots, 'slot_2');
+    const { openStore, handles } = deviceStoreOn(DATABASE_FILE);
+
+    const first = render(<CacheScreen openStore={openStore} principal={CACHED_PRINCIPAL} />);
+
+    // The cached artifact's host source answered for the window the record holds: the slot the
+    // record already books is on screen under the service's own words, and no option states the
+    // raw wire window instead.
+    expect(await screen.findByText(startingWindow.labelKey)).toBeDefined();
+    expect(screen.getByText(bookedWindow.labelKey)).toBeDefined();
+    expect(document.body.textContent ?? '').not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u);
+
+    fireEvent.click(screen.getByText(bookedWindow.labelKey));
+    expect(chosenWindowLabel()).toContain(bookedWindow.labelKey);
+
+    fireEvent.click(screen.getByRole('button', { name: copy.cacheSubmit() }));
+    await screen.findByTestId(/^cache-status:/u);
+
+    first.unmount();
+    await waitFor(() => {
+      expect(handles).toEqual({ opened: 1, closed: 1 });
+    });
+
+    const committed = await committedJourney(DATABASE_FILE);
+    expect(committed.submissions).toHaveLength(1);
+    const submission = committed.submissions[0];
+    if (submission === undefined) throw new Error('the submit queued no row');
+    expect(submission.status).toBe('queued');
+    expect(submission.submission.principal).toBe(CACHED_PRINCIPAL);
+    expect(submission.submission.payload['f_slot']).toEqual(bookedWindow.value);
+
+    // The queue row names the sealed report the same submit wrote, and that report is the one the
+    // cached artifact and its datasets reproduce.
+    const report = committed.report;
+    if (report === undefined) throw new Error('the queue row names no stored report');
+    expect(report.reportId).toBe(submission.submission.reportId);
+    expect(report.reportHash).toBe(submission.submission.reportHash);
+    expect(report.report.status).toBe('PASS');
+    expect(report.report.lookups.map((lookup) => lookup.tableId)).toEqual([
+      't_service_catalogue',
+      't_service_floor',
+    ]);
+
+    // The draft the screen saved agrees with what it queued, and it is filed under this principal
+    // alone: the next one has nothing to be offered.
+    const ownDraft = committed.ownDraft;
+    if (ownDraft === undefined) throw new Error('the submit saved no draft for its principal');
+    expect(ownDraft.values).toEqual(submission.submission.payload);
+    expect(ownDraft.values['f_slot']).toEqual(bookedWindow.value);
+    expect(committed.otherDraft).toBeUndefined();
+
+    const second = render(<CacheScreen openStore={openStore} principal={CACHED_PRINCIPAL} />);
+    fireEvent.click(await screen.findByRole('button', { name: copy.cacheDraftResume() }));
+    expect(await screen.findByText(bookedWindow.labelKey)).toBeDefined();
+    expect(chosenWindowLabel()).toContain(bookedWindow.labelKey);
+
+    second.unmount();
+    await waitFor(() => {
+      expect(handles).toEqual({ opened: 2, closed: 2 });
+    });
+
+    // A second principal on the same device is offered the record the artifact starts from, never
+    // the first principal's saved answers.
+    const third = render(<CacheScreen openStore={openStore} principal={OTHER_PRINCIPAL} />);
+    expect(await screen.findByText(startingWindow.labelKey)).toBeDefined();
+    expect(chosenWindowLabel()).toContain(startingWindow.labelKey);
+    expect(screen.queryByRole('button', { name: copy.cacheDraftResume() })).toBeNull();
+
+    third.unmount();
+    await waitFor(() => {
+      expect(handles).toEqual({ opened: 3, closed: 3 });
+    });
   });
 });

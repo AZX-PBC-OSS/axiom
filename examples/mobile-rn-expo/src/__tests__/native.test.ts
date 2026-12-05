@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { renderErrorSummary, renderLayout } from '@azx-pbc/axiom-react';
 import type { RenderNode } from '@azx-pbc/axiom-react';
 import { canonicalizeRestricted, evaluatePresentation } from '@azx-pbc/axiom-runtime';
+import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { SERVED_FIXTURES } from '../artifacts';
 import { admitFixture, evaluateAdmitted } from '../readiness';
+import { availabilityItems } from '../options';
 import type { AdmittedFixture } from '../readiness';
 import { columnStyle, toNativeProps } from '@azx-pbc/axiom-native/projection';
 import type { NativeFieldState, NativeNodeProps } from '@azx-pbc/axiom-native/projection';
@@ -185,6 +187,17 @@ describe('toNativeProps', () => {
   });
 });
 
+describe('the device availability source', () => {
+  it('bounds a long booking window to its first fortnight', () => {
+    const offered = availabilityItems('2026-01-01', '2027-01-01');
+
+    // Three service windows per civil day, with no year-long radio list allocated first.
+    expect(offered).toHaveLength(14 * 3);
+    expect(offered[0]?.value).toMatchObject({ localDate: '2026-01-01' });
+    expect(offered.at(-1)?.value).toMatchObject({ localDate: '2026-01-14' });
+  });
+});
+
 describe('offline readiness on the device', () => {
   it('admits every fixture the device serves', () => {
     for (const fixture of SERVED_FIXTURES) expect(admitFixture(fixture).kind).toBe('ready');
@@ -225,6 +238,30 @@ describe('offline readiness on the device', () => {
     expect(admission.kind).toBe('refused');
     if (admission.kind !== 'refused') return;
     expect(admission.refusal.reason).toBe('table_missing');
+  });
+
+  it('keeps the sole catalogue locale on a refused artifact with no default', () => {
+    const source = SERVED_FIXTURES.find((fixture) => fixture.name === 'signup');
+    if (source === undefined) throw new Error('no signup fixture');
+    const readable = admitFixture(source);
+    if (readable.kind !== 'ready') throw new Error('the original fixture was not readable');
+    const {
+      locales: _locales,
+      defaultLocale: _defaultLocale,
+      ...withoutLocaleDeclarations
+    } = readable.artifact;
+    const artifact: CompiledSchema = {
+      ...withoutLocaleDeclarations,
+      messages: Object.fromEntries(
+        Object.keys(readable.artifact.messages ?? {}).map((key) => [key, { ar: key }]),
+      ),
+    };
+
+    const admission = admitFixture({ ...source, artifact });
+
+    expect(admission.kind).toBe('refused');
+    if (admission.kind !== 'refused') return;
+    expect(admission.locale).toBe('ar');
   });
 
   it('refuses an artifact whose digest moved', () => {

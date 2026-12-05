@@ -136,6 +136,13 @@ import type { SizeLimitConfig } from 'size-limit';
  * 25. Offline draft lifecycle sentences: re-measured `native-copy` (37,315 to 37,783 B) for the
  *    nine-locale draft-discard-failure and draft-read-failure keys the cached screen paints. Its
  *    ceiling derives from the new measurement as always.
+ * 26. Assembled-tree verification pass: re-measured the two native doors the accessibility and
+ *    editability work shifted and no earlier pass recorded: `native-root` (92,428 to 93,056 B) for
+ *    the summary's recursive field labels and authored requirement messages, the shared
+ *    editability gate, and the writable `write_only` controls; and `native-projection` (896 to
+ *    901 B) for the question and error projection the option controls share. Both ceilings derive
+ *    from the new measurements as always; every other door measured inside its 1% band, so its
+ *    earlier exact seed stands.
  */
 
 /**
@@ -280,8 +287,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
     name: 'native-root',
     path: 'packages/native/dist/index.js',
     ignore: ['react-native'],
-    measuredBytes: 92_428,
-    limitKb: 95.3,
+    measuredBytes: 93_056,
+    limitKb: 95.9,
   },
   {
     name: 'native-copy',
@@ -292,7 +299,7 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'native-projection',
     path: 'packages/native/dist/render/native.js',
-    measuredBytes: 896,
+    measuredBytes: 901,
     limitKb: 1.0,
   },
   {

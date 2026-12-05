@@ -317,6 +317,44 @@ describe('the host shell', () => {
     expect(screen.queryByText(hostChrome('en').title)).toBeNull();
   });
 
+  it('uses the sole catalogue locale when the artifact declares no default', () => {
+    const artifact = compileOrThrow({
+      schemaId: 's_arabic_without_default',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [{ fieldId: 'f_note', primitive: 'string', control: 'text', labelKey: 'l.note' }],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.section',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_note', colSpan: 1 }],
+        },
+      ],
+      messages: {
+        'l.section': { ar: 'التفاصيل' },
+        'l.note': { ar: 'الملاحظة' },
+      },
+    });
+    const fixture: FixtureSource = {
+      name: 'arabic-without-default',
+      artifact,
+      pin: { artifactCanonicalSha256: canonicalHash(artifact) },
+      vector: { input: { values: {} }, env: {}, expectedReport: {} },
+      tables: undefined,
+    };
+
+    render(<App fixtures={[fixture]} />);
+
+    // The runtime resolves a one-locale catalogue without a default. The shell must describe that
+    // same language rather than painting English chrome and a left-to-right form around it.
+    expect(within(screen.getByTestId('screen-chrome')).getByRole('heading').textContent).toBe(
+      hostChrome('ar').title,
+    );
+    expect(screen.getByTestId('screen-body').getAttribute('lang')).toBe('ar');
+    expect(screen.getByTestId('screen-body').getAttribute('dir')).toBe('rtl');
+  });
+
   it('paints a build that bundles no fixture in the shell language', () => {
     render(<App fixtures={[]} locale="fr" />);
 

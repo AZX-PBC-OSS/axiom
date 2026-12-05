@@ -16,7 +16,7 @@ import { hostChrome } from '../host-chrome';
  * the renderer and the shell read.
  */
 
-describe('Android keyboard avoidance configuration (W-053)', () => {
+describe('Android keyboard avoidance configuration', () => {
   it('pins expo.android.softwareKeyboardLayoutMode to resize in app.json', () => {
     const parsed: unknown = appConfig;
     expect(isRecord(parsed)).toBe(true);
@@ -31,7 +31,7 @@ describe('Android keyboard avoidance configuration (W-053)', () => {
   });
 });
 
-describe('controlA11yProps error hint and invalid projection (W-049)', () => {
+describe('controlA11yProps error hint and invalid projection', () => {
   const fieldNode: RenderControlNode = {
     kind: 'field',
     nodeId: 'layout[0].children[0]',
@@ -87,7 +87,7 @@ describe('controlA11yProps error hint and invalid projection (W-049)', () => {
   });
 });
 
-describe('prerequisite dependency copy across all nine locales (W-052)', () => {
+describe('prerequisite dependency copy across all nine locales', () => {
   it.each(HOST_COPY_LOCALES)(
     'states missing prerequisite labels and handles an empty list in %s',
     (locale) => {

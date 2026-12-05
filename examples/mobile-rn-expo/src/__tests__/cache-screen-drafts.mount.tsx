@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryOfflineStore } from '@azx-pbc/axiom-runtime/cache';
 import { hostCopy } from '@azx-pbc/axiom-native';
@@ -195,6 +195,39 @@ describe('the cached screen discards saved answers', () => {
     releaseDelete?.();
     expect(await screen.findByDisplayValue('Ada')).toBeDefined();
     expect(screen.queryByDisplayValue('Grace Hopper')).toBeNull();
+  });
+
+  it("keeps a replacement store's draft choice independent of an old discard", async () => {
+    const first = new MemoryOfflineStore();
+    const replacement = new MemoryOfflineStore();
+    await saveDraft(first);
+    await saveDraft(replacement, { values: valuesWithCustomer('Replacement reader') });
+    const deletion = Promise.withResolvers<boolean>();
+    const openFirst = async (): Promise<ReturnType<typeof closableStore>> =>
+      closableStore(first, { deleteDraft: async () => deletion.promise });
+    const openReplacement = async (): Promise<ReturnType<typeof closableStore>> =>
+      closableStore(replacement);
+    const view = render(<CacheScreen openStore={openFirst} principal={PRINCIPAL} locale="en" />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: hostCopy('en').cacheDraftDiscard() }),
+    );
+
+    view.rerender(<CacheScreen openStore={openReplacement} principal={PRINCIPAL} locale="en" />);
+
+    const resume = await screen.findByRole('button', {
+      name: hostCopy('en').cacheDraftResume(),
+    });
+    await waitFor(() => {
+      expect(resume.getAttribute('aria-disabled')).not.toBe('true');
+    });
+    await act(async () => {
+      deletion.resolve(true);
+      await deletion.promise;
+    });
+    // The old store answered its own deletion. That answer cannot discard the choice now painted
+    // over the replacement handle.
+    expect(screen.getByRole('button', { name: hostCopy('en').cacheDraftResume() })).toBeDefined();
+    expect(screen.queryByDisplayValue('Ada')).toBeNull();
   });
 
   it('keeps the choice and hides the store error when the delete rejects', async () => {

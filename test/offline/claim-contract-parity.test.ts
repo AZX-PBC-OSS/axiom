@@ -178,7 +178,7 @@ describe('a report whose seal no longer describes its body', () => {
   });
 });
 
-describe('submission enumeration and dead-claimant recovery (C-07)', () => {
+describe('submission enumeration and dead-claimant recovery', () => {
   it.each(STORES)(
     'enumerates submissions in queue order without leaking claim tokens in $name',
     async ({ open }) => {
