@@ -229,6 +229,20 @@ export interface StudioCopy {
     /** The inline repair shown when the permission is left empty. */
     restrictPermissionRequired: string;
     applyPermission: string;
+    /** The inline panel that edits one declared check. */
+    editHeading: string;
+    editMessage: string;
+    editCondition: string;
+    /** What the stored expression is, in the words of the checks page. */
+    editConditionHelp: string;
+    /** The repair shown when the typed condition does not parse. */
+    editConditionInvalid: string;
+    /** The repair shown when a check's message is emptied. */
+    editMessageRequired: string;
+    /** What a check that raises no message says instead of a message field. */
+    editNoMessage: string;
+    save: string;
+    cancel: string;
   }>;
   /**
    * The rule builder, the check list and the conditions they read, as the package states them.
@@ -351,6 +365,20 @@ export interface StudioCopy {
     blockingReasons: string;
     /** What a repeating record inside another record's row says instead of an editor. */
     nestedUnavailable: string;
+    /** The heading above the alert that lists every reason the record cannot be submitted. */
+    issuesHeading: string;
+    /** The status line when no blocker stops a submission but a check could not be decided. */
+    notDecided: string;
+    /** The action that runs the form's own submission path without publishing anything. */
+    testSubmit: string;
+    /** What the preview says when a test submission found nothing blocking. */
+    submitPassed: string;
+    /** The action that clears a captured signature, naming the field it belongs to. */
+    clearSignature: (label: string) => string;
+    /** The free-entry list a list of text answers is edited with. */
+    listAdd: string;
+    listRemove: (name: string) => string;
+    listPlaceholder: string;
   }>;
   readonly translations: Readonly<{
     /**
@@ -731,27 +759,7 @@ interface LocaleWords {
   readonly refusal: StudioCopy['refusal'];
   readonly diagnostics: StudioCopy['diagnostics'];
   readonly errorBoundary: StudioCopy['errorBoundary'];
-  readonly preview: {
-    readonly ready: string;
-    readonly notReady: string;
-    readonly blockers: (count: number) => string;
-    readonly draftIncomplete: (translations: number, diagnostics: number) => string;
-    readonly staleNotice: string;
-    readonly opaqueIntro: string;
-    readonly noState: string;
-    readonly previewedFields: string;
-    readonly principal: string;
-    readonly principalAuthor: string;
-    readonly principalMasked: string;
-    readonly principalReadOnly: string;
-    readonly principalWithheld: string;
-    readonly utc: string;
-    readonly rowCount: (count: number) => string;
-    readonly rowNumber: (position: number) => string;
-    readonly rowAdded: (position: number, total: number) => string;
-    readonly blockingReasons: string;
-    readonly nestedUnavailable: string;
-  };
+  readonly preview: StudioCopy['preview'];
   readonly translations: StudioCopy['translations'];
   readonly machineText: StudioCopy['machineText'];
   readonly scenarios: StudioCopy['scenarios'];
@@ -994,6 +1002,16 @@ const EN: LocaleWords = {
     restrictPermission: 'Permission',
     restrictPermissionRequired: 'Enter a permission.',
     applyPermission: 'Apply the permission',
+    editHeading: 'Edit this check',
+    editMessage: 'Message',
+    editCondition: 'Condition',
+    editConditionHelp:
+      'The expression stored for this check. The preview shows the check as people will see it.',
+    editConditionInvalid: 'This condition is not written correctly.',
+    editMessageRequired: 'A message people will see cannot be empty.',
+    editNoMessage: 'This check shows no message.',
+    save: 'Save',
+    cancel: 'Cancel',
   },
   source: {
     intro:
@@ -1096,6 +1114,14 @@ const EN: LocaleWords = {
       `${counted('en', total, '{count} row', '{count} rows')} in the table.`,
     blockingReasons: 'Blocking reasons',
     nestedUnavailable: 'You cannot edit this list here.',
+    issuesHeading: 'This form cannot be submitted yet.',
+    notDecided: 'Some checks could not be decided here.',
+    testSubmit: 'Test submit',
+    submitPassed: 'The form can be submitted as it stands.',
+    clearSignature: (label) => `Clear ${label}`,
+    listAdd: 'Add',
+    listRemove: (name) => `Remove ${name}`,
+    listPlaceholder: 'Type an answer',
   },
   translations: {
     summary: (missing, copied) => {
@@ -1711,6 +1737,16 @@ const ES: LocaleWords = {
     restrictPermission: 'Permiso',
     restrictPermissionRequired: 'Escribe un permiso.',
     applyPermission: 'Aplicar el permiso',
+    editHeading: 'Editar esta comprobación',
+    editMessage: 'Mensaje',
+    editCondition: 'Condición',
+    editConditionHelp:
+      'La expresión guardada para esta comprobación. La vista previa muestra la comprobación tal como la verán las personas.',
+    editConditionInvalid: 'Esta condición no está bien escrita.',
+    editMessageRequired: 'Un mensaje que verán las personas no puede estar vacío.',
+    editNoMessage: 'Esta comprobación no muestra ningún mensaje.',
+    save: 'Guardar',
+    cancel: 'Cancelar',
   },
   source: {
     intro:
@@ -1813,6 +1849,14 @@ const ES: LocaleWords = {
       `${counted('es', total, '{count} fila', '{count} filas')} en la tabla.`,
     blockingReasons: 'Motivos que bloquean',
     nestedUnavailable: 'Esta lista no se puede editar aquí.',
+    issuesHeading: 'Este formulario todavía no se puede enviar.',
+    notDecided: 'Algunas comprobaciones no se han podido resolver aquí.',
+    testSubmit: 'Probar el envío',
+    submitPassed: 'El formulario se puede enviar tal como está.',
+    clearSignature: (label) => `Borrar ${label}`,
+    listAdd: 'Añadir',
+    listRemove: (name) => `Quitar ${name}`,
+    listPlaceholder: 'Escriba una respuesta',
   },
   translations: {
     summary: (missing, copied) => {
@@ -2428,6 +2472,16 @@ const PT: LocaleWords = {
     restrictPermission: 'Permissão',
     restrictPermissionRequired: 'Escreva uma permissão.',
     applyPermission: 'Aplicar a permissão',
+    editHeading: 'Editar esta verificação',
+    editMessage: 'Mensagem',
+    editCondition: 'Condição',
+    editConditionHelp:
+      'A expressão guardada para esta verificação. A pré-visualização mostra a verificação tal como as pessoas a verão.',
+    editConditionInvalid: 'Esta condição não está bem escrita.',
+    editMessageRequired: 'Uma mensagem que as pessoas verão não pode estar vazia.',
+    editNoMessage: 'Esta verificação não mostra nenhuma mensagem.',
+    save: 'Guardar',
+    cancel: 'Cancelar',
   },
   source: {
     intro:
@@ -2530,6 +2584,14 @@ const PT: LocaleWords = {
       `${counted('pt', total, '{count} linha', '{count} linhas')} na tabela.`,
     blockingReasons: 'Motivos que bloqueiam',
     nestedUnavailable: 'Esta lista não pode ser editada aqui.',
+    issuesHeading: 'Este formulário ainda não pode ser enviado.',
+    notDecided: 'Algumas verificações não puderam ser decididas aqui.',
+    testSubmit: 'Testar o envio',
+    submitPassed: 'O formulário pode ser enviado tal como está.',
+    clearSignature: (label) => `Limpar ${label}`,
+    listAdd: 'Adicionar',
+    listRemove: (name) => `Remover ${name}`,
+    listPlaceholder: 'Escreva uma resposta',
   },
   translations: {
     summary: (missing, copied) => {
@@ -3155,6 +3217,16 @@ const FR: LocaleWords = {
     restrictPermission: 'Autorisation',
     restrictPermissionRequired: 'Saisissez une autorisation.',
     applyPermission: 'Appliquer l’autorisation',
+    editHeading: 'Modifier cette vérification',
+    editMessage: 'Message',
+    editCondition: 'Condition',
+    editConditionHelp:
+      'L’expression enregistrée pour cette vérification. L’aperçu montre la vérification telle que les personnes la verront.',
+    editConditionInvalid: 'Cette condition n’est pas correctement écrite.',
+    editMessageRequired: 'Un message que les personnes verront ne peut pas être vide.',
+    editNoMessage: 'Cette vérification n’affiche aucun message.',
+    save: 'Enregistrer',
+    cancel: 'Annuler',
   },
   source: {
     intro:
@@ -3260,6 +3332,14 @@ const FR: LocaleWords = {
       `${counted('fr', total, '{count} ligne', '{count} lignes')} dans le tableau.`,
     blockingReasons: 'Motifs de blocage',
     nestedUnavailable: 'Cette liste ne peut pas être modifiée ici.',
+    issuesHeading: 'Ce formulaire ne peut pas encore être envoyé.',
+    notDecided: 'Certaines vérifications n’ont pas pu être tranchées ici.',
+    testSubmit: 'Tester l’envoi',
+    submitPassed: 'Le formulaire peut être envoyé tel quel.',
+    clearSignature: (label) => `Effacer ${label}`,
+    listAdd: 'Ajouter',
+    listRemove: (name) => `Retirer ${name}`,
+    listPlaceholder: 'Saisissez une réponse',
   },
   translations: {
     summary: (missing, copied) => {

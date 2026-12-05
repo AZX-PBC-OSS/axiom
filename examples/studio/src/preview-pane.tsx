@@ -1,9 +1,15 @@
 import {
   FormProvider,
+  renderErrorSummary,
   seededIdFactory,
+  useFormHandle,
   useFormState,
+  useFormatMessage,
+  useIdPrefix,
   useLocaleAttributes,
+  useSchema,
 } from '@azx-pbc/axiom-react';
+import type { RenderErrorSummaryNode, RenderTranslate } from '@azx-pbc/axiom-react';
 import type {
   AccessOverlay,
   CompiledField,
@@ -12,11 +18,13 @@ import type {
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import type { ReactElement, ReactNode } from 'react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
-import { useStudioCopy } from './copy.js';
+import { StudioCopyContext, studioCopy, useStudioCopy } from './copy.js';
 import { DiagnosticList } from './refusal-view.js';
+import { blockerErrorsOf } from './preview/blockers.js';
 import { LayoutTree } from './preview/layout-tree.js';
+import { withKeys } from './preview/keys.js';
 import type { DraftPreview } from './studio/preview.js';
 import { visibleFields } from './studio/preview.js';
 import { localeAttributesOf } from './studio/locale-attributes.js';
@@ -199,28 +207,34 @@ function StrictPreview(props: {
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
   readonly children?: ReactNode;
 }): ReactElement {
-  const copy = useStudioCopy();
+  // The strict surface is the rendered document, not the surrounding editor chrome. Its host
+  // catalogue follows the same resolved locale as the artifact's labels and messages, including
+  // when Spanish chrome is previewing an English-only document.
+  const chrome = useStudioCopy();
+  const copy = useMemo(() => studioCopy(props.locale), [props.locale]);
   const access = previewAccess(props.schema, props.principal);
   return (
-    <FormProvider
-      key={`${props.draftHash}:${props.locale}:${props.principal}`}
-      compiled={props.schema}
-      initialValues={props.initialValues}
-      idFactory={seededIdFactory(props.draftHash)}
-      overlay={access.overlay}
-      {...(access.maskedDisplay === undefined ? {} : { maskedDisplay: access.maskedDisplay })}
-      showErrors="touched"
-      valueDisplay={copy.form.display}
-    >
-      <StrictSurface
-        locale={props.locale}
-        stale={props.stale}
-        fields={props.schema.fields}
-        onValueChange={props.onValueChange}
+    <StudioCopyContext.Provider value={copy}>
+      <FormProvider
+        key={`${props.draftHash}:${props.locale}:${props.principal}`}
+        compiled={props.schema}
+        initialValues={props.initialValues}
+        idFactory={seededIdFactory(props.draftHash)}
+        overlay={access.overlay}
+        {...(access.maskedDisplay === undefined ? {} : { maskedDisplay: access.maskedDisplay })}
+        showErrors="always"
+        valueDisplay={copy.form.display}
       >
-        {props.children}
-      </StrictSurface>
-    </FormProvider>
+        <StrictSurface
+          locale={props.locale}
+          stale={props.stale}
+          fields={props.schema.fields}
+          onValueChange={props.onValueChange}
+        >
+          <StudioCopyContext.Provider value={chrome}>{props.children}</StudioCopyContext.Provider>
+        </StrictSurface>
+      </FormProvider>
+    </StudioCopyContext.Provider>
   );
 }
 
@@ -241,6 +255,8 @@ function StrictSurface(props: {
 }): ReactElement {
   const copy = useStudioCopy();
   const attributes = useLocaleAttributes(props.locale);
+  const idPrefix = useIdPrefix();
+  const summaryId = `${idPrefix}-preview-issues`;
   return (
     <div
       data-studio-preview={props.stale ? 'stale' : 'strict'}
@@ -249,22 +265,205 @@ function StrictSurface(props: {
       dir={attributes.dir}
     >
       {props.stale ? <p className="ax-preview-stale-note">{copy.preview.staleNotice}</p> : null}
-      <PreviewSummary />
+      <PreviewSummary locale={props.locale} fields={props.fields} summaryId={summaryId} />
       <LayoutTree fields={props.fields} locale={props.locale} onValueChange={props.onValueChange} />
       {props.children}
+      <PreviewSubmit locale={props.locale} summaryId={summaryId} />
     </div>
   );
 }
 
-/** The record's evaluated headline, so an author sees whether the draft is submittable. */
-function PreviewSummary(): ReactElement {
+/** The artifact formatter as the blocker projector's translation port. */
+function usePreviewTranslate(locale: string): RenderTranslate {
+  const format = useFormatMessage(locale);
+  return useMemo(() => (key, params) => format(key, params ?? {}), [format]);
+}
+
+/**
+ * The record's evaluated headline and every reason it cannot be submitted.
+ *
+ * The readiness fold already states the complete blocker list, so this reads it alone: a decided
+ * rule, a missing requirement, a count, a gate item and a screen each appear once, with the field
+ * they name linked so a reader reaches the control from the announcement. The box is an alert and
+ * is focusable, which is where a refused submission moves when the reason belongs to the record
+ * rather than to one control.
+ */
+function PreviewSummary(props: {
+  readonly locale: string;
+  readonly fields: readonly CompiledField[];
+  readonly summaryId: string;
+}): ReactElement {
   const summary = useFormState();
   const copy = useStudioCopy();
+  const idPrefix = useIdPrefix();
+  const translate = usePreviewTranslate(props.locale);
+  const errors = useMemo(
+    () =>
+      blockerErrorsOf({
+        blockers: summary.blockers,
+        fields: props.fields,
+        translate,
+        copy,
+        idPrefix,
+      }),
+    [summary.blockers, props.fields, translate, copy, idPrefix],
+  );
+  const issues = useMemo(
+    () =>
+      renderErrorSummary({
+        errors,
+        fields: props.fields,
+        translate,
+        idPrefix,
+        summaryId: props.summaryId,
+      }),
+    [errors, props.fields, translate, idPrefix, props.summaryId],
+  );
+  const blocked = summary.blockers.length > 0;
   return (
-    <p aria-live="polite" data-preview-ready={summary.verdict === 'SUBMIT'}>
-      {summary.verdict === 'SUBMIT' ? copy.preview.ready : copy.preview.notReady} —{' '}
-      {copy.preview.blockers(summary.blockers.length)}
-    </p>
+    <>
+      <p
+        aria-live="polite"
+        data-preview-ready={summary.verdict === 'SUBMIT'}
+        id={`${idPrefix}-preview-status`}
+        tabIndex={-1}
+      >
+        {summary.verdict === 'SUBMIT' ? copy.preview.ready : copy.preview.notReady}
+        {blocked
+          ? ` \u2014 ${copy.preview.blockers(summary.blockers.length)}`
+          : summary.verdict === 'SUBMIT'
+            ? null
+            : ` \u2014 ${copy.preview.notDecided}`}
+      </p>
+      {issues === undefined ? null : <PreviewIssues issues={issues} summaryId={props.summaryId} />}
+    </>
+  );
+}
+
+/** A blocker target that can receive focus, or `null` when the alert must carry the reader. */
+function focusableBlockerTarget(targetId: string): HTMLElement | null {
+  const element = globalThis.document.getElementById(targetId);
+  if (element === null || element.closest('[hidden]') !== null || element.matches(':disabled')) {
+    return null;
+  }
+  return element;
+}
+
+/** Every blocking reason, announced, with a link to the control each one names. */
+function PreviewIssues(props: {
+  readonly issues: RenderErrorSummaryNode;
+  readonly summaryId: string;
+}): ReactElement {
+  const copy = useStudioCopy();
+  return (
+    <div
+      id={props.summaryId}
+      className="ax-preview-issues"
+      role="alert"
+      data-preview-issues=""
+      tabIndex={-1}
+    >
+      <p className="ax-preview-issues__heading">{copy.preview.issuesHeading}</p>
+      <ul aria-label={copy.preview.blockingReasons}>
+        {withKeys(props.issues.items, (item) => `${item.targetId}\u0000${item.message}`).map(
+          ({ item, key }) => {
+            // A reason about the record has no control to reach, so it is painted as text and
+            // the reader stays where they are. Every other reason targets its control, falling
+            // back to this alert when that control is collapsed or not mounted.
+            if (item.targetId === props.summaryId) {
+              return (
+                <li key={key}>
+                  <span>{item.message}</span>
+                </li>
+              );
+            }
+            return (
+              <li key={key}>
+                <button
+                  type="button"
+                  className="ax-preview-issues__link"
+                  onClick={() => {
+                    // A collapsed section or an unmounted wizard step has no control to focus.
+                    // Keep the reader on the announced reason rather than leaving a dead link.
+                    const target =
+                      focusableBlockerTarget(item.targetId) ??
+                      globalThis.document.getElementById(props.summaryId);
+                    target?.focus();
+                  }}
+                >
+                  {item.label ?? item.message}
+                </button>
+                {item.label === undefined ? null : <span>{item.message}</span>}
+              </li>
+            );
+          },
+        )}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * The preview's own submission attempt, and the answer it gives.
+ *
+ * The session's `handleSubmit` is the whole submission path a device runs, so trying it here is
+ * the honest test an author needs before publishing. A refusal moves the reader to the first
+ * control a blocker names, and to the announced summary when the reason belongs to the record or
+ * its control cannot take focus; a success states that the record can be submitted, which is still
+ * only a local proposal.
+ */
+function PreviewSubmit(props: {
+  readonly locale: string;
+  readonly summaryId: string;
+}): ReactElement {
+  const form = useFormHandle();
+  const schema = useSchema();
+  const copy = useStudioCopy();
+  const idPrefix = useIdPrefix();
+  const translate = usePreviewTranslate(props.locale);
+  const summary = useFormState();
+  const [note, setNote] = useState<string | undefined>(undefined);
+  // A confirmation belongs to the record it describes: the note is read only while the verdict
+  // still allows a submission, so an edit that blocks the form cannot leave a success beside the
+  // reasons it is refused.
+  const confirmation = summary.verdict === 'SUBMIT' ? (note ?? '') : '';
+  const submit = (): void => {
+    void form.handleSubmit(
+      () => {
+        setNote(copy.preview.submitPassed);
+      },
+      (_errors, blockers) => {
+        setNote(undefined);
+        // A declared media, scale or option-availability blocker has no binding-error projection,
+        // so an aria-invalid search cannot find its control. Read the same targets as the alert.
+        const fieldTarget = blockerErrorsOf({
+          blockers,
+          fields: schema.fields,
+          translate,
+          copy,
+          idPrefix,
+        })
+          .map((error) =>
+            error.targetId === undefined ? null : focusableBlockerTarget(error.targetId),
+          )
+          .find((element) => element !== null);
+        const target =
+          fieldTarget ??
+          globalThis.document.getElementById(props.summaryId) ??
+          globalThis.document.getElementById(`${idPrefix}-preview-status`);
+        target?.focus();
+      },
+    );
+  };
+  return (
+    <div className="ax-preview-actions">
+      <button type="button" onClick={submit}>
+        {copy.preview.testSubmit}
+      </button>
+      <p aria-live="polite" data-preview-submit-note="">
+        {confirmation}
+      </p>
+    </div>
   );
 }
 

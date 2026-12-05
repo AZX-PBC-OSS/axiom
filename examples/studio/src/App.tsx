@@ -2,6 +2,7 @@ import type {
   AuthoringCommand,
   AuthoringDocument,
   AuthoringRefusal,
+  AuthoringRule,
   DispatchOutcome,
 } from '@azx-pbc/axiom-builder';
 import {
@@ -26,6 +27,7 @@ import { StudioErrorBoundary } from './error-boundary.js';
 import { MAIN_CONTENT_ID, SkipLink } from './studio/skip-link.js';
 import { fieldById, fieldLabel } from './editor/commands.js';
 import { PageFrame } from './editor/PageFrame.js';
+import { CheckEditor } from './editor/CheckEditor.js';
 import { QuestionsPage } from './editor/QuestionsPage.js';
 import type { EditorSelection } from './editor/selection.js';
 import { Button } from './ui/Button.js';
@@ -1228,6 +1230,9 @@ function DraftEditor(props: {
     defaultRuleTemplateDraft('require', ruleContext),
   );
   const [ruleMessage, setRuleMessage] = useState('');
+  // The check the Checks tab is editing; the panel itself owns the text being typed.
+  const [editingRuleId, setEditingRuleId] = useState<string | undefined>(undefined);
+  const ruleList = useRef<HTMLDivElement | null>(null);
 
   const [capabilitySection, setCapabilitySection] = useState('');
   const [capabilityId, setCapabilityId] = useState('supervisor');
@@ -1372,6 +1377,65 @@ function DraftEditor(props: {
     setRuleDraft(defaultRuleTemplateDraft(ruleDraft.template, ruleContext));
     setRuleMessage('');
     globalThis.document.getElementById('new-rule-template')?.focus();
+  };
+
+  /** The check being edited, while it is still declared, so the panel names its own message key. */
+  const editedRule = (document.rules ?? []).find((rule) => rule.ruleId === editingRuleId);
+
+  /** Opens one declared check in the edit panel. */
+  const startRuleEdit = (ruleId: string): void => {
+    setEditingRuleId(ruleId);
+  };
+
+  /** Closes the edit panel and returns focus to the check list that asked for it. */
+  const endRuleEdit = (): void => {
+    setEditingRuleId(undefined);
+    ruleList.current?.focus();
+  };
+
+  /**
+   * Writes the edited check's expression and message.
+   *
+   * The panel has already validated the expression against the compiler's parser, so this only
+   * dispatches what moved. A refusal leaves the panel open so the author can repair it without
+   * retyping.
+   */
+  const saveRuleEdit = (
+    rule: AuthoringRule,
+    edit: { readonly source: string; readonly message: string },
+  ): void => {
+    let changed = false;
+    if (edit.source !== rule.expr) {
+      const outcome = apply(
+        session.dispatch({
+          kind: 'editRule',
+          ruleId: rule.ruleId,
+          rule: { expression: { mode: 'advanced', source: edit.source } },
+        }),
+      );
+      if (!outcome.accepted) return;
+      changed = true;
+    }
+    if (rule.messageKey !== undefined && edit.message !== (ruleCopy[rule.messageKey] ?? '')) {
+      const outcome = apply(
+        session.dispatch({
+          kind: 'setMessageText',
+          messageKey: rule.messageKey,
+          locale,
+          text: edit.message,
+        }),
+      );
+      if (!outcome.accepted) return;
+      changed = true;
+    }
+    // A save that moved nothing closes the panel without claiming an edit the store never made.
+    if (!changed) {
+      endRuleEdit();
+      return;
+    }
+    session.seal();
+    announceAction(copy.changes.ruleChanged(rule.ruleId));
+    endRuleEdit();
   };
 
   /**
@@ -1666,7 +1730,7 @@ function DraftEditor(props: {
             </Button>
           }
         >
-          <div data-rule-list="">
+          <div data-rule-list="" ref={ruleList} tabIndex={-1}>
             <RuleList
               rules={readableRules}
               context={ruleContext}
@@ -1674,9 +1738,25 @@ function DraftEditor(props: {
               statuses={ruleStatuses}
               labels={copy.ruleSurfaces.list}
               sentenceLabels={copy.ruleSurfaces.sentence}
-              onRemove={(ruleId) => apply(session.dispatch({ kind: 'removeRule', ruleId }))}
+              onEdit={startRuleEdit}
+              onRemove={(ruleId) => {
+                const outcome = apply(session.dispatch({ kind: 'removeRule', ruleId }));
+                // A refused removal leaves both the declaration and its in-progress edit intact.
+                if (outcome.accepted && ruleId === editingRuleId) endRuleEdit();
+              }}
             />
           </div>
+          {editedRule === undefined ? null : (
+            <CheckEditor
+              key={editedRule.ruleId}
+              rule={editedRule}
+              message={
+                editedRule.messageKey === undefined ? '' : (ruleCopy[editedRule.messageKey] ?? '')
+              }
+              onSave={(edit) => saveRuleEdit(editedRule, edit)}
+              onCancel={endRuleEdit}
+            />
+          )}
           <div className="ax-inline-panel" data-new-rule>
             <h4>{copy.rules.newRule}</h4>
             <div data-rule-builder="">

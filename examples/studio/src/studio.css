@@ -955,7 +955,8 @@ button:not(
   color: var(--ax-danger);
 }
 
-[data-studio-preview] label {
+[data-studio-preview] label,
+[data-studio-preview] .ax-preview-label {
   display: block;
   color: var(--ax-fg);
   font-size: var(--ax-text-label);
@@ -963,9 +964,9 @@ button:not(
   line-height: var(--ax-leading-body);
 }
 
-[data-studio-preview] input:not([type="checkbox"]):not([type="radio"]),
-[data-studio-preview] select,
-[data-studio-preview] textarea {
+/* `:where()` keeps the structural selector at the preview's own specificity, so the invalid
+   state below wins with one attribute selector instead of a longer chain of negations. */
+[data-studio-preview] :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
   inline-size: 100%;
   min-block-size: var(--ax-control-height);
   padding-inline: var(--ax-space-2);
@@ -975,6 +976,30 @@ button:not(
   color: var(--ax-fg);
   font: inherit;
   line-height: var(--ax-leading-body);
+}
+
+/* A control the artifact reports as invalid is red in the preview too: the admitted answer and
+   the announced one must agree, or an author publishes a form that looks fine here. */
+[data-studio-preview] [aria-invalid="true"] {
+  border-color: var(--ax-danger);
+}
+
+/* Each failure is its own line; adjacent inline spans would otherwise run sentences together. */
+[data-preview-binding] > span > [data-severity],
+[data-preview-host-control] [data-severity] {
+  display: block;
+}
+
+/* The inline failure text carries its own weight: a warning is a note, a blocking failure is the
+   reason the record cannot be submitted. */
+[data-preview-binding] > span > [data-severity="block"],
+[data-preview-host-control] [data-severity="block"] {
+  color: var(--ax-danger);
+}
+
+[data-preview-binding] > span > [data-severity="warn"],
+[data-preview-host-control] [data-severity="warn"] {
+  color: var(--ax-warn);
 }
 
 [data-studio-preview] textarea {
@@ -1047,6 +1072,109 @@ button:not(
   font-size: var(--ax-text-sm);
 }
 
+/* The announced summary of every reason the record cannot be submitted. It is an alert, not a
+   tint on the status line: a reader must hear it, and its links reach the controls it names. */
+.ax-preview-issues {
+  display: grid;
+  gap: var(--ax-space-2);
+  padding: var(--ax-space-2) var(--ax-space-3);
+  border: 1px solid var(--ax-danger);
+  border-inline-start-width: 4px;
+  border-radius: var(--ax-radius-sm);
+  background: var(--ax-danger-soft);
+  color: var(--ax-fg);
+}
+
+.ax-preview-issues__heading {
+  margin: 0;
+  color: var(--ax-danger);
+  font-weight: var(--ax-weight-semibold);
+}
+
+.ax-preview-issues ul {
+  display: grid;
+  gap: var(--ax-space-1);
+  margin: 0;
+  padding-inline-start: var(--ax-space-4);
+}
+
+.ax-preview-issues__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ax-danger);
+  font: inherit;
+  margin-inline-end: var(--ax-space-2);
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ax-preview-issues__link:focus-visible {
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
+}
+
+/* The preview's actions are the product's, not the browser's: a wizard page, a row action, a
+   capture and the test submission share one control. The announced summary's links are excluded
+   because they are text, not actions. */
+[data-studio-preview] button:not(.ax-preview-issues__link) {
+  min-block-size: var(--ax-control-height);
+  padding-inline: var(--ax-space-3);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-sm);
+  background: var(--ax-surface-2);
+  color: var(--ax-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+[data-studio-preview] button:not(.ax-preview-issues__link):focus-visible {
+  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
+  outline-offset: var(--ax-focus-ring-offset);
+}
+
+[data-studio-preview] button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* The test-submission action and its answer, kept under the form it acts on. */
+.ax-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ax-space-2);
+}
+
+.ax-preview-actions p {
+  margin: 0;
+  color: var(--ax-fg-muted);
+  font-size: var(--ax-text-sm);
+}
+
+/* A captured-media list and a free-entry list both name their entries and offer one action
+   each; the list is the control, so it is framed like one. */
+[data-preview-binding] ul[data-preview-media-list],
+[data-preview-binding] ul[data-preview-list] {
+  display: grid;
+  gap: var(--ax-space-1);
+  margin: 0;
+  padding: var(--ax-space-2);
+  border: 1px dashed var(--ax-border-strong);
+  border-radius: var(--ax-radius-sm);
+  list-style: none;
+}
+
+[data-preview-binding] ul[data-preview-media-list] li,
+[data-preview-binding] ul[data-preview-list] li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ax-space-2);
+}
+
 [data-preview-ready="true"] {
   color: var(--ax-ok);
 }
@@ -1068,11 +1196,28 @@ button:not(
   font-weight: var(--ax-weight-semibold);
 }
 
-aside[role="note"] {
+/* A callout paints the tone the layout declared. One rule per tone, with the logical start
+   border so a right-to-left document keeps the accent on the side the text begins. */
+[data-studio-preview] aside[role="note"] {
   padding: var(--ax-space-2) var(--ax-space-3);
-  border-left: 3px solid var(--ax-info);
+  border-inline-start: 3px solid var(--ax-info);
   border-radius: var(--ax-radius-sm);
   background: var(--ax-info-soft);
+}
+
+[data-studio-preview] aside[role="note"][data-tone="warning"] {
+  border-inline-start-color: var(--ax-warn);
+  background: var(--ax-warn-soft);
+}
+
+[data-studio-preview] aside[role="note"][data-tone="danger"] {
+  border-inline-start-color: var(--ax-danger);
+  background: var(--ax-danger-soft);
+}
+
+[data-studio-preview] aside[role="note"][data-tone="success"] {
+  border-inline-start-color: var(--ax-ok);
+  background: var(--ax-ok-soft);
 }
 
 /* ------------------------------------------------------------------- gallery */

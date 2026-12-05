@@ -9,6 +9,7 @@ import {
   useWizard,
 } from '@azx-pbc/axiom-react';
 import type {
+  RenderErrorSummaryNode,
   RenderHeadingLevel,
   RenderNode,
   RenderRecordNode,
@@ -36,6 +37,21 @@ import { HostControlPlaceholder, PreviewField, canPaintField } from './control.j
  * document it is in: a new fixture with new sections and groups paints without an edit.
  */
 
+/**
+ * The nodes the layout walk produces.
+ *
+ * The announced summary is built apart from the walk (`renderErrorSummary`) because a reason
+ * appears and disappears on almost every keystroke while the form below it is stable. The walk
+ * never emits one, so the adapter's switch states that in its type instead of carrying an arm
+ * that can never run.
+ */
+type LayoutNode = Exclude<RenderNode, RenderErrorSummaryNode>;
+
+/** Whether a tree node is one the layout walk produced. */
+function isLayoutNode(node: RenderNode): node is LayoutNode {
+  return node.kind !== 'error_summary';
+}
+
 /** One render tree, painted. */
 export function LayoutTree(props: {
   readonly fields: readonly CompiledField[];
@@ -50,7 +66,7 @@ export function LayoutTree(props: {
   );
   return (
     <div data-render-tree="">
-      {nodes.map((node) => (
+      {nodes.filter(isLayoutNode).map((node) => (
         <NodeView
           key={node.nodeId}
           locale={props.locale}
@@ -77,7 +93,7 @@ function heading(level: RenderHeadingLevel, id: string, children: ReactNode): Re
 
 /** One node of the tree, painted as the markup its kind means. */
 function NodeView(props: {
-  readonly node: RenderNode;
+  readonly node: LayoutNode;
   readonly locale: string;
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
 }): ReactElement {
@@ -155,37 +171,9 @@ function NodeView(props: {
           </dl>
         </section>
       );
-    case 'error_summary':
-      return (
-        <ul aria-label={copy.preview.blockingReasons}>
-          {withKeys(props.node.items, (item) => `${item.targetId}\u0000${item.message}`).map(
-            ({ item, key }) => (
-              <li key={key}>{item.message}</li>
-            ),
-          )}
-        </ul>
-      );
     default:
       return assertNever(props.node);
   }
-}
-
-/**
- * Stable keys for one derived list: the item's own identity, with an occurrence suffix only for
- * items whose identities are identical (which are interchangeable, so the position never becomes
- * the key).
- */
-function withKeys<T>(
-  items: readonly T[],
-  identity: (item: T) => string,
-): readonly { readonly item: T; readonly key: string }[] {
-  const seen = new Map<string, number>();
-  return items.map((item) => {
-    const base = identity(item);
-    const occurrence = seen.get(base) ?? 0;
-    seen.set(base, occurrence + 1);
-    return { item, key: occurrence === 0 ? base : `${base}\u0000${String(occurrence)}` };
-  });
 }
 
 /** The children of one container, each occupying the columns its node states. */
@@ -196,7 +184,7 @@ function Children(props: {
 }): ReactElement {
   return (
     <>
-      {props.nodes.map((child) => (
+      {props.nodes.filter(isLayoutNode).map((child) => (
         <div
           key={child.nodeId}
           // The span is the placement's own fact, so it is both painted and observable.
@@ -371,7 +359,7 @@ function SummaryField(props: { readonly fieldId: string; readonly label: string 
   );
 }
 
-/** A write a row control does not report: the array binding's own value carries the row. */
+/** A member does not report a root write: its container's own value carries the edit. */
 const IGNORE_VALUE_CHANGE = (): void => undefined;
 
 /** The highest host-assigned key plus one, so an appended row never collides with a live one. */
@@ -447,8 +435,9 @@ function MemberView(props: {
  * A single record: one group of its members' controls.
  *
  * It binds each member by the member's own identifier, so the preview reads and writes the same
- * cell the deployed adapter does. There is no row list and no add/remove, because a single
- * record has exactly one value; an author who needs repeating rows declares an array.
+ * cell the deployed adapter does. The host receives the whole record value, as it does for a
+ * repeating row list: a member id is not a root key the host could restore after a recompile.
+ * There is no row list and no add/remove, because a single record has exactly one value.
  */
 function RecordView(props: {
   readonly node: RenderRecordNode;
@@ -456,8 +445,19 @@ function RecordView(props: {
   readonly rowKey?: string | number;
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
 }): ReactElement {
+  const container = useField(props.node.fieldId, props.rowKey);
+  const onValueChange = props.onValueChange;
+  const containerId = props.node.fieldId;
+  const containerValue = container.value;
+  useEffect(() => {
+    onValueChange(containerId, containerValue);
+  }, [onValueChange, containerId, containerValue]);
   return (
     <fieldset
+      id={container.a11y.controlId}
+      // A reason about the record points at this group; a button in the announced summary can
+      // then move focus here without putting every group in the tab order.
+      tabIndex={-1}
       data-layout-kind="record"
       data-node={props.node.nodeId}
       data-record={props.node.fieldId}
@@ -469,7 +469,7 @@ function RecordView(props: {
           key={member.nodeId}
           member={member}
           locale={props.locale}
-          onValueChange={props.onValueChange}
+          onValueChange={IGNORE_VALUE_CHANGE}
           {...(props.rowKey === undefined ? {} : { rowKey: props.rowKey })}
         />
       ))}
@@ -574,7 +574,12 @@ function RecordsView(props: {
     setFocusTarget({ kind: 'appended' });
   };
   return (
-    <fieldset className="studio-records" data-records={props.node.fieldId}>
+    <fieldset
+      className="studio-records"
+      id={container.a11y.controlId}
+      tabIndex={-1}
+      data-records={props.node.fieldId}
+    >
       <legend>{props.node.label}</legend>
       {props.node.description === undefined ? null : <p>{props.node.description}</p>}
       {array.rows.length === 0 ? <p>{copy.form.rowsEmpty()}</p> : null}

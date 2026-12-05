@@ -347,3 +347,120 @@ describe('the Checks page in Spanish', () => {
     expect(remove.textContent).toBe(copy.list.removeText);
   });
 });
+
+/**
+ * Editing a check that already exists, in the page that mounts the list.
+ *
+ * Deleting a check and writing it again to change a threshold or a sentence loses its identity
+ * and its evidence, so the list's Edit action loads the declaration into one inline panel. The
+ * cases hold what a save writes, what a cancel leaves alone, and that the sentence an author
+ * corrects is the one the preview announces.
+ */
+describe('editing a declared check', () => {
+  /** The English fixture whose quantity check is easy to fail from the preview. */
+  function openRequest(): void {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Multi-column request' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Checks' }));
+  }
+
+  function editButton(ruleId: string): HTMLElement {
+    const item = document.querySelector(`[data-rule="${ruleId}"]`);
+    if (item === null) throw new Error(`no ${ruleId} row`);
+    return within(item as HTMLElement).getByRole('button', { name: /^Edit / });
+  }
+
+  it('writes a corrected message and the preview announces it', () => {
+    openRequest();
+    fireEvent.click(editButton('r_quantity_positive'));
+
+    const message = document.querySelector<HTMLInputElement>('#edit-rule-message');
+    if (message === null) throw new Error('the message control is not mounted');
+    expect(message.value).toBe('The quantity must be at least one.');
+    fireEvent.change(message, { target: { value: 'Enter a quantity of at least one.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(document.querySelector('[data-rule="r_quantity_positive"]')?.textContent).toContain(
+      'Enter a quantity of at least one.',
+    );
+    // The edit closes and the focus returns to the list the author was reading.
+    expect(document.querySelector('#edit-rule-message')).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('[data-rule-list]'));
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Preview' }));
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '0' } });
+    expect(
+      within(screen.getByRole('alert')).getByText('Enter a quantity of at least one.'),
+    ).toBeDefined();
+  });
+
+  it('writes a corrected condition into the stored expression', () => {
+    openRequest();
+    fireEvent.click(editButton('r_quantity_positive'));
+    fireEvent.change(document.querySelector('#edit-rule-condition') as Element, {
+      target: { value: 'f_quantity >= 5' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(draft().rules?.find((rule) => rule.ruleId === 'r_quantity_positive')?.expr).toBe(
+      'f_quantity >= 5',
+    );
+  });
+
+  it('keeps the panel open with a repair when the condition does not parse', () => {
+    openRequest();
+    fireEvent.click(editButton('r_quantity_positive'));
+    fireEvent.change(document.querySelector('#edit-rule-condition') as Element, {
+      target: { value: 'f_quantity >=' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(screen.getByText('This condition is not written correctly.')).toBeDefined();
+    expect(document.querySelector('#edit-rule-condition')).not.toBeNull();
+    expect(draft().rules?.find((rule) => rule.ruleId === 'r_quantity_positive')?.expr).toBe(
+      'f_quantity >= 1',
+    );
+  });
+
+  it('keeps an in-progress edit when removing a published check is refused', () => {
+    openRequest();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Settings' }), {
+      pointerType: 'mouse',
+      button: 0,
+    });
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: /published version/u }));
+    fireEvent.click(editButton('r_quantity_positive'));
+    fireEvent.change(document.querySelector('#edit-rule-message') as Element, {
+      target: { value: 'This correction is still being edited.' },
+    });
+    const item = document.querySelector('[data-rule="r_quantity_positive"]');
+    if (item === null) throw new Error('the quantity check is not mounted');
+
+    fireEvent.click(within(item as HTMLElement).getByRole('button', { name: /^Remove / }));
+
+    expect(document.querySelector('[data-refusal-code]')?.getAttribute('data-refusal-code')).toBe(
+      'PUBLISHED_FIELD',
+    );
+    expect(document.querySelector<HTMLInputElement>('#edit-rule-message')?.value).toBe(
+      'This correction is still being edited.',
+    );
+    expect(document.querySelector('[data-rule="r_quantity_positive"]')).not.toBeNull();
+  });
+
+  it('leaves the check untouched when the author cancels', () => {
+    openRequest();
+    fireEvent.click(editButton('r_quantity_positive'));
+    fireEvent.change(document.querySelector('#edit-rule-message') as Element, {
+      target: { value: 'This text is abandoned.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(document.querySelector('#edit-rule-message')).toBeNull();
+    expect(document.querySelector('[data-rule="r_quantity_positive"]')?.textContent).not.toContain(
+      'This text is abandoned.',
+    );
+    expect(document.querySelector('[data-rule="r_quantity_positive"]')?.textContent).toContain(
+      'The quantity must be at least one.',
+    );
+  });
+});

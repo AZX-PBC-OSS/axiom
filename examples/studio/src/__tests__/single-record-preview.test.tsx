@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
@@ -83,7 +83,10 @@ const ARABIC_GAP: AuthoringDocument = {
   messages: { 'field.name': { en: 'Name' }, 'layout.name': { en: 'Section' } },
 } satisfies AuthoringDocument;
 
-function mount(initialValues: Readonly<Record<string, WireValue>>): Element {
+function mount(
+  initialValues: Readonly<Record<string, WireValue>>,
+  onValueChange: (fieldId: string, value: WireValue | undefined) => void = () => undefined,
+): HTMLElement {
   const draft = previewDraft(DOCUMENT, { locale: 'en' });
   if (!draft.artifact.ok) throw new Error('the single-record fixture did not build');
   return render(
@@ -92,7 +95,7 @@ function mount(initialValues: Readonly<Record<string, WireValue>>): Element {
       document={DOCUMENT}
       initialValues={initialValues}
       locale="en"
-      onValueChange={() => undefined}
+      onValueChange={onValueChange}
     />,
   ).container;
 }
@@ -117,6 +120,39 @@ describe('the studio preview of a single record', () => {
     expect(container.querySelector('[data-record="f_vehicle"]')).toBeNull();
     expect(container.querySelector('[data-preview-binding="f_vin"]')).toBeNull();
     expect(container.querySelector('[data-preview-binding="f_plate"]')).toBeNull();
+  });
+
+  it('keeps the author’s record while inspecting a masked principal', () => {
+    const container = mount({
+      f_has_vehicle: true,
+      f_vehicle: { f_vin: 'VIN-1', f_plate: 'PLATE-1' },
+    });
+
+    fireEvent.change(within(container).getByLabelText('Preview as'), {
+      target: { value: 'masked' },
+    });
+    fireEvent.change(within(container).getByLabelText('Preview as'), {
+      target: { value: 'author' },
+    });
+
+    expect(within(container).getByLabelText('VIN')).toHaveProperty('value', 'VIN-1');
+    expect(within(container).getByLabelText('Plate')).toHaveProperty('value', 'PLATE-1');
+  });
+
+  it('reports a member edit as the record value the host restores after a recompile', () => {
+    const written: [string, WireValue | undefined][] = [];
+    const container = mount(
+      {
+        f_has_vehicle: true,
+        f_vehicle: { f_vin: 'VIN-1', f_plate: 'PLATE-1' },
+      },
+      (fieldId, value) => written.push([fieldId, value]),
+    );
+
+    fireEvent.change(within(container).getByLabelText('VIN'), { target: { value: 'VIN-2' } });
+
+    expect(written.at(-1)).toEqual(['f_vehicle', { f_vin: 'VIN-2', f_plate: 'PLATE-1' }]);
+    expect(written.map(([fieldId]) => fieldId)).not.toContain('f_vin');
   });
 });
 

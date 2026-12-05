@@ -176,12 +176,17 @@ describe('the studio preview', () => {
     expect(screen.getByRole('option', { name: 'Urgent' })).toBeDefined();
 
     // A blocking `validate` rule reports as the value is typed, in the message the document
-    // declares for it.
+    // declares for it: once beside the control it belongs to, and once in the announced summary
+    // at the top of the preview.
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '0' } });
-    expect(screen.getByText('The quantity must be at least one.')).toBeDefined();
+    expect(screen.getAllByText('The quantity must be at least one.')).toHaveLength(2);
+    const alert = screen.getByRole('alert');
+    expect(within(alert).getByText('Quantity')).toBeDefined();
+    expect(within(alert).getByText('The quantity must be at least one.')).toBeDefined();
 
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
     expect(screen.queryByText('The quantity must be at least one.')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
 
     // An edit in the editor produces a new strict artifact. The pane must mount a new session
     // for it — a provider refuses a different artifact — and the new label must be the one a
