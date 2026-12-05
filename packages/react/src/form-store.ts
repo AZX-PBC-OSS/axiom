@@ -210,8 +210,8 @@ export interface FormHandle {
   /** The form-level summary committed state currently states. */
   getState(): FormSummary;
   /**
-   * The committed engine's sealed report: every rule decision, diagnostic and record-scoped
-   * result of the state the session holds.
+   * The committed engine's report: every rule decision, diagnostic and record-scoped result of
+   * the state the session holds.
    *
    * This is the read-only door. It seals the report at most once per committed state and
    * mutates nothing: no proposal is staged, no publish is made and no counter moves, so a host
@@ -329,7 +329,7 @@ interface VisibilityEntry {
 }
 
 /**
- * The form session a provider owns: one compiled artifact, one engine in force, and the
+ * The form session a provider owns: one artifact or draft, one engine in force, and the
  * React-side facts the engine does not keep.
  *
  * The engine owns values, access, row identity, the incremental pass, the derived field state

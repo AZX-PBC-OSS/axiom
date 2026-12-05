@@ -117,6 +117,43 @@ describe('parseLookupTableDocument per shipped fixture', () => {
     expect(resolution.rows[0]?.outcome).toBe('PASS');
     expect(resolution.rows[0]?.output).toEqual({ points: 3, band: 'HIGH' });
   });
+
+  it('reads a case-pinned FIRST decision table with a result-less row', () => {
+    const document = parsed(
+      parseLookupTableDocument(
+        JSON.stringify(
+          decisionDocument({
+            binding: 'behavior',
+            hitPolicy: 'FIRST',
+            collectLimit: undefined,
+            effectiveFrom: undefined,
+            effectiveTo: undefined,
+            rows: [
+              { rowId: 'row_metro', key: ['metro'], outcome: 'FAIL' },
+              { rowId: 'row_north', key: ['metro'], outcome: 'PASS', output: { rate: '2' } },
+            ],
+          }),
+        ),
+      ),
+    );
+
+    // A behavior table needs no clock, FIRST keeps duplicate keys in source order, and a FAIL
+    // decision carries no output. The reader must admit all three rather than only the shipped
+    // data-bound UNIQUE and COLLECT fixtures.
+    expect(document.rows?.[0]?.output).toBeUndefined();
+    const resolution = new MemoryLookupStore([document]).decide('t_thresholds', {
+      region: 'metro',
+    });
+    expect(resolution).toMatchObject({ outcome: 'HIT', hitPolicy: 'FIRST' });
+    if (resolution.outcome !== 'HIT') return;
+    expect(resolution.rows).toHaveLength(1);
+    // FAIL is a non-match, so FIRST answers from the next row rather than the first row present.
+    expect(resolution.rows[0]).toMatchObject({
+      rowId: 'row_north',
+      outcome: 'PASS',
+      output: { rate: '2' },
+    });
+  });
 });
 
 describe('the declared column domain reaches the cell reader', () => {
