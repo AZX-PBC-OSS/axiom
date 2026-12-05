@@ -69,13 +69,28 @@ export interface AddOptionSpec {
 export type SuggestionOperationSpec = AuthoringSuggestionOperation;
 
 /**
+ * One sentence a command states: the text to write, or the key it is already filed under.
+ *
+ * Text is what an author wrote: the store mints the message key from it and files it in the
+ * document's own language. A key states the slot alone, exactly as a rule's `messageKey` without
+ * `message` does: the store keeps that key and writes no text, for a sentence written in a
+ * language the command does not name or not written yet. The object arms are exclusive because a
+ * slot has one owner, and a caller that knows the key is how a copy or a language switch keeps it.
+ * A bare string is the original literal-text spelling, kept so existing commands remain valid.
+ */
+export type AuthoredMessage =
+  | string
+  | { readonly text: string; readonly key?: never }
+  | { readonly key: string; readonly text?: never };
+
+/**
  * One alternative a rule or an option offers, as the author states it.
  *
- * The label is the literal text a reader sees; the store mints the message key it is filed under
- * from that text, exactly as it mints a field's label or an option's.
+ * The label is the sentence a reader sees; the store mints the message key it is filed under from
+ * that text, exactly as it mints a field's label or an option's.
  */
 export interface SuggestionSpec {
-  readonly label: string;
+  readonly label: AuthoredMessage;
   readonly operations: readonly SuggestionOperationSpec[];
 }
 
@@ -89,8 +104,8 @@ export interface SuggestionSpec {
 export interface OptionAvailabilitySpec {
   /** The condition under which the option may be chosen, as Expr v1 source. */
   readonly availableWhen: string;
-  /** The literal sentence a reader sees when the option is unavailable. */
-  readonly reason?: string;
+  /** The sentence a reader sees when the option is unavailable, as text or as its existing key. */
+  readonly reason?: AuthoredMessage;
   /** The reason's message arguments, each an expression. */
   readonly params?: Readonly<Record<string, string>>;
   /** The alternatives the option offers while its held code is unavailable. */

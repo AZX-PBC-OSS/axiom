@@ -351,14 +351,18 @@ function refuseCollision(collision: KeyCollision, path: string): ApplyResult {
 }
 
 /** The refusal for a new slot that would adopt another member's key or catalogue text. */
-function refuseAdoptedMessageKey(document: AuthoringDocument, key: string): ApplyResult {
+function refuseAdoptedMessageKey(
+  document: AuthoringDocument,
+  key: string,
+  path: string,
+): ApplyResult {
   const catalogued = Object.hasOwn(document.messages, key);
   return refuse(
     'DUPLICATE_ID',
-    '$.rules',
+    path,
     catalogued
-      ? `the message key \`${key}\` is already in the catalogue, so this rule cannot declare the same slot and share another member's text`
-      : `the message key \`${key}\` is already named by another member, so this rule cannot declare the same slot`,
+      ? `the message key \`${key}\` is already in the catalogue, so this command cannot declare the same slot and share another member's text`
+      : `the message key \`${key}\` is already named by another member, so this command cannot declare the same slot`,
   );
 }
 
@@ -653,10 +657,12 @@ function unknownOption(
   );
 }
 
-/** One alternative list and the labels it files, as a command states it. */
+/** One alternative list as a command states it: what the store holds, what it writes, what it claims. */
 interface BuiltSuggestions {
   readonly suggestions: readonly AuthoringSuggestion[];
   readonly written: readonly MintedMessage[];
+  /** The keys a textless slot names: nothing is written, but each key is still its owner's claim. */
+  readonly claimed: readonly string[];
 }
 
 /**
@@ -664,11 +670,13 @@ interface BuiltSuggestions {
  *
  * Each new label is minted from its text under the owner's own namespace. An unchanged label
  * reuses its prior key, so a translated alternative keeps its sentence through edits and reorder;
- * relabelling one rewrites one entry. A prior key another member also names stays theirs: matching
- * its text would claim a shared sentence, and the edit would then refuse it as a foreign key even
- * though the canonical key was free. The operations are the author's expressions as written: the
- * compiler's parser is the authority on what each one means, and the store preserves an unfinished
- * one as draft source.
+ * relabelling one rewrites one entry. A label stated as a key keeps that key and writes nothing: a
+ * language this command does not speak may hold the sentence, or nobody has written it yet, and a
+ * key named over is the corruption the slot exists to prevent. A prior key another member also
+ * names stays theirs: matching its text would claim a shared sentence, and the edit would then
+ * refuse it as a foreign key even though the canonical key was free. The operations are the
+ * author's expressions as written: the compiler's parser is the authority on what each one means,
+ * and the store preserves an unfinished one as draft source.
  *
  * The list is stated by a parsed command, which has already refused an empty one, so nothing here
  * can fail: a refusal this function invented would be a second authority on the same shape.
@@ -681,10 +689,22 @@ function buildSuggestions(
 ): BuiltSuggestions {
   const suggestions: AuthoringSuggestion[] = [];
   const written: MintedMessage[] = [];
+  const claimed: string[] = [];
   const unmatched = [...prior];
   const locale = documentTextLocale(document);
   const keyCounts = namedMessageKeyCounts(document);
   for (const spec of specs) {
+    if (typeof spec.label !== 'string' && 'key' in spec.label) {
+      const labelKey = spec.label.key;
+      // A slot restated under the key it already holds is the same alternative, so it is not a
+      // candidate for another text to reuse.
+      const restated = unmatched.findIndex((candidate) => candidate.labelKey === labelKey);
+      if (restated !== -1) unmatched.splice(restated, 1);
+      claimed.push(labelKey);
+      suggestions.push({ labelKey, operations: spec.operations });
+      continue;
+    }
+    const text = typeof spec.label === 'string' ? spec.label : spec.label.text;
     // Text is the alternative's identity. Reuse the matching prior key, including one a
     // hand-authored document chose, so an operation edit or reorder carries every translation.
     const matchAt =
@@ -693,14 +713,14 @@ function buildSuggestions(
         : unmatched.findIndex(
             (candidate) =>
               keyCounts.get(candidate.labelKey) === 1 &&
-              document.messages[candidate.labelKey]?.[locale] === spec.label,
+              document.messages[candidate.labelKey]?.[locale] === text,
           );
     const match = matchAt === -1 ? undefined : unmatched.splice(matchAt, 1)[0];
-    const labelKey = match?.labelKey ?? suggestionMessageKey(owner, spec.label);
-    written.push([labelKey, spec.label]);
+    const labelKey = match?.labelKey ?? suggestionMessageKey(owner, text);
+    written.push([labelKey, text]);
     suggestions.push({ labelKey, operations: spec.operations });
   }
-  return { suggestions, written };
+  return { suggestions, written, claimed };
 }
 
 /** The availability members one option states, as the store holds them. */
@@ -791,24 +811,28 @@ function setOptionAvailabilityIn(
   }
   const spec = command.availability;
   const written: MintedMessage[] = [];
+  const claimed: string[] = [];
   let availability: OptionAvailability = {};
   if (spec !== null) {
     const keyCounts = namedMessageKeyCounts(document);
     const priorReasonKey = option.unavailableMessageKey;
-    const reason =
-      spec.reason === undefined
-        ? undefined
-        : {
-            // The option's reason is one stable slot. Reuse its imported key so an edit keeps
-            // every translation; a key another member also names is theirs, so this option moves
-            // to the canonical key rather than rewrite their sentence.
-            key:
-              priorReasonKey !== undefined && keyCounts.get(priorReasonKey) === 1
-                ? priorReasonKey
-                : optionAvailabilityMessageKey(declaration.trail, command.code),
-            text: spec.reason,
-          };
-    if (reason !== undefined) written.push([reason.key, reason.text]);
+    const reason = spec.reason;
+    let reasonKey: string | undefined;
+    if (reason === undefined) {
+      reasonKey = undefined;
+    } else if (typeof reason !== 'string' && 'key' in reason) {
+      reasonKey = reason.key;
+      claimed.push(reasonKey);
+    } else {
+      // The option's reason is one stable slot. Reuse its imported key so an edit keeps every
+      // translation; a key another member also names is theirs, so this option moves to the
+      // canonical key rather than rewrite their sentence.
+      reasonKey =
+        priorReasonKey !== undefined && keyCounts.get(priorReasonKey) === 1
+          ? priorReasonKey
+          : optionAvailabilityMessageKey(declaration.trail, command.code);
+      written.push([reasonKey, typeof reason === 'string' ? reason : reason.text]);
+    }
     const built =
       spec.suggests === undefined
         ? undefined
@@ -818,14 +842,24 @@ function setOptionAvailabilityIn(
             optionMessageKey(declaration.trail, command.code),
             option.suggests ?? [],
           );
-    if (built !== undefined) written.push(...built.written);
+    if (built !== undefined) {
+      written.push(...built.written);
+      claimed.push(...built.claimed);
+    }
     availability = {
       availableWhen: spec.availableWhen,
-      ...(reason === undefined ? {} : { unavailableMessageKey: reason.key }),
+      ...(reasonKey === undefined ? {} : { unavailableMessageKey: reasonKey }),
       ...(spec.params === undefined ? {} : { unavailableParams: spec.params }),
       ...(built === undefined ? {} : { suggests: built.suggestions }),
     };
   }
+  // A textless slot writes nothing, so the collision check below cannot see it. Its key is still a
+  // claim: adopting another member's slot would render that member's sentence here and let the next
+  // availability edit rewrite it. The option's own availability keys are its to restate.
+  const adopted = foreignMessageKey(document, optionAvailabilityMessageKeys(option), claimed);
+  if (adopted !== undefined) return refuseAdoptedMessageKey(document, adopted, '$.fields');
+  const sameCommand = sameCommandMessageKeyCollision(written, claimed);
+  if (sameCommand !== undefined) return refuseCollision(sameCommand, '$.fields');
   // Availability keys this option already owns are not a collision, but its label is not being
   // edited. Even a shared prior key stays protected when the label still names it.
   const allowed = new Set(
@@ -1014,7 +1048,12 @@ function addRuleToDocument(document: AuthoringDocument, rule: AddRuleCommand): A
     spec.suggests === undefined
       ? undefined
       : buildSuggestions(document, spec.suggests, ruleMessageKey(spec.ruleId), []);
-  if (builtSuggestions !== undefined) minted.push(...builtSuggestions.written);
+  if (builtSuggestions !== undefined) {
+    minted.push(...builtSuggestions.written);
+    const sameCommand = sameCommandMessageKeyCollision(minted, builtSuggestions.claimed, textless);
+    if (sameCommand !== undefined) return refuseCollision(sameCommand, '$.rules');
+    textless.push(...builtSuggestions.claimed);
+  }
 
   const collision = collidingKey(document, minted);
   if (collision !== undefined) return refuseCollision(collision, '$.rules');
@@ -1023,7 +1062,7 @@ function addRuleToDocument(document: AuthoringDocument, rule: AddRuleCommand): A
   if (textless.length > 0) {
     const owned = namedMessageKeys(document);
     const adopted = textless.find((key) => Object.hasOwn(document.messages, key) || owned.has(key));
-    if (adopted !== undefined) return refuseAdoptedMessageKey(document, adopted);
+    if (adopted !== undefined) return refuseAdoptedMessageKey(document, adopted, '$.rules');
   }
   // A validate rule defaults to `block`: the metaschema requires it to state a severity, and a
   // validation that only warns is a deliberate downgrade the author states.
@@ -1241,16 +1280,30 @@ function ruleOwnedMessageKeys(rule: AuthoringRule): readonly string[] {
   ];
 }
 
-/** A claimed key another member owns, allowing slots the edited rule itself already names. */
-function foreignRuleMessageKey(
+/** A key two slots in one command would name, whether either slot writes text yet. */
+function sameCommandMessageKeyCollision(
+  written: readonly MintedMessage[],
+  claimed: readonly string[],
+  otherClaims: readonly string[] = [],
+): KeyCollision | undefined {
+  const seen = new Set(written.map(([key]) => key));
+  for (const key of [...otherClaims, ...claimed]) {
+    if (seen.has(key)) return { key, scope: 'command' };
+    seen.add(key);
+  }
+  return undefined;
+}
+
+/** A claimed key another member owns, allowing slots the member being edited already names. */
+function foreignMessageKey(
   document: AuthoringDocument,
-  rule: AuthoringRule,
+  owned: readonly string[],
   claimed: readonly string[],
 ): string | undefined {
   if (claimed.length === 0) return undefined;
   const named = namedMessageKeyCounts(document);
   const own = new Map<string, number>();
-  for (const key of ruleOwnedMessageKeys(rule)) own.set(key, (own.get(key) ?? 0) + 1);
+  for (const key of owned) own.set(key, (own.get(key) ?? 0) + 1);
   return claimed.find((key) => {
     const ownCount = own.get(key) ?? 0;
     return (
@@ -1500,6 +1553,7 @@ function editRuleIn(document: AuthoringDocument, command: EditRuleCommand): Appl
   }
 
   let suggests: readonly AuthoringSuggestion[] | undefined;
+  const claimedSuggestions: string[] = [];
   if (spec.suggests === undefined) {
     suggests = rule.suggests;
   } else {
@@ -1522,6 +1576,7 @@ function editRuleIn(document: AuthoringDocument, command: EditRuleCommand): Appl
         rule.suggests ?? [],
       );
       written.push(...built.written);
+      claimedSuggestions.push(...built.claimed);
       suggests = built.suggestions;
     }
   }
@@ -1567,11 +1622,28 @@ function editRuleIn(document: AuthoringDocument, command: EditRuleCommand): Appl
     ruleOwnedMessageKeys(rule).filter((key) => !protectedKeys.has(key) || restated.has(key)),
   );
   const priorItemIds = new Set((rule.gate?.items ?? []).map((item) => item.itemId));
-  const claimed = (spec.gate?.items ?? []).flatMap((item) =>
-    item.messageKey !== undefined && !priorItemIds.has(item.itemId) ? [item.messageKey] : [],
+  const newItems = (spec.gate?.items ?? []).filter((item) => !priorItemIds.has(item.itemId));
+  const claimedItems = newItems.flatMap((item) =>
+    item.messageKey === undefined ? [] : [item.messageKey],
   );
-  const adopted = foreignRuleMessageKey(document, rule, claimed);
-  if (adopted !== undefined) return refuseAdoptedMessageKey(document, adopted);
+  // A gate item may state text and its key together. Only its textless arm is a second claim for
+  // the same-command check; the literal arm is already represented in `written`.
+  const textlessItems = newItems.flatMap((item) =>
+    item.message === undefined && item.messageKey !== undefined ? [item.messageKey] : [],
+  );
+  const adoptedItem = foreignMessageKey(document, ruleOwnedMessageKeys(rule), claimedItems);
+  if (adoptedItem !== undefined) {
+    return refuseAdoptedMessageKey(document, adoptedItem, '$.rules');
+  }
+  // An alternative's slot is the one it already held: a new one may state a free key or a sentence,
+  // never the key of another member, even the rule's own message.
+  const priorSuggestionKeys = (rule.suggests ?? []).map((suggestion) => suggestion.labelKey);
+  const adoptedSuggestion = foreignMessageKey(document, priorSuggestionKeys, claimedSuggestions);
+  if (adoptedSuggestion !== undefined) {
+    return refuseAdoptedMessageKey(document, adoptedSuggestion, '$.rules');
+  }
+  const sameCommand = sameCommandMessageKeyCollision(written, claimedSuggestions, textlessItems);
+  if (sameCommand !== undefined) return refuseCollision(sameCommand, '$.rules');
   const collision = foreignKeyCollision(document, written, allowed);
   if (collision !== undefined) return refuseCollision(collision, '$.rules');
 

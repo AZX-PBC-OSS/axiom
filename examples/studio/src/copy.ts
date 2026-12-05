@@ -4,7 +4,12 @@ import type { SchemaDiagnosticCode } from '@azx-pbc/axiom-compiler';
 import { formCopy } from '@azx-pbc/axiom-web';
 import type { FormCopy } from '@azx-pbc/axiom-web';
 import { cardinalCategory } from '@azx-pbc/axiom-runtime/messages';
-import type { RuleTemplateId } from '@azx-pbc/axiom-form-builder';
+import type {
+  ExpressionProblem,
+  GeneratedDeclarationMessages,
+  InspectorCommandNotes,
+  RuleTemplateId,
+} from '@azx-pbc/axiom-form-builder';
 import type { TemplateId } from './template-id.js';
 
 /**
@@ -203,8 +208,6 @@ export interface StudioCopy {
     newRule: string;
     whatMustBeTrue: string;
     cannotShowCheck: string;
-    /** The defensive fallback for a template whose message is required and left empty. */
-    defaultCheckFailed: string;
     restrictPageHeading: string;
     restrictPage: string;
     restrictPermission: string;
@@ -665,6 +668,7 @@ export interface StudioCopy {
   readonly editor: Readonly<{
     addQuestionBeforePage: string;
     addQuestionBeforeContainer: string;
+    addPageBeforeQuestion: string;
     changeNotSupported: string;
     addStructure: string;
     addQuestionTo: (container: string) => string;
@@ -737,7 +741,16 @@ export interface StudioCopy {
     notHereTitle: string;
     notHereBody: string;
   }>;
-  /** The locale's text for a boolean or a list shown outside an editing control. */
+  /**
+   * The sentence a rail edit mints into the draft when it declares a constraint.
+   *
+   * This is document content, not chrome: the editor resolves it from the language it writes the
+   * declaration in, so an author working in Spanish gets a Spanish sentence in the Spanish
+   * catalogue even while the page around it speaks another language.
+   */
+  readonly generatedMessages: GeneratedDeclarationMessages;
+  /** The sentences the inspector reports when a rail edit maps to no command. */
+  readonly inspectorNotes: InspectorCommandNotes;
 }
 
 /** Whether the vendored CLDR rule selects this catalogue's singular form. */
@@ -805,6 +818,8 @@ interface LocaleWords {
   readonly dialog: StudioCopy['dialog'];
   readonly editor: StudioCopy['editor'];
   readonly rail: StudioCopy['rail'];
+  readonly generatedMessages: StudioCopy['generatedMessages'];
+  readonly inspectorNotes: StudioCopy['inspectorNotes'];
 }
 
 /** The action that removes each reason the store refuses a change, in English. */
@@ -892,6 +907,53 @@ const EN_DIAGNOSTIC_GUIDANCE: DiagnosticGuidance = {
   TABLE_NOT_DECLARED: 'Add the table this form uses, or correct its name.',
   INVALID_CONSTANT_EXPRESSION:
     'Change the numbers or the bounds so the calculation can produce a value.',
+};
+
+/**
+ * The sentence one failed validation states, per language.
+ *
+ * Total over the problem codes the package reports, so a code added there fails typecheck here
+ * rather than reaching an author as an untranslated blank.
+ */
+const VALIDATION_PROBLEMS: Readonly<
+  Record<StudioChromeLocale, Readonly<Record<ExpressionProblem['code'], string>>>
+> = {
+  en: {
+    'missing-field': 'That question is no longer in the form.',
+    'missing-table': 'That table is not in this form.',
+    'missing-operand': 'Give the check a value to compare against.',
+    'empty-list': 'Give at least one value.',
+    'invalid-literal': 'That value is not the kind of answer this question takes.',
+    'unsupported-primitive': 'This kind of question cannot take that comparison.',
+    unprintable: 'This comparison cannot be written for that question.',
+  },
+  es: {
+    'missing-field': 'Esa pregunta ya no está en el formulario.',
+    'missing-table': 'Esa tabla no está en este formulario.',
+    'missing-operand': 'Indica un valor con el que comparar.',
+    'empty-list': 'Indica al menos un valor.',
+    'invalid-literal': 'Ese valor no es el tipo de respuesta que admite esta pregunta.',
+    'unsupported-primitive': 'Este tipo de pregunta no admite esa comparación.',
+    unprintable: 'Esa comparación no se puede escribir para esta pregunta.',
+  },
+  pt: {
+    'missing-field': 'Essa pergunta já não está no formulário.',
+    'missing-table': 'Essa tabela não está neste formulário.',
+    'missing-operand': 'Indique um valor com que comparar.',
+    'empty-list': 'Indique pelo menos um valor.',
+    'invalid-literal': 'Esse valor não é o tipo de resposta que esta pergunta aceita.',
+    'unsupported-primitive': 'Este tipo de pergunta não aceita essa comparação.',
+    unprintable: 'Essa comparação não pode ser escrita para esta pergunta.',
+  },
+  fr: {
+    'missing-field': 'Cette question ne figure plus dans le formulaire.',
+    'missing-table': 'Ce tableau ne figure pas dans ce formulaire.',
+    'missing-operand': 'Indiquez une valeur à comparer.',
+    'empty-list': 'Indiquez au moins une valeur.',
+    'invalid-literal': 'Cette valeur n’est pas le type de réponse attendu par cette question.',
+    'unsupported-primitive': 'Ce type de question ne peut pas utiliser cette comparaison.',
+    unprintable: 'Cette comparaison ne peut pas être écrite pour cette question.',
+  },
 };
 
 const EN: LocaleWords = {
@@ -1022,7 +1084,6 @@ const EN: LocaleWords = {
     newRule: 'New check',
     whatMustBeTrue: 'What must be true',
     cannotShowCheck: 'A check this editor cannot show',
-    defaultCheckFailed: 'This check failed.',
     restrictPageHeading: 'Show a page only to a permission',
     restrictPage: 'Page',
     restrictPermission: 'Permission',
@@ -1543,6 +1604,8 @@ const EN: LocaleWords = {
       'Add a question first: a form with no questions cannot be built, so a page has nothing to hold yet.',
     addQuestionBeforeContainer:
       'Add a question first: a form with no questions cannot be built, so a container has nothing to hold yet.',
+    addPageBeforeQuestion:
+      'Add a page first: a wizard holds only pages, so there is nowhere to put a question yet.',
     changeNotSupported: 'That change is not one this page can make.',
     addStructure: 'Add structure',
     addQuestionTo: (container) => `Add question to ${container}`,
@@ -1619,6 +1682,26 @@ const EN: LocaleWords = {
     removeContainerBody: 'The questions inside this container leave the form with it.',
     notHereTitle: 'Not here',
     notHereBody: 'That row is no longer part of the form.',
+  },
+  generatedMessages: {
+    required: 'This field is required.',
+    minLength: 'This value is too short.',
+    maxLength: 'This value is too long.',
+    minimum: 'This value is too small.',
+    maximum: 'This value is too large.',
+  },
+  inspectorNotes: {
+    missingField: 'That question is no longer in the form.',
+    missingChoice: 'That choice is no longer in this list.',
+    choiceAtBoundary: 'That choice is already at the end of the list.',
+    choiceRemovalRefused:
+      'A choice a record may already hold cannot be removed here. Retire it instead.',
+    choiceLabelKeyMissing: 'This choice has no label key to write, so it cannot be renamed here.',
+    choicesUnchanged: 'Nothing in this list changed.',
+    unsupportedBound: 'This question cannot use that limit.',
+    columnsReadOnly: 'You set a table’s columns when you add it. Add a new table to change them.',
+    missingValidationMessage: 'Write the message a respondent sees.',
+    validationProblem: (problem) => VALIDATION_PROBLEMS.en[problem.code],
   },
 };
 
@@ -1848,7 +1931,6 @@ const ES: LocaleWords = {
     newRule: 'Comprobación nueva',
     whatMustBeTrue: 'Qué debe cumplirse',
     cannotShowCheck: 'Una comprobación que este editor no puede mostrar',
-    defaultCheckFailed: 'Esta comprobación falló.',
     restrictPageHeading: 'Mostrar una página solo con un permiso',
     restrictPage: 'Página',
     restrictPermission: 'Permiso',
@@ -2365,6 +2447,8 @@ const ES: LocaleWords = {
       'Añade primero una pregunta: un formulario sin preguntas no se puede construir, así que una página aún no tendría nada que mostrar.',
     addQuestionBeforeContainer:
       'Añade primero una pregunta: un formulario sin preguntas no se puede construir, así que un contenedor aún no tendría nada que guardar.',
+    addPageBeforeQuestion:
+      'Añade primero una página: un asistente solo contiene páginas, así que todavía no hay dónde poner una pregunta.',
     changeNotSupported: 'Ese cambio no se puede hacer desde esta página.',
     addStructure: 'Añadir estructura',
     addQuestionTo: (container) => `Añadir pregunta a ${container}`,
@@ -2444,6 +2528,28 @@ const ES: LocaleWords = {
       'Las preguntas que están dentro de este contenedor salen del formulario con él.',
     notHereTitle: 'No está aquí',
     notHereBody: 'Esa fila ya no forma parte del formulario.',
+  },
+  generatedMessages: {
+    required: 'Este campo es obligatorio.',
+    minLength: 'Este valor es demasiado corto.',
+    maxLength: 'Este valor es demasiado largo.',
+    minimum: 'Este valor es demasiado pequeño.',
+    maximum: 'Este valor es demasiado grande.',
+  },
+  inspectorNotes: {
+    missingField: 'Esa pregunta ya no está en el formulario.',
+    missingChoice: 'Esa opción ya no está en esta lista.',
+    choiceAtBoundary: 'Esa opción ya está al final de la lista.',
+    choiceRemovalRefused:
+      'Una opción que un registro ya puede guardar no se puede quitar aquí. Retírala en su lugar.',
+    choiceLabelKeyMissing:
+      'Esta opción no tiene clave de texto que escribir, así que no se puede renombrar aquí.',
+    choicesUnchanged: 'Nada ha cambiado en esta lista.',
+    unsupportedBound: 'Esta pregunta no admite ese límite.',
+    columnsReadOnly:
+      'Las columnas de una tabla se definen al añadirla. Añade otra tabla para cambiarlas.',
+    missingValidationMessage: 'Escribe el mensaje que verá quien responda.',
+    validationProblem: (problem) => VALIDATION_PROBLEMS.es[problem.code],
   },
 };
 
@@ -2671,7 +2777,6 @@ const PT: LocaleWords = {
     newRule: 'Verificação nova',
     whatMustBeTrue: 'O que deve cumprir-se',
     cannotShowCheck: 'Uma verificação que este editor não consegue mostrar',
-    defaultCheckFailed: 'Esta verificação falhou.',
     restrictPageHeading: 'Mostrar uma página apenas com uma permissão',
     restrictPage: 'Página',
     restrictPermission: 'Permissão',
@@ -3188,6 +3293,8 @@ const PT: LocaleWords = {
       'Adiciona primeiro uma pergunta: um formulário sem perguntas não pode ser construído, por isso uma página ainda não teria nada para conter.',
     addQuestionBeforeContainer:
       'Adiciona primeiro uma pergunta: um formulário sem perguntas não pode ser construído, por isso um contentor ainda não teria nada para conter.',
+    addPageBeforeQuestion:
+      'Adiciona primeiro uma página: um assistente contém apenas páginas, por isso ainda não há onde colocar uma pergunta.',
     changeNotSupported: 'Essa alteração não pode ser feita nesta página.',
     addStructure: 'Adicionar estrutura',
     addQuestionTo: (container) => `Adicionar pergunta a ${container}`,
@@ -3266,6 +3373,28 @@ const PT: LocaleWords = {
     removeContainerBody: 'As perguntas dentro deste contentor saem do formulário com ele.',
     notHereTitle: 'Não está aqui',
     notHereBody: 'Essa linha já não faz parte do formulário.',
+  },
+  generatedMessages: {
+    required: 'Este campo é obrigatório.',
+    minLength: 'Este valor é demasiado curto.',
+    maxLength: 'Este valor é demasiado longo.',
+    minimum: 'Este valor é demasiado pequeno.',
+    maximum: 'Este valor é demasiado grande.',
+  },
+  inspectorNotes: {
+    missingField: 'Essa pergunta já não está no formulário.',
+    missingChoice: 'Essa opção já não está nesta lista.',
+    choiceAtBoundary: 'Essa opção já está no fim da lista.',
+    choiceRemovalRefused:
+      'Uma opção que um registo já pode guardar não pode ser removida aqui. Retire-a em vez disso.',
+    choiceLabelKeyMissing:
+      'Esta opção não tem chave de texto para escrever, pelo que não pode ser renomeada aqui.',
+    choicesUnchanged: 'Nada mudou nesta lista.',
+    unsupportedBound: 'Esta pergunta não aceita esse limite.',
+    columnsReadOnly:
+      'As colunas de uma tabela definem-se ao adicioná-la. Adicione outra tabela para as alterar.',
+    missingValidationMessage: 'Escreva a mensagem que quem responde vai ver.',
+    validationProblem: (problem) => VALIDATION_PROBLEMS.pt[problem.code],
   },
 };
 
@@ -3504,7 +3633,6 @@ const FR: LocaleWords = {
     newRule: 'Nouvelle vérification',
     whatMustBeTrue: 'Ce qui doit être vrai',
     cannotShowCheck: 'Une vérification que cet éditeur ne peut pas afficher',
-    defaultCheckFailed: 'Cette vérification a échoué.',
     restrictPageHeading: 'Afficher une page seulement avec une autorisation',
     restrictPage: 'Page',
     restrictPermission: 'Autorisation',
@@ -4025,6 +4153,8 @@ const FR: LocaleWords = {
       'Ajoutez d’abord une question : un formulaire sans question ne peut pas être construit, donc une page n’a encore rien à contenir.',
     addQuestionBeforeContainer:
       'Ajoutez d’abord une question : un formulaire sans question ne peut pas être construit, donc un conteneur n’a encore rien à contenir.',
+    addPageBeforeQuestion:
+      'Ajoutez d’abord une page : un assistant ne contient que des pages, il n’y a donc encore nulle part où placer une question.',
     changeNotSupported: 'Cette modification ne peut pas être faite sur cette page.',
     addStructure: 'Ajouter une structure',
     addQuestionTo: (container) => `Ajouter une question dans ${container}`,
@@ -4105,6 +4235,28 @@ const FR: LocaleWords = {
     notHereTitle: 'Introuvable',
     notHereBody: 'Cette ligne ne fait plus partie du formulaire.',
   },
+  generatedMessages: {
+    required: 'Ce champ est obligatoire.',
+    minLength: 'Cette valeur est trop courte.',
+    maxLength: 'Cette valeur est trop longue.',
+    minimum: 'Cette valeur est trop petite.',
+    maximum: 'Cette valeur est trop grande.',
+  },
+  inspectorNotes: {
+    missingField: 'Cette question ne figure plus dans le formulaire.',
+    missingChoice: 'Ce choix ne figure plus dans cette liste.',
+    choiceAtBoundary: 'Ce choix est déjà en fin de liste.',
+    choiceRemovalRefused:
+      'Un choix qu’un enregistrement peut déjà contenir ne peut pas être supprimé ici. Retirez-le plutôt.',
+    choiceLabelKeyMissing:
+      'Ce choix n’a pas de clé de texte à écrire, il ne peut donc pas être renommé ici.',
+    choicesUnchanged: 'Rien n’a changé dans cette liste.',
+    unsupportedBound: 'Cette question ne peut pas utiliser cette limite.',
+    columnsReadOnly:
+      'Les colonnes d’un tableau se définissent à son ajout. Ajoutez un autre tableau pour les modifier.',
+    missingValidationMessage: 'Écrivez le message que verra la personne qui répond.',
+    validationProblem: (problem) => VALIDATION_PROBLEMS.fr[problem.code],
+  },
 };
 
 /**
@@ -4179,6 +4331,8 @@ export function studioCopy(locale: string | undefined): StudioCopy {
     dialog: words.dialog,
     editor: words.editor,
     rail: words.rail,
+    generatedMessages: words.generatedMessages,
+    inspectorNotes: words.inspectorNotes,
   };
 }
 

@@ -4,10 +4,16 @@ import {
   buildDocument,
   createAuthoringStore,
   createEmptySchema,
+  parseCommand,
   readDocument,
   serializeDocument,
 } from '@azx-pbc/axiom-builder';
-import type { AuthoringDocument, AuthoringStore, DispatchOutcome } from '@azx-pbc/axiom-builder';
+import type {
+  AuthoringCommand,
+  AuthoringDocument,
+  AuthoringStore,
+  DispatchOutcome,
+} from '@azx-pbc/axiom-builder';
 import { suggestionMessageKey } from '../schema/document.js';
 
 /**
@@ -93,7 +99,7 @@ describe('authoring a check’s alternatives', () => {
         ruleId: 'r_ram',
         suggests: [
           {
-            label: 'Use 64 GB',
+            label: { text: 'Use 64 GB' },
             operations: [
               { kind: 'value', ref: { fieldId: RAM }, value: '"r64"' },
               { kind: 'remove', ref: { fieldId: NOTE } },
@@ -157,7 +163,7 @@ describe('authoring a check’s alternatives', () => {
         ruleId: 'r_ram',
         suggests: [
           {
-            label: 'Use 64 GB',
+            label: { text: 'Use 64 GB' },
             operations: [
               { kind: 'value', ref: { fieldId: RAM }, value: '"r64"' },
               { kind: 'remove', ref: { fieldId: NOTE } },
@@ -175,6 +181,201 @@ describe('authoring a check’s alternatives', () => {
     });
   });
 
+  it('keeps an alternative’s key when its label is written in a language this command does not state', () => {
+    const initial = documentOf(store());
+    const custom: AuthoringDocument = {
+      ...initial,
+      locales: ['en', 'es'],
+      rules: (initial.rules ?? []).map((rule) =>
+        rule.ruleId === 'r_ram'
+          ? {
+              ...rule,
+              suggests: [
+                {
+                  labelKey: 'suggest.memory',
+                  operations: [{ kind: 'value', ref: { fieldId: RAM }, value: '"r64"' }],
+                },
+              ],
+            }
+          : rule,
+      ),
+      messages: { ...initial.messages, 'suggest.memory': { es: 'Usa 64 GB' } },
+    };
+    const authoring = createAuthoringStore(custom);
+
+    commit(
+      authoring,
+      authoring.dispatch({
+        kind: 'setRuleSuggests',
+        ruleId: 'r_ram',
+        suggests: [
+          {
+            label: { key: 'suggest.memory' },
+            operations: [
+              { kind: 'value', ref: { fieldId: RAM }, value: '"r64"' },
+              { kind: 'remove', ref: { fieldId: NOTE } },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const rule = documentOf(authoring).rules?.find((declared) => declared.ruleId === 'r_ram');
+    expect(rule?.suggests?.[0]?.labelKey).toBe('suggest.memory');
+    // The slot keeps the one sentence it holds: no English text is invented to fill a gap nobody
+    // has written yet.
+    expect(documentOf(authoring).messages['suggest.memory']).toEqual({ es: 'Usa 64 GB' });
+  });
+
+  it('refuses a label key another member already states', () => {
+    const authoring = store();
+    const messageKey = documentOf(authoring).rules?.find(
+      (declared) => declared.ruleId === 'r_ram',
+    )?.messageKey;
+    if (messageKey === undefined) throw new Error('the fixture rule states a message key');
+
+    const refused = authoring.dispatch({
+      kind: 'setRuleSuggests',
+      ruleId: 'r_ram',
+      suggests: [
+        {
+          label: { key: messageKey },
+          operations: [{ kind: 'value', ref: { fieldId: RAM }, value: '"r64"' }],
+        },
+      ],
+    });
+
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.refusal.code).toBe('DUPLICATE_ID');
+    expect(refused.refusal.detail).toContain('already');
+  });
+
+  it.each(['addRule', 'setRuleSuggests'] as const)(
+    'refuses two key-only alternatives that claim one slot through %s',
+    (commandKind) => {
+      const authoring = store();
+      const label = { key: 'suggest.shared' } as const;
+      const suggests = [
+        {
+          label,
+          operations: [{ kind: 'value' as const, ref: { fieldId: RAM }, value: '"r64"' }],
+        },
+        {
+          label,
+          operations: [{ kind: 'remove' as const, ref: { fieldId: NOTE } }],
+        },
+      ];
+      const command: AuthoringCommand =
+        commandKind === 'addRule'
+          ? {
+              kind: 'addRule',
+              rule: {
+                ruleId: 'r_keyed',
+                kind: 'validate',
+                scope: 'field',
+                fieldId: RAM,
+                message: 'Choose supported memory.',
+                expression: { mode: 'advanced', source: 'f_ram != "r128"' },
+                suggests,
+              },
+            }
+          : { kind: 'setRuleSuggests', ruleId: 'r_ram', suggests };
+
+      const refused = authoring.dispatch(command);
+
+      expect(refused.ok).toBe(false);
+      if (refused.ok) return;
+      expect(refused.refusal.code).toBe('DUPLICATE_ID');
+      expect(documentOf(authoring).messages['suggest.shared']).toBeUndefined();
+      if (commandKind === 'addRule') {
+        expect(documentOf(authoring).rules?.some((rule) => rule.ruleId === 'r_keyed')).toBe(false);
+      }
+    },
+  );
+
+  it('refuses a key-only alternative that claims a literal sibling’s slot when adding a rule', () => {
+    const authoring = store();
+    const text = 'Use 64 GB';
+    const shared = suggestionMessageKey('rule.r_keyed', text);
+
+    const refused = authoring.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_keyed',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: RAM,
+        message: 'Choose supported memory.',
+        expression: { mode: 'advanced', source: 'f_ram != "r128"' },
+        suggests: [
+          {
+            label: { text },
+            operations: [{ kind: 'value', ref: { fieldId: RAM }, value: '"r64"' }],
+          },
+          {
+            label: { key: shared },
+            operations: [{ kind: 'remove', ref: { fieldId: NOTE } }],
+          },
+        ],
+      },
+    });
+
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.refusal.code).toBe('DUPLICATE_ID');
+    expect(documentOf(authoring).rules?.some((rule) => rule.ruleId === 'r_keyed')).toBe(false);
+    expect(documentOf(authoring).messages[shared]).toBeUndefined();
+  });
+
+  it('refuses a literal alternative that mints the rule’s key-only message slot', () => {
+    const authoring = store();
+    const text = 'Use 64 GB';
+    const shared = suggestionMessageKey('rule.r_keyed', text);
+
+    const refused = authoring.dispatch({
+      kind: 'addRule',
+      rule: {
+        ruleId: 'r_keyed',
+        kind: 'validate',
+        scope: 'field',
+        fieldId: RAM,
+        messageKey: shared,
+        expression: { mode: 'advanced', source: 'f_ram != "r128"' },
+        suggests: [
+          {
+            label: { text },
+            operations: [{ kind: 'value', ref: { fieldId: RAM }, value: '"r64"' }],
+          },
+        ],
+      },
+    });
+
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.refusal.code).toBe('DUPLICATE_ID');
+    expect(documentOf(authoring).rules?.some((rule) => rule.ruleId === 'r_keyed')).toBe(false);
+    expect(documentOf(authoring).messages[shared]).toBeUndefined();
+  });
+
+  it.each([
+    ['a text and a key', { text: 'Use 64 GB', key: 'suggest.memory' }],
+    ['neither', {}],
+  ])('refuses a label that states %s', (_case, label) => {
+    const parsed = parseCommand({
+      kind: 'setRuleSuggests',
+      ruleId: 'r_ram',
+      suggests: [{ label, operations: [{ kind: 'value', ref: { fieldId: RAM }, value: '"r64"' }] }],
+    });
+
+    expect(parsed.ok).toBe(false);
+    if (parsed.ok) return;
+    expect(parsed.refusal.code).toBe('MALFORMED_COMMAND');
+    expect(parsed.refusal.path).toBe('#.suggests[0].label');
+    expect(parsed.refusal.detail).toContain('`text`');
+    expect(parsed.refusal.detail).toContain('`key`');
+  });
+
   it('undoes, redoes and re-reads the bytes the document had', () => {
     const authoring = store();
     const before = serializeDocument(documentOf(authoring));
@@ -185,7 +386,7 @@ describe('authoring a check’s alternatives', () => {
         ruleId: 'r_ram',
         suggests: [
           {
-            label: 'Use 64 GB',
+            label: { text: 'Use 64 GB' },
             operations: [{ kind: 'value', ref: { fieldId: RAM }, value: '"r64"' }],
           },
         ],
@@ -221,7 +422,7 @@ describe('authoring a check’s alternatives', () => {
       ruleId: 'r_ram',
       suggests: [
         {
-          label: 'Use 64 GB',
+          label: { text: 'Use 64 GB' },
           operations: [{ kind: 'value', ref: { fieldId: RAM }, value: '"r64"' }],
         },
       ],
@@ -233,7 +434,7 @@ describe('authoring a check’s alternatives', () => {
       ruleId: 'r_ram',
       suggests: [
         {
-          label: 'Switch to the 40-core processor',
+          label: { text: 'Switch to the 40-core processor' },
           operations: [{ kind: 'value', ref: { fieldId: CPU }, value: '"c40"' }],
         },
       ],
@@ -256,7 +457,7 @@ describe('authoring a check’s alternatives', () => {
   it('states the same document and the same refusal as the edit it delegates to', () => {
     const SUGGESTS = [
       {
-        label: 'Use 64 GB',
+        label: { text: 'Use 64 GB' },
         operations: [{ kind: 'value' as const, ref: { fieldId: RAM }, value: '"r64"' }],
       },
     ];
@@ -346,7 +547,7 @@ describe('authoring a check’s alternatives', () => {
       authoring.dispatch({
         kind: 'setRuleSuggests',
         ruleId: 'r_ram',
-        suggests: [{ label, operations }],
+        suggests: [{ label: { text: label }, operations }],
       }),
     );
 

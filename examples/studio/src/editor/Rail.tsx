@@ -3,6 +3,7 @@ import type {
   AuthoringDocument,
   AuthoringField,
   AuthoringOption,
+  AuthoredMessage,
   SuggestionSpec,
 } from '@azx-pbc/axiom-builder';
 import { layoutIndex, suggestFieldId } from '@azx-pbc/axiom-builder';
@@ -20,7 +21,7 @@ import {
 } from '../studio/inspector-commands.js';
 import type { OptionAvailabilityDraft } from '../studio/inspector-commands.js';
 import type { CommandHandler } from '../studio/authoring.js';
-import { suggestionSpecsOf } from '../studio/rule-context.js';
+import { authoredMessageOf, suggestionSpecsOf } from '../studio/rule-context.js';
 import { Button } from '../ui/Button.js';
 import { Dialog } from '../ui/Dialog.js';
 import { Field } from '../ui/Field.js';
@@ -112,13 +113,14 @@ function RequiredRow(props: {
 
 /** The bounds a field can carry, by the shape its values take. */
 function BoundsRows(props: {
+  readonly document: AuthoringDocument;
   readonly field: AuthoringField;
   readonly locale: string;
   readonly onChange: (change: InspectorChange) => void;
   readonly onCommand: CommandHandler;
 }): ReactElement {
   const copy = useStudioCopy();
-  const { field, locale, onCommand } = props;
+  const { document, field, locale, onCommand } = props;
   const bounds = (values: {
     readonly minLength?: number;
     readonly maxLength?: number;
@@ -133,7 +135,7 @@ function BoundsRows(props: {
     member: 'minimum' | 'maximum' | 'step',
     value: DecimalString,
   ): void => {
-    dispatchAll(decimalBoundCommands(field, member, value, locale).commands, onCommand);
+    dispatchAll(decimalBoundCommands(document, field, member, value, locale).commands, onCommand);
   };
   if (field.primitive === 'array') {
     return (
@@ -379,7 +381,9 @@ function OptionAvailabilityPanel(props: {
                   optionAvailabilityCommands(
                     props.field.fieldId,
                     option.code,
-                    availabilityDraftOf(props.document, locale, option, { reason }),
+                    availabilityDraftOf(props.document, locale, option, {
+                      reason: { text: reason },
+                    }),
                   ).commands,
                   props.onCommand,
                 )
@@ -420,7 +424,9 @@ function OptionAvailabilityPanel(props: {
  * The availability one choice states, with the member this edit moves replaced.
  *
  * The arguments a reason interpolates are carried through untouched: this panel edits the
- * sentence, and a document that already names them keeps them.
+ * sentence, and a document that already names them keeps them. A reason or an alternative whose
+ * text this language has not written is carried as the key that holds it, so an edit of the
+ * condition cannot file the key itself as the sentence.
  */
 function availabilityDraftOf(
   document: AuthoringDocument,
@@ -428,13 +434,13 @@ function availabilityDraftOf(
   option: AuthoringOption,
   edit: {
     readonly availableWhen?: string;
-    readonly reason?: string;
+    readonly reason?: AuthoredMessage;
     readonly suggests?: readonly SuggestionSpec[];
   },
 ): OptionAvailabilityDraft {
   return {
     availableWhen: edit.availableWhen ?? option.availableWhen ?? '',
-    reason: edit.reason ?? messageText(document, option.unavailableMessageKey, locale),
+    reason: edit.reason ?? authoredMessageOf(document, option.unavailableMessageKey, locale),
     ...(option.unavailableParams === undefined ? {} : { params: option.unavailableParams }),
     suggests: edit.suggests ?? suggestionSpecsOf(document, option.suggests ?? [], locale),
   };
@@ -709,6 +715,7 @@ function FieldPane(props: {
         onCommand={props.onCommand}
       />
       <BoundsRows
+        document={document}
         field={field}
         locale={props.locale}
         onChange={props.onChange}

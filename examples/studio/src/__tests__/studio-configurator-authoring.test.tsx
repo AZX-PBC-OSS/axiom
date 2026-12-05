@@ -92,6 +92,17 @@ function availabilityOf(rail: HTMLElement, code: string | number): HTMLElement {
   return details;
 }
 
+/** Replaces the open draft with `next` through the Source panel, the door an import takes. */
+async function importDraft(next: AuthoringDocument): Promise<void> {
+  const sourceText = JSON.stringify(next);
+  const read = readSource(sourceText, 'json');
+  expect(read.ok ? [] : read.problems).toEqual([]);
+  fireEvent.click(screen.getByRole('tab', { name: 'Source' }));
+  await replaceSourceEditorText(sourceText);
+  fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Questions' }));
+}
+
 describe('a choice’s availability', () => {
   it('writes the condition, the reason and an alternative onto the choice', () => {
     const container = openSurvey();
@@ -678,10 +689,7 @@ describe('a check’s alternatives', () => {
     const sourceText = JSON.stringify(imported);
     const read = readSource(sourceText, 'json');
     expect(read.ok ? [] : read.problems).toEqual([]);
-    fireEvent.click(screen.getByRole('tab', { name: 'Source' }));
-    await replaceSourceEditorText(sourceText);
-    fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Questions' }));
+    await importDraft(imported);
 
     const rail = selectRow(container, 'f_score');
     openRailTab(rail, 'Checks');
@@ -692,6 +700,49 @@ describe('a check’s alternatives', () => {
     expect(ruleOf(draft(), 'r_whole_form')?.suggests).toHaveLength(1);
     const labelKey = String(ruleOf(draft(), 'r_whole_form')?.suggests?.[0]?.labelKey);
     expect(draft().messages[labelKey]?.['en']).toBe('Choose the easiest survey');
+  });
+
+  it('keeps an alternative’s unwritten label key when the condition is edited', async () => {
+    const container = openSurvey();
+    const initial = draft();
+    const labelKey = 'option.f_score.p5.suggestion.easier';
+    const imported: AuthoringDocument = {
+      ...initial,
+      fields: initial.fields.map((field) =>
+        field.fieldId !== 'f_score' || field.options === undefined
+          ? field
+          : {
+              ...field,
+              options: field.options.map((option) =>
+                option.code === 5
+                  ? {
+                      ...option,
+                      availableWhen: 'f_ease >= 4',
+                      suggests: [
+                        {
+                          labelKey,
+                          operations: [{ kind: 'value', ref: { fieldId: 'f_ease' }, value: '4' }],
+                        },
+                      ],
+                    }
+                  : option,
+              ),
+            },
+      ),
+      // A translator has written the alternative in Spanish; the English slot is still open.
+      messages: { ...initial.messages, [labelKey]: { es: 'Puntúa la encuesta como fácil.' } },
+    };
+    await importDraft(imported);
+
+    const rail = selectRow(container, 'f_score');
+    writeRow(availabilityOf(rail, 5), 'Picked only when', 'f_ease >= 3');
+
+    const option = optionOf(draft(), 'f_score', 5);
+    expect(option?.availableWhen).toBe('f_ease >= 3');
+    // Editing the condition does not touch the sentence, so the label keeps its slot and its one
+    // language instead of filing the key itself as English prose.
+    expect(option?.suggests?.[0]?.labelKey).toBe(labelKey);
+    expect(draft().messages[labelKey]).toEqual({ es: 'Puntúa la encuesta como fácil.' });
   });
 
   it('offers no alternatives on a check that decides a branch instead', () => {

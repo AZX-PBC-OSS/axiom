@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formCopy } from '@azx-pbc/axiom-web';
+import type { ExpressionProblem } from '@azx-pbc/axiom-form-builder';
 import { STUDIO_CHROME_LOCALES, studioCopy } from '../copy.js';
 import { ALL_STUDIO_FIXTURES } from '../fixtures/index.js';
 
@@ -140,6 +141,36 @@ describe('the studio copy', () => {
       expect(copy.changes.fallbackQuestion, `${locale} changes.fallbackQuestion`).not.toBe(
         en.changes.fallbackQuestion,
       );
+    }
+  });
+
+  it('states the sentences it mints into a draft in every language it speaks', () => {
+    // A sentence the editor writes into the document is content, not chrome, so an English
+    // sentence under a Spanish tag is the copy defect this catalogue exists to prevent.
+    const en = studioCopy('en');
+    const problems: readonly ExpressionProblem[] = [
+      { code: 'missing-field', fieldId: 'f_gone' },
+      { code: 'missing-operand' },
+      { code: 'empty-list' },
+    ];
+    for (const locale of ['es', 'pt', 'fr']) {
+      const copy = studioCopy(locale);
+      for (const member of ['required', 'minLength', 'maxLength', 'minimum', 'maximum'] as const) {
+        expect(copy.generatedMessages[member], `${locale} generatedMessages.${member}`).not.toBe(
+          en.generatedMessages[member],
+        );
+      }
+      for (const note of ['choiceRemovalRefused', 'unsupportedBound', 'columnsReadOnly'] as const) {
+        expect(copy.inspectorNotes[note], `${locale} inspectorNotes.${note}`).not.toBe(
+          en.inspectorNotes[note],
+        );
+      }
+      for (const problem of problems) {
+        expect(
+          copy.inspectorNotes.validationProblem(problem),
+          `${locale} validationProblem.${problem.code}`,
+        ).not.toBe(en.inspectorNotes.validationProblem(problem));
+      }
     }
   });
 });

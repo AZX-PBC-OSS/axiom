@@ -188,13 +188,14 @@ function lastCommit(commits: readonly SuggestionSpec[][]): SuggestionSpec {
 }
 
 const WRITE: SuggestionSpec = {
-  label: 'Use A',
+  label: { text: 'Use A' },
   operations: [{ kind: 'value', ref: { fieldId: 'f_answer' }, value: '"a"' }],
 };
 
 /** The committed alternative on the rule whose scope it was authored for, compiled strictly. */
 function expectCompiles(alternative: SuggestionSpec, rule: AuthoringRule): void {
   const labelKey = `test.${rule.ruleId}.suggestion`;
+  const label = alternative.label;
   const candidate: AuthoringDocument = {
     ...document,
     rules: [
@@ -207,7 +208,11 @@ function expectCompiles(alternative: SuggestionSpec, rule: AuthoringRule): void 
     messages: {
       ...document.messages,
       ...(rule.messageKey === undefined ? {} : { [rule.messageKey]: { en: 'The check failed.' } }),
-      [labelKey]: { en: alternative.label },
+      ...(typeof label === 'string'
+        ? { [labelKey]: { en: label } }
+        : 'text' in label
+          ? { [labelKey]: { en: label.text } }
+          : {}),
     },
   };
   const built = buildDocument(candidate);
@@ -245,8 +250,8 @@ describe('one write’s kind', () => {
 describe('adding to an alternative', () => {
   it('uses a label no existing alternative already holds', () => {
     const { view } = editor([
-      { label: 'Alternative 1', operations: WRITE.operations },
-      { label: 'Alternative 2', operations: WRITE.operations },
+      { label: { text: 'Alternative 1' }, operations: WRITE.operations },
+      { label: { text: 'Alternative 2' }, operations: WRITE.operations },
     ]);
 
     const firstRemove = within(view).getAllByRole('button', {
@@ -286,7 +291,7 @@ describe('changing the answer a row write names', () => {
   it('does not carry a key that belongs to another table', () => {
     const { commits, view } = editor([
       {
-        label: 'Move the note',
+        label: { text: 'Move the note' },
         operations: [{ kind: 'value', ref: { fieldId: 'f_point_note', rowKey: 7 }, value: '"x"' }],
       },
     ]);
@@ -356,7 +361,7 @@ describe('a write into one row', () => {
   it('states a whole-number key as the number its table holds', () => {
     const { commits, view } = editor([
       {
-        label: 'Note the first point',
+        label: { text: 'Note the first point' },
         operations: [{ kind: 'value', ref: { fieldId: 'f_point_note' }, value: '"x"' }],
       },
     ]);
@@ -370,7 +375,7 @@ describe('a write into one row', () => {
   it('leaves a text key as the text that was typed', () => {
     const { commits, view } = editor([
       {
-        label: 'Note the first thread',
+        label: { text: 'Note the first thread' },
         operations: [{ kind: 'value', ref: { fieldId: 'f_topic_note' }, value: '"x"' }],
       },
     ]);
@@ -383,7 +388,7 @@ describe('a write into one row', () => {
   it('takes a row back out of the write when its key is cleared', () => {
     const { commits, view } = editor([
       {
-        label: 'Note the first thread',
+        label: { text: 'Note the first thread' },
         operations: [
           { kind: 'value', ref: { fieldId: 'f_topic_note', rowKey: 'current' }, value: '"x"' },
         ],
@@ -399,7 +404,7 @@ describe('a write into one row', () => {
 describe('a list that loses the control it was edited with', () => {
   /** Three writes, each to its own answer, so a removal deletes only the pressed row. */
   const THREE_WRITES: SuggestionSpec = {
-    label: 'Three changes',
+    label: { text: 'Three changes' },
     operations: [
       { kind: 'value', ref: { fieldId: 'f_answer' }, value: '"a"' },
       { kind: 'value', ref: { fieldId: 'f_topic_note' }, value: '"x"' },
@@ -459,11 +464,11 @@ describe('a list that loses the control it was edited with', () => {
   it('moves focus through the remaining alternatives, then to the add action', () => {
     const { announcements, view } = editor([
       {
-        label: 'Use A',
+        label: { text: 'Use A' },
         operations: [{ kind: 'value', ref: { fieldId: 'f_answer' }, value: '"a"' }],
       },
       {
-        label: 'Note the thread',
+        label: { text: 'Note the thread' },
         operations: [{ kind: 'value', ref: { fieldId: 'f_topic_note' }, value: '"x"' }],
       },
     ]);
@@ -559,7 +564,7 @@ describe('a list that loses the control it was edited with', () => {
 
 describe('two writes with one identity', () => {
   const DUPLICATE: SuggestionSpec = {
-    label: 'Write the same answer twice',
+    label: { text: 'Write the same answer twice' },
     operations: [
       { kind: 'value', ref: { fieldId: 'f_answer' }, value: '"a"' },
       { kind: 'value', ref: { fieldId: 'f_answer' }, value: '"b"' },
@@ -587,7 +592,7 @@ describe('two writes with one identity', () => {
 describe('a write this panel cannot state', () => {
   const ALTERNATIVES: readonly SuggestionSpec[] = [
     {
-      label: 'Start a thread and total it',
+      label: { text: 'Start a thread and total it' },
       operations: [
         { kind: 'append', fieldId: 'f_threads', row: { f_topic: '"first"' } },
         { kind: 'removeRow', fieldId: 'f_threads', rowKey: 'second' },
@@ -601,7 +606,7 @@ describe('a write this panel cannot state', () => {
   it('keeps the only write when removing it would leave an empty alternative', () => {
     const { view } = editor([
       {
-        label: 'Start a thread',
+        label: { text: 'Start a thread' },
         operations: [{ kind: 'append', fieldId: 'f_threads', row: { f_topic: '"first"' } }],
       },
     ]);
@@ -627,7 +632,7 @@ describe('a write this panel cannot state', () => {
     const { commits, view } = editor(ALTERNATIVES);
     writeRow(view, 'Name', 'Start a thread');
     const [alternative] = commits.at(-1) ?? [];
-    expect(alternative?.label).toBe('Start a thread');
+    expect(alternative?.label).toEqual({ text: 'Start a thread' });
     expect(alternative?.operations).toEqual(ALTERNATIVES[0]?.operations);
   });
 

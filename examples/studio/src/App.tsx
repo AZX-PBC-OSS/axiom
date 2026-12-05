@@ -1329,7 +1329,14 @@ function DraftEditor(props: {
         recordedAt: new Date().toISOString(),
       }),
     );
-    const outcome = commandsForInspectorChange(document, change, locale);
+    // Two languages, deliberately: the sentence this edit mints into the draft is written in the
+    // language the declaration is being written in, while the sentence the author reads about a
+    // change that could not be made is the language of the page. One catalogue serves both, so
+    // who speaks which is a decision at this call site rather than a default in a package.
+    const outcome = commandsForInspectorChange(document, change, locale, {
+      generatedText: studioCopy(locale).generatedMessages,
+      notes: copy.inspectorNotes,
+    });
     if (outcome.commands.length === 0) {
       const note = outcome.note ?? copy.editor.changeNotSupported;
       setInspectorNote(note);
@@ -1351,11 +1358,10 @@ function DraftEditor(props: {
       ...rule,
       ruleId: rule.ruleId ?? freshRuleId(document, `r_${rule.kind}`),
     };
-    // Optional messages are genuinely optional: only a template that requires one falls back to
-    // the host's own sentence, and only after trimming, so whitespace never becomes a message key.
-    const written = ruleMessage.trim();
-    const required = ruleTemplateMessageRequirement(ruleDraft.template) === 'required';
-    const message = written === '' ? (required ? copy.rules.defaultCheckFailed : '') : written;
+    // Optional messages are genuinely optional, and a required one is never defaulted here: the
+    // builder allows no commit without the text it needs, so a fallback sentence would be content
+    // the author never wrote, in a language chosen by the page rather than by the document.
+    const message = ruleMessage.trim();
     const outcome = apply(session.dispatch(commandForEmittedRule(identified, message)));
     // A refusal leaves the author's draft in place so its duplicate name or stale reference can
     // be repaired without retyping the rest of the check.
@@ -1626,6 +1632,7 @@ function DraftEditor(props: {
   const settingsItems: readonly MenuEntry[] = [
     {
       kind: 'checkbox',
+      id: 'published-mode',
       label: copy.publishedMode.toggle,
       defaultChecked: props.publishedMode,
       onCheckedChange: (checked) => {
@@ -1636,6 +1643,7 @@ function DraftEditor(props: {
     },
     {
       kind: 'checkbox',
+      id: 'dark-theme',
       label: copy.workspace.darkThemeSwitch,
       defaultChecked: props.scheme === 'dark',
       // The menu toggles the one binary choice it can state; following the system is the settings
@@ -1644,6 +1652,7 @@ function DraftEditor(props: {
     },
     {
       kind: 'checkbox',
+      id: 'compact-density',
       label: copy.workspace.compactDensitySwitch,
       defaultChecked: props.density === 'compact',
       onCheckedChange: (checked) => props.onDensity(checked === true ? 'compact' : 'comfortable'),

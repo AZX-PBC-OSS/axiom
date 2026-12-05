@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { Gallery } from './gallery.js';
 import { Button } from './Button.js';
 import { Menu } from './Menu.js';
+import type { MenuEntry } from './Menu.js';
 import { Spinner } from './Spinner.js';
 
 // The stylesheet scan reads the files rather than importing them: Vitest stubs CSS imports
@@ -333,7 +334,9 @@ describe('the UI kit gallery', () => {
     render(
       <Menu
         label="Row actions"
-        items={[{ kind: 'checkbox', label: 'Show archived', defaultChecked: true }]}
+        items={[
+          { kind: 'checkbox', id: 'show-archived', label: 'Show archived', defaultChecked: true },
+        ]}
       />,
     );
     const trigger = screen.getByRole('button', { name: 'Row actions' });
@@ -351,6 +354,46 @@ describe('the UI kit gallery', () => {
     fireEvent.keyDown(trigger, { key: 'Enter', code: 'Enter' });
     const reopened = await screen.findByRole('menuitemcheckbox', { name: 'Show archived' });
     expect(reopened.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('keeps each menu checkbox’s state with its own id when the entries move', () => {
+    const label = { alpha: 'Alpha', beta: 'Beta', gamma: 'Gamma' };
+    const entries = (order: readonly (keyof typeof label)[]): readonly MenuEntry[] =>
+      order.map((id) => ({
+        kind: 'checkbox',
+        id,
+        label: label[id],
+        defaultChecked: id !== 'alpha',
+      }));
+    const checked = (name: string): string | null | undefined =>
+      screen.getByRole('menuitemcheckbox', { name }).getAttribute('aria-checked');
+    const open = (): void => {
+      // Selecting a checkbox closes this menu, so the reopen is what an author does next.
+      if (screen.queryByRole('menu') !== null) return;
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Row actions' }), {
+        key: 'Enter',
+        code: 'Enter',
+      });
+    };
+
+    const { rerender } = render(<Menu label="Row actions" items={entries(['alpha', 'beta'])} />);
+    open();
+    expect(checked('Beta')).toBe('true');
+    expect(checked('Alpha')).toBe('false');
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Alpha' }));
+
+    // A checked entry keeps its own state when a new entry is inserted above it: the id is the
+    // identity, and the position an entry occupied is only a position.
+    rerender(<Menu label="Row actions" items={entries(['gamma', 'alpha', 'beta'])} />);
+    open();
+    expect(checked('Gamma')).toBe('true');
+    expect(checked('Alpha')).toBe('true');
+    expect(checked('Beta')).toBe('true');
+
+    rerender(<Menu label="Row actions" items={entries(['beta', 'gamma', 'alpha'])} />);
+    expect(checked('Beta')).toBe('true');
+    expect(checked('Gamma')).toBe('true');
+    expect(checked('Alpha')).toBe('true');
   });
 
   it('keeps its structure inside a 320px viewport', () => {

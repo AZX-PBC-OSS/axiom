@@ -22,6 +22,7 @@
  */
 export {
   AuthoringError,
+  admitsLocale,
   createEmptySchema,
   duplicateDocument,
   serializeDocument,
@@ -111,6 +112,7 @@ export type {
   AddRecordArraySpec,
   AddRuleSpec,
   AddRuleTestCaseCommand,
+  AuthoredMessage,
   AuthoringCommand,
   AuthoringRuleKind,
   CommandParse,

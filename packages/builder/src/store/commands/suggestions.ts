@@ -1,6 +1,11 @@
 import { assertNever } from '@azx-pbc/axiom-runtime';
 import type { AuthoringSuggestedRef } from '../../schema/document.js';
-import type { OptionAvailabilitySpec, SuggestionOperationSpec, SuggestionSpec } from './shapes.js';
+import type {
+  AuthoredMessage,
+  OptionAvailabilitySpec,
+  SuggestionOperationSpec,
+  SuggestionSpec,
+} from './shapes.js';
 import type { ParseDraft } from './readers.js';
 import {
   describe,
@@ -10,6 +15,7 @@ import {
   readExpressionSource,
   readIdentifier,
   readLiteral,
+  readMessageKey,
   readParams,
   readRecord,
   readRowKeyValue,
@@ -123,6 +129,54 @@ function readOperation(
   }
 }
 
+/**
+ * One sentence an author states, as the text to write or as the key it is already filed under.
+ *
+ * The two members are exclusive: both would file one text over a slot the key already names, which
+ * is the overwrite the shape exists to avoid. Neither is no sentence at all, which the caller
+ * refuses with the repair that names what its member is for.
+ */
+function readAuthoredMessage(
+  draftIn: ParseDraft,
+  record: Readonly<Record<string, unknown>>,
+  member: string,
+  path: string,
+): AuthoredMessage | undefined {
+  if (!Object.hasOwn(record, member)) return undefined;
+  const slotPath = `${path}.${member}`;
+  // The original command stated literal text directly. Keep reading that spelling while the
+  // object arms add an explicit existing-key claim.
+  if (typeof record[member] === 'string') {
+    const text = readLiteral(draftIn, record, member, path);
+    return text === undefined ? undefined : { text };
+  }
+  const slot = readRecord(draftIn, record[member], slotPath, `\`${member}\``);
+  if (slot === undefined) return undefined;
+  onlyMembers(draftIn, slot, ['text', 'key'], slotPath);
+  const hasText = Object.hasOwn(slot, 'text');
+  const hasKey = Object.hasOwn(slot, 'key');
+  if (hasText && hasKey) {
+    return fail(
+      draftIn,
+      slotPath,
+      `\`${member}\` states one sentence: its words in \`text\`, or the slot they are already filed under in \`key\`, never both`,
+    );
+  }
+  if (hasText) {
+    const text = readLiteral(draftIn, slot, 'text', slotPath);
+    return text === undefined ? undefined : { text };
+  }
+  if (hasKey) {
+    const key = readMessageKey(draftIn, slot, 'key', slotPath);
+    return key === undefined ? undefined : { key };
+  }
+  return fail(
+    draftIn,
+    slotPath,
+    `\`${member}\` states the text a reader sees in \`text\`, or the message key it is already filed under in \`key\``,
+  );
+}
+
 function readSuggestion(
   draftIn: ParseDraft,
   value: unknown,
@@ -131,8 +185,17 @@ function readSuggestion(
   const record = readRecord(draftIn, value, path, 'an alternative');
   if (record === undefined) return undefined;
   onlyMembers(draftIn, record, ['label', 'operations'], path);
-  const label = readLiteral(draftIn, record, 'label', path);
-  if (label === undefined) return undefined;
+  const label = readAuthoredMessage(draftIn, record, 'label', path);
+  if (label === undefined) {
+    if (draftIn.refusal === undefined) {
+      fail(
+        draftIn,
+        `${path}.label`,
+        'an alternative states its label: `label` holds the text a reader sees, or the key a sentence is already filed under',
+      );
+    }
+    return undefined;
+  }
   const raw = record['operations'];
   if (!Array.isArray(raw) || raw.length === 0) {
     return fail(
@@ -208,17 +271,16 @@ export function readOptionAvailability(
     `${path}.availableWhen`,
     'availableWhen',
   );
-  const reason = Object.hasOwn(record, 'reason')
-    ? readLiteral(draftIn, record, 'reason', path)
-    : undefined;
+  const reason = readAuthoredMessage(draftIn, record, 'reason', path);
   const params = readParams(draftIn, record, path);
-  // Arguments fill one sentence, so an availability that states them states the sentence too. The
-  // refusal is at the authored member, beside the text it is missing.
+  // Arguments fill one sentence, so an availability that states them states the sentence too,
+  // whether written here or filed under a key a translator fills. The refusal is at the authored
+  // member, beside the text it is missing.
   if (params !== undefined && reason === undefined) {
     return fail(
       draftIn,
       path,
-      '`params` states arguments for the sentence an unavailable option shows, so the availability also states `reason`: the text those arguments fill',
+      '`params` states arguments for the sentence an unavailable option shows, so the availability also states that sentence: `reason`, holding its `text` or the `key` it is filed under',
     );
   }
   const suggests = readSuggestionList(draftIn, record, 'suggests', path);

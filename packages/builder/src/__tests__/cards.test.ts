@@ -518,10 +518,10 @@ describe('the field cards', () => {
       code: 'r128',
       availability: {
         availableWhen: 'false',
-        reason: 'This memory is unavailable',
+        reason: { text: 'This memory is unavailable' },
         suggests: [
           {
-            label: 'Use 64 GB',
+            label: { text: 'Use 64 GB' },
             operations: [{ kind: 'value', ref: { fieldId: 'f_ram' }, value: '"r64"' }],
           },
         ],
@@ -532,7 +532,7 @@ describe('the field cards', () => {
       ruleId: 'r_ram',
       suggests: [
         {
-          label: 'Use 64 GB',
+          label: { text: 'Use 64 GB' },
           operations: [{ kind: 'value', ref: { fieldId: 'f_ram' }, value: '"r64"' }],
         },
       ],

@@ -1,6 +1,7 @@
 import type {
   AuthoringDocument,
   AuthoringSuggestionOperation,
+  AuthoredMessage,
   SuggestionOperationSpec,
   SuggestionSpec,
 } from '@azx-pbc/axiom-builder';
@@ -9,7 +10,7 @@ import type { ReactElement } from 'react';
 import { useEffect, useRef } from 'react';
 import { assertNever } from '@azx-pbc/axiom-runtime';
 import { useStudioCopy } from '../copy.js';
-import { fieldById, fieldLabel } from './commands.js';
+import { fieldById, fieldLabel, messageText } from './commands.js';
 import { TextRow } from './rows.js';
 import { suggestionTargetsOf } from '../studio/rule-context.js';
 import type { SuggestionTarget } from '../studio/rule-context.js';
@@ -33,6 +34,12 @@ import { InlineNote } from '../ui/InlineNote.js';
  * `owner` names the declaration the list belongs to, so two editors on one page do not share a
  * hook and a test can address one alternative's controls.
  */
+
+/** One alternative's label as the editor shows it: the sentence this language holds, or its key. */
+function displayLabel(document: AuthoringDocument, locale: string, label: AuthoredMessage): string {
+  if (typeof label === 'string') return label;
+  return 'text' in label ? label.text : messageText(document, label.key, locale);
+}
 
 /** The three writes that name one declaration: set an answer, clear it, or remove it. */
 type FieldWrite = Extract<
@@ -327,6 +334,7 @@ function AlternativeRow(props: {
   const copy = useStudioCopy();
   const { alternative, targets } = props;
   const operations = alternative.operations;
+  const labelText = displayLabel(props.document, props.locale, alternative.label);
   const keys = operationKeys(operations);
   const replaceOperation = (index: number, operation: SuggestionOperationSpec): void => {
     props.onChange({
@@ -372,9 +380,9 @@ function AlternativeRow(props: {
       <legend>{copy.suggestions.name(props.index + 1)}</legend>
       <TextRow
         label="Name"
-        value={alternative.label}
+        value={labelText}
         help="The words a person reads on the button that applies this."
-        onCommit={(label) => props.onChange({ ...alternative, label })}
+        onCommit={(label) => props.onChange({ label: { text: label }, operations })}
       />
       {operations.length === 0 ? null : (
         <ol className="studio-suggestion__operations">
@@ -584,7 +592,11 @@ export function SuggestionEditor(props: SuggestionEditorProps): ReactElement {
   const addAlternative = (): void => {
     if (first === undefined) return;
     const index = props.suggestions.length;
-    const labels = new Set(props.suggestions.map((suggestion) => suggestion.label));
+    const labels = new Set(
+      props.suggestions.map((suggestion) =>
+        displayLabel(props.document, props.locale, suggestion.label),
+      ),
+    );
     let labelIndex = index + 1;
     let label = copy.suggestions.name(labelIndex);
     while (labels.has(label)) {
@@ -595,7 +607,7 @@ export function SuggestionEditor(props: SuggestionEditorProps): ReactElement {
       [
         ...props.suggestions,
         {
-          label,
+          label: { text: label },
           operations: [
             { kind: 'value', ref: refFor(first, undefined), value: first.defaultExpression },
           ],

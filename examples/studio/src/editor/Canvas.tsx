@@ -23,9 +23,10 @@ import { Icon } from '../ui/Icon.js';
 import { Menu } from '../ui/Menu.js';
 import type { MenuEntry } from '../ui/Menu.js';
 import {
+  admitsQuestion,
+  collapseKey,
   containerLabel,
   containerTypeLabel,
-  duplicateField,
   fieldById,
   fieldLabel,
   fieldTypeLabel,
@@ -35,13 +36,13 @@ import {
   moveField,
   moveFieldTo,
   pathKey,
-  collapseKey,
   removeContainer,
   removeField,
 } from './commands.js';
+import { canDuplicate, duplicateField } from './duplicate.js';
 import type { EditorSelection } from './selection.js';
-import { TRAY_ITEMS } from './tray-items.js';
-import type { TrayFieldItem } from './tray-items.js';
+import { TRAY_GROUPS, itemsOf } from './tray-items.js';
+import type { TrayFieldItem, TrayGroup } from './tray-items.js';
 
 /**
  * The canvas: the document's structure as one 40px row per thing.
@@ -56,20 +57,21 @@ import type { TrayFieldItem } from './tray-items.js';
  * insertion rule is the hover state the previous canvas kept.
  */
 
-/** The quick shapes the end-of-list "Add question" menu offers. */
-const QUICK_ADD = [
-  'short_text',
-  'long_text',
-  'yes_no',
-  'number',
-  'date',
-  'single_choice',
-  'photo',
-] as const;
-
-const QUICK_ITEMS: readonly TrayFieldItem[] = QUICK_ADD.flatMap((id) => {
-  const item = TRAY_ITEMS.find((entry) => entry.id === id && entry.kind === 'field');
-  return item !== undefined && item.kind === 'field' ? [item] : [];
+/**
+ * The end-of-list "Add question" menu's entries: the tray's own field tiles, grouped as the tray
+ * groups them.
+ *
+ * Below the compact breakpoint this menu is the only surface that adds a question, because the
+ * tray column is not mounted. A hand-kept list of seven shapes here once made eleven of the
+ * eighteen unreachable on a narrow viewport; reading the tray's vocabulary means a tile added
+ * there is offered here, and neither surface can drift from the other.
+ */
+const FIELD_TILE_GROUPS: readonly {
+  readonly group: TrayGroup;
+  readonly items: readonly TrayFieldItem[];
+}[] = TRAY_GROUPS.flatMap((group) => {
+  const items = itemsOf(group).filter((entry): entry is TrayFieldItem => entry.kind === 'field');
+  return items.length === 0 ? [] : [{ group, items }];
 });
 
 export interface CanvasProps {
@@ -106,7 +108,6 @@ function fieldMenu(
       pathKey(destination.path) !==
       (placement?.node.parent === undefined ? '' : pathKey(placement.node.parent)),
   );
-  const duplicate = duplicateField(document, fieldId);
   const entries: MenuEntry[] = [
     { kind: 'label', label: 'Question' },
     {
@@ -161,8 +162,11 @@ function fieldMenu(
       kind: 'item',
       label: 'Duplicate',
       icon: Copy,
-      disabled: duplicate === undefined,
+      disabled: !canDuplicate(document, fieldId),
       onSelect: () => {
+        // The plan is a whole document read, so it is built when the author asks for it rather
+        // than on every render of every row.
+        const duplicate = duplicateField(document, fieldId);
         if (duplicate === undefined) return;
         for (const command of duplicate.commands) onCommand(command);
         // The copy is what the author asked for; leaving the selection on the source makes the
@@ -229,12 +233,18 @@ function quickAddItems(
   onAddField: (item: TrayFieldItem, parent: LayoutPath | undefined) => void,
   parent: LayoutPath | undefined,
 ): readonly MenuEntry[] {
-  return QUICK_ITEMS.map((item) => ({
-    kind: 'item' as const,
-    label: item.label,
-    icon: item.icon,
-    onSelect: () => onAddField(item, parent),
-  }));
+  return FIELD_TILE_GROUPS.flatMap(({ group, items }, index) => [
+    ...(index === 0 ? [] : [{ kind: 'separator' as const }]),
+    { kind: 'label' as const, label: group },
+    ...items.map(
+      (item): MenuEntry => ({
+        kind: 'item',
+        label: item.label,
+        icon: item.icon,
+        onSelect: () => onAddField(item, parent),
+      }),
+    ),
+  ]);
 }
 
 /** The end-of-list add control. */
@@ -371,7 +381,10 @@ function ContainerRow(props: {
               setOver={props.setOver}
             />
           ))}
-          <AddRow parent={node.path} parentLabel={label} onAddField={props.onAddField} />
+          {/* A wizard holds only steps, so it offers no place for a question of its own. */}
+          {admitsQuestion(node.kind) ? (
+            <AddRow parent={node.path} parentLabel={label} onAddField={props.onAddField} />
+          ) : null}
         </ul>
       ) : null}
     </li>
@@ -592,7 +605,7 @@ export function Canvas(props: CanvasProps): ReactElement {
     const moving = nodeAt(dragged);
     if (moving === undefined) return;
     const target = onto;
-    const intoContainer = isContainerKind(target.kind) && target.kind !== 'wizard';
+    const intoContainer = admitsQuestion(target.kind);
     if (intoContainer) {
       props.onCommand({
         kind: 'moveLayoutNode',

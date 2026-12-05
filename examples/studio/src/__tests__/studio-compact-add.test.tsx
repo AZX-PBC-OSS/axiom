@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App.js';
+import { TRAY_ITEMS } from '../editor/tray-items.js';
 
 /**
  * The compact shell keeps every add action reachable.
@@ -80,4 +81,69 @@ describe('the compact shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add table' }));
     expect(container.querySelector('[data-question-row="f_table_of_rows"]')).not.toBeNull();
   });
+
+  it('routes the compact-menu question through a selected wizard’s last page', () => {
+    const { container } = render(<App />);
+    fireEvent.click(document.querySelector('[data-template="intake_request"]') as Element);
+    const wizard = container.querySelector('[data-container-row="wizard"] .studio-row__label');
+    if (wizard === null) throw new Error('the template has no wizard row');
+    fireEvent.click(wizard);
+    const pages = container.querySelectorAll('[data-container-row="step"]');
+    const lastPagePath = pages.item(pages.length - 1).getAttribute('data-path');
+    if (lastPagePath === null) throw new Error('the wizard has no page path');
+
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Add question' }), {
+      pointerType: 'mouse',
+      button: 0,
+    });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Money' }));
+
+    expect(container.querySelector('[data-refusal]')).toBeNull();
+    const added = container.querySelector('[data-question-row="f_money"]');
+    expect(added?.getAttribute('data-path')?.startsWith(`${lastPagePath}.`)).toBe(true);
+  });
+
+  // One whole-app journey per shape, and each insert recompiles the draft: the default five
+  // seconds is a limit on the editor's speed rather than on the contract this case states.
+  const everyShape = 30_000;
+
+  it(
+    'offers and inserts every question shape the tray declares',
+    () => {
+      const { container } = render(<App />);
+      fireEvent.click(document.querySelector('[data-template="time_window_booking"]') as Element);
+
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Add question' }), {
+        pointerType: 'mouse',
+        button: 0,
+      });
+      const menu = screen.getByRole('menu');
+      const offered = within(menu)
+        .getAllByRole('menuitem')
+        .map((entry) => entry.textContent?.trim() ?? '');
+      // The tray's own vocabulary is the whole contract: a shape it offers on a wide viewport has
+      // to be offered here, where the tray column is not mounted at all.
+      for (const tile of TRAY_ITEMS) {
+        if (tile.kind !== 'field') continue;
+        expect(offered, `the compact add menu omits ${tile.label}`).toContain(tile.label);
+      }
+
+      for (const tile of TRAY_ITEMS) {
+        if (tile.kind !== 'field') continue;
+        if (screen.queryByRole('menu') === null) {
+          fireEvent.pointerDown(screen.getByRole('button', { name: 'Add question' }), {
+            pointerType: 'mouse',
+            button: 0,
+          });
+        }
+        const before = container.querySelectorAll('[data-question-row]').length;
+        fireEvent.click(screen.getByRole('menuitem', { name: tile.label }));
+        expect(container.querySelector('[data-refusal]'), tile.label).toBeNull();
+        expect(container.querySelectorAll('[data-question-row]'), tile.label).toHaveLength(
+          before + 1,
+        );
+      }
+    },
+    everyShape,
+  );
 });

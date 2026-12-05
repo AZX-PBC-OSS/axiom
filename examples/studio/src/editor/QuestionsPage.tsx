@@ -72,16 +72,32 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
       return next;
     });
   };
+  /** The reason a wizard cannot take a question yet, stated where the author asked for one. */
+  const noteStepNeeded = (): void => {
+    props.onNote(copy.editor.addPageBeforeQuestion);
+  };
   const add = (item: TrayAddItem): void => {
     props.onNote(undefined);
     if (item.kind === 'container' && props.document.fields.length === 0) {
       props.onNote(copy.editor.addQuestionBeforeContainer);
       return;
     }
+    // A page is the wizard's own child, so the tile states where it goes: it joins the wizard the
+    // document already has, or opens one. Every other block lands relative to the selection.
+    if (item.kind === 'container' && item.container === 'page') {
+      const added = addContainer(props.document, item, undefined);
+      for (const command of added.commands) props.onCommand(command);
+      props.onSelect({ kind: 'container', path: added.path });
+      return;
+    }
     // The tray places relative to the selection: after a selected question, inside a selected
     // container, and at the top level only when nothing is selected. A wizard form refuses the
     // top level, so the old "always append at the root" made a selected question a trap.
     const target = insertionPoint(props.document, props.selection, props.locale);
+    if (target.kind === 'stepNeeded') {
+      noteStepNeeded();
+      return;
+    }
     if (item.kind === 'field') {
       const added = addFieldFor(item, props.document, target.parent, target.index);
       for (const command of added.commands) props.onCommand(command);
@@ -108,19 +124,30 @@ export function QuestionsPage(props: QuestionsPageProps): ReactElement {
   ): void => {
     props.onNote(undefined);
     const target = insertionPoint(props.document, props.selection, props.locale);
+    if (target.kind === 'stepNeeded') {
+      noteStepNeeded();
+      return;
+    }
     const added = addTableFor(item, props.document, name, columns, target.parent);
     for (const command of added.commands) props.onCommand(command);
     props.onSelect({ kind: 'field', fieldId: added.fieldId });
     if (target.parent !== undefined) openPath(target.parent);
   };
   const addTo = (item: TrayFieldItem, parent: LayoutPath | undefined): void => {
+    // The root add row is the compact shell's stand-in for the tray, so it places where the tray
+    // would; a container's own add row states a more specific parent and keeps it.
+    if (parent === undefined) {
+      add(item);
+      return;
+    }
     props.onNote(undefined);
     const added = addFieldFor(item, props.document, parent);
     for (const command of added.commands) props.onCommand(command);
     props.onSelect({ kind: 'field', fieldId: added.fieldId });
-    if (parent !== undefined) openPath(parent);
+    openPath(parent);
   };
-  const inside = insertionPoint(props.document, props.selection, props.locale).label;
+  const target = insertionPoint(props.document, props.selection, props.locale);
+  const inside = target.kind === 'row' ? target.label : undefined;
   const compactToolbar = compact ? (
     <div
       className="studio-compact-bar"
