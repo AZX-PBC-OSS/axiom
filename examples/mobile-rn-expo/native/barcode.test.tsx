@@ -33,9 +33,9 @@ import type { BarcodeScanRequest, HostActions } from '@azx-pbc/axiom-native';
  * than about a timer.
  *
  * The access branches are pinned separately because they are the ones a scan trigger can break: a
- * masked or stored `write_only` value has no editable control at all, a computed binding is a
- * writer's, and a read-only, disabled or redacted read-only binding keeps its entry without a
- * trigger.
+ * masked value has no editable control at all, a stored `write_only` one keeps the entry and the
+ * trigger without reading the stored text, a computed binding is a writer's, and a read-only,
+ * disabled or redacted read-only binding keeps its entry without a trigger.
  */
 
 afterEach(cleanup);
@@ -632,15 +632,23 @@ describe('the access branches a barcode preserves', () => {
     expect(scanTrigger()).toBeNull();
   });
 
-  it('paints a stored write-only value with no entry and no trigger', () => {
+  it('keeps manual entry and scanning for a stored write-only code without reading it', async () => {
     mount({
       initial: 'SECRET',
       access: 'write_only',
-      actions: { scanBarcode: async () => 'X' },
+      redacted: true,
+      actions: { scanBarcode: async () => 'NEW-2' },
     });
-    expect(controlOf().querySelector('input')).toBeNull();
+    const input = inputOf();
+    expect(input.readOnly).toBe(false);
+    expect(input.value).toBe('');
     expect(controlOf().textContent).not.toContain('SECRET');
-    expect(scanTrigger()).toBeNull();
+    expect(controlOf().textContent).toContain('The server did not send this value.');
+    fireEvent.click(triggerOrThrow());
+    await waitFor(() => {
+      expect(JSON.parse(storedValue())).toBe('NEW-2');
+    });
+    expect(controlOf().textContent).not.toContain('The server did not send this value.');
   });
 
   it('paints a computed binding with no entry and no trigger', () => {

@@ -291,14 +291,23 @@ describe('the device application, mounted', () => {
     expect(paintedControls()).toEqual([]);
   });
 
-  it('opens the access-handover fixture with only its genuine gap editable', () => {
+  it('opens the access-handover fixture with a blind-write note and its empty summary', () => {
     render(<App />);
     fireEvent.click(screen.getByLabelText('access-handover'));
 
     const stored = screen.getByTestId('control:f_triage_note:');
-    expect(stored.querySelector('input, textarea')).toBeNull();
+    const note = stored.querySelector('textarea');
+    if (!(note instanceof HTMLTextAreaElement)) throw new Error('no triage-note input');
+    expect(note.value).toBe('');
+    expect(note.readOnly).toBe(false);
+    expect(note.getAttribute('aria-label')).not.toContain('(required)');
     expect(stored.textContent).toContain('The server did not send this value.');
     expect(stored.textContent).not.toContain('Referred by the regional office.');
+
+    // A blind write replaces the note the server kept back and ends the deferral.
+    fireEvent.change(note, { target: { value: 'Left with the site supervisor.' } });
+    expect(note.value).toBe('Left with the site supervisor.');
+    expect(stored.textContent).not.toContain('The server did not send this value.');
 
     const redacted = screen.getByTestId('control:f_client_name:');
     const client = redacted.querySelector('input');
@@ -382,17 +391,54 @@ describe('the access states on the device adapter', () => {
     expect(control.textContent).toContain('The server did not send this value.');
   });
 
-  it('paints a stored write-only value as a settled handoff, not an empty input', () => {
+  it('offers a stored write-only value a blind replacement and keeps the stored text hidden', () => {
     renderWithAccess('signup', overlayFor('f_full_name', 'write_only'), {
       initialValues: { f_full_name: 'Ada Lovelace' },
+      redacted: [{ fieldId: 'f_full_name' }],
     });
 
     const control = screen.getByTestId('control:f_full_name:');
-    expect(control.querySelector('input, textarea')).toBeNull();
+    const input = control.querySelector('input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no blind-write input');
+    expect(input.value).toBe('');
+    expect(input.disabled).toBe(false);
+    // A value the record withholds is one this reader is not asked to answer, so the required
+    // rule stays unannounced even though the field declares one.
+    expect(input.getAttribute('aria-label')).not.toContain('(required)');
+    const note = within(control).getByText(/The server did not send this value/u);
+    expect(note.id).not.toBe('');
+    expect((input.getAttribute('aria-describedby') ?? '').split(/\s+/u)).toContain(note.id);
     expect(control.textContent).toContain('The server did not send this value.');
     expect(control.textContent).not.toContain('Ada Lovelace');
     expect(control.textContent).not.toContain('*');
-    expect(control.querySelector('[aria-label*="required"]')).toBeNull();
+
+    fireEvent.change(input, { target: { value: 'Grace Hopper' } });
+
+    // The session's own write is the one value the control may read back.
+    expect(input.value).toBe('Grace Hopper');
+    expect((input.getAttribute('aria-describedby') ?? '').split(/\s+/u)).not.toContain(note.id);
+    expect(control.textContent).not.toContain('The server did not send this value.');
+    expect(control.textContent).not.toContain('*');
+  });
+
+  it('offers a stored write-only number an empty buffered entry and reads back the blind write', () => {
+    renderWithAccess('signup', overlayFor('f_visits', 'write_only'), {
+      initialValues: { f_visits: 7 },
+      redacted: [{ fieldId: 'f_visits' }],
+    });
+
+    const control = screen.getByTestId('control:f_visits:');
+    const input = control.querySelector('input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no blind-write number input');
+    expect(input.value).toBe('');
+    expect(input.readOnly).toBe(false);
+    expect(control.textContent).toContain('The server did not send this value.');
+    expect(control.textContent).not.toContain('7');
+
+    fireEvent.change(input, { target: { value: '8' } });
+
+    expect(input.value).toBe('8');
+    expect(control.textContent).not.toContain('The server did not send this value.');
   });
 
   it('offers an empty write-only field to the reader and marks its requirement', () => {

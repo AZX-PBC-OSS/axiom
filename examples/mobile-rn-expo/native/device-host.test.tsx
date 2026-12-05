@@ -950,7 +950,20 @@ describe('wizard step switches preserve section collapse and row refusal state',
 });
 
 describe('write_only media capture on native', () => {
-  it('offers attachment capture on an empty write_only media_ref field', async () => {
+  it.each([
+    { mode: 'empty', initial: null },
+    {
+      mode: 'stored',
+      initial: {
+        id: 'm_server_secret',
+        sha256: 'b'.repeat(64),
+        mime: 'audio/wav',
+        byteSize: 512,
+        status: 'READY',
+        tags: [],
+      },
+    },
+  ])('captures a $mode write_only media_ref without disclosure', async ({ initial }) => {
     const doc = compileOrThrow({
       schemaId: 'native_write_only_media',
       schemaVersion: 1,
@@ -997,7 +1010,7 @@ describe('write_only media capture on native', () => {
         >
           <FormProvider
             compiled={doc}
-            initialValues={{ f_voice: null }}
+            initialValues={{ f_voice: initial }}
             access={accessOf(['f_voice'], 'write_only')}
             idPrefix="native-wo-media"
             idFactory={seededIdFactory('native-wo-media')}
@@ -1012,10 +1025,18 @@ describe('write_only media capture on native', () => {
     );
 
     const attach = screen.getByRole('button', { name: copy.attachMedia() });
+    const control = screen.getByTestId('control:f_voice:');
+    if (initial !== null) {
+      const note = within(control).getByText(/The server did not send this value/u);
+      expect(control.textContent).not.toContain('m_server_secret');
+      expect((attach.getAttribute('aria-describedby') ?? '').split(/\s+/u)).toContain(note.id);
+    }
+
     fireEvent.click(attach);
     await waitFor(() => {
       expect(screen.getByRole('button', { name: copy.removeMedia('Voice note') })).toBeDefined();
     });
+    expect(control.textContent).not.toContain('The server did not send this value.');
   });
 });
 

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps, ReactElement } from 'react';
@@ -131,6 +131,7 @@ interface SessionToMount {
   readonly compiled: CompiledSchema;
   readonly initialValues: Readonly<Record<string, WireValue>>;
   readonly probeFieldId: string;
+  readonly access?: readonly AccessEntry[];
   readonly optionSources?: Readonly<Record<string, OptionLoader>>;
   readonly actions?: HostActions;
   /** The session's reveal policy; `'touched'` is the provider's own default. */
@@ -150,15 +151,18 @@ function mountCompiled({
   compiled,
   initialValues,
   probeFieldId,
+  access: requestedAccess,
   optionSources,
   actions = {},
   showErrors = 'touched',
   accessory,
 }: SessionToMount): void {
-  const access: AccessEntry[] = compiled.fields.map((field) => ({
-    fieldId: field.fieldId,
-    access: 'read_write',
-  }));
+  const access: readonly AccessEntry[] =
+    requestedAccess ??
+    compiled.fields.map((field) => ({
+      fieldId: field.fieldId,
+      access: 'read_write',
+    }));
   render(
     <HostActionsContext.Provider value={actions}>
       <FormProvider
@@ -3307,6 +3311,37 @@ describe('a position capture', () => {
         longitude: '-71.0589',
       });
     });
+  });
+
+  it('offers a stored write_only position a blind capture without reading the stored coordinates', async () => {
+    const capturePosition = vi
+      .fn<NonNullable<HostActions['capturePosition']>>()
+      .mockResolvedValue({ outcome: 'granted', latitude: 40.7128, longitude: -74.006 });
+    mountCompiled({
+      compiled: schemaOf([POSITION_FIELD]),
+      initialValues: { f_location: { latitude: '51.5072', longitude: '-0.1276' } },
+      probeFieldId: 'f_location',
+      access: [{ fieldId: 'f_location', access: 'write_only' }],
+      actions: { capturePosition },
+    });
+
+    const control = controlOf('f_location');
+    const capture = screen.getByLabelText('Use my location for Site location');
+    const note = within(control).getByText(/The server did not send this value/u);
+    expect(control.textContent).not.toContain('51.5072');
+    expect(control.textContent).not.toContain('-0.1276');
+    expect((capture.getAttribute('aria-describedby') ?? '').split(/\s+/u)).toContain(note.id);
+
+    fireEvent.click(capture);
+
+    await waitFor(() => {
+      expect(JSON.parse(valueOf('f_location'))).toEqual({
+        latitude: '40.7128',
+        longitude: '-74.006',
+      });
+    });
+    expect(control.textContent).not.toContain('The server did not send this value.');
+    expect((capture.getAttribute('aria-describedby') ?? '').split(/\s+/u)).not.toContain(note.id);
   });
 
   it('refuses a second reading when the trigger fires twice in one tick', async () => {

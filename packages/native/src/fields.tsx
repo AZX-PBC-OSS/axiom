@@ -37,6 +37,7 @@ import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalSt
 import { Image, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import type { TextInputInstance } from 'react-native';
 import { useControlComponents } from './controls.js';
+import { paintsStaticValue } from './field-editability.js';
 import { InputChainContext, InputOrderContext, bindingKeyOf } from './input-chain.js';
 import { controlA11yProps, toNativeProps } from './render/native.js';
 import type { NativeNodeProps } from './render/native.js';
@@ -246,9 +247,15 @@ export function Control({
   });
   const errorHint =
     errorItems.length === 0 ? undefined : errorItems.map((item) => item.text).join(' ');
+  // The deferral sentence explains why an empty control is not an unanswered one. Native screen
+  // readers read it from the hint; react-native-web also resolves the description relation.
+  const deferredText = field.withheld ? copy.deferredValue() : undefined;
+  const controlHint = joinTokens(errorHint, deferredText);
+  const deferredId = `${field.a11y.controlId}-deferred`;
   const describedBy = joinTokens(
     node.description === undefined ? undefined : field.a11y.descriptionId,
     errorItems.length === 0 ? undefined : field.a11y.errorId,
+    field.withheld ? deferredId : undefined,
   );
   // `media_ref` and `media_ref[]` fields route to `components.media` (or `media_capture`) before
   // generic `tags`/`multiselect`, and `signature_ref` routes to `components.signature` (or
@@ -262,15 +269,12 @@ export function Control({
       : isMedia
         ? (components?.media_capture ?? components?.media ?? components?.[node.control])
         : components?.[node.control];
-  const canCustom =
-    Custom !== undefined &&
-    field.computation.kind === 'none' &&
-    field.withheldReason !== 'masked' &&
-    field.withheldReason !== 'write_only' &&
-    field.access !== 'masked';
+  // A custom slot stands in for the default entry, so computed, masked, and refused `write_only`
+  // states bypass it just as they bypass the entry.
+  const canCustom = Custom !== undefined && !paintsStaticValue(field);
   const customA11y = canCustom
     ? controlA11yProps(toNativeProps(node, field, copy.requiredMarker()), {
-        ...(errorHint === undefined ? {} : { errorHint }),
+        ...(controlHint === undefined ? {} : { errorHint: controlHint }),
         ...(describedBy === undefined ? {} : { describedBy }),
       })
     : undefined;
@@ -316,7 +320,7 @@ export function Control({
           styles={styles}
           activeTheme={activeTheme}
           {...(rowKey === undefined ? {} : { rowKey })}
-          {...(errorHint === undefined ? {} : { errorHint })}
+          {...(controlHint === undefined ? {} : { errorHint: controlHint })}
           {...(describedBy === undefined ? {} : { describedBy })}
           translate={translate}
         />
@@ -331,7 +335,11 @@ export function Control({
           {node.description}
         </Text>
       )}
-      {field.withheld ? <Text style={styles.description}>{copy.deferredValue()}</Text> : null}
+      {deferredText === undefined ? null : (
+        <Text style={styles.description} nativeID={deferredId}>
+          {deferredText}
+        </Text>
+      )}
       {errorItems.length > 0 ? (
         <Errors errorId={field.a11y.errorId} items={errorItems} styles={styles} />
       ) : null}
@@ -430,13 +438,11 @@ function Entry({
   const label = translate(field.descriptor.labelKey ?? field.fieldId);
   const { write, guard, refusal } = useWriteGuard(field, label);
   const { setInputRef, focusNext } = useInputChain(node.fieldId, rowKey);
-  // A writer owns this value. Painting its control would offer a write the session must refuse.
-  if (field.computation.kind !== 'none') return <ReadOnlyValue field={field} styles={styles} />;
-  // A masked or stored write-only value has no editable control: the mask's host stand-in is the
-  // only text the first may show, and the second has no readable text at all. The control's visible
-  // deferral sentence states the handoff. A redacted value keeps the control its access permits.
-  if (field.withheldReason === 'masked' || field.withheldReason === 'write_only')
-    return <ReadOnlyValue field={field} styles={styles} />;
+  // A static value is read, not written: a writer owns a computed one, a mask leaves only the
+  // host stand-in, and a stored `write_only` value stays text while the access answer refuses the
+  // write. A `write_only` binding the reader may write keeps its empty control and the deferral
+  // sentence beside it, so a blind value can be submitted without either reading the stored one.
+  if (paintsStaticValue(field)) return <ReadOnlyValue field={field} styles={styles} />;
   const refusalId = refusal === undefined ? undefined : `${field.a11y.errorId}-refusal`;
   const combinedHint = joinTokens(errorHint, refusal);
   const combinedDescribedBy = joinTokens(describedBy, refusalId);
@@ -608,6 +614,7 @@ function Entry({
             key={field.bindingKey}
             node={node}
             field={field}
+            a11y={a11y}
             write={write}
             styles={styles}
             translate={translate}
@@ -634,6 +641,7 @@ function Entry({
           <PositionEntry
             key={field.bindingKey}
             field={field}
+            a11y={a11y}
             write={write}
             styles={styles}
             translate={translate}
@@ -1529,6 +1537,7 @@ function invokeMediaCapture(
 interface MediaEntryProps {
   readonly node: RenderControlNode;
   readonly field: FieldProps;
+  readonly a11y: EntryA11y;
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
   readonly translate: RenderTranslate;
@@ -1552,6 +1561,7 @@ function AddressedMediaEntry(props: MediaEntryProps): ReactElement {
 function MediaEntryCore({
   node,
   field,
+  a11y,
   write,
   styles,
   translate,
@@ -1669,6 +1679,7 @@ function MediaEntryCore({
       {canCapture ? (
         <View style={styles.row}>
           <Pressable
+            {...controlA11yProps(a11y.props, a11y)}
             accessibilityRole="button"
             accessibilityLabel={copy.attachMedia()}
             accessibilityState={{ disabled: pending }}
@@ -1956,11 +1967,13 @@ function canonicalPositionOf(
  */
 function PositionEntry({
   field,
+  a11y,
   write,
   styles,
   translate,
 }: {
   readonly field: FieldProps;
+  readonly a11y: EntryA11y;
   readonly write: (value: WireValue) => void;
   readonly styles: FieldStyles;
   readonly translate: RenderTranslate;
@@ -2036,6 +2049,7 @@ function PositionEntry({
     <>
       <ReadOnlyValue field={field} styles={styles} />
       <Pressable
+        {...controlA11yProps(a11y.props, a11y)}
         accessibilityRole="button"
         accessibilityLabel={copy.positionCapture(label)}
         accessibilityState={{ disabled: pending, busy: pending }}

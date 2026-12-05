@@ -251,7 +251,7 @@ const components: ControlComponents = {
 };
 ```
 
-Computed, masked, and stored `write_only` fields always render as static read-only text and bypass custom control slots, preventing overrides from exposing an editable input for a value the session will reject.
+Computed, masked, and non-writable stored `write_only` fields render as static read-only text and bypass custom control slots, preventing overrides from exposing an editable input for a value the session will reject. A stored `write_only` field the access answer permits the reader to write stays an editable blind-write control, with the deferral notice beside it, so a new value can be submitted without revealing the stored one; the notice clears and the typed value appears once the session writes.
 
 ### Custom layout container slot
 
