@@ -191,7 +191,7 @@ describe('the keyboard bypass', () => {
  * The language and direction a screen reader voices.
  *
  * The page around the form and the form itself are two facts: the chrome speaks the language the
- * administrator chose, and each preview states the language its own artifact resolved. Without
+ * administrator chose, and each preview states the language its own draft resolved. Without
  * both, a Spanish or Arabic form is pronounced as English and laid out left to right, which is the
  * language-of-page and language-of-parts failure this host exists to avoid.
  */
@@ -224,7 +224,7 @@ describe('the language of the page and of the preview', () => {
     ['es', 'Preguntas'],
     ['pt', 'Perguntas'],
     ['fr', 'Questions'],
-  ] as const)('states the %s chrome on the page and on the strict preview', (locale, tab) => {
+  ] as const)('states the %s chrome on the page and on the live preview', (locale, tab) => {
     // The one fixture that declares every chrome language, so each choice is one the form holds.
     openFixture('Feedback survey (4 languages)');
     expect(document.documentElement.getAttribute('lang')).toBe('en');
@@ -237,24 +237,24 @@ describe('the language of the page and of the preview', () => {
     expect(document.documentElement.getAttribute('dir')).toBe('ltr');
     expect(screen.getByRole('tab', { name: tab })).not.toBeNull();
 
-    const preview = document.querySelector('[data-studio-preview="strict"]');
+    const preview = document.querySelector('[data-studio-preview="live"]');
     expect(preview?.getAttribute('lang')).toBe(locale);
     expect(preview?.getAttribute('dir')).toBe('ltr');
   });
 
-  it('mirrors an Arabic preview that the artifact really carries', () => {
+  it('mirrors an Arabic preview the draft really carries', () => {
     openFixture('Feedback survey (4 languages)');
     openTab('Translations');
     fireEvent.change(screen.getByLabelText('Add a language'), { target: { value: 'ar' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    // The fixture is complete in its own four languages, so filling the new one is what turns the
-    // pane back into the strict form: the assertion below is about a form that really is Arabic.
+    // The pane is live from the moment the language is declared; copying the English text is what
+    // puts Arabic words in it, which the form below is asserted to be painting.
     fireEvent.click(document.querySelector('[data-copy-english]') as Element);
 
     openTab('Preview');
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Language' })).getByText('ar'));
 
-    const preview = document.querySelector('[data-studio-preview="strict"]');
+    const preview = document.querySelector('[data-studio-preview="live"]');
     expect(preview).not.toBeNull();
     expect(preview?.getAttribute('lang')).toBe('ar');
     expect(preview?.getAttribute('dir')).toBe('rtl');

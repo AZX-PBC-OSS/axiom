@@ -51,7 +51,7 @@ test.describe('the admin tasks', () => {
     await pageTab(page, 'Preview').click();
     await page.getByRole('button', { name: 'es', exact: true }).click();
     await expect(binding(page, 'f_short_text').locator('input')).toHaveValue('');
-    await expect(page.locator('[data-studio-preview="strict"]')).toContainText('Nota de tarifa');
+    await expect(page.locator('[data-studio-preview="live"]')).toContainText('Nota de tarifa');
   });
 
   test('a reason that appears only when the work is incomplete', async ({ page }) => {

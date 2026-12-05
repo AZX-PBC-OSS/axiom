@@ -14,7 +14,7 @@ async function chooseScheme(page: Page, scheme: 'light' | 'dark' | 'auto'): Prom
 
 async function openFixtureHere(page: Page): Promise<void> {
   await page.locator('[data-fixture="time_window_booking"]').click();
-  await expect(page.locator('[data-studio-preview="strict"]')).toBeAttached();
+  await expect(page.locator('[data-studio-preview="live"]')).toBeAttached();
 }
 
 test.describe('the studio meets WCAG AA', () => {

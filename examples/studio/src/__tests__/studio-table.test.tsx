@@ -5,7 +5,7 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAuthoringStore } from '@azx-pbc/axiom-builder';
 import type { AuthoringCommand, AuthoringDocument, AuthoringStore } from '@azx-pbc/axiom-builder';
-import { readDocument } from '@azx-pbc/axiom-builder';
+import { compilePreview, readDocument } from '@azx-pbc/axiom-builder';
 import { App } from '../App.js';
 import { documentNames, studioCopy } from '../copy.js';
 import { newColumn } from '../editor/table-columns.js';
@@ -14,7 +14,6 @@ import { Rail } from '../editor/Rail.js';
 import type { CommandOutcome } from '../studio/authoring.js';
 import { addTableFor, fieldTypeLabel } from '../editor/commands.js';
 import { StudioPreview } from '../preview-pane.js';
-import { previewDraft } from '../studio/preview.js';
 import { timeWindowBooking } from '../fixtures/time-window-booking.js';
 
 /**
@@ -255,19 +254,19 @@ const PREVIEW_DOCUMENT = {
 } satisfies AuthoringDocument;
 
 function mountPreview(): HTMLElement {
-  const draft = previewDraft(PREVIEW_DOCUMENT, { locale: 'en' });
-  if (!draft.artifact.ok) {
+  const preview = compilePreview(PREVIEW_DOCUMENT, { locale: 'en' });
+  if (!preview.ok) {
     throw new Error(
-      `the table preview fixture did not build: ${JSON.stringify(draft.artifact.diagnostics)}`,
+      `the table preview fixture did not compile: ${JSON.stringify(preview.diagnostics)}`,
     );
   }
   return render(
     <StudioPreview
-      draft={draft}
       document={PREVIEW_DOCUMENT}
       initialValues={{}}
       locale="en"
       onValueChange={() => undefined}
+      preview={preview}
     />,
   ).container;
 }

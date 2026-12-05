@@ -32,7 +32,7 @@ test.describe('the studio speaking Spanish', () => {
 
     // The form's own subtree states the same language for its reader, and paints the document's
     // Spanish text rather than its default language's.
-    const preview = page.locator('[data-studio-preview="strict"]');
+    const preview = page.locator('[data-studio-preview="live"]');
     await expect(preview).toHaveAttribute('lang', 'es');
     await expect(preview).toContainText('Cantidad');
   });

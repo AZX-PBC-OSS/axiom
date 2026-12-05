@@ -60,7 +60,7 @@ describe('the studio copy', () => {
         'quote-lines',
       );
       expect(copy.preview.staleNotice).not.toBe('');
-      expect(copy.preview.opaqueIntro).not.toBe('');
+      expect(copy.preview.draftIncomplete(1, 1)).not.toBe('');
     }
   });
 

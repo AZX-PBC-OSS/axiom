@@ -1,47 +1,45 @@
 import {
-  FormProvider,
+  PreviewFormProvider,
   renderErrorSummary,
   seededIdFactory,
+  useFields,
   useFormHandle,
   useFormState,
   useFormatMessage,
   useIdPrefix,
   useLocaleAttributes,
-  useSchema,
 } from '@azx-pbc/axiom-react';
 import type { RenderErrorSummaryNode, RenderTranslate } from '@azx-pbc/axiom-react';
-import { resolveSchemaLocale } from '@azx-pbc/axiom-runtime';
-import type {
-  AccessOverlay,
-  CompiledField,
-  CompiledSchema,
-  FieldAccess,
-  WireValue,
-} from '@azx-pbc/axiom-runtime';
+import type { AccessOverlay, CompiledField, FieldAccess, WireValue } from '@azx-pbc/axiom-runtime';
 import type { ReactElement, ReactNode } from 'react';
 import { useMemo, useState } from 'react';
-import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
+import type {
+  AuthoringDocument,
+  PreviewCompileResult,
+  PreviewSuccess,
+} from '@azx-pbc/axiom-builder';
 import { StudioCopyContext, studioCopy, useStudioCopy } from './copy.js';
 import { DiagnosticList } from './refusal-view.js';
 import { blockerErrorsOf } from './preview/blockers.js';
 import { LayoutTree } from './preview/layout-tree.js';
 import { withKeys } from './preview/keys.js';
-import type { DraftPreview } from './studio/preview.js';
-import { visibleFields } from './studio/preview.js';
 import { localeAttributesOf } from './studio/locale-attributes.js';
-import { authoredText } from './studio/translations.js';
 import { classifyBuildDiagnostics, translationWork } from './studio/translation-work.js';
 
 /**
- * The preview pane: the live form when the draft builds, and the draft's own state when it does
- * not.
+ * The preview pane: the draft's live form, and the reasons it has none when the draft does not
+ * compile at all.
  *
- * A draft missing a translation has no strict artifact, so the interactive form cannot exist;
- * what can exist is the opaque preview's form state, and the pane shows that instead — the fields
- * the record shows, the gaps outstanding, and the diagnostics a build will report. The moment the
- * text is complete the same pane mounts the React bindings over the strict artifact, so the
- * author tries exactly the form a device receives: the artifact's own layout, through
- * `renderLayout`, painted by the adapter in `./preview/`.
+ * The form is the builder's own preview handle mounted through `<PreviewFormProvider>`, so an
+ * author tries the form while it is still missing translations: a draft with an unwritten second
+ * language compiles as a preview (the requested language, borrowing the text the author has
+ * written) but not as a strict artifact, and only the latter is the publish gate's question. The
+ * layout is the draft's own, through `renderLayout`, painted by the adapter in `./preview/`.
+ *
+ * What the preview cannot survive is a structural or expression error, which no locale fallback
+ * repairs. The pane then keeps the last preview this session compiled and states the diagnostics
+ * beside it, and a session that has never compiled shows the draft's outstanding work instead of
+ * a blank page.
  *
  * The record starts read-write for the author. The principal selector then applies the same
  * overlay contract a host uses, so masked, read-only and withheld delivery can be checked before
@@ -60,7 +58,7 @@ const PRINCIPAL_ACCESS = {
 
 /** One principal's overlay and, for a masked reader, the only text a value may become. */
 function previewAccess(
-  compiled: CompiledSchema,
+  fields: readonly CompiledField[],
   principal: PreviewPrincipal,
 ): {
   readonly overlay: AccessOverlay;
@@ -76,14 +74,14 @@ function previewAccess(
       if (field.fields !== undefined) visit(field.fields);
     }
   };
-  visit(compiled.fields);
+  visit(fields);
   return {
     overlay: { accessVersion: 0, defaultAccess: 'read_only', rules },
     ...(principal === 'masked' ? { maskedDisplay } : {}),
   };
 }
 
-/** The principal selector, outside the form so it remains reachable when every value is hidden. */
+/** The principal whose access the preview demonstrates, chosen by name. */
 function PrincipalPicker(props: {
   readonly value: PreviewPrincipal;
   readonly onPick: (principal: PreviewPrincipal) => void;
@@ -118,89 +116,100 @@ function PrincipalPicker(props: {
 
 /** The preview pane for one draft. */
 export function StudioPreview(props: {
-  readonly draft: DraftPreview;
+  /** What the draft's current preview compiled to, or the compiler's reasons it has none. */
+  readonly preview: PreviewCompileResult;
   readonly document: AuthoringDocument;
   readonly initialValues: Readonly<Record<string, WireValue>>;
   readonly locale: string;
-  /** The last strict artifact, so a draft that stops building keeps a usable form. */
-  readonly fallback?: CompiledSchema | undefined;
+  /** The last preview this session compiled, so a draft that stops compiling keeps a form. */
+  readonly fallback?: PreviewSuccess | undefined;
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
 }): ReactElement {
   const copy = useStudioCopy();
   const [principal, setPrincipal] = useState<PreviewPrincipal>('author');
-  const { artifact, handle } = props.draft;
-  if (artifact.ok) {
+  const { preview } = props;
+  if (preview.ok) {
     return (
-      <>
-        <PrincipalPicker value={principal} onPick={setPrincipal} />
-        <StrictPreview
-          draftHash={props.draft.draftHash}
-          initialValues={props.initialValues}
-          locale={props.locale}
-          onValueChange={props.onValueChange}
-          schema={artifact.schema}
-          stale={false}
-          principal={principal}
-        />
-      </>
+      <PreviewSession
+        initialValues={props.initialValues}
+        locale={props.locale}
+        onPick={setPrincipal}
+        onValueChange={props.onValueChange}
+        preview={preview}
+        principal={principal}
+      />
     );
   }
-  if (props.fallback !== undefined) {
-    const translation = translationWork(props.document);
-    const split = classifyBuildDiagnostics(props.document, artifact.diagnostics);
-    return (
-      <>
-        <PrincipalPicker value={principal} onPick={setPrincipal} />
-        <StrictPreview
-          draftHash={`${props.draft.draftHash}:stale`}
-          initialValues={props.initialValues}
-          locale={props.locale}
-          onValueChange={props.onValueChange}
-          schema={props.fallback}
-          stale
-          principal={principal}
-        >
-          <details className="ax-preview-diagnostics" data-draft-diagnostics="">
-            <summary>
-              {copy.preview.draftIncomplete(translation.missingCount, split.errors.length)}
-            </summary>
-            <DiagnosticList diagnostics={split.errors} label={copy.readiness.diagnostics} />
-          </details>
-        </StrictPreview>
-      </>
-    );
-  }
-  const state = handle.ok ? handle.state : undefined;
   const translation = translationWork(props.document);
-  const split = classifyBuildDiagnostics(props.document, artifact.diagnostics);
-  // There is no artifact to resolve the language against, which is why this branch exists, so
-  // the subtree states the language the draft resolved and takes its direction from the runtime's
+  const split = classifyBuildDiagnostics(props.document, preview.diagnostics);
+  if (props.fallback !== undefined) {
+    return (
+      <PreviewSession
+        initialValues={props.initialValues}
+        locale={props.locale}
+        onPick={setPrincipal}
+        onValueChange={props.onValueChange}
+        preview={props.fallback}
+        principal={principal}
+        stale
+      >
+        <details className="ax-preview-diagnostics" data-draft-diagnostics="">
+          <summary>
+            {copy.preview.draftIncomplete(translation.missingCount, split.errors.length)}
+          </summary>
+          <DiagnosticList diagnostics={split.errors} label={copy.readiness.diagnostics} />
+        </details>
+      </PreviewSession>
+    );
+  }
+  // Nothing compiled in this session, so there is no form and no language resolution to ask. The
+  // subtree states the language the editor selected and takes its direction from the runtime's
   // own map.
   const attributes = localeAttributesOf(props.locale);
   return (
     <div data-studio-preview="opaque" lang={attributes.lang} dir={attributes.dir}>
       <p>{copy.preview.draftIncomplete(translation.missingCount, split.errors.length)}</p>
-      <p>{copy.preview.opaqueIntro}</p>
       <DiagnosticList diagnostics={split.errors} label={copy.readiness.diagnostics} />
-      {state === undefined ? (
-        <p>{copy.preview.noState}</p>
-      ) : (
-        <ul aria-label={copy.preview.previewedFields}>
-          {visibleFields(state).map((field) => (
-            <li key={field.fieldId}>
-              {authoredText(props.document, field.labelKey ?? field.fieldId, props.locale)}
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }
 
-/** One strict form, from the artifact that is current or the last one that built. */
-function StrictPreview(props: {
-  readonly schema: CompiledSchema;
-  readonly draftHash: string;
+/**
+ * The principal picker and the form session it governs, for one preview.
+ *
+ * The picker sits above the provider so an author can switch back from every principal, including
+ * the one that hides every value; a host that painted it inside the session would lose that door.
+ */
+function PreviewSession(props: {
+  readonly preview: PreviewSuccess;
+  readonly locale: string;
+  readonly initialValues: Readonly<Record<string, WireValue>>;
+  readonly principal: PreviewPrincipal;
+  readonly onPick: (principal: PreviewPrincipal) => void;
+  readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
+  readonly stale?: boolean;
+  readonly children?: ReactNode;
+}): ReactElement {
+  return (
+    <>
+      <PrincipalPicker value={props.principal} onPick={props.onPick} />
+      <LivePreview
+        initialValues={props.initialValues}
+        locale={props.locale}
+        onValueChange={props.onValueChange}
+        preview={props.preview}
+        principal={props.principal}
+        stale={props.stale ?? false}
+      >
+        {props.children}
+      </LivePreview>
+    </>
+  );
+}
+
+/** One live form, from the draft's current preview or the last one that compiled. */
+function LivePreview(props: {
+  readonly preview: PreviewSuccess;
   readonly locale: string;
   readonly initialValues: Readonly<Record<string, WireValue>>;
   readonly stale: boolean;
@@ -208,76 +217,71 @@ function StrictPreview(props: {
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
   readonly children?: ReactNode;
 }): ReactElement {
-  // The strict surface is the rendered document, not the surrounding editor chrome. Its host
-  // catalogue follows the same resolved locale as the artifact's labels and messages, including
-  // when Spanish chrome is previewing an English-only document or a stale artifact predates the
-  // requested language.
+  // The form's own surface is the rendered document, not the surrounding editor chrome. Its host
+  // catalogue follows the same resolved locale as the draft's labels and messages, including when
+  // Spanish chrome is previewing an English draft or a kept preview predates the requested
+  // language.
   const chrome = useStudioCopy();
-  const resolution = resolveSchemaLocale(props.schema, props.locale);
+  const resolution = props.preview.resolveLocale(props.locale);
   const locale = resolution.ok ? resolution.locale : props.locale;
   const copy = useMemo(() => studioCopy(locale), [locale]);
-  const access = previewAccess(props.schema, props.principal);
+  const access = previewAccess(props.preview.fields, props.principal);
   return (
     <StudioCopyContext.Provider value={copy}>
-      <FormProvider
-        key={`${props.draftHash}:${props.locale}:${props.principal}`}
-        compiled={props.schema}
+      <PreviewFormProvider
+        key={`${props.preview.sourceHash}:${props.locale}:${props.principal}`}
+        preview={props.preview}
         initialValues={props.initialValues}
-        idFactory={seededIdFactory(props.draftHash)}
+        idFactory={seededIdFactory(props.preview.sourceHash)}
         overlay={access.overlay}
         {...(access.maskedDisplay === undefined ? {} : { maskedDisplay: access.maskedDisplay })}
         showErrors="always"
         valueDisplay={copy.form.display}
       >
-        <StrictSurface
-          locale={locale}
-          stale={props.stale}
-          fields={props.schema.fields}
-          onValueChange={props.onValueChange}
-        >
+        <LiveSurface locale={locale} stale={props.stale} onValueChange={props.onValueChange}>
           <StudioCopyContext.Provider value={chrome}>{props.children}</StudioCopyContext.Provider>
-        </StrictSurface>
-      </FormProvider>
+        </LiveSurface>
+      </PreviewFormProvider>
     </StudioCopyContext.Provider>
   );
 }
 
 /**
- * The strict form's own element: the layout, and the language and direction it is in.
+ * The live form's own element: the layout, and the language and direction it is in.
  *
  * It sits under the provider because `useLocaleAttributes` resolves the request through the
- * artifact's own catalogue, the same resolution its messages take: a preview asked for `fr-CA`
- * against an `en` and `fr` form voices `fr`, and an `ar` request runs right to left, exactly as the
- * published renderer states the form it paints.
+ * handle's own catalogue, the same resolution its messages take: a preview asked for `fr-CA`
+ * against an `en` and `fr` draft voices `fr`, and an `ar` request runs right to left, exactly as
+ * the published renderer states the form it paints. The declarations are the session's, read back
+ * from it rather than threaded down from the handle the session was opened over.
  */
-function StrictSurface(props: {
+function LiveSurface(props: {
   readonly locale: string;
   readonly stale: boolean;
-  readonly fields: readonly CompiledField[];
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
   readonly children?: ReactNode;
 }): ReactElement {
   const copy = useStudioCopy();
+  const fields = useFields();
   const attributes = useLocaleAttributes(props.locale);
   const idPrefix = useIdPrefix();
   const summaryId = `${idPrefix}-preview-issues`;
   return (
     <div
-      data-studio-preview={props.stale ? 'stale' : 'strict'}
-      data-preview-stale={props.stale ? 'true' : undefined}
+      data-studio-preview={props.stale ? 'stale' : 'live'}
       lang={attributes.lang}
       dir={attributes.dir}
     >
       {props.stale ? <p className="ax-preview-stale-note">{copy.preview.staleNotice}</p> : null}
-      <PreviewSummary locale={props.locale} fields={props.fields} summaryId={summaryId} />
-      <LayoutTree fields={props.fields} locale={props.locale} onValueChange={props.onValueChange} />
+      <PreviewSummary locale={props.locale} fields={fields} summaryId={summaryId} />
+      <LayoutTree fields={fields} locale={props.locale} onValueChange={props.onValueChange} />
       {props.children}
       <PreviewSubmit locale={props.locale} summaryId={summaryId} />
     </div>
   );
 }
 
-/** The artifact formatter as the blocker projector's translation port. */
+/** The draft's formatter as the blocker projector's translation port. */
 function usePreviewTranslate(locale: string): RenderTranslate {
   const format = useFormatMessage(locale);
   return useMemo(() => (key, params) => format(key, params ?? {}), [format]);
@@ -421,7 +425,7 @@ function PreviewSubmit(props: {
   readonly summaryId: string;
 }): ReactElement {
   const form = useFormHandle();
-  const schema = useSchema();
+  const fields = useFields();
   const copy = useStudioCopy();
   const idPrefix = useIdPrefix();
   const translate = usePreviewTranslate(props.locale);
@@ -442,7 +446,7 @@ function PreviewSubmit(props: {
         // so an aria-invalid search cannot find its control. Read the same targets as the alert.
         const fieldTarget = blockerErrorsOf({
           blockers,
-          fields: schema.fields,
+          fields,
           translate,
           copy,
           idPrefix,

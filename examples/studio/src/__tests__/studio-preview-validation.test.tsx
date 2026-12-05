@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createEmptySchema } from '@azx-pbc/axiom-builder';
+import { compilePreview, createEmptySchema } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
 import { StudioPreview } from '../preview-pane.js';
@@ -10,17 +10,16 @@ import { addFieldFor } from '../editor/commands.js';
 import { TRAY_ITEMS } from '../editor/tray-items.js';
 import type { TrayFieldItem, TrayItemId } from '../editor/tray-items.js';
 import { openSession } from '../studio/session.js';
-import { previewDraft } from '../studio/preview.js';
 import { StudioCopyContext, studioCopy } from '../copy.js';
 
 /**
  * The preview's validation loop and every authored control it paints.
  *
  * A preview is the only place an author meets their own form before publishing, so a failing
- * check that paints nowhere is a defect. These cases mount the real pane over a real compiled
- * artifact and assert what a reader sees and what a control writes: the announced alert, the
- * inline failure beside its control, the test submission's focus, all eighteen tray shapes, and
- * the tone each callout declares.
+ * check that paints nowhere is a defect. These cases mount the real pane over a real draft and
+ * assert what a reader sees and what a control writes: the announced alert, the inline failure
+ * beside its control, the test submission's focus, all eighteen tray shapes, and the tone each
+ * callout declares.
  */
 
 afterEach(cleanup);
@@ -35,23 +34,23 @@ const ENGLISH: Pick<AuthoringDocument, 'exprVersion' | 'locales' | 'defaultLocal
   defaultLocale: 'en',
 };
 
-/** One document mounted as the strict preview, with the record the case starts from. */
+/** One document mounted as the live preview, with the record the case starts from. */
 function mount(
   document: AuthoringDocument,
   initialValues: Readonly<Record<string, WireValue>> = {},
   onValueChange: (fieldId: string, value: WireValue | undefined) => void = () => undefined,
 ): HTMLElement {
-  const draft = previewDraft(document);
-  if (!draft.artifact.ok) {
-    throw new Error(`the fixture did not build: ${JSON.stringify(draft.artifact.diagnostics)}`);
+  const draft = compilePreview(document);
+  if (!draft.ok) {
+    throw new Error(`the fixture produced no preview: ${JSON.stringify(draft.diagnostics)}`);
   }
   const { container } = render(
     <StudioPreview
-      draft={draft}
       document={document}
       initialValues={initialValues}
       locale="en"
       onValueChange={onValueChange}
+      preview={draft}
     />,
   );
   return container;
@@ -159,21 +158,21 @@ describe('the preview’s announced blockers', () => {
 
   it('uses the preview locale for host-supplied validation under different Studio chrome', () => {
     const fixture = requiredFixture();
-    const draft = previewDraft(fixture);
-    if (!draft.artifact.ok) throw new Error('the required fixture did not build');
+    const draft = compilePreview(fixture);
+    if (!draft.ok) throw new Error('the required fixture produced no preview');
     render(
       <StudioCopyContext.Provider value={studioCopy('es')}>
         <StudioPreview
-          draft={draft}
           document={fixture}
           initialValues={{}}
           locale="en"
           onValueChange={() => undefined}
+          preview={draft}
         />
       </StudioCopyContext.Provider>,
     );
 
-    // The artifact is English even though the surrounding Studio page is Spanish. The reference
+    // The draft is English even though the surrounding Studio page is Spanish. The reference
     // form catalogue belongs to the rendered form, not to that outer chrome.
     expect(within(alertBox()).getByText('Quantity is required')).toBeDefined();
     expect(screen.getByLabelText('Quantity').getAttribute('aria-describedby')).toContain('@error');
@@ -357,7 +356,7 @@ describe('the preview’s announced blockers', () => {
 describe('the preview’s test submission', () => {
   it('moves focus to the first invalid control when a field blocks', () => {
     mount(requiredFixture(), {});
-    // A requirement the artifact wrote no sentence for still names the field separately, so its
+    // A requirement the draft wrote no sentence for still names the field separately, so its
     // label is the focus link and the host's catalogue supplies the sentence beside it.
     const alert = alertBox();
     const label = within(alert).getByRole('button', { name: 'Quantity' });

@@ -5,10 +5,12 @@ import { openFixture, pageTab } from './journeys.js';
 /**
  * The preview's validation loop in a real browser.
  *
- * The unit lane proves what the pane renders from a compiled artifact; these journeys prove the
- * loop an author actually runs: write a check in the Checks tab, meet it in Preview, follow the
+ * The unit lane proves what the pane renders from a draft; these journeys prove the loop an
+ * author actually runs: write a check in the Checks tab, meet it in Preview, follow the
  * announcement back to the control that failed, and watch the browser paint the failure in the
- * danger colour. A stylesheet assertion is a computed style here, never a source scrape.
+ * danger colour. A stylesheet assertion is a computed style here, never a source scrape. The
+ * last journey is the other half of the same promise: a draft nobody has finished translating is
+ * still a form the author can fill in, and only the publish gate refuses it.
  */
 
 /** Starts a new form from the gallery's blank card. */
@@ -37,7 +39,7 @@ async function tokenColour(page: Page, token: string): Promise<string> {
   }, token);
 }
 
-/** One binding's wrapper in the strict preview. */
+/** One binding's wrapper in the live preview. */
 function binding(page: Page, fieldId: string): Locator {
   return page.locator(`[data-preview-binding="${fieldId}"]`);
 }
@@ -196,6 +198,61 @@ test.describe('the preview’s validation loop', () => {
     await expect(binding(page, 'f_barcode').locator('input')).toHaveValue('TRF-2026-0142');
 
     expect(failures).toEqual([]);
+  });
+});
+
+/**
+ * The form an unfinished translation still shows.
+ *
+ * Declaring a language nobody has written is publishing debt, not a broken draft: the author keeps
+ * the interactive form they were editing, and only the publish gate reads the strict build that
+ * the missing sentences refuse.
+ */
+test.describe('the preview of a draft with an untranslated language', () => {
+  test('stays live and interactive while the publish gate blocks', async ({ page }) => {
+    await openBlank(page);
+    await addTile(page, 'whole_number');
+    await addTile(page, 'short_text');
+    await addQuantityCheck(page, 'Enter at least one item.');
+
+    // A second language with no text in it: the strict build now refuses the draft.
+    await pageTab(page, 'Translations').click();
+    await page.getByLabel('Add a language', { exact: true }).fill('es');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.locator('[data-language="es"]')).toHaveCount(1);
+    await expect(page.locator('[data-outstanding]')).toContainText(/sentences? need a translator/u);
+
+    // The preview in that language is the live form, not a stale copy and not a list of names.
+    await pageTab(page, 'Preview').click();
+    await page.getByRole('button', { name: 'es', exact: true }).click();
+    await expect(page.locator('[data-studio-preview="live"]')).toBeVisible();
+    await expect(page.locator('[data-draft-diagnostics]')).toHaveCount(0);
+
+    // Typing reaches the draft, and the check the author wrote evaluates against it.
+    const number = binding(page, 'f_whole_number').locator('input');
+    await number.fill('0');
+    await expect(issues(page)).toContainText('Enter at least one item.');
+    await number.fill('3');
+    await expect(issues(page)).toHaveCount(0);
+    await expect(page.locator('[data-preview-ready="true"]')).toBeVisible();
+
+    // A principal's grant is read from the draft's own declarations.
+    const note = binding(page, 'f_short_text').locator('input');
+    await note.fill('Ada');
+
+    // The session's own submission path answers for the record it holds.
+    await page.locator('.ax-preview-actions button').click();
+    await expect(page.locator('[data-preview-submit-note]')).not.toBeEmpty();
+
+    await page.getByLabel('Vista previa como').selectOption('masked');
+    await expect(note).toHaveValue('••••');
+    await page.getByLabel('Vista previa como').selectOption('author');
+    await expect(note).toHaveValue('Ada');
+
+    // The gate reads the strict build, so the same draft is still not publishable.
+    await pageTab(page, 'Publicar').click();
+    await expect(page.locator('[data-publish="needs-translation"]')).toBeVisible();
+    await expect(page.locator('[data-publish="ready"]')).toHaveCount(0);
   });
 });
 

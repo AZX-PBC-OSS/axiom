@@ -81,13 +81,13 @@ describe('the translation panel', () => {
 /**
  * What the preview shows while a new language is untranslated.
  *
- * A draft becomes unbuildable the moment a language exists without text, and the pane's promise
- * is the last version that built. The version that built last is the author's latest edit, not the
- * fixture the session opened: adding a question and then a language must leave the question on
- * screen, because that is the form the author is describing when they open the language panel.
+ * A draft stops building the moment a language exists without text, and the pane's promise is a
+ * form the author can try anyway: the language is publishing work rather than a defect, and the
+ * form the author's latest edit describes must be the one on screen, not the fixture the session
+ * opened.
  */
 describe('the preview after a language is added', () => {
-  it('keeps the question the last successful build held', () => {
+  it('keeps the question the author added, live and interactive', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Time-window booking' }));
 
@@ -101,19 +101,24 @@ describe('the preview after a language is added', () => {
     fireEvent.change(question, { target: { value: 'Additional note' } });
     fireEvent.blur(question);
 
-    // The draft builds with the question in it, and the preview is the strict form.
+    // The draft compiles with the question in it, and the preview is the live form.
     openTab('Preview');
-    expect(previewPane()?.getAttribute('data-studio-preview')).toBe('strict');
+    expect(previewPane()?.getAttribute('data-studio-preview')).toBe('live');
     expect(previewPane()?.textContent).toContain('Additional note');
 
-    // One untranslated language stops the strict build without stopping the preview.
+    // One untranslated language stops the strict build without stopping the preview, so the
+    // question the author just added is still the one they can type into.
     openTab('Translations');
     fireEvent.change(screen.getByLabelText('Add a language'), { target: { value: 'es' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
 
     openTab('Preview');
-    const stale = previewPane();
-    expect(stale?.getAttribute('data-studio-preview')).toBe('stale');
-    expect(stale?.textContent).toContain('Additional note');
+    const live = previewPane();
+    expect(live?.getAttribute('data-studio-preview')).toBe('live');
+    expect(live?.textContent).toContain('Additional note');
+    fireEvent.change(screen.getByLabelText('Additional note'), {
+      target: { value: 'Wrote this first' },
+    });
+    expect(screen.getByLabelText('Additional note')).toHaveProperty('value', 'Wrote this first');
   });
 });

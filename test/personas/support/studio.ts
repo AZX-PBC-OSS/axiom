@@ -306,12 +306,12 @@ export async function openPreview(page: Page): Promise<void> {
   await expect(page.locator('[data-studio-preview]')).toBeVisible();
 }
 
-/** The preview paints the form the artifact declares, not a diagnostics wall. */
+/** The preview paints the form the draft declares, not a diagnostics wall. */
 export async function expectNoDiagnosticsWall(page: Page): Promise<void> {
   await openPreview(page);
   await expect(page.locator('[data-studio-preview]')).toHaveAttribute(
     'data-studio-preview',
-    'strict',
+    'live',
   );
   await expect(
     page.locator('[data-studio-preview] [data-diagnostic]'),

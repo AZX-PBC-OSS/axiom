@@ -121,7 +121,7 @@ test.describe('the portfolio defects', () => {
     await page.getByRole('button', { name: 'Date', exact: true }).click();
 
     await expect(page.locator('[data-question-row="f_date"]')).toBeVisible();
-    await expect(page.locator('[data-studio-preview="strict"]')).toBeAttached();
+    await expect(page.locator('[data-studio-preview="live"]')).toBeAttached();
     await expect(page.getByText(/INVALID_LAYOUT/u)).toHaveCount(0);
 
     await pageTab(page, 'Source').click();

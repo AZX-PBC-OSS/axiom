@@ -129,10 +129,10 @@ describe('a second language on a template', () => {
     expectNoCompleteClaim('Publish');
 
     openPageTab('Preview');
-    // The preview states the translator work and no form problem: the diagnostics count is zero.
-    expect(document.querySelector('[data-draft-diagnostics] summary')?.textContent).toBe(
-      'This form is not finished. 28 texts need a translation.',
-    );
+    // The preview stays a live form: the translator work is publishing debt rather than a form
+    // problem, so the pane paints no draft diagnostics at all.
+    expect(document.querySelector('[data-studio-preview="live"]')).not.toBeNull();
+    expect(document.querySelector('[data-draft-diagnostics]')).toBeNull();
     expectNoCompleteClaim('Preview');
   });
 

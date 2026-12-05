@@ -3,9 +3,9 @@ import {
   getInputHints,
   useBufferedInput,
   useField,
+  useFields,
   useFormHandle,
   useFormatMessage,
-  useSchema,
 } from '@azx-pbc/axiom-react';
 import type {
   BufferedFormat,
@@ -105,7 +105,7 @@ function attempt<T>(
   }
 }
 
-/** A host-owned control stays named in the strict preview rather than disappearing. */
+/** A host-owned control stays named in the live preview rather than disappearing. */
 export function HostControlPlaceholder(props: {
   readonly fieldId: string;
   readonly locale: string;
@@ -414,7 +414,8 @@ function TimeslotPreviewInput(props: {
  * origin on a `signature_ref` whatever the access overlay says, so the capture goes through the
  * session's `system` origin. The digest is the runtime's own binding over the declared coverage
  * and the values those fields hold now, so an artifact that verifies a stored signature accepts
- * this one.
+ * this one. The edition the digest binds is the session's own, so a preview session signs the
+ * draft the same way a compiled one signs the record.
  */
 function SignaturePreviewInput(props: {
   readonly element: PreviewElement;
@@ -424,7 +425,7 @@ function SignaturePreviewInput(props: {
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
 }): ReactElement {
   const copy = useStudioCopy();
-  const schema = useSchema();
+  const fields = useFields();
   const form = useFormHandle();
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const failureId = `${props.element.id}@signature`;
@@ -441,9 +442,9 @@ function SignaturePreviewInput(props: {
   const capture = (): void => {
     const value = demoSignature({
       covers: props.field.descriptor.covers ?? [],
-      fields: schema.fields,
+      fields,
       values: form.getValues(),
-      schemaVersion: schema.schemaVersion,
+      schemaVersion: form.getReport().schemaVersion,
       signedAt: new Date().toISOString(),
     });
     if (value === undefined) {
@@ -538,7 +539,7 @@ function selectedCode(field: FieldProps, value: WireValue | undefined): string |
   return selected === undefined ? undefined : String(selected.code);
 }
 
-/** One field of the strict preview: its label, its control and the failures it shows. */
+/** One field of the live preview: its label, its control and the failures it shows. */
 export function PreviewField(props: {
   readonly fieldId: string;
   readonly locale: string;
@@ -751,7 +752,7 @@ export function PreviewField(props: {
 }
 
 /**
- * The failures this preview reveals, in the artifact's order.
+ * The failures this preview reveals, in the draft's order.
  *
  * Each failure states whether it stops a submission, so a warning reads as a note rather than as
  * an error that has turned the control red. A deferred check is a handoff the device has not
@@ -777,7 +778,7 @@ function failureListOf(
 }
 
 /**
- * The artifact states a message key for a rule and a gate item, and none for the rest, so the
+ * The draft states a message key for a rule and a gate item, and none for the rest, so the
  * message-less kinds carry the studio's copy in the preview's locale.
  */
 function failureTextOf(

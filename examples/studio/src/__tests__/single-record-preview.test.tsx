@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
+import { compilePreview } from '@azx-pbc/axiom-builder';
+import type { AuthoringDocument, PreviewSuccess } from '@azx-pbc/axiom-builder';
 import type { WireValue } from '@azx-pbc/axiom-runtime';
 import { StudioPreview } from '../preview-pane.js';
-import { previewDraft } from '../studio/preview.js';
 
 /** The studio preview paints a single record as one group of its members' controls. */
 
@@ -55,7 +55,7 @@ const DOCUMENT = {
   },
 } satisfies AuthoringDocument;
 
-/** A document the artifact really carries in Arabic, so the strict form is the one asserted. */
+/** A document whose draft really carries Arabic, so the live form is the one asserted. */
 const ARABIC: AuthoringDocument = {
   schemaId: 'studio_arabic_record',
   schemaVersion: 1,
@@ -74,7 +74,7 @@ const ARABIC: AuthoringDocument = {
   messages: { 'field.name': { ar: 'الاسم' }, 'layout.name': { ar: 'القسم' } },
 } satisfies AuthoringDocument;
 
-/** The same single question with Arabic declared and untranslated, so no strict build exists. */
+/** The same single question declared in Arabic and untranslated, so only a preview compiles it. */
 const ARABIC_GAP: AuthoringDocument = {
   ...ARABIC,
   schemaId: 'studio_arabic_gap',
@@ -83,7 +83,7 @@ const ARABIC_GAP: AuthoringDocument = {
   messages: { 'field.name': { en: 'Name' }, 'layout.name': { en: 'Section' } },
 } satisfies AuthoringDocument;
 
-/** An English artifact with a host-supplied requirement, and the draft that adds Spanish. */
+/** An English draft with a host-supplied requirement, and the same draft with Spanish added. */
 const ENGLISH_REQUIRED: AuthoringDocument = {
   schemaId: 'studio_stale_locale',
   schemaVersion: 1,
@@ -105,24 +105,43 @@ const ENGLISH_REQUIRED: AuthoringDocument = {
   messages: { 'field.name': { en: 'Name' } },
 };
 
-const SPANISH_GAP: AuthoringDocument = {
+/** The English draft plus Spanish, with an expression no compile at all admits. */
+const BROKEN_SPANISH: AuthoringDocument = {
   ...ENGLISH_REQUIRED,
+  schemaId: 'studio_broken_locale',
   locales: ['en', 'es'],
+  rules: [
+    {
+      ruleId: 'r_name_required',
+      kind: 'required',
+      scope: 'field',
+      fieldId: 'f_name',
+      evaluateOn: 'client',
+      expr: 'f_name ==',
+    },
+  ],
 };
+
+/** One draft's live preview, refusing a fixture the builder cannot preview at all. */
+function previewOf(document: AuthoringDocument, locale: string): PreviewSuccess {
+  const preview = compilePreview(document, { locale });
+  if (!preview.ok) {
+    throw new Error(`the fixture produced no preview: ${JSON.stringify(preview.diagnostics)}`);
+  }
+  return preview;
+}
 
 function mount(
   initialValues: Readonly<Record<string, WireValue>>,
   onValueChange: (fieldId: string, value: WireValue | undefined) => void = () => undefined,
 ): HTMLElement {
-  const draft = previewDraft(DOCUMENT, { locale: 'en' });
-  if (!draft.artifact.ok) throw new Error('the single-record fixture did not build');
   return render(
     <StudioPreview
-      draft={draft}
       document={DOCUMENT}
       initialValues={initialValues}
       locale="en"
       onValueChange={onValueChange}
+      preview={previewOf(DOCUMENT, 'en')}
     />,
   ).container;
 }
@@ -187,68 +206,68 @@ describe('the studio preview of a single record', () => {
  * The language and direction each preview subtree states.
  *
  * A screen reader voices a subtree in the language it declares and a right-to-left form is laid
- * out mirrored, so both branches of the pane have to state them, and they resolve the request
- * differently: the strict form asks its own artifact, while the opaque pane has none to ask and
- * states the language it was handed.
+ * out mirrored, so every branch of the pane has to state them, and they resolve differently: a
+ * live form asks the draft's own catalogue, while the pane that keeps a preview after the draft
+ * stops compiling states the language of the preview it kept rather than the one requested.
  */
 describe('the language of the preview subtrees', () => {
-  it('states the language and direction the strict artifact resolved', () => {
-    const draft = previewDraft(ARABIC, { locale: 'ar' });
-    if (!draft.artifact.ok) throw new Error('the Arabic fixture did not build');
+  it('states the language and direction the draft’s catalogue resolved', () => {
     const container = render(
       <StudioPreview
-        draft={draft}
         document={ARABIC}
         initialValues={{}}
         locale="ar"
         onValueChange={() => undefined}
+        preview={previewOf(ARABIC, 'ar')}
       />,
     ).container;
 
-    const preview = container.querySelector('[data-studio-preview="strict"]');
+    const preview = container.querySelector('[data-studio-preview="live"]');
     expect(preview?.getAttribute('lang')).toBe('ar');
     expect(preview?.getAttribute('dir')).toBe('rtl');
   });
 
-  it('states the selected language on the opaque pane, which has no artifact to ask', () => {
-    const draft = previewDraft(ARABIC_GAP, { locale: 'ar' });
-    expect(draft.artifact.ok).toBe(false);
+  it('states the requested language while a sentence is still the default language’s', () => {
+    // Arabic is declared and nobody has written it yet, so the strict build refuses the draft.
+    // The preview still shows the language the author asked to see, borrowing the words that do
+    // exist; the gap is publishing work, not a reason to withhold the form.
+    const preview = previewOf(ARABIC_GAP, 'ar');
+    expect(preview.translationGaps.length).toBeGreaterThan(0);
     const container = render(
       <StudioPreview
-        draft={draft}
         document={ARABIC_GAP}
         initialValues={{}}
         locale="ar"
         onValueChange={() => undefined}
+        preview={preview}
       />,
     ).container;
 
-    const preview = container.querySelector('[data-studio-preview="opaque"]');
-    expect(preview).not.toBeNull();
-    expect(preview?.getAttribute('lang')).toBe('ar');
-    expect(preview?.getAttribute('dir')).toBe('rtl');
+    const live = container.querySelector('[data-studio-preview="live"]');
+    expect(live?.getAttribute('lang')).toBe('ar');
+    expect(live?.getAttribute('dir')).toBe('rtl');
+    expect(within(live as HTMLElement).getByLabelText('Name')).toBeDefined();
   });
 
-  it('uses the stale artifact’s locale for its host copy as well as its language', () => {
-    const built = previewDraft(ENGLISH_REQUIRED, { locale: 'en' });
-    if (!built.artifact.ok) throw new Error('the English fixture did not build');
-    const draft = previewDraft(SPANISH_GAP, { locale: 'es' });
-    expect(draft.artifact.ok).toBe(false);
+  it('states the kept preview’s language for the stale form and its host copy', () => {
+    const kept = previewOf(ENGLISH_REQUIRED, 'en');
+    const broken = compilePreview(BROKEN_SPANISH, { locale: 'es' });
+    expect(broken.ok).toBe(false);
 
     const container = render(
       <StudioPreview
-        draft={draft}
-        document={SPANISH_GAP}
-        fallback={built.artifact.schema}
+        document={BROKEN_SPANISH}
+        fallback={kept}
         initialValues={{}}
         locale="es"
         onValueChange={() => undefined}
+        preview={broken}
       />,
     ).container;
 
     const preview = container.querySelector('[data-studio-preview="stale"]');
     expect(preview?.getAttribute('lang')).toBe('en');
     expect(preview?.textContent).toContain('Name is required');
-    expect(preview?.textContent).not.toContain('es obligatorio');
+    expect(preview?.textContent).not.toContain('Name es obligatorio');
   });
 });

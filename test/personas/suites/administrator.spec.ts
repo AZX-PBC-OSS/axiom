@@ -184,13 +184,13 @@ test.describe('the Admin Studio', () => {
     // preview switches the whole chrome, and a tab named "Publish" no longer exists on it.
     await expectNamedChange(page, 'localeAdded', 'es');
 
-    // The preview in Spanish is the same artifact with the translated catalogue. Every slot has
+    // The preview in Spanish is the same draft with the translated catalogue. Every slot has
     // text (one of them a person's), so the strict build stands and the form is the one a device
     // receives.
     await openPreview(page);
     await expect(page.locator('[data-studio-preview]')).toHaveAttribute(
       'data-studio-preview',
-      'strict',
+      'live',
     );
     const localeNav = page
       .locator('nav')
@@ -753,13 +753,13 @@ test.describe('building a company form, by hand', () => {
     );
     await expect(page.locator('[data-studio-header]')).toContainText(/VERSION 2/i);
 
-    // Publishing names the edition it published, and the live draft still builds.
+    // Publishing names the edition it published, and the live draft still previews.
     await publishForm(page);
     await expectPublished(page, 2);
     await openPreview(page);
     await expect(page.locator('[data-studio-preview]')).toHaveAttribute(
       'data-studio-preview',
-      'strict',
+      'live',
     );
     await expect(page.locator('[data-preview-binding]').first()).toBeVisible();
   });

@@ -6,6 +6,7 @@ import type {
   DispatchOutcome,
 } from '@azx-pbc/axiom-builder';
 import {
+  compilePreview,
   createEmptySchema,
   declaredEvidenceRepairs,
   evidenceSummary,
@@ -120,7 +121,7 @@ import {
   reviewedDocument,
 } from './studio/publish.js';
 import type { PublishAttempt } from './studio/publish.js';
-import { lastBuiltSchema, previewDraft } from './studio/preview.js';
+import { lastCompiledPreview } from './studio/preview.js';
 import { readinessFacts } from './studio/readiness.js';
 import { capture, importCsvSuite, importJsonSuite, replay } from './studio/scenarios.js';
 import { translationWork } from './studio/translation-work.js';
@@ -343,7 +344,7 @@ export function App(): ReactElement {
   // The page's language and direction follow the chrome catalogue, not the form: a Spanish
   // administrator is voiced as Spanish in the tabs, the panels and the recovery page, and a
   // right-to-left language mirrors the chrome around the form it is showing. The provider states
-  // the same two facts for each preview subtree, where the artifact's catalogue decides them; this
+  // the same two facts for each preview subtree, where the preview's catalogue decides them; this
   // is the same answer for the page that holds it, and it is restored on unmount so the studio
   // stays a guest on the document root.
   const pageLocale = localeAttributesOf(locale);
@@ -837,10 +838,6 @@ function DraftEditor(props: {
     hydrated?.state.behaviorHash,
   );
   const [leavePrompt, setLeavePrompt] = useState(false);
-  // A publish changes the artifact object the preview holds even when the document does not move;
-  // the form session is remounted for that change, with the record carried through as its initial
-  // values.
-  const [publishedRevision, setPublishedRevision] = useState(0);
   const [announcement, setAnnouncement] = useState<
     { readonly text: string; readonly id: number } | undefined
   >(undefined);
@@ -879,10 +876,10 @@ function DraftEditor(props: {
 
   const publishedDocument = hostPublished?.document ?? props.document;
   const publishedSchema = hostPublished?.schema ?? (baseline.ok ? baseline.schema : undefined);
-  // One strict build answers the checklist and the revision diff; the evidence verdict is asked
-  // separately so a captured suite re-runs without recompiling the document. The preview still
-  // compiles its own single-locale fallback, but the strict artifact it renders is this one, held
-  // stable while only the evidence changes.
+  // One strict build answers the checklist, the revision diff and the publish gate; the evidence
+  // verdict is asked separately so a captured suite re-runs without recompiling the document. It
+  // is held stable while only the evidence changes, and it is the gate's input alone: the preview
+  // compiles the draft for itself, because a draft missing a translation has no strict artifact.
   const review = useMemo(
     () =>
       reviewedDocument(document, {
@@ -942,15 +939,19 @@ function DraftEditor(props: {
     };
   })();
   const strictSchema = review.build.ok ? review.build.schema : undefined;
-  // What the preview falls back to when the draft no longer builds: the last artifact that did.
-  // The opening baseline is not that answer: an author who adds a question while the draft builds
-  // and then adds a language must still see the question in the stale form, not the fixture they
-  // opened. The published revision is the last resort, for a session whose own draft never built.
-  const previewFallback = lastBuiltSchema(session, strictSchema) ?? publishedSchema;
-  const draft = useMemo(
-    () => previewDraft(document, { locale, tables: STUDIO_TABLES }, review.build),
-    [document, locale, review.build],
+  // The draft's live preview, compiled for the language the editor is showing. It is not the
+  // strict build: a draft with an unwritten second language has no strict artifact, and that is
+  // the publish gate's question rather than a reason the author cannot try the form.
+  const preview = useMemo(
+    () => compilePreview(document, { locale, tables: STUDIO_TABLES }),
+    [document, locale],
   );
+  // What the pane keeps showing when the draft stops compiling: the last preview this session
+  // compiled. The opening baseline is not that answer, because an author who adds a question
+  // while the draft compiles and then breaks an expression must still see the question in the
+  // stale form, not the fixture they opened; and a strict artifact is never a substitute, because
+  // a preview session states no artifact at all.
+  const previewFallback = lastCompiledPreview(session, preview.ok ? preview : undefined);
   // The published revision as the entry stores it: the authored document, the baseline its build
   // produced, and the identity the panel shows. Persisting the artifact itself would store a
   // build output twice; a reload rebuilds it from the same bytes.
@@ -1132,7 +1133,7 @@ function DraftEditor(props: {
   // The badge's baseline is the published document's hash once one exists. One hash is read for
   // both "the draft is clean" and "this draft is the published one", so the two answers agree.
   const alreadyPublished =
-    hostPublished !== undefined && baselineHash !== null && baselineHash === draft.draftHash;
+    hostPublished !== undefined && baselineHash !== null && baselineHash === documentHash;
   // A draft the host has never published has no revision to compare against; that is the first
   // edition, not a failed comparison (the same reading `publishFrom` takes of an absent diff).
   const canPublish =
@@ -1185,7 +1186,6 @@ function DraftEditor(props: {
       return;
     }
     setHostPublished({ schema: reviewed.build.schema, document: source });
-    setPublishedRevision((revision) => revision + 1);
     setPublishedBehaviorHash(
       revisionDiff === undefined ? verification.behaviorHash : revisionDiff.diff.draftBehaviorHash,
     );
@@ -1222,9 +1222,9 @@ function DraftEditor(props: {
   // The live verdict of every rule against the record the preview holds: the badge an author
   // reads beside a sentence is the evaluation's own status, not a second guess.
   const ruleStatuses = useMemo<Readonly<Record<string, RuleStatus>>>(() => {
-    if (!draft.artifact.ok) return {};
+    if (!review.build.ok) return {};
     const report = evaluate(
-      draft.artifact.schema,
+      review.build.schema,
       { values: previewValues },
       { tier: 'client', lookup: STUDIO_LOOKUP },
     );
@@ -1234,7 +1234,7 @@ function DraftEditor(props: {
         result.status === 'PASS' ? 'pass' : result.status === 'FAIL' ? 'fail' : 'not-answered';
     }
     return statuses;
-  }, [draft.artifact, previewValues]);
+  }, [review.build, previewValues]);
 
   const [ruleDraft, setRuleDraft] = useState<RuleTemplateDraft>(() =>
     defaultRuleTemplateDraft('require', ruleContext),
@@ -1928,7 +1928,7 @@ function DraftEditor(props: {
           notice={<RefusalNotice name="draft" refusal={refusal} />}
         >
           <ScenariosPanel
-            canCapture={draft.artifact.ok}
+            canCapture={review.build.ok}
             onCapture={applyCapture}
             onRun={applyRun}
             runNote={
@@ -1968,13 +1968,13 @@ function DraftEditor(props: {
         >
           <LocalePicker locales={declared} locale={locale} onPick={props.onLocale} />
           <StudioPreview
-            key={`${draft.draftHash}:${locale}:${String(publishedRevision)}`}
-            draft={draft}
+            key={`${documentHash}:${locale}`}
             document={document}
             fallback={previewFallback}
             initialValues={previewValues}
             locale={locale}
             onValueChange={recordPreviewValue}
+            preview={preview}
           />
         </PageFrame>
       ),

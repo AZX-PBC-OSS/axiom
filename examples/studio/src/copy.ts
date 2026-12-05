@@ -341,15 +341,11 @@ export interface StudioCopy {
     ready: string;
     notReady: string;
     blockers: (count: number) => string;
-    /** What the pane says while the draft has no strict build. */
+    /** What the pane says while the draft has no preview to show. */
     draftIncomplete: (translations: number, diagnostics: number) => string;
-    /** The stale strict form names itself so an author does not mistake it for current. */
+    /** The stale form names itself so an author does not mistake it for current. */
     staleNotice: string;
-    /** The opaque pane states it lists questions rather than showing the form. */
-    opaqueIntro: string;
-    noState: string;
-    previewedFields: string;
-    /** The principal whose access the strict preview demonstrates. */
+    /** The principal whose access the preview demonstrates. */
     principal: string;
     principalAuthor: string;
     principalMasked: string;
@@ -1100,10 +1096,7 @@ const EN: LocaleWords = {
       if (translations === 0) return `This form is not finished. ${diagnosticText} fixing.`;
       return `This form is not finished. ${translationText} a translation and ${diagnosticText} fixing.`;
     },
-    noState: 'There is nothing to preview yet.',
     staleNotice: 'Showing the last version that built. Your latest edits are not in this preview.',
-    opaqueIntro: 'The form cannot be shown yet. What follows is a list of its questions.',
-    previewedFields: 'Questions in this form',
     principal: 'Preview as',
     principalAuthor: 'Author (editable)',
     principalMasked: 'Masked reader',
@@ -1833,12 +1826,8 @@ const ES: LocaleWords = {
       if (translations === 0) return `Este formulario no está terminado: ${diagnosticText}.`;
       return `Este formulario no está terminado: ${translationText} y ${diagnosticText}.`;
     },
-    noState: 'Aún no hay nada que previsualizar.',
     staleNotice:
       'Se muestra la última versión que se pudo crear. Tus últimos cambios no están en esta vista.',
-    opaqueIntro:
-      'El formulario aún no se puede mostrar. Lo que sigue es una lista de sus preguntas.',
-    previewedFields: 'Preguntas de este formulario',
     principal: 'Vista previa como',
     principalAuthor: 'Autor (editable)',
     principalMasked: 'Lector con valores enmascarados',
@@ -2568,12 +2557,8 @@ const PT: LocaleWords = {
       if (translations === 0) return `Este formulário não está terminado: ${diagnosticText}.`;
       return `Este formulário não está terminado: ${translationText} e ${diagnosticText}.`;
     },
-    noState: 'Ainda não há nada para pré-visualizar.',
     staleNotice:
       'A mostrar a última versão que foi criada. As tuas últimas edições não estão nesta vista.',
-    opaqueIntro:
-      'O formulário ainda não pode ser mostrado. O que se segue é uma lista das suas perguntas.',
-    previewedFields: 'Perguntas deste formulário',
     principal: 'Pré-visualizar como',
     principalAuthor: 'Autor (editável)',
     principalMasked: 'Leitor com valores mascarados',
@@ -3316,12 +3301,8 @@ const FR: LocaleWords = {
         return `Ce formulaire n’est pas terminé : ${diagnosticText} à corriger.`;
       return `Ce formulaire n’est pas terminé : ${translationText} à traduire et ${diagnosticText} à corriger.`;
     },
-    noState: 'Il n’y a encore rien à prévisualiser.',
     staleNotice:
       'Affichage de la dernière version créée. Vos dernières modifications ne sont pas dans cet aperçu.',
-    opaqueIntro:
-      'Le formulaire ne peut pas encore être affiché. Ce qui suit est une liste de ses questions.',
-    previewedFields: 'Questions de ce formulaire',
     principal: 'Aperçu en tant que',
     principalAuthor: 'Auteur (modifiable)',
     principalMasked: 'Lecteur avec valeurs masquées',

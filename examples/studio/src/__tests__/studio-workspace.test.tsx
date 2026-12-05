@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App.js';
-import { replaceSourceEditorText } from './support/source-editor.js';
+import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 
 /**
  * The promises the host makes that mark-up alone cannot keep.
@@ -32,9 +32,9 @@ function openFixture(name: string): void {
 /**
  * Makes the open draft genuinely incomplete: it declares a second locale with no text.
  *
- * The fixtures are complete in every locale they declare, so the diagnostic panel and the opaque
- * preview are reached by declaring a locale nobody has written — the real authoring gap, not a
- * translator that invents one.
+ * The fixtures are complete in every locale they declare, so translator work is reached by
+ * declaring a locale nobody has written — the real authoring gap, not a translator that invents
+ * one.
  */
 function introduceLocaleGap(): void {
   openPageTab('Translations');
@@ -68,16 +68,43 @@ describe('diagnostics', () => {
     expect(messages?.getAttribute('data-state')).toBe('fail');
   });
 
-  it('does not paint a missing translation beside the last form that built', () => {
+  it('keeps a draft that is only missing translations live rather than stale', () => {
     openFixture('Time-window booking');
     introduceLocaleGap();
 
-    // A missing sentence is not a build defect a card or the stale-form notice may paint; the
-    // Languages panel is where it belongs.
+    // A missing sentence is not a build defect: the pane keeps the form interactive and paints no
+    // draft diagnostics at all, because the Languages panel is where the work belongs.
     openPageTab('Preview');
-    const diagnostics = document.querySelector('[data-draft-diagnostics]');
-    expect(diagnostics).not.toBeNull();
-    expect(diagnostics?.querySelectorAll('[data-diagnostic]').length).toBe(0);
+    expect(document.querySelector('[data-studio-preview="live"]')).not.toBeNull();
+    expect(document.querySelector('[data-draft-diagnostics]')).toBeNull();
+    expect(
+      document.querySelector('[data-studio-preview] input, [data-studio-preview] textarea'),
+    ).not.toBeNull();
+  });
+
+  it('keeps the last form the session compiled beside the reason the draft stopped compiling', async () => {
+    openFixture('Time-window booking');
+    fireEvent.change(screen.getByLabelText('People attending'), { target: { value: '4' } });
+
+    // One expression the compiler cannot parse, which no locale fallback repairs: the strict build
+    // and the preview both refuse the document.
+    openPageTab('Source');
+    await replaceSourceEditorText(sourceEditorText().replace('present(f_slot)', 'present('));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
+
+    openPageTab('Preview');
+    const stale = document.querySelector('[data-studio-preview="stale"]');
+    expect(stale).not.toBeNull();
+    // The form retained is the one this session compiled, with the value the author typed in it.
+    expect(within(stale as HTMLElement).getByLabelText('People attending')).toHaveProperty(
+      'value',
+      '4',
+    );
+    // And the reasons it is not current sit beside it.
+    expect(
+      document.querySelector('[data-draft-diagnostics]')?.querySelectorAll('[data-diagnostic]')
+        .length,
+    ).toBeGreaterThan(0);
   });
 });
 

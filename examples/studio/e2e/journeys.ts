@@ -36,9 +36,9 @@ export async function openFixture(page: Page, name: FixtureName): Promise<void> 
   const id = FIXTURE_ID[name];
   if (id === undefined) throw new Error(`unknown fixture name: ${name}`);
   await page.locator(`[data-fixture="${id}"]`).click();
-  // The pages are kept mounted behind the active tab, so the strict preview and the translator
+  // The pages are kept mounted behind the active tab, so the live preview and the translator
   // work are attached from the first open even while Questions is the tab on screen.
-  await expect(page.locator('[data-studio-preview="strict"]')).toBeAttached();
+  await expect(page.locator('[data-studio-preview="live"]')).toBeAttached();
   await expect(page.locator('[data-outstanding]')).toBeAttached();
 }
 

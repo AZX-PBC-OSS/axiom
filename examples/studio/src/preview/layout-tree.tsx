@@ -26,7 +26,7 @@ import { HostControlPlaceholder, PreviewField, canPaintField } from './control.j
 /**
  * The studio's DOM adapter for the published layout projection.
  *
- * The preview is the form a device receives, so its structure is the artifact's: `renderLayout`
+ * The preview is the form a device receives, so its structure is the draft's: `renderLayout`
  * walks the evaluated layout into a host-neutral tree, and this module paints it — a section and
  * a group are containers with a heading at the depth the tree states and a grid of the declared
  * column count, and each field leaf spans the columns its placement declares. Painting the flat

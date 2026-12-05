@@ -166,8 +166,8 @@ describe('a choice’s availability', () => {
     const rail = selectRow(container, 'f_score');
     const five = availabilityOf(rail, 5);
 
-    // Whitespace is an empty condition. The store keeps the same snapshot, so the strict preview
-    // keeps the artifact its form session opened over.
+    // Whitespace is an empty condition. The store keeps the same snapshot, so the live preview
+    // keeps the session its form opened over.
     writeRow(five, 'Picked only when', '   ');
     expect(optionOf(draft(), 'f_score', 5)?.availableWhen).toBeUndefined();
     expect(container.querySelector('[data-preview-binding="f_score"]')).not.toBeNull();
