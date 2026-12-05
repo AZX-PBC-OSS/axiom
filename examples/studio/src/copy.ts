@@ -292,7 +292,19 @@ export interface StudioCopy {
     text: string;
     apply: string;
     reload: string;
+    /** The action that re-spells the editor's own text in the format it is read as. */
+    formatText: string;
+    copy: string;
+    download: string;
     applied: string;
+    /** The buffer holds text the draft does not, so nothing applied it. */
+    edited: string;
+    copied: string;
+    copyRefused: string;
+    /** The announcement after the text is handed to the browser's download path. */
+    downloaded: (fileName: string) => string;
+    /** The strict build of the draft refused it, stated beside the text being edited. */
+    notBuilding: (count: number) => string;
     idle: string;
     invalid: (count: number) => string;
     problemCode: string;
@@ -301,9 +313,24 @@ export interface StudioCopy {
     problemDetail: string;
     expected: (value: string) => string;
     suggestions: (value: string) => string;
-    /** The line a refusal's offset falls on, when the compiler named one. */
     line: (line: number) => string;
     jumpToLine: (line: number) => string;
+    /**
+     * The editor library's own words: the fold gutter's titles, the placeholder a folded block
+     * collapses to, the announcement folding and a deleted selection make. Keyed by meaning here,
+     * mapped to the library's English phrase in `source-editor.tsx`, because that English text is
+     * the lookup key its `phrase` facet uses.
+     */
+    chrome: Readonly<{
+      foldLine: string;
+      unfoldLine: string;
+      foldedCode: string;
+      unfold: string;
+      foldedLines: string;
+      unfoldedLines: string;
+      to: string;
+      selectionDeleted: string;
+    }>;
   }>;
   /** The words around any store refusal the panels paint beside their controls. */
   readonly refusal: Readonly<{
@@ -994,7 +1021,17 @@ const EN: LocaleWords = {
     text: 'Form text',
     apply: 'Apply changes',
     reload: 'Discard my edits',
+    formatText: 'Format',
+    copy: 'Copy',
+    download: 'Download',
     applied: 'Your changes were applied. Undo returns to the previous version.',
+    edited: 'Your text has changes that are not applied yet.',
+    copied: 'The text is on your clipboard.',
+    copyRefused:
+      'This browser did not allow the text to be copied. Select it and copy it yourself.',
+    downloaded: (fileName) => `Saving ${fileName}.`,
+    notBuilding: (count) =>
+      `This draft does not build yet: ${counted('en', count, '{count} problem', '{count} problems')} to fix.`,
     idle: 'No changes have been applied yet.',
     invalid: (count) =>
       `Nothing was applied. ${counted('en', count, '{count} problem', '{count} problems')} to fix:`,
@@ -1006,6 +1043,16 @@ const EN: LocaleWords = {
     suggestions: (value) => `Did you mean ${value}?`,
     line: (line) => `Line ${String(line)}`,
     jumpToLine: (line) => `Go to line ${String(line)}`,
+    chrome: {
+      foldLine: 'Fold line',
+      unfoldLine: 'Unfold line',
+      foldedCode: 'folded code',
+      unfold: 'unfold',
+      foldedLines: 'Folded lines',
+      unfoldedLines: 'Unfolded lines',
+      to: 'to',
+      selectionDeleted: 'Selection deleted',
+    },
   },
   refusal: {
     code: 'Problem',
@@ -1681,7 +1728,16 @@ const ES: LocaleWords = {
     text: 'Texto del formulario',
     apply: 'Aplicar cambios',
     reload: 'Descartar mis cambios',
+    formatText: 'Formatear',
+    copy: 'Copiar',
+    download: 'Descargar',
     applied: 'Tus cambios se aplicaron. Deshacer vuelve a la versión anterior.',
+    edited: 'Tu texto tiene cambios que aún no se han aplicado.',
+    copied: 'El texto está en el portapapeles.',
+    copyRefused: 'Este navegador no permitió copiar el texto. Selecciónalo y cópialo tú mismo.',
+    downloaded: (fileName) => `Guardando ${fileName}.`,
+    notBuilding: (count) =>
+      `Este borrador aún no se puede generar: hay ${counted('es', count, '{count} problema', '{count} problemas')} que corregir.`,
     idle: 'Aún no se ha aplicado ningún cambio.',
     invalid: (count) =>
       `No se aplicó nada. Hay ${counted('es', count, '{count} problema', '{count} problemas')} que corregir:`,
@@ -1693,6 +1749,16 @@ const ES: LocaleWords = {
     suggestions: (value) => `¿Querías decir ${value}?`,
     line: (line) => `Línea ${String(line)}`,
     jumpToLine: (line) => `Ir a la línea ${String(line)}`,
+    chrome: {
+      foldLine: 'Plegar la línea',
+      unfoldLine: 'Desplegar la línea',
+      foldedCode: 'código plegado',
+      unfold: 'desplegar',
+      foldedLines: 'Líneas plegadas',
+      unfoldedLines: 'Líneas desplegadas',
+      to: 'a',
+      selectionDeleted: 'Selección eliminada',
+    },
   },
   refusal: {
     code: 'Problema',
@@ -2366,7 +2432,16 @@ const PT: LocaleWords = {
     text: 'Texto do formulário',
     apply: 'Aplicar alterações',
     reload: 'Descartar as minhas alterações',
+    formatText: 'Formatar',
+    copy: 'Copiar',
+    download: 'Transferir',
     applied: 'As tuas alterações foram aplicadas. Anular volta à versão anterior.',
+    edited: 'O teu texto tem alterações que ainda não foram aplicadas.',
+    copied: 'O texto está na área de transferência.',
+    copyRefused: 'Este navegador não permitiu copiar o texto. Seleciona-o e copia-o tu mesmo.',
+    downloaded: (fileName) => `A guardar ${fileName}.`,
+    notBuilding: (count) =>
+      `Este rascunho ainda não pode ser gerado: há ${counted('pt', count, '{count} problema', '{count} problemas')} para corrigir.`,
     idle: 'Ainda não foi aplicada nenhuma alteração.',
     invalid: (count) =>
       `Nada foi aplicado. Há ${counted('pt', count, '{count} problema', '{count} problemas')} para corrigir:`,
@@ -2378,6 +2453,16 @@ const PT: LocaleWords = {
     suggestions: (value) => `Querias dizer ${value}?`,
     line: (line) => `Linha ${String(line)}`,
     jumpToLine: (line) => `Ir para a linha ${String(line)}`,
+    chrome: {
+      foldLine: 'Dobrar a linha',
+      unfoldLine: 'Desdobrar a linha',
+      foldedCode: 'código dobrado',
+      unfold: 'desdobrar',
+      foldedLines: 'Linhas dobradas',
+      unfoldedLines: 'Linhas desdobradas',
+      to: 'a',
+      selectionDeleted: 'Seleção eliminada',
+    },
   },
   refusal: {
     code: 'Problema',
@@ -3051,7 +3136,17 @@ const FR: LocaleWords = {
     text: 'Texte du formulaire',
     apply: 'Appliquer les modifications',
     reload: 'Abandonner mes modifications',
+    formatText: 'Mettre en forme',
+    copy: 'Copier',
+    download: 'Télécharger',
     applied: 'Vos modifications ont été appliquées. Annuler revient à la version précédente.',
+    edited: 'Votre texte contient des modifications qui ne sont pas encore appliquées.',
+    copied: 'Le texte est dans le presse-papiers.',
+    copyRefused:
+      'Ce navigateur n’a pas permis de copier le texte. Sélectionnez-le et copiez-le vous-même.',
+    downloaded: (fileName) => `Enregistrement de ${fileName}.`,
+    notBuilding: (count) =>
+      `Ce brouillon ne peut pas encore être généré : ${counted('fr', count, '{count} problème', '{count} problèmes')} à corriger.`,
     idle: 'Aucune modification n’a encore été appliquée.',
     invalid: (count) =>
       `Rien n’a été appliqué. ${counted('fr', count, '{count} problème', '{count} problèmes')} à corriger :`,
@@ -3063,6 +3158,16 @@ const FR: LocaleWords = {
     suggestions: (value) => `Vouliez-vous dire ${value} ?`,
     line: (line) => `Ligne ${String(line)}`,
     jumpToLine: (line) => `Aller à la ligne ${String(line)}`,
+    chrome: {
+      foldLine: 'Plier la ligne',
+      unfoldLine: 'Déplier la ligne',
+      foldedCode: 'code plié',
+      unfold: 'déplier',
+      foldedLines: 'Lignes pliées',
+      unfoldedLines: 'Lignes dépliées',
+      to: 'à',
+      selectionDeleted: 'Sélection supprimée',
+    },
   },
   refusal: {
     code: 'Problème',

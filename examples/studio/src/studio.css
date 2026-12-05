@@ -1017,52 +1017,18 @@ button:not(
 }
 
 .ax-code-editor {
-  display: flex;
   min-width: 0;
   max-width: 100%;
   border: 1px solid var(--ax-border-strong);
   border-radius: var(--ax-radius-sm);
-  background: var(--ax-surface-2);
-  overflow: hidden;
-}
-
-.ax-code-gutter,
-.ax-code-input {
-  margin: 0;
-  border: 0;
-  /* The gutter, the code area and the frame are one control: only the frame has a corner. */
-  border-radius: 0;
-  font-family: var(--ax-font-mono);
-  font-size: var(--ax-text-sm);
-  line-height: 1.6;
-  tab-size: 2;
-}
-
-.ax-code-gutter {
-  flex: 0 0 auto;
-  min-width: 3rem;
-  padding: var(--ax-space-2) var(--ax-space-2);
-  background: var(--ax-surface-3);
-  color: var(--ax-fg-subtle);
-  text-align: right;
-  overflow: hidden;
-  user-select: none;
-}
-
-.ax-code-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 18rem;
-  padding: var(--ax-space-2) var(--ax-space-3);
   background: var(--ax-surface);
-  white-space: pre;
-  overflow: auto;
-  resize: vertical;
+  /* The editor scrolls inside the frame; the frame itself never grows a second scrollbar. */
+  overflow: hidden;
 }
 
-.ax-code-input:focus-visible {
-  outline: var(--ax-focus-ring-width) solid var(--ax-focus-ring);
-  outline-offset: calc(var(--ax-focus-ring-offset) * -1);
+.ax-code-editor > .cm-editor {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* -------------------------------------------------------------- form layout */
@@ -1462,7 +1428,7 @@ aside[role="note"] {
     justify-self: start;
   }
 
-  .ax-code-gutter {
+  .ax-code-editor .cm-lineNumbers .cm-gutterElement {
     min-width: 2.25rem;
   }
 }

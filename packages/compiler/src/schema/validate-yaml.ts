@@ -1,5 +1,6 @@
 import { ingestYamlDocument } from '../ingest/yaml-document.js';
 import type { Inspection } from './diagnostic.js';
+import type { InspectionScope } from './validate.js';
 import { inspectIngested } from './validate.js';
 
 /**
@@ -13,6 +14,9 @@ import { inspectIngested } from './validate.js';
  * This module exists so `schema/validate.ts` does not import the YAML reader: the entry that
  * compiles JSON must not carry the `yaml` parser, and the parser is reachable only from here.
  */
-export function inspectYamlDocument(source: string): Inspection {
-  return inspectIngested(ingestYamlDocument(source));
+export function inspectYamlDocument(
+  source: string,
+  scope: InspectionScope = 'artifact',
+): Inspection {
+  return inspectIngested(ingestYamlDocument(source), scope);
 }

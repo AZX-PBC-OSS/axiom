@@ -1,11 +1,11 @@
 import type { AuthoringRefusal } from '@azx-pbc/axiom-builder';
+import { schemaDiagnosticRepair } from '@azx-pbc/axiom-compiler';
 import type { SchemaDiagnostic } from '@azx-pbc/axiom-compiler';
 import type { ReactElement } from 'react';
 import { useEffect, useRef } from 'react';
 import { useStudioCopy } from './copy.js';
 import { Chip } from './ui/Chip.js';
 import { StudioJumpButton } from './studio/navigation.js';
-import { repairFor } from './studio/source.js';
 import type { SourceProblem } from './studio/source.js';
 
 /**
@@ -190,7 +190,7 @@ export function DiagnosticList(props: {
               {copy.source.problemDetail}: {diagnostic.detail}
             </p>
             <p>
-              {copy.source.problemRepair}: {repairFor(diagnostic.code)}
+              {copy.source.problemRepair}: {schemaDiagnosticRepair(diagnostic.code).repair}
             </p>
             <details className="ax-advanced" data-developer-surface="">
               <summary>{copy.refusal.technical}</summary>

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readDocument } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
 import { App } from '../App.js';
+import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 
 /**
  * A decimal question's bound is a decimal.
@@ -22,10 +23,7 @@ beforeEach(() => {
 
 /** The draft as the source editor holds it, which is the document the store applied. */
 function draft(): AuthoringDocument {
-  const source = document.querySelector<HTMLTextAreaElement>('#source-text');
-  if (source === null) throw new Error('the source panel is not mounted');
-  const parsed: unknown = JSON.parse(source.value);
-  const read = readDocument(parsed);
+  const read = readDocument(JSON.parse(sourceEditorText()));
   if (!read.ok) throw new Error(`the draft is not readable: ${read.refusal.code}`);
   return read.document;
 }
@@ -44,11 +42,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Applies one source edit that gives the Reading question a fractional minimum. */
-function applySourceWithBound(bound: string): void {
+async function applySourceWithBound(bound: string): Promise<void> {
   fireEvent.mouseDown(screen.getByRole('tab', { name: 'Source' }), { button: 0 });
-  const textarea = document.querySelector<HTMLTextAreaElement>('#source-text');
-  if (textarea === null) throw new Error('the source editor is not mounted');
-  const parsed: unknown = JSON.parse(textarea.value);
+  const parsed: unknown = JSON.parse(sourceEditorText());
   if (!isRecord(parsed)) throw new Error('the draft is not an object');
   const fields = parsed['fields'];
   if (!Array.isArray(fields)) throw new Error('the draft declares no fields');
@@ -63,7 +59,7 @@ function applySourceWithBound(bound: string): void {
   const messages = parsed['messages'];
   if (!isRecord(messages)) throw new Error('the draft declares no messages');
   messages['f_reading.minimum'] = { en: 'The reading is too low.' };
-  fireEvent.change(textarea, { target: { value: JSON.stringify(parsed, null, 2) } });
+  await replaceSourceEditorText(JSON.stringify(parsed, null, 2));
   fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
   expect(document.querySelector('[data-source-status]')?.getAttribute('data-source-status')).toBe(
     'applied',
@@ -83,9 +79,9 @@ describe('a decimal question’s minimum', () => {
     expect(field?.minimum).toBe('2.5');
   });
 
-  it('leaves a fractional bound the document already states alone when the row is only visited', () => {
+  it('leaves a fractional bound the document already states alone when the row is only visited', async () => {
     openReading();
-    applySourceWithBound('2.5');
+    await applySourceWithBound('2.5');
     expect(draft().fields.find((entry) => entry.fieldId === 'f_reading')?.minimum).toBe('2.5');
 
     // Opening the question and leaving its minimum row without typing anything.

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readDocument } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
 import { App } from '../App.js';
+import { sourceEditorText } from './support/source-editor.js';
 
 /**
  * The Studio's rule builder, in the host that actually mounts it.
@@ -34,10 +35,7 @@ function openQuote(): void {
 
 /** The draft as the source editor holds it, which is the document the store applied. */
 function draft(): AuthoringDocument {
-  const source = document.querySelector<HTMLTextAreaElement>('#source-text');
-  if (source === null) throw new Error('the source panel is not mounted');
-  const parsed: unknown = JSON.parse(source.value);
-  const read = readDocument(parsed);
+  const read = readDocument(JSON.parse(sourceEditorText()));
   if (!read.ok) throw new Error(`the draft is not readable: ${read.refusal.code}`);
   return read.document;
 }

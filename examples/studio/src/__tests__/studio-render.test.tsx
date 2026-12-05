@@ -12,6 +12,7 @@ import { buildDraft, publishDraft, reviewedDocument } from '../studio/publish.js
 import { capture, importJsonSuite, replay } from '../studio/scenarios.js';
 import { PublishPanel } from '../publish-panel.js';
 import { StudioCopyContext, studioCopy } from '../copy.js';
+import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 
 /**
  * Mounted assertions over the studio's real form and page wiring.
@@ -573,18 +574,16 @@ describe('scenario import and publishing', () => {
     expect(screen.getByText('Checked. Publishing will make this version live.')).toBeDefined();
   });
 
-  it('does not call a behaviour change ready when its revision is refused', () => {
+  it('does not call a behaviour change ready when its revision is refused', async () => {
     const { container } = render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Multi-column request' }));
 
     // Move one rule's behaviour without advancing the edition: the same change an author makes
     // by editing the sentence, stated through the source door the workspace already owns.
     fireEvent.click(screen.getByRole('tab', { name: 'Source' }));
-    const source = container.querySelector<HTMLTextAreaElement>('#source-text')?.value ?? '';
+    const source = sourceEditorText();
     expect(source).toContain('f_quantity >= 1');
-    fireEvent.change(screen.getByLabelText('Form text'), {
-      target: { value: source.replace('f_quantity >= 1', 'f_quantity >= 2') },
-    });
+    await replaceSourceEditorText(source.replace('f_quantity >= 1', 'f_quantity >= 2'));
     fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Questions' }));
 

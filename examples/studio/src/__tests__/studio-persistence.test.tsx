@@ -10,6 +10,7 @@ import {
   DRAFT_STORAGE_PREFIX,
   LAST_OPENED_KEY,
 } from '../studio/draft-storage.js';
+import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 
 /**
  * The working document survives a reload.
@@ -47,14 +48,12 @@ function openTab(name: string): void {
  * Makes one real document edit through the source door.
  *
  * The visual inspector is being reskinned in a parallel lane, so its labels are not a stable
- * contract for this suite; the source editor's textarea and its apply action are what the session
- * itself hands the store, and the fact under test is that the store's document survives a reload.
+ * contract for this suite; the source editor and its apply action are what the session itself
+ * hands the store, and the fact under test is that the store's document survives a reload.
  */
-function editSourceText(replacement: string): void {
+async function editSourceText(replacement: string): Promise<void> {
   openTab('Source');
-  const textarea = document.querySelector<HTMLTextAreaElement>('#source-text');
-  if (textarea === null) throw new Error('the source editor is not mounted');
-  const parsed: unknown = JSON.parse(textarea.value);
+  const parsed: unknown = JSON.parse(sourceEditorText());
   if (typeof parsed !== 'object' || parsed === null) throw new Error('the draft is not an object');
   const document_ = parsed as { messages?: Record<string, Record<string, string>> };
   const messages = document_.messages;
@@ -62,7 +61,7 @@ function editSourceText(replacement: string): void {
   const key = Object.keys(messages)[0];
   if (key === undefined) throw new Error('the draft declares no message key');
   messages[key] = { ...messages[key], en: replacement };
-  fireEvent.change(textarea, { target: { value: JSON.stringify(parsed, null, 2) } });
+  await replaceSourceEditorText(JSON.stringify(parsed, null, 2));
   fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
   expect(document.querySelector('[data-source-status]')?.getAttribute('data-source-status')).toBe(
     'applied',
@@ -100,7 +99,7 @@ describe('the unsaved draft', () => {
   it('restores the document, the template and the editor tab after a reload', async () => {
     const first = render(<App />);
     openTemplate();
-    editSourceText('Reviewer note');
+    await editSourceText('Reviewer note');
 
     await waitFor(() => {
       expect(hasDraft()).toBe(true);
@@ -120,14 +119,13 @@ describe('the unsaved draft', () => {
     // The tab is the one the author left, and the source text is the edited draft.
     const sourceTab = screen.getByRole('tab', { name: 'Source' });
     expect(sourceTab.getAttribute('aria-selected')).toBe('true');
-    const source = document.querySelector<HTMLTextAreaElement>('#source-text');
-    expect(source?.value ?? '').toContain('Reviewer note');
+    expect(sourceEditorText()).toContain('Reviewer note');
   });
 
   it('discards a restored draft, returns to the gallery and writes nothing back', async () => {
     const first = render(<App />);
     openTemplate();
-    editSourceText('Reviewer note');
+    await editSourceText('Reviewer note');
     await waitFor(() => {
       expect(hasDraft()).toBe(true);
     });
@@ -152,7 +150,7 @@ describe('the unsaved draft', () => {
   it('asks before leaving a dirty editor, and keeps the draft when the author goes', async () => {
     render(<App />);
     openTemplate();
-    editSourceText('Reviewer note');
+    await editSourceText('Reviewer note');
     await waitFor(() => {
       expect(hasDraft()).toBe(true);
     });
@@ -185,17 +183,15 @@ describe('the unsaved draft', () => {
 
     render(<App />);
     openTemplate();
-    editSourceText('Reviewer note');
+    await editSourceText('Reviewer note');
 
     await waitFor(() => {
       expect(screen.queryByText(/Your browser could not save this draft/u)).not.toBeNull();
     });
     expect(screen.getByText(/Your browser could not save this draft/u)).not.toBeNull();
     // The page still edits: the failed write is a note, not a dead session.
-    editSourceText('Second note');
-    expect(document.querySelector<HTMLTextAreaElement>('#source-text')?.value ?? '').toContain(
-      'Second note',
-    );
+    await editSourceText('Second note');
+    expect(sourceEditorText()).toContain('Second note');
     expect(hasDraft()).toBe(false);
   });
 
@@ -271,7 +267,7 @@ describe('the unsaved draft', () => {
 
     // An edit after the publish is the only thing that makes the badge dirty, and it moves the
     // document hash away from the stored published hash by the same amount.
-    editSourceText('A later correction');
+    await editSourceText('A later correction');
     await waitFor(() => {
       expect(document.querySelector('[data-dirty]')?.getAttribute('data-dirty')).toBe('true');
     });

@@ -271,7 +271,9 @@ export function App(): ReactElement {
   const [locale, setLocale] = useState<string>(
     boot.draft?.locale ?? STUDIO_FIXTURES[0]?.document.defaultLocale ?? 'en',
   );
-  const copy = studioCopy(locale);
+  // One copy object per locale: the tree reads it through context, and the source editor's effect
+  // compares it by identity to reconfigure the library's translated words only when it changes.
+  const copy = useMemo(() => studioCopy(locale), [locale]);
   const fixture =
     open?.kind === 'fixture'
       ? ALL_STUDIO_FIXTURES.find((entry) => entry.id === open.id)
@@ -1696,7 +1698,7 @@ function DraftEditor(props: {
           developer
           notice={<RefusalNotice name="draft" refusal={refusal} />}
         >
-          <SourcePanel document={document} session={session} />
+          <SourcePanel document={document} session={session} build={review.build} />
         </PageFrame>
       ),
     },

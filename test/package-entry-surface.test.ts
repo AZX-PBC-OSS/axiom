@@ -380,6 +380,7 @@ const COMPILER_ROOT_EXPORTS = [
   'exportScenarioCsv',
   'inspectSchemaDocument',
   'inspectYamlDocument',
+  'isEmptyDraftFields',
   'isLocaleTag',
   'layoutShapeContext',
   'layoutShapeErrors',

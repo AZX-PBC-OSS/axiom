@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sourceText, writeSource } from './journeys.js';
 
 /**
  * **The working draft survives a reload** — the one durability the Studio can offer.
@@ -9,7 +10,7 @@ import { expect, test } from '@playwright/test';
  * the session must say it was restored.
  *
  * The edit is the source editor rather than the palette because the shell is being reskinned in a
- * parallel lane; the textarea and its apply action are the session's own door and the paper trail
+ * parallel lane; the editor and its apply action are the session's own door and the paper trail
  * this proof needs. The open and the assertions use only the studio's durable attributes.
  */
 test.describe('the unsaved draft', () => {
@@ -19,8 +20,7 @@ test.describe('the unsaved draft', () => {
     await expect(page.locator('[data-document]')).toBeVisible();
 
     await page.getByRole('tab', { name: 'Source' }).click();
-    const textarea = page.locator('#source-text');
-    const text = await textarea.inputValue();
+    const text = await sourceText(page);
     const document_ = JSON.parse(text) as {
       locales?: readonly string[];
       fields: { fieldId: string; primitive: string; control: string; labelKey: string }[];
@@ -42,20 +42,20 @@ test.describe('the unsaved draft', () => {
       fieldId: 'f_reload_note',
       colSpan: 1,
     });
-    await textarea.fill(JSON.stringify(document_, null, 2));
+    await writeSource(page, JSON.stringify(document_, null, 2));
     await page.getByRole('button', { name: 'Apply changes' }).click();
     // The status is painted in the same commit that swaps the draft, so the reload below follows
     // a committed edit. It is still inside the 400 ms debounce window, which is the point.
     await expect(page.locator('[data-source-status="applied"]')).toBeVisible();
 
-    // The bytes the editor shows after the apply are the document's canonical spelling; the
+    // The bytes the editor shows after the apply are the draft's presentation spelling; the
     // reload must restore exactly those bytes, not a re-serialised near-copy.
-    const saved = await textarea.inputValue();
+    const saved = await sourceText(page);
     await page.reload();
 
     await expect(page.getByText(/Restored your unsaved work from \d{2}:\d{2}/u)).toBeVisible();
     await page.getByRole('tab', { name: 'Source' }).click();
-    await expect(page.locator('#source-text')).toHaveValue(saved);
+    expect(await sourceText(page)).toBe(saved);
     await page.getByRole('tab', { name: 'Questions' }).click();
     await expect(
       page.getByRole('button', { name: 'Reviewer note', exact: true }).first(),
@@ -84,9 +84,8 @@ test.describe('the unsaved draft', () => {
     await page.goto('/');
     await page.locator('[data-fixture="time_window_booking"]').click();
     await page.getByRole('tab', { name: 'Source' }).click();
-    const textarea = page.locator('#source-text');
-    const source = await textarea.inputValue();
-    await textarea.fill(source.replace('What is this window for?', 'What is this slot for?'));
+    const source = await sourceText(page);
+    await writeSource(page, source.replace('What is this window for?', 'What is this slot for?'));
     await page.getByRole('button', { name: 'Apply changes' }).click();
     await expect(page.locator('[data-source-status="applied"]')).toBeVisible();
 
@@ -125,25 +124,25 @@ test.describe('the unsaved draft', () => {
     await second.locator('[data-fixture="time_window_booking"]').click();
     await second.getByRole('tab', { name: 'Source' }).click();
 
-    const firstSource = (await first.locator('#source-text').inputValue()).replace(
+    const firstSource = (await sourceText(first)).replace(
       'What is this window for?',
       'Which window does the visitor want?',
     );
-    const secondSource = (await second.locator('#source-text').inputValue()).replace(
+    const secondSource = (await sourceText(second)).replace(
       'What is this window for?',
       'Which slot would you like?',
     );
     expect(firstSource).not.toBe(secondSource);
 
-    await first.locator('#source-text').fill(firstSource);
+    await writeSource(first, firstSource);
     await first.getByRole('button', { name: 'Apply changes' }).click();
     await expect(first.locator('[data-source-status="applied"]')).toBeVisible();
-    const firstSaved = await first.locator('#source-text').inputValue();
+    const firstSaved = await sourceText(first);
 
-    await second.locator('#source-text').fill(secondSource);
+    await writeSource(second, secondSource);
     await second.getByRole('button', { name: 'Apply changes' }).click();
     await expect(second.locator('[data-source-status="applied"]')).toBeVisible();
-    const secondSaved = await second.locator('#source-text').inputValue();
+    const secondSaved = await sourceText(second);
     expect(secondSaved).not.toBe(firstSaved);
 
     // Reloading the first tab flushes *its* in-memory draft on pagehide, so the last write is
@@ -151,14 +150,13 @@ test.describe('the unsaved draft', () => {
     // the shared entry always holds one complete document, and the banner says it was restored.
     await first.reload();
     await expect(first.getByText(/Restored your unsaved work from \d{2}:\d{2}/u)).toBeVisible();
-    await first.getByRole('tab', { name: 'Source' }).click();
-    await expect(first.locator('#source-text')).toHaveValue(firstSaved);
-    await expect(first.locator('#source-text')).not.toHaveValue(secondSaved);
+    const restoredFirst = await sourceText(first);
+    expect(restoredFirst).toBe(firstSaved);
+    expect(restoredFirst).not.toBe(secondSaved);
 
     // The second tab still holds its own draft in memory; reloading it after its own write
     // restores that whole document, not a blend of the two.
     await second.reload();
-    await second.getByRole('tab', { name: 'Source' }).click();
-    await expect(second.locator('#source-text')).toHaveValue(secondSaved);
+    expect(await sourceText(second)).toBe(secondSaved);
   });
 });

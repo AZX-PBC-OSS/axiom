@@ -8,6 +8,7 @@ import { studioCopy } from '../copy.js';
 import { canDeclareAvailability, rowArrayOf } from '../editor/commands.js';
 import { suggestionTargetsOf } from '../studio/rule-context.js';
 import { readSource } from '../studio/source.js';
+import { replaceSourceEditorText, sourceEditorText } from './support/source-editor.js';
 
 /**
  * The configurator surface, authored in the rail.
@@ -50,9 +51,7 @@ function openRailTab(rail: HTMLElement, name: string): void {
 
 /** The document the editor holds, read through the source panel that writes it. */
 function draft(): AuthoringDocument {
-  const source = document.querySelector<HTMLTextAreaElement>('#source-text');
-  if (source === null) throw new Error('the source panel is not mounted');
-  const read = readDocument(JSON.parse(source.value));
+  const read = readDocument(JSON.parse(sourceEditorText()));
   if (!read.ok) throw new Error(`the draft is not readable: ${read.refusal.code}`);
   return read.document;
 }
@@ -175,7 +174,7 @@ describe('a choice’s availability', () => {
     expect(container.querySelector('[data-preview-binding="f_score"]')).not.toBeNull();
   });
 
-  it('carries imported message keys, translations and reason arguments through a rail edit', () => {
+  it('carries imported message keys, translations and reason arguments through a rail edit', async () => {
     const container = openSurvey();
     const initial = draft();
     const imported: AuthoringDocument = {
@@ -210,11 +209,7 @@ describe('a choice’s availability', () => {
       },
     };
     fireEvent.click(screen.getByRole('tab', { name: 'Source' }));
-    const source = document.querySelector<HTMLTextAreaElement>('#source-text');
-    expect(source).not.toBeNull();
-    fireEvent.change(source as HTMLTextAreaElement, {
-      target: { value: JSON.stringify(imported) },
-    });
+    await replaceSourceEditorText(JSON.stringify(imported));
     fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Questions' }));
 
@@ -641,7 +636,7 @@ describe('a check’s alternatives', () => {
     expect(problems.map((problem) => problem.messageKey)).toEqual([labelKey]);
   });
 
-  it('edits a validate check across the whole form from the rail', () => {
+  it('edits a validate check across the whole form from the rail', async () => {
     const container = openSurvey();
     const initial = draft();
     const imported: AuthoringDocument = {
@@ -684,11 +679,7 @@ describe('a check’s alternatives', () => {
     const read = readSource(sourceText, 'json');
     expect(read.ok ? [] : read.problems).toEqual([]);
     fireEvent.click(screen.getByRole('tab', { name: 'Source' }));
-    const source = document.querySelector<HTMLTextAreaElement>('#source-text');
-    expect(source).not.toBeNull();
-    fireEvent.change(source as HTMLTextAreaElement, {
-      target: { value: sourceText },
-    });
+    await replaceSourceEditorText(sourceText);
     fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Questions' }));
 

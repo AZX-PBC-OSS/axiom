@@ -7,6 +7,7 @@ import { App } from '../App.js';
 import { STUDIO_FIXTURES } from '../fixtures/index.js';
 import { commandsForInspectorChange } from '../studio/inspector-commands.js';
 import { STUDIO_TEMPLATES } from '../templates.js';
+import { sourceEditorText } from './support/source-editor.js';
 
 /**
  * Adding a check, in both places a host writes one.
@@ -25,10 +26,7 @@ beforeEach(() => {
 
 /** The draft as the source editor holds it. */
 function draft(): AuthoringDocument {
-  const source = document.querySelector<HTMLTextAreaElement>('#source-text');
-  if (source === null) throw new Error('the source panel is not mounted');
-  const parsed: unknown = JSON.parse(source.value);
-  const read = readDocument(parsed);
+  const read = readDocument(JSON.parse(sourceEditorText()));
   if (!read.ok) throw new Error(`the draft is not readable: ${read.refusal.code}`);
   return read.document;
 }

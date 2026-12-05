@@ -15,8 +15,8 @@ import type { MachineTextEvidence } from './machine-text.js';
  *  - `translationWork` is the list of sentences waiting for a translator, with the question that
  *    owns each one, the text to start from and the catalogue path. It also carries the copied
  *    rows the machine-text ledger tracks, so "missing" and "copied" are two states of one count.
- *  - `classifyBuildDiagnostics` sorts a strict build's findings into the errors a card may paint
- *    and the translation notes that belong to the Languages panel.
+ *  - `classifyBuildDiagnostics` sorts a compile's findings into the errors a card may paint and
+ *    the translation notes that belong to the Languages panel.
  *
  * Both read `translationGaps`, the compiler's own completeness walk, so the panel, the checklist
  * and the publish gate cannot disagree about which sentences are outstanding.
@@ -147,7 +147,7 @@ export function translationWork(
   };
 }
 
-/** The strict build's findings, split into card errors and translation notes. */
+/** A compile's findings, split into card errors and translation notes. */
 export interface ClassifiedDiagnostics {
   /** Findings about the document's shape, its references or its expressions. */
   readonly errors: readonly SchemaDiagnostic[];
@@ -156,12 +156,13 @@ export interface ClassifiedDiagnostics {
 }
 
 /**
- * Sorts a build's findings by what an author can do about them.
+ * Sorts a compile's findings by what an author can do about them.
  *
  * The completeness walk reports one `MESSAGE_LOCALE` per entry that lacks a declared locale; those
  * findings name a message key and no single locale, which is what distinguishes them from an
  * invalid tag or a `defaultLocale` outside the set. The split is cross-checked against the work
- * list as well, so only a sentence the panel actually lists becomes a note.
+ * list as well, so only a sentence the panel actually lists becomes a note. The strict build and
+ * the source door's inspection run the same walk, so both read their answer from here.
  */
 export function classifyBuildDiagnostics(
   document: AuthoringDocument,

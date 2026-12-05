@@ -178,10 +178,27 @@ export async function redo(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
 }
 
-/** The source tab's editor, applied. */
-export async function applySource(page: Page, text: string): Promise<void> {
+/** Replaces the source editor's text, on the tab that holds it. */
+export async function writeSource(page: Page, text: string): Promise<void> {
   await pageTab(page, 'Source').click();
   await page.locator('#source-text').fill(text);
-  await page.getByRole('button', { name: 'Apply changes' }).click();
-  await pageTab(page, 'Questions').click();
+}
+
+/**
+ * The whole text the source editor holds, read through the file its Download action saves.
+ *
+ * A code editor renders only the lines on screen, so the browser's DOM is not the document; the
+ * download is the author-facing path that hands over every byte, and reading it here also proves
+ * that action delivers what is on screen.
+ */
+export async function sourceText(page: Page): Promise<string> {
+  await pageTab(page, 'Source').click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download', exact: true }).click(),
+  ]);
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString('utf8');
 }

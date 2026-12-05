@@ -9,6 +9,7 @@ import {
   pageTab,
   restrictPage,
   ruleBuilder,
+  sourceText,
 } from './journeys.js';
 
 /**
@@ -31,7 +32,7 @@ test.describe('the admin tasks', () => {
     await fewest.press('Tab');
 
     await pageTab(page, 'Source').click();
-    await expect(page.locator('#source-text')).toHaveValue(/"minItems":\s*1/u);
+    expect(await sourceText(page)).toMatch(/"minItems":\s*1/u);
     await pageTab(page, 'Questions').click();
     await expect(card(page, 'Site photographs')).toBeVisible();
   });
@@ -146,6 +147,6 @@ test.describe('the admin tasks', () => {
     await expect(page.locator('[data-inspector-note]')).toHaveCount(0);
     await expect(page.locator('[data-rule-list]')).toContainText('has_cap');
     await pageTab(page, 'Source').click();
-    await expect(page.locator('#source-text')).toHaveValue(/has_cap\('supervisor'\)/u);
+    expect(await sourceText(page)).toMatch(/has_cap\('supervisor'\)/u);
   });
 });
