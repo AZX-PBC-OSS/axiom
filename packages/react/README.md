@@ -99,7 +99,7 @@ Subscriptions are granular: editing one field re-renders only that field and any
 | `useFormValueDisplay()`                                                             | Returns the `valueDisplay` prop the nearest `FormProvider` or `PreviewFormProvider` was given (`undefined` when none), so every renderer consults one value-display source without the host cloning copy contexts.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `useOptionalFormValueDisplay()`                                                     | The same port for an adapter that paints a tree which need not sit under a session (a host-built `LayoutTree`), answering `undefined` where `useFormValueDisplay()` refuses.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `useFieldValue(fieldId, rowKey?)`                                                   | Returns a field's value tagged by type (`absent`, `unreadable`, `text`, `integer`, `boolean`, `money`, `timeslot`, `reference`, `list`, `record`, or `opaque`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `useSchema()` / `useFields()` / `useIdPrefix()`                                     | Reads the compiled schema, its field declarations (ready for `renderLayout`), and the session's element-id prefix (needed by `renderErrorSummary` and custom markup).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `useSchema()` / `useFields()` / `useFormFields()` / `useIdPrefix()`                 | Reads the compiled schema, its field declarations (ready for `renderLayout`), and the session's element-id prefix (needed by `renderErrorSummary` and custom markup). `useFormFields()` answers the same declarations array as `useFields()` under either provider; it is the name a renderer reads when its `fields` prop is omitted, so `@azx-pbc/axiom-web` paints a compiled schema and a draft preview identically.                                                                                                                                                                                                                                        |
 | `fieldDomId` / `fieldErrorId` / `fieldDescriptionId`                                | Builds safe element ids from `(idPrefix, bindingKey)` by percent-encoding the key so multiple forms never collide and whitespace in natural row keys stays valid in HTML.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `useFieldArray(arrayFieldId)`                                                       | Returns identity-stable `rows` (`RowRef[]`), array operations (`append`, `insert`, `remove`, `move`, `moveRow`, `replace`), and `mutations` permissions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `useUnaddressedRowKeys(values)`                                                     | React keys for the rows of a list the engine holds no row identity for (a `media_ref[]` inside a repeating record row): `keys` positionally, and `expectRemoval(index)` / `expectAppend(value)` to call before the write that removes or appends a row so the survivors keep the keys they had.                                                                                                                                                                                                                                                                                                                                                                 |
@@ -220,6 +220,45 @@ Stale responses arriving after a newer request or after unmount are discarded au
 `<PreviewFormProvider preview={source} ...>` opens a form session over a `PreviewFormSource` instead of a compiled schema. The source is the draft handle an authoring tool produces: it names `previewOnly`, `sourceHash`, `schemaId`, `fields`, its locales, and its message and layout doors, and carries none of the three facts an artifact is read from: no `CompiledSchema`, no `reportHash`, no `behaviorHash`. `useSchema()` and the typed-artifact binding doors refuse under a preview, and every report-bearing door (`getReport()`, `propose`, proposals, `explainField()`) answers with the digest-free facts.
 
 Every standard untyped hook and renderer path that works under `FormProvider` works identically under `PreviewFormProvider`, so a renderer such as `@azx-pbc/axiom-web` mounts over a draft with no preview-specific copy of itself. Hosts pass the standard session props (`initialValues`, `overlay`/`access`, `redacted`, `sessionWrites`, `env`, `valueDisplay`, `optionSources`, and the rest) exactly as they do for a deployment. The preview source and producer types omit both digests. The shared session handle marks them optional so one handle can describe compiled and preview sessions, but a preview never returns either at runtime: no draft acquires a deployment answer while it is still a draft.
+
+A successful `@azx-pbc/axiom-builder` `compilePreview()` handle is structurally this source, so a host hands it straight to the provider and never casts it:
+
+```tsx
+import type { ReactElement } from 'react';
+import { PreviewFormProvider, seededIdFactory, useFormatMessage } from '@azx-pbc/axiom-react';
+import type { PreviewSuccess } from '@azx-pbc/axiom-builder';
+import type { AccessEntry, WireRecord } from '@azx-pbc/axiom-runtime';
+import { RenderedForm } from '@azx-pbc/axiom-web';
+
+function DraftForm(props: { readonly locale: string }): ReactElement {
+  const translate = useFormatMessage(props.locale);
+  // `RenderedForm` reads the draft's declarations from the session, so no `fields` prop is
+  // threaded down from the handle.
+  return <RenderedForm translate={translate} locale={props.locale} />;
+}
+
+export function DraftPreview(props: {
+  readonly preview: PreviewSuccess;
+  readonly record: WireRecord;
+  readonly recordId: string;
+  readonly locale: string;
+  readonly access: readonly AccessEntry[];
+}): ReactElement {
+  return (
+    <PreviewFormProvider
+      key={`${props.preview.sourceHash}:${props.preview.defaultLocale ?? ''}:${props.recordId}`}
+      preview={props.preview}
+      initialValues={props.record}
+      access={props.access}
+      idFactory={seededIdFactory(props.preview.sourceHash)}
+    >
+      <DraftForm locale={props.locale} />
+    </PreviewFormProvider>
+  );
+}
+```
+
+The declaration array `useFormFields()` answers is the handle's own `fields`, and the session's messages, locale resolution and layout come from the handle's `formatMessage`, `resolveLocale` and `evaluateLayout`, so the painted draft is the document the author is editing rather than a last-good build. Pass the author session's access projection as shown; omitting every access source intentionally paints a read-only form. The key opens a fresh session when the draft, record, or preview locale changes, and the seeded factory supplies assigned-row ids. When reopening a saved record, pass its `rowManifest` too so existing assigned-row keys replay, and use a different `idFactory` seed from the one that minted those keys so an appended row cannot collide with them.
 
 ## Localized messages and value formatting
 

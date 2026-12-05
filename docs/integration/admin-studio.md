@@ -10,11 +10,11 @@ The authoring store supports the complete schema lifecycle: editing existing rul
 
 ```sh
 pnpm add @azx-pbc/axiom-builder @azx-pbc/axiom-compiler @azx-pbc/axiom-runtime
-pnpm add @azx-pbc/axiom-react react@^19                # if the host mounts a live React form preview
+pnpm add @azx-pbc/axiom-react @azx-pbc/axiom-web react@^19 react-dom@^19 # live Web form preview
 pnpm add @azx-pbc/axiom-form-builder react@^19         # optional: shipped rule builder and inspector UI
 ```
 
-`@azx-pbc/axiom-builder` is the headless authoring store (depending on the compiler and runtime). Add `@azx-pbc/axiom-react` if your studio mounts a live interactive form preview; backend-only draft services do not need it. If you use the UI components from `@azx-pbc/axiom-form-builder`, import its optional stylesheet `@azx-pbc/axiom-form-builder/styles.css`.
+`@azx-pbc/axiom-builder` is the headless authoring store (depending on the compiler and runtime). Add `@azx-pbc/axiom-react` and `@azx-pbc/axiom-web` if your studio mounts the live Web form preview shown below; backend-only draft services need neither package. If you use the UI components from `@azx-pbc/axiom-form-builder`, import its optional stylesheet `@azx-pbc/axiom-form-builder/styles.css`.
 
 ## 1. Connect the authoring store to React
 
@@ -186,8 +186,45 @@ export function authorTheRest(store: AuthoringStore): void {
 
 Studio workflows use two separate compilation paths:
 
-- **`compilePreview`** compiles a single-locale fallback of an in-progress draft inside a closure. It returns evaluated form state, missing translation gaps, and a preview evaluation function, without exposing a publishable artifact, report hash, or behavior hash. This lets authors test forms while translations are still incomplete.
-- **`compile`** runs the strict production build, requiring every declared locale, reference, and layout constraint to be valid. Its compiled artifact powers production React forms and the publish gate.
+- **`compilePreview`** compiles a single-locale fallback of an in-progress draft inside a closure. It returns the derived form state and missing translation gaps together with the declarations, message catalogue, locale resolution and layout evaluation a form session binds, and it exposes no publishable artifact, report hash, or behavior hash. This lets authors edit a live interactive form while translations are still incomplete. The handle is structurally `@azx-pbc/axiom-react`'s `PreviewFormSource`, so a React host mounts it directly.
+- **`compile`** runs the strict production build, requiring every declared locale, reference, and layout constraint to be valid. Its compiled artifact powers deployed React forms and the publish gate, and it is never required to render an interactive preview.
+
+```tsx
+import type { ReactElement } from 'react';
+import type { PreviewSuccess } from '@azx-pbc/axiom-builder';
+import { PreviewFormProvider, seededIdFactory, useFormatMessage } from '@azx-pbc/axiom-react';
+import type { AccessEntry, WireRecord } from '@azx-pbc/axiom-runtime';
+import { RenderedForm } from '@azx-pbc/axiom-web';
+
+function DraftForm(props: { readonly locale: string }): ReactElement {
+  const translate = useFormatMessage(props.locale);
+  // `RenderedForm` reads the draft's declarations from the session, so no `fields` prop is
+  // threaded down from the handle.
+  return <RenderedForm translate={translate} locale={props.locale} />;
+}
+
+export function DraftPreview(props: {
+  readonly preview: PreviewSuccess;
+  readonly record: WireRecord;
+  readonly recordId: string;
+  readonly locale: string;
+  readonly access: readonly AccessEntry[];
+}): ReactElement {
+  return (
+    <PreviewFormProvider
+      key={`${props.preview.sourceHash}:${props.preview.defaultLocale ?? ''}:${props.recordId}`}
+      preview={props.preview}
+      initialValues={props.record}
+      access={props.access}
+      idFactory={seededIdFactory(props.preview.sourceHash)}
+    >
+      <DraftForm locale={props.locale} />
+    </PreviewFormProvider>
+  );
+}
+```
+
+Pass the author session's access projection so the preview is interactive; omitting every access source intentionally paints it read-only. The key opens a fresh session when the draft, record, or preview locale changes, and the seeded factory supplies assigned-row ids. When reopening a saved record, pass its `rowManifest` too so existing assigned-row keys replay, and use a different `idFactory` seed from the one that minted those keys so an appended row cannot collide with them. A structural or expression error makes `compilePreview` fail, and the studio then keeps the last preview it compiled rather than falling back to a strict artifact.
 
 ```typescript
 import { compilePreview, serializeDocument } from '@azx-pbc/axiom-builder';

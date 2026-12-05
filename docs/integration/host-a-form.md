@@ -240,9 +240,11 @@ function bindingOf(blocker: Extract<FormBlocker, { kind: 'rule' | 'required' }>)
 declare function submitToHostApi(values: Readonly<Record<string, unknown>>): Promise<void>;
 ```
 
-Here is how the three core hooks divide responsibilities:
+Here is how the core hooks divide responsibilities:
 
-- **`useField(fieldId)`** returns the evaluated state for a single binding: `value`, `text`, `visible`, `enabled`, `mayWrite`, `disabled`, `readOnly`, `required`, `maskedText`, `errors`, `dirty`, `hints`, `a11y`, and stable setters. Each call subscribes only to its own field, preventing sibling controls from re-rendering on keystrokes. Pass `valueDisplay` on `FormProvider` to format non-editable booleans and lists into localized strings (without it, they render as empty strings).
+- **`useField(fieldId)`** returns the evaluated state for a single binding: `value`, `text`, `visible`, `enabled`, `mayWrite`, `disabled`, `readOnly`, `required`, `maskedText`, `errors`, `dirty`, `hints`, `a11y`, and stable setters. Each call subscribes only to its own field, preventing sibling controls from re-rendering on keystrokes. Pass `valueDisplay` on `FormProvider` to format non-editable booleans and lists into localized strings (without it, a headless control renders them as empty strings and the reference renderers fall back to their own copy catalogue).
+- **`useFormFields()`** returns the session's compiled field declarations, the same array `useFields()` answers under either `FormProvider` or `<PreviewFormProvider>`. A renderer reads it when its `fields` prop is omitted, which is how the Web `RenderedForm` and `ErrorSummary` paint a compiled schema and a draft preview with one component.
+- **`useFormValueDisplay()`** returns the `valueDisplay` prop the enclosing provider was given. A host with a zone-aware service label states it once there instead of cloning a copy context: on Web the reference renderers consult it before `FormCopy.display` and then a `timeslot`'s UTC window, and on React Native they consult it before `HostCopy.display`.
 - **`useForm()`** returns imperative session actions (`handleSubmit`, `reset`, `exportSubmission`, and atomic batch/proposal methods) and never triggers re-renders.
 - **`useFormState()`** subscribes to form-level summary state (`isValid`, `isSubmitting`, `errors`, `blockers`, `ready`, `verdict`, and `undeterminedChecks`).
 
@@ -797,11 +799,9 @@ Pass `components` to `RenderedForm` or `LayoutTree` to replace specific controls
 
 ```tsx
 import type { ReactElement } from 'react';
-import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 import type { ControlComponentProps } from '@azx-pbc/axiom-web';
 
-declare const artifact: CompiledSchema;
 declare const translate: (key: string) => string;
 
 function CustomDate({
@@ -828,19 +828,15 @@ function CustomDate({
 }
 
 export function FormBody(): ReactElement {
-  return (
-    <RenderedForm
-      fields={artifact.fields}
-      translate={translate}
-      components={{ date: CustomDate }}
-    />
-  );
+  // Omit `fields` and the form reads the session's declarations; pass it when the host holds an
+  // array of its own.
+  return <RenderedForm translate={translate} components={{ date: CustomDate }} />;
 }
 ```
 
 Valid keys in `components` are every built-in `Control` plus `signature` and `media`. Unspecified slots use the default renderer, and computed or masked fields always use the default static display. Each slot receives `constraints` (`minimum`, `maximum`, `step`, `units`, `accept`, `maxBytes`, `scale`, `currency`) and `options`, making it straightforward to drop in a Mantine `DateInput`, Radix calendar, or custom widget. A slot that paints its own group caption (a `fieldset` and `legend`, as a custom `address` control usually does) keeps that caption: the adapter does not add a second outer `<label>` for it.
 
-A custom address control can reuse Axiom's ISO 3166-1 alpha-2 table instead of restating it: `ALPHA2_COUNTRY_CODES` is exported from `@azx-pbc/axiom-web` as a frozen, alphabetically sorted list of upper-case codes.
+A custom address control can reuse Axiom's ISO 3166-1 alpha-2 table instead of restating it: `ALPHA2_COUNTRY_CODES` is exported from `@azx-pbc/axiom-web` as a frozen, alphabetically sorted list of upper-case codes. `postalCode` is optional in the wire shape `{ line1, line2?, city, region?, postalCode?, country }`, and the built-in address control treats it that way: a blank postal code commits a record without the key, the postal code input is never marked required even when the enclosing field is, and display formatting omits the segment rather than rendering a dangling separator.
 
 Pass `layout` to wrap or replace structural containers (`section`, `group`, `wizard`, `step`, `record`, `records`, `heading`, `callout`, `divider`, `summary_card`, `error_summary`). Each layout slot receives `node`, `translate`, `level`, and the default rendering as `children`.
 
@@ -992,12 +988,13 @@ Media lines (`mediaLine`, `mediaDisplayLine`) state the reference's host-supplie
 `error_summary` declaration, so a host that mounts `<RenderedForm>` alone paints no announcement
 and gets no focus handoff when a submit is refused.
 
-Mount the adapter's `ErrorSummary` above the form, with the same `fields` and `translate` the body
-receives: `<ErrorSummary fields={compiled.fields} translate={translate} />`. It derives the same
-blocking list the session uses, paints it as `role="alert"` once a failure is decided, links each
-entry to the control it names, accepts host-stated `extraItems`, and after a refused submit moves
-focus to the first control marked `aria-invalid="true"` (or to the summary itself when no control
-can take it).
+Mount the adapter's `ErrorSummary` above the form, with the same `translate` the body receives:
+`<ErrorSummary translate={translate} />`. Both components read `fields` from the session through
+`useFormFields()` when the prop is omitted, and an explicit `fields` array still wins. `ErrorSummary`
+derives the same blocking list the session uses, paints it as `role="alert"` once a failure is
+decided, links each entry to the control it names, accepts host-stated `extraItems`, and after a
+refused submit moves focus to the first control marked `aria-invalid="true"` (or to the summary
+itself when no control can take it).
 
 A host constructing `RenderNode[]` itself may include an `error_summary` node in a custom
 `LayoutTree`. That node renders the presentation tree's list but does not perform the refused-submit

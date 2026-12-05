@@ -136,6 +136,8 @@ When using `RenderedForm`, coded slot options support cursor pagination and unav
 - **Per-response metadata:** A page may state `meta` alongside `items` and `nextCursor` (the loader above reports the `eventZone` it answered for). `useAsyncOptions` exposes it as `list.meta`, replaces it whole with each resolved page, and clears it to `undefined` whenever the pages clear: a dependency change or revocation, a search reset, a reload, or the last consumer unmounting.
 - **Unavailable coded slots:** When any loaded coded item sets `available: false`, Axiom records it in `unavailableOptions` and `RenderedForm` displays a focusable choice list (`role="listbox"`) where unavailable slots have `aria-disabled="true"` and show the translated `unavailableMessageKey` (or default unavailable text). Holding an unavailable coded slot adds an `unavailableOption` entry to `FormBlocker`, setting the form verdict to `BLOCKED` so `handleSubmit` blocks submission.
 
+How a window is worded: the shipped `timeslot` control labels each offered window with the item's translated `labelKey` when it states one. Otherwise the `valueDisplay` prop on `FormProvider` (or `<PreviewFormProvider>`) answers, then `FormCopy.display`, and last the localized UTC window marked `UTC`. A host that holds a service clock therefore states its zone-aware label once on the provider and the built-in picker paints it, with no cloned `FormCopyContext`. A custom control that words its own labels should follow the same order.
+
 ## 3. Coded slots versus `timeslot` fields (`RULES-7.1.5`)
 
 Specification rule `[RULES-7.1.5]` distinguishes scalar coded options from structured `timeslot` records:
@@ -151,9 +153,9 @@ Use these two patterns to keep `timeslot` booking strict and accessible under `[
 
 ```tsx
 import type { ReactElement } from 'react';
-import { useAsyncOptions, useFormatMessage } from '@azx-pbc/axiom-react';
+import { useAsyncOptions, useFormatMessage, useFormValueDisplay } from '@azx-pbc/axiom-react';
 import { sameWireValue } from '@azx-pbc/axiom-runtime';
-import { rangeLabel, slotOf } from '@azx-pbc/axiom-web';
+import { rangeLabel, slotOf, useFormCopy } from '@azx-pbc/axiom-web';
 import type { ControlComponentProps } from '@azx-pbc/axiom-web';
 
 /**
@@ -174,6 +176,8 @@ export function PagedTimeslotControl({
 }: ControlComponentProps): ReactElement {
   const pages = useAsyncOptions(field.fieldId, field.rowKey);
   const translate = useFormatMessage(locale);
+  const formValueDisplay = useFormValueDisplay();
+  const copy = useFormCopy();
 
   return (
     <div>
@@ -191,6 +195,12 @@ export function PagedTimeslotControl({
           const selected = value !== undefined && sameWireValue(item.value, value);
           const reason =
             item.unavailableMessageKey === undefined ? '' : translate(item.unavailableMessageKey);
+          const label =
+            item.labelKey !== ''
+              ? translate(item.labelKey)
+              : (formValueDisplay?.(parsed.value, 'timeslot') ??
+                copy.display(parsed.value, 'timeslot') ??
+                `${parsed.localDate} ${rangeLabel(parsed, locale)} UTC`);
           return (
             <button
               key={parsed.value.slotId}
@@ -203,7 +213,7 @@ export function PagedTimeslotControl({
                 setValue(item.value);
               }}
             >
-              <span>{`${parsed.localDate} ${rangeLabel(parsed, locale)} UTC`}</span>
+              <span>{label}</span>
               {isUnavailable && reason !== '' ? <span>{` (${reason})`}</span> : null}
             </button>
           );

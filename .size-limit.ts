@@ -134,7 +134,14 @@ import type { SizeLimitConfig } from 'size-limit';
  * 26. Live preview as a draft source: re-measured `builder-root` (330,862 to 338,711 B) after
  *    `compilePreview` began stating the declarations, catalogue, rule reads, layout and messages
  *    a form session binds, so a preview handle mounts a `<PreviewFormProvider>` without an
- *    artifact. The assembled workspace re-seed records every other door.
+ *    artifact.
+ * 27. Cross-package wiring alignment pass: all 26 doors were re-measured live on the assembled
+ *    tree carrying the preview source, the provider `valueDisplay` port on both renderers, and
+ *    the optional `AddressValue.postalCode`. Every `measuredBytes` is that pass's exact number
+ *    for its door. `native-root` (93,056 to 91,368 B) was the only door outside the 1% freshness
+ *    band; every other door had drifted by less than that, and recording its live bytes resets
+ *    its tripwire against the tree as it now stands. Ceilings derive from the new measurements
+ *    as always.
  */
 
 /**
@@ -146,7 +153,7 @@ import type { SizeLimitConfig } from 'size-limit';
  * re-measures every door through `pnpm exec size-limit --json` and refuses a seed more than 1% away
  * from it, which no stale commit reference can satisfy.
  */
-export const SIZE_SEED_BASE = '36cb810';
+export const SIZE_SEED_BASE = '4949729';
 /** The date of the `SIZE_SEED_BASE` measurement. */
 export const SIZE_SEED_DATE = '2026-12-05';
 
@@ -170,25 +177,25 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'runtime-root',
     path: 'packages/runtime/dist/index.js',
-    measuredBytes: 145_346,
-    limitKb: 149.8,
+    measuredBytes: 145_824,
+    limitKb: 150.2,
   },
   {
     name: 'runtime-evaluate',
     path: 'packages/runtime/dist/evaluate.js',
-    measuredBytes: 112_428,
-    limitKb: 115.9,
+    measuredBytes: 112_662,
+    limitKb: 116.1,
   },
   {
     name: 'runtime-lookup',
     path: 'packages/runtime/dist/lookup/index.js',
-    measuredBytes: 31_792,
-    limitKb: 32.8,
+    measuredBytes: 31_889,
+    limitKb: 32.9,
   },
   {
     name: 'runtime-cache',
     path: 'packages/runtime/dist/cache/index.js',
-    measuredBytes: 23_571,
+    measuredBytes: 23_589,
     limitKb: 24.3,
   },
   {
@@ -206,87 +213,87 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'runtime-docs',
     path: 'packages/runtime/dist/expr/builtin-docs.js',
-    measuredBytes: 45_282,
+    measuredBytes: 45_300,
     limitKb: 46.7,
   },
   {
     name: 'runtime-testing',
     path: 'packages/runtime/dist/testing.js',
-    measuredBytes: 91_828,
-    limitKb: 94.6,
+    measuredBytes: 91_996,
+    limitKb: 94.8,
   },
   {
     name: 'compiler-root',
     path: 'packages/compiler/dist/index.js',
-    measuredBytes: 304_051,
-    limitKb: 313.2,
+    measuredBytes: 306_395,
+    limitKb: 315.6,
   },
   {
     name: 'compiler-testing',
     path: 'packages/compiler/dist/testing.js',
-    measuredBytes: 21_882,
+    measuredBytes: 21_900,
     limitKb: 22.6,
   },
   {
     name: 'react-root',
     path: 'packages/react/dist/index.js',
-    measuredBytes: 165_887,
-    limitKb: 170.9,
+    measuredBytes: 166_956,
+    limitKb: 172.0,
   },
   {
     name: 'door-form-provider',
     path: 'packages/react/dist/FormProvider.js',
-    measuredBytes: 156_012,
-    limitKb: 160.7,
+    measuredBytes: 156_843,
+    limitKb: 161.6,
   },
   {
     name: 'builder-root',
     path: 'packages/builder/dist/index.js',
-    measuredBytes: 338_711,
-    limitKb: 348.9,
+    measuredBytes: 338_740,
+    limitKb: 349.0,
   },
   {
     name: 'door-create-empty',
     path: 'packages/builder/dist/schema/document.js',
-    measuredBytes: 20_689,
+    measuredBytes: 20_709,
     limitKb: 21.4,
   },
   {
     name: 'web-root',
     path: 'packages/web/dist/index.js',
-    measuredBytes: 181_114,
-    limitKb: 186.6,
+    measuredBytes: 181_904,
+    limitKb: 187.4,
   },
   {
     name: 'web-format',
     path: 'packages/web/dist/format/index.js',
-    measuredBytes: 17_938,
-    limitKb: 18.5,
+    measuredBytes: 17_963,
+    limitKb: 18.6,
   },
   {
     name: 'form-builder-root',
     path: 'packages/form-builder/dist/index.js',
-    measuredBytes: 93_530,
-    limitKb: 96.4,
+    measuredBytes: 93_715,
+    limitKb: 96.6,
   },
   {
     name: 'axiom-root',
     path: 'packages/axiom/dist/index.js',
-    measuredBytes: 184_810,
-    limitKb: 190.4,
+    measuredBytes: 186_094,
+    limitKb: 191.7,
   },
   {
     name: 'native-root',
     path: 'packages/native/dist/index.js',
     ignore: ['react-native'],
-    measuredBytes: 93_056,
-    limitKb: 95.9,
+    measuredBytes: 91_368,
+    limitKb: 94.2,
   },
   {
     name: 'native-copy',
     path: 'packages/native/dist/copy.js',
-    measuredBytes: 37_783,
-    limitKb: 39.0,
+    measuredBytes: 38_003,
+    limitKb: 39.2,
   },
   {
     name: 'native-projection',
@@ -297,34 +304,34 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'door-compile',
     path: 'packages/compiler/dist/compile.js',
-    measuredBytes: 164_589,
-    limitKb: 169.6,
+    measuredBytes: 164_756,
+    limitKb: 169.7,
   },
   {
     name: 'door-parse-expr',
     path: 'packages/compiler/dist/expr/parser.js',
-    measuredBytes: 29_938,
-    limitKb: 30.9,
+    measuredBytes: 30_114,
+    limitKb: 31.1,
   },
   {
     name: 'web-styles',
     path: 'packages/web/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 11_353,
-    limitKb: 11.7,
+    measuredBytes: 11_374,
+    limitKb: 11.8,
   },
   {
     name: 'web-tokens',
     path: 'packages/web/dist/tokens.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 2_774,
+    measuredBytes: 2_793,
     limitKb: 2.9,
   },
   {
     name: 'form-builder-styles',
     path: 'packages/form-builder/dist/styles.css',
     disablePlugins: ['@size-limit/esbuild'],
-    measuredBytes: 7_006,
+    measuredBytes: 7_028,
     limitKb: 7.3,
   },
 ];

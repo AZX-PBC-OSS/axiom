@@ -49,9 +49,14 @@ cannot drift; published fields only allow `deprecateField`.
 
 **`compilePreview` returns an opaque handle.** It constructs a single-locale fallback copy of the
 draft, compiles it inside a closure, and returns `{ ok, previewOnly, sourceHash, state,
-translationGaps, evaluatePreview, createPreviewEngine }`. No property exposes `schema`, `artifact`,
-or `reportHash`: `report()`, `preview()`, and `explainField()` return hash-free views (`ReportFacts`).
-Locale selection uses `resolveSchemaLocale` from the runtime so previews match shipped artifacts.
+translationGaps, evaluatePreview, createPreviewEngine }` plus the binding facts a form session
+needs: `schemaId`, `fields`, `locales`, `defaultLocale`, `primaryGateId`, `contextRoots`,
+`ruleReads`, `formatMessage`, `hasMessage`, `resolveLocale` and `evaluateLayout`. Those binding
+facts are draft facts, not artifact facts, which is why the handle states them while still exposing
+no `schema`, `artifact`, `reportHash` or `behaviorHash`. A React host can therefore mount the handle
+as a `<PreviewFormProvider>` source without the builder depending on React. `report()`, `preview()`,
+and `explainField()` return digest-free preview views. Locale selection uses
+`resolveSchemaLocale` from the runtime so previews match shipped artifacts.
 
 Currently, handle opacity narrows the runtime `Engine` interface with an `Omit` list and a denylist
 test (`schema`, `artifact`, `compiled`, `toJSON`, `reportHash`). A planned follow-up replaces this

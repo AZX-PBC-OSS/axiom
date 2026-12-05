@@ -717,17 +717,18 @@ function availabilityDays(
 /**
  * Every window the served days offer, in service-clock order.
  *
- * A window's id names its place in the served domain rather than its clock, because the id is
- * part of the value the wire compares: a record that holds a window matches the offered one by
- * id as well as by its instants, so the ids have to be stable for the same basis.
+ * A window's id names its place in the day's rota and the day it falls on, rather than its clock:
+ * the id is part of the value the wire compares, a record that holds a window matches the offered
+ * one by id as well as by its instants, and the same hours on two days are two different bookings.
+ * The ids are a function of the served days alone, so they are stable for the same basis.
  */
 function offeredWindows(days: readonly string[]): readonly OptionItem<TimeslotValue>[] {
   const windows: OptionItem<TimeslotValue>[] = [];
   for (const [index, day] of days.entries()) {
-    for (const window of SERVICE_ROTA[index] ?? []) {
+    for (const [windowIndex, window] of (SERVICE_ROTA[index] ?? []).entries()) {
       windows.push({
         value: serviceWindow({
-          slotId: `slot_${String(windows.length + 1)}`,
+          slotId: `slot_${String(windowIndex + 1)}_${day}`,
           localDate: day,
           fromMinutes: window.fromMinutes,
           toMinutes: window.toMinutes,
