@@ -15,7 +15,7 @@ pnpm add react-native-safe-area-context
 
 `@azx-pbc/axiom-native` targets React 19 (`^19.0.0`), React Native `>=0.78.0` (verified on 0.88), and Expo `>=53.0.0` (optional peer, verified on 58) running on Hermes:
 
-- **ES2023 floor on Hermes:** Every shipped module compiles to ES2023 without DOM globals, Node built-ins, or ES2024-only string methods.
+- **ES2022 floor on Hermes:** Every shipped module compiles to ES2022 (`target` and `lib`) without using ES2023 change-array-by-copy methods, ES2024 string methods, DOM globals, or Node built-ins.
 - **No `Intl` dependency:** Localization uses Axiom's compiled message catalogue and the nine built-in locales in `@azx-pbc/axiom-native/copy`, so formatted text is identical across iOS, Android, and Node regardless of device ICU builds.
 - **No compiler in the mobile bundle:** Keep `@azx-pbc/axiom-compiler` and `@azx-pbc/axiom-builder` out of your app bundle. Compile schemas at build time or on the server and ship the compiled JSON artifact to devices.
 - **Use narrow runtime imports for Metro:** Metro does not tree-shake unused exports from barrel files. Import helpers from dedicated subpath exports such as `@azx-pbc/axiom-runtime/evaluate` and `@azx-pbc/axiom-runtime/cache`. To verify your artifacts directly on Hermes, see [Proving your document on Hermes](./hermes-parity.md).

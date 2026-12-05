@@ -58,7 +58,7 @@ Each underlying package also works on its own. `@azx-pbc/axiom-runtime` evaluate
 
 ## Environment
 
-- ESM-only, Node `>=24`, targeting ES2023 across Node, browsers, and Hermes.
+- ESM-only, Node `>=24`, compiling to ES2022 across Node, browsers, and Hermes.
 - Peer dependency: `react@^19.0.0`.
 - Zero Node built-in, DOM global, `Intl`, or CSS imports.
 

@@ -15,7 +15,11 @@ import type { FormBlocker, Readiness } from './state/readiness.js';
 import type { FormSnapshot } from './state/snapshot.js';
 import { sealReport } from './seal.js';
 import { projectSubmission } from './submission.js';
-import type { SubmissionProjectionOptions, SubmissionSnapshot } from './submission.js';
+import type {
+  SubmissionExportOptions,
+  SubmissionProjectionOptions,
+  SubmissionSnapshot,
+} from './submission.js';
 import { submissionVerdict } from './verdict.js';
 import type { EvaluationExplanation } from './report/assemble.js';
 import type { CompiledRule, EvaluationReport, GateReport } from '../model/types.js';
@@ -581,28 +585,37 @@ function holdsDeclaredValue(compiled: CompiledSchema, values: unknown): boolean 
  * the submission it accepts rather than trusting this answer (`[ACCESS-7.1.4]`).
  *
  * `options.assignedRowKeys` is forwarded to the evaluation and to the snapshot it projects, so
- * row-scoped rules, access entries, redactions and covered signatures resolve one manifest.
+ * row-scoped rules, access entries, redactions and covered signatures resolve one manifest. That
+ * manifest reaches the projection on the snapshot rather than beside it, so a projection cannot
+ * answer for rows its own evaluation never named.
  */
 export function exportSubmission(
   compiled: CompiledSchema,
   input: EvaluationInput,
   env: EvaluationEnv = {},
-  options: SubmissionProjectionOptions = {},
+  options: SubmissionExportOptions = {},
 ): Readonly<Record<string, unknown>> {
   assertArtifactReceipt(compiled);
+  // The manifest governs both halves of this call, and the projection reads it from the snapshot.
+  // Read the projection option from the original structural options object: object rest copies
+  // only own enumerable properties, so it would silently drop a prototype's `writableOnly`.
+  const assignedRowKeys = options.assignedRowKeys;
+  const writableOnly = options.writableOnly;
+  const projection: SubmissionProjectionOptions =
+    writableOnly === undefined ? {} : { writableOnly };
   const evaluation = new Evaluation(
     compiled,
     input,
     env,
-    options.assignedRowKeys === undefined ? {} : { assignedRowKeys: options.assignedRowKeys },
+    assignedRowKeys === undefined ? {} : { assignedRowKeys },
   );
   const report = evaluation.run();
   const snapshot: SubmissionSnapshot = {
     report,
     access: evaluation.snapshotAccess(),
-    ...(options.assignedRowKeys === undefined ? {} : { assignedRowKeys: options.assignedRowKeys }),
+    ...(assignedRowKeys === undefined ? {} : { assignedRowKeys }),
   };
-  return projectSubmission(compiled, input, snapshot, options);
+  return projectSubmission(compiled, input, snapshot, projection);
 }
 
 /**

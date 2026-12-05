@@ -171,7 +171,7 @@ export interface Engine {
    * The `onHide: "exclude"` submission projection of committed state, `[CANON-6.1.1]`.
    *
    * The session's committed identity manifest names its assigned rows, so this door states them
-   * itself and does not read `options.assignedRowKeys`; a stateless caller supplies that manifest
+   * itself and takes the projection's own options alone; a stateless caller supplies its manifest
    * through `exportSubmission`.
    */
   exportSubmission(options?: SubmissionProjectionOptions): Readonly<Record<string, unknown>>;

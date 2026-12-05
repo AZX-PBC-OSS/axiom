@@ -8,7 +8,7 @@ Axiom's drop-in React Native renderer for React 19 and React Native (`>=0.78`, t
 pnpm add @azx-pbc/axiom-native @azx-pbc/axiom-react @azx-pbc/axiom-runtime react@^19 react-native
 ```
 
-The package is ESM-only, requires Node `>=24` for tooling, and lists `react` (`^19.0.0`), `react-native` (`>=0.78.0`), and optional `expo` (`>=53.0.0`) as peer dependencies. It targets Hermes (ES2023) with zero `Intl`, DOM, or Node imports.
+The package is ESM-only, requires Node `>=24` for tooling, and lists `react` (`^19.0.0`), `react-native` (`>=0.78.0`), and optional `expo` (`>=53.0.0`) as peer dependencies. It targets Hermes (ES2022 `target` and `lib`) with zero `Intl`, DOM, or Node imports.
 
 ## Quickstart
 

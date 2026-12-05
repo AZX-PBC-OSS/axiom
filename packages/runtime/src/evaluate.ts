@@ -39,4 +39,4 @@ export type { EvaluationEnv, EvaluationInput, SubmissionAuthority } from './mode
 export type { CompiledSchema } from './model/schema.js';
 export type { EvaluationReport } from './model/types.js';
 export type { BoundaryRefusal } from './model/wire.js';
-export type { SubmissionProjectionOptions } from './eval/submission.js';
+export type { SubmissionExportOptions, SubmissionProjectionOptions } from './eval/submission.js';
