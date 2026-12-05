@@ -1,7 +1,6 @@
 import type {
   AccessEntry,
   AccessOverlay,
-  CompiledSchema,
   EvaluationEnv,
   CancellationPort,
   EvaluationInput,
@@ -12,6 +11,7 @@ import type {
 } from '@azx-pbc/axiom-runtime';
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { OptionLoader, QueryDefer } from './option-pages.js';
+import type { SessionMount } from '../session-source.js';
 
 /**
  * The evaluation inputs a mounted provider owns, resolved once from its props.
@@ -46,14 +46,13 @@ export interface FormStoreOverrides {
 }
 
 /**
- * What the provider hands the store at mount; the store owns the values afterwards.
+ * The inputs a session reads once, when it opens; the store owns the values afterwards.
  *
  * The option loaders, cancellation factory and query timer are mount-time too: a page list
  * belongs to the session that started it, and a loader set the host swaps under a live session
  * would leave half its pages answered by one authority and half by another.
  */
-export interface FormStoreConfig extends FormStoreOverrides {
-  readonly compiled: CompiledSchema;
+export interface SessionMountInputs {
   readonly initialValues: Readonly<Record<string, WireValue>>;
   /**
    * The host's source of assigned row ids, `[IDENT-2.1.2]`.
@@ -82,6 +81,12 @@ export interface FormStoreConfig extends FormStoreOverrides {
    */
   readonly defer?: QueryDefer;
 }
+
+/**
+ * What the provider hands the store at mount: the overrides, the mount-time inputs and the one
+ * thing the session opens over. The store owns the values afterwards.
+ */
+export type FormStoreConfig = FormStoreOverrides & SessionMountInputs & SessionMount;
 
 /** Stable stand-ins for an omitted input, so a resolved set can be compared by identity. */
 const NO_SESSION_WRITES: readonly FieldRef[] = [];

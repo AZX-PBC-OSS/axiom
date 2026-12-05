@@ -1,4 +1,5 @@
 import type { CompiledField, CompiledSchema } from '@azx-pbc/axiom-runtime';
+import { compiledArtifactOf } from '../session-source.js';
 import { useFormSession } from '../useField.js';
 
 /**
@@ -10,14 +11,12 @@ import { useFormSession } from '../useField.js';
  * control. The artifact is a plain value the session already owns, so reading it is a context
  * read, not a subscription — it never changes while the provider is mounted (`FormProvider`
  * refuses a different artifact rather than re-evaluating one it did not open with).
+ *
+ * A preview session states no artifact by design, so this hook refuses there rather than handing
+ * back `undefined`: read the declarations with `useFields()` and the chrome with `useLayout()`.
  */
 export function useSchema(): CompiledSchema {
-  return useSessionSchema('useSchema');
-}
-
-/** One context read under the caller's own name, so a refusal names the hook that was called. */
-function useSessionSchema(hook: string): CompiledSchema {
-  return useFormSession(hook).store.compiled;
+  return compiledArtifactOf(useFormSession('useSchema').store.source, 'useSchema');
 }
 
 /**
@@ -37,8 +36,9 @@ export function useIdPrefix(): string {
  *
  * The array `renderLayout` reads, from the session rather than from a prop, and with the
  * artifact's own identity: two components that call it in one render receive the same array, so
- * a memoised render tree is not rebuilt for a call.
+ * a memoised render tree is not rebuilt for a call. A preview session states the same
+ * declarations, so a renderer binds and places them without ever reaching an artifact.
  */
 export function useFields(): readonly CompiledField[] {
-  return useSessionSchema('useFields').fields;
+  return useFormSession('useFields').store.source.fields;
 }

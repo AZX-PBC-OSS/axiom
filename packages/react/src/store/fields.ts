@@ -1,5 +1,5 @@
 import { AxiomError, toHostWireValue, wireDeclarationOf } from '@azx-pbc/axiom-runtime';
-import type { CompiledField, CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
+import type { CompiledField, WireValue } from '@azx-pbc/axiom-runtime';
 
 /**
  * Where one declared field's value lives, and whether it is one value per row.
@@ -18,13 +18,13 @@ export interface FieldFacts {
 
 const FACTS = new WeakMap<readonly CompiledField[], ReadonlyMap<string, FieldFacts>>();
 
-/** Indexes every declared field and its members once per artifact. */
-export function fieldFacts(compiled: CompiledSchema): ReadonlyMap<string, FieldFacts> {
-  const cached = FACTS.get(compiled.fields);
+/** Indexes every declared field and its members once per declaration list. */
+export function fieldFacts(fields: readonly CompiledField[]): ReadonlyMap<string, FieldFacts> {
+  const cached = FACTS.get(fields);
   if (cached !== undefined) return cached;
   const facts = new Map<string, FieldFacts>();
-  indexFields(compiled.fields, [], undefined, facts);
-  FACTS.set(compiled.fields, facts);
+  indexFields(fields, [], undefined, facts);
+  FACTS.set(fields, facts);
   return facts;
 }
 

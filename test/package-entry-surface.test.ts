@@ -129,6 +129,7 @@ const REACT_ROOT_EXPORTS = [
   'DEFAULT_OPTION_PAGE_SIZE',
   'FormErrorBoundary',
   'FormProvider',
+  'PreviewFormProvider',
   'UNDECIDED_VALUE_TEXT',
   'errorKey',
   'fieldDescriptionId',

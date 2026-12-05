@@ -1,18 +1,44 @@
 /**
  * `@azx-pbc/axiom-react` — Axiom's headless React bindings.
  *
- * The package renders nothing itself: a host mounts one `FormProvider` for a compiled artifact
- * and binds a control to each field or row with `useField`, so the same code runs on React 19
- * Web and React Native 0.88. There is no DOM, CSS or UI dependency here — and no compiler
- * either, because the dependency graph runs compiler -> runtime <- react.
+ * The package renders nothing itself: a host mounts one provider and binds a control to each
+ * field or row with `useField`, so the same code runs on React 19 Web and React Native 0.88.
+ * There is no DOM, CSS or UI dependency here, and no compiler either, because the dependency
+ * graph runs compiler -> runtime <- react.
+ *
+ * Two providers share one session implementation. `FormProvider` opens over a compiled artifact;
+ * `PreviewFormProvider` opens over an opaque `PreviewFormSource`, which states the draft's
+ * declarations, catalogue, chrome and engine without a `CompiledSchema` or either deployment
+ * digest. Every hook below works under both.
  *
  * `useField`, `useFormState` and `useForm` each state two doors. The typed door takes the
  * artifact `@azx-pbc/axiom-builder`'s `defineDocument` returns, so the field ids, the row-key
- * requirement and the submit record type come from the document literal. The untyped door keeps
- * its signature for a host holding a runtime artifact that names no types.
+ * requirement and the submit record type come from the document literal; it needs a compiled
+ * artifact, so a preview session refuses it. The untyped door keeps its signature for a host
+ * holding a runtime artifact or a draft that names no types.
  */
 export { FormProvider } from './FormProvider.js';
 export type { FormProviderProps } from './FormProvider.js';
+export { PreviewFormProvider } from './PreviewFormProvider.js';
+export type { PreviewFormProviderProps } from './PreviewFormProvider.js';
+export type {
+  PreviewCandidate,
+  PreviewCandidateDelta,
+  PreviewEngine,
+  PreviewEngineConfig,
+  PreviewFieldExplanation,
+  PreviewFormSource,
+  PreviewFormState,
+  PreviewProposal,
+  PreviewReportFacts,
+} from './preview.js';
+export type {
+  SessionCandidate,
+  SessionCandidateDelta,
+  SessionExplanation,
+  SessionFormState,
+  SessionReport,
+} from './session-engine.js';
 export { FormErrorBoundary, renderErrorDetail } from './FormErrorBoundary.js';
 export type { FormErrorBoundaryProps, FormRenderError } from './FormErrorBoundary.js';
 export { useHasHostRenderError } from './render-error-context.js';

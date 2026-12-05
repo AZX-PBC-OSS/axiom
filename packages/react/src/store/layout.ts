@@ -1,17 +1,7 @@
-import {
-  assertNever,
-  evaluatePresentation,
-  meetAccess,
-  sameWireValue,
-} from '@azx-pbc/axiom-runtime';
+import { assertNever, meetAccess, sameWireValue } from '@azx-pbc/axiom-runtime';
 import type {
-  CompiledSchema,
-  Engine,
-  EvaluationEnv,
-  EvaluationInput,
   FieldAccess,
   FormFieldState,
-  FormState,
   LayoutNodeView,
   LayoutReadoutView,
   LayoutStepView,
@@ -20,6 +10,8 @@ import type {
 import type { FieldFacts } from './fields.js';
 import { bindingErrors } from './errors.js';
 import { messageFormatter } from './messages.js';
+import type { SessionEngine, SessionFormState } from '../session-engine.js';
+import type { SessionSource } from '../session-source.js';
 
 /**
  * What a section, step or any other layout node states for a renderer.
@@ -54,21 +46,6 @@ export interface LayoutSlice {
 }
 
 const NO_READOUTS: readonly LayoutReadoutView[] = Object.freeze([]);
-
-/**
- * The presentation channel's one pass over one session.
- *
- * Layout is chrome: its `visibleWhen`, callout parameters and readouts are evaluated apart from
- * the report, so nothing here can reach a sealed decision. The store owns the cache and the
- * hook owns nothing, which is why this is a named seam rather than a call inside a hook.
- */
-export function layoutOf(
-  compiled: CompiledSchema,
-  input: EvaluationInput,
-  env: EvaluationEnv,
-): readonly LayoutNodeView[] {
-  return evaluatePresentation(compiled, input, env);
-}
 
 /** The node one id names, or `undefined` when the artifact declares none. */
 export function findLayoutNode(
@@ -151,9 +128,9 @@ function childrenOf(node: LayoutNodeView): readonly LayoutNodeView[] {
  */
 export function layoutSliceOf(
   node: LayoutNodeView,
-  compiled: CompiledSchema,
-  engine: Engine,
-  form: FormState,
+  source: SessionSource,
+  engine: SessionEngine,
+  form: SessionFormState,
   facts: ReadonlyMap<string, FieldFacts>,
   byId: ReadonlyMap<string, FormFieldState> = fieldsByIdOf(form),
 ): LayoutSlice {
@@ -209,7 +186,7 @@ export function layoutSliceOf(
       }
     }
   }
-  const message = messageOf(node, compiled);
+  const message = messageOf(node, source);
   return Object.freeze({
     nodeId: node.nodeId,
     kind: node.kind,
@@ -304,7 +281,7 @@ function sameReadouts(
 }
 
 /** The blocking failures one binding's derived state reports. */
-function blockingCount(state: ReturnType<Engine['getField']>): number {
+function blockingCount(state: ReturnType<SessionEngine['getField']>): number {
   let count = 0;
   for (const error of bindingErrors(state).errors) {
     if (error.blocking) count += 1;
@@ -319,7 +296,7 @@ function blockingCount(state: ReturnType<Engine['getField']>): number {
  * caller that reads several slices passes one index for the whole form; a lone read builds it
  * here and pays one pass over the declarations, never one per leaf.
  */
-export function fieldsByIdOf(form: FormState): ReadonlyMap<string, FormFieldState> {
+export function fieldsByIdOf(form: SessionFormState): ReadonlyMap<string, FormFieldState> {
   return new Map(form.fields.map((entry) => [entry.fieldId, entry] as const));
 }
 
@@ -339,11 +316,11 @@ interface NodeMessage {
 }
 
 /** The message a node states at the artifact's default locale; empty when it states none. */
-function messageOf(node: LayoutNodeView, compiled: CompiledSchema): NodeMessage {
+function messageOf(node: LayoutNodeView, source: SessionSource): NodeMessage {
   const key = primaryKeyOf(node);
   if (key === undefined) return { key: undefined, params: undefined, text: '' };
   const params = 'params' in node ? node.params : undefined;
-  const format = messageFormatter(compiled, undefined);
+  const format = messageFormatter(source, undefined);
   return { key, params, text: format(key, params ?? {}) };
 }
 

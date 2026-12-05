@@ -1,12 +1,6 @@
 import { assertNever } from '@azx-pbc/axiom-runtime';
-import type {
-  CandidateDelta,
-  EngineCandidate,
-  EngineOperation,
-  EngineOutcome,
-  FieldRef,
-  FormBlocker,
-} from '@azx-pbc/axiom-runtime';
+import type { EngineOperation, EngineOutcome, FieldRef, FormBlocker } from '@azx-pbc/axiom-runtime';
+import type { SessionCandidate, SessionCandidateDelta } from '../session-engine.js';
 
 /**
  * A change set the session derived but did not apply, `[ENGINE-8.2.1]`.
@@ -16,7 +10,8 @@ import type {
  * the apply costs one publish. The delta is what applying would move, stated as data, so a host
  * can confirm a change set before anything is committed. It is built on first read, because the
  * two report digests it carries require sealing both reports; `addedBlockers` is the cheap
- * answer a host reads to decide whether the change set is worth showing at all.
+ * answer a host reads to decide whether the change set is worth showing at all. A preview
+ * session derives the same shape with both digests absent, so they are optional on the delta.
  *
  * The delta closure retains the committed base state it is diffed against until the first read
  * of `delta`, because the digests must name the report that base decided; after that read the
@@ -27,9 +22,9 @@ import type {
 export interface Proposal {
   readonly outcome: 'proposed';
   readonly operations: readonly EngineOperation[];
-  readonly candidate: EngineCandidate;
+  readonly candidate: SessionCandidate;
   readonly addedBlockers: readonly FormBlocker[];
-  readonly delta: CandidateDelta;
+  readonly delta: SessionCandidateDelta;
 }
 
 /**

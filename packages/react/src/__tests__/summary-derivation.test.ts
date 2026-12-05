@@ -97,7 +97,7 @@ function summaryUnder(
   return buildFormSummary({
     engine,
     form,
-    facts: fieldFacts(schema),
+    facts: fieldFacts(schema.fields),
     view: new SessionView(),
     submitCount,
     isSubmitting: false,

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { directionOf, resolveSchemaLocale } from '@azx-pbc/axiom-runtime';
+import { directionOf } from '@azx-pbc/axiom-runtime';
 import type { Direction } from '@azx-pbc/axiom-runtime';
 import { hostMessageFormatter, messageFormatter } from './store/messages.js';
 import type { FormatValue, MessageArgument, MessageFormatter } from './store/messages.js';
@@ -21,7 +21,7 @@ export function useMessage(
   params?: Readonly<Record<string, MessageArgument>>,
 ): string {
   const { store } = useFormSession('useMessage');
-  return messageFormatter(store.compiled, undefined)(key, params);
+  return messageFormatter(store.source, undefined)(key, params);
 }
 
 /**
@@ -40,7 +40,7 @@ export function useMessage(
 export function useFormatMessage(locale?: string, formatValue?: FormatValue): MessageFormatter {
   const { store } = useFormSession('useFormatMessage');
   return useMemo(
-    () => hostMessageFormatter(store.compiled, locale, formatValue),
+    () => hostMessageFormatter(store.source, locale, formatValue),
     [store, locale, formatValue],
   );
 }
@@ -59,8 +59,8 @@ export function useFormatMessage(locale?: string, formatValue?: FormatValue): Me
  */
 export function useDirection(locale?: string): Direction {
   const { store } = useFormSession('useDirection');
-  const requested = locale ?? store.compiled.defaultLocale ?? store.compiled.locales?.[0];
-  const resolution = resolveSchemaLocale(store.compiled, requested);
+  const requested = locale ?? store.source.defaultLocale ?? store.source.locales?.[0];
+  const resolution = store.source.resolveLocale(requested);
   return directionOf(resolution.ok ? resolution.locale : (requested ?? ''));
 }
 
@@ -82,8 +82,8 @@ export interface LocaleAttributes {
 
 export function useLocaleAttributes(locale?: string): LocaleAttributes {
   const { store } = useFormSession('useLocaleAttributes');
-  const requested = locale ?? store.compiled.defaultLocale ?? store.compiled.locales?.[0] ?? 'en';
-  const resolution = resolveSchemaLocale(store.compiled, requested);
+  const requested = locale ?? store.source.defaultLocale ?? store.source.locales?.[0] ?? 'en';
+  const resolution = store.source.resolveLocale(requested);
   const resolved = resolution.ok ? resolution.locale : requested.replaceAll('_', '-');
   return { lang: resolved, dir: directionOf(resolved) };
 }

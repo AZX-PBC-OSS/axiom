@@ -1,10 +1,6 @@
-import type {
-  CompiledSchema,
-  FormState,
-  GateItemResult,
-  GateOutcome,
-  Outcome,
-} from '@azx-pbc/axiom-runtime';
+import type { GateItemResult, GateOutcome, Outcome } from '@azx-pbc/axiom-runtime';
+import type { SessionFormState } from '../session-engine.js';
+import type { SessionSource } from '../session-source.js';
 import { sameWireParams } from './derive.js';
 
 /**
@@ -26,16 +22,16 @@ export interface GateView {
 
 /** The gate a caller acts on when it names none is the artifact's designation. */
 export function gateViewOf(
-  compiled: CompiledSchema,
-  form: FormState,
+  source: Pick<SessionSource, 'schemaId' | 'primaryGateId'>,
+  form: SessionFormState,
   gateId: string | undefined,
 ): GateView | undefined {
-  const named = gateId ?? compiled.primaryGateId;
+  const named = gateId ?? source.primaryGateId;
   if (named === undefined) return undefined;
   const gate = form.gates.find((entry) => entry.gateId === named);
   if (gate === undefined) {
     throw new Error(
-      `@azx-pbc/axiom-react: gate ${JSON.stringify(named)} is not declared by schema ${compiled.schemaId}`,
+      `@azx-pbc/axiom-react: gate ${JSON.stringify(named)} is not declared by schema ${source.schemaId}`,
     );
   }
   return Object.freeze({

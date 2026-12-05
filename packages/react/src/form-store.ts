@@ -4,7 +4,6 @@ import {
   canonicalizeRestricted,
   checkWrite,
   createCancellationPort,
-  inspectDeps,
   rowKeyToken,
   sameWireValue,
   toAccessOverlay,
@@ -12,22 +11,15 @@ import {
 } from '@azx-pbc/axiom-runtime';
 import type {
   AccessOverlay,
-  CandidateDelta,
   CompiledField,
-  CompiledSchema,
-  Engine,
-  EngineCandidate,
   EngineFieldDeps,
-  EngineFieldExplanation,
   EngineFieldState,
   EngineOperation,
   EngineOutcome,
   EvaluationEnv,
-  EvaluationReport,
   FieldRef,
   FormBlocker,
   FormFieldState,
-  FormState,
   IdFactory,
   LastPass,
   LayoutNodeView,
@@ -65,7 +57,6 @@ import {
   fieldsByIdOf,
   findLayoutNode,
   findLayoutSection,
-  layoutOf,
   layoutSliceOf,
   sameLayoutSlice,
   sameLayoutViews,
@@ -95,7 +86,16 @@ import {
   itemDeclarationFor,
   writeRefusalError,
 } from './store/writes.js';
-import { openEngine } from './store/configure.js';
+import { sessionSourceOf } from './session-source.js';
+import type { SessionSource } from './session-source.js';
+import type {
+  SessionCandidate,
+  SessionCandidateDelta,
+  SessionEngine,
+  SessionExplanation,
+  SessionFormState,
+  SessionReport,
+} from './session-engine.js';
 import type { ValueDisplay } from './render/value-text.js';
 
 export type { FieldProps, PublishedFieldProps } from './field-props.js';
@@ -114,7 +114,7 @@ export type { Proposal, ProposalRefusal, WriteProposal } from './store/proposals
  * state has moved on, a control reads the committed session instead.
  */
 export interface FormCandidate {
-  readonly engine: Engine;
+  readonly engine: SessionEngine;
   readonly inputs: SessionInputs;
   readonly overrides: FormStoreOverrides;
   readonly display: DisplayOptions;
@@ -217,8 +217,12 @@ export interface FormHandle {
    * mutates nothing: no proposal is staged, no publish is made and no counter moves, so a host
    * inspecting rule details (a `severity: 'warn'` rule attached to no field, a computed value's
    * diagnostics) asks here rather than staging an empty change set through `propose`.
+   *
+   * A compiled session states the runtime's whole report. A preview states the same facts with
+   * neither `reportHash` nor `behaviorHash`: a draft has no build to name, and stating either
+   * would hand a host a deployment answer for a document that has not shipped.
    */
-  getReport(): EvaluationReport;
+  getReport(): SessionReport;
   batch(operations: readonly EngineOperation[]): EngineOutcome;
   /**
    * Derives the state a change set would commit, and what applying it would move, committing
@@ -257,12 +261,12 @@ export interface FormHandle {
   setContext(root: string, value: WireValue): EngineOutcome;
   setEnv(env: EvaluationEnv): EngineOutcome;
   setAccess(overlay: AccessOverlay): void;
-  explainField(fieldId: string, rowKey?: string | number): EngineFieldExplanation;
+  explainField(fieldId: string, rowKey?: string | number): SessionExplanation;
   inspectFieldDeps(fieldId: string): EngineFieldDeps;
 }
 
 interface Session {
-  readonly engine: Engine;
+  readonly engine: SessionEngine;
   readonly inputs: SessionInputs;
   readonly display: DisplayOptions;
   readonly candidate: FormCandidate;
@@ -303,7 +307,7 @@ interface AttemptedWrite {
 }
 
 interface SummaryCache {
-  readonly form: FormState;
+  readonly form: SessionFormState;
   readonly submitCount: number;
   readonly isSubmitting: boolean;
   /** Whether the last settled submission called `onValid` and it returned without throwing. */
@@ -334,11 +338,17 @@ interface VisibilityEntry {
  * `touched`/`dirty`/`submitCount` — the facts a session has and a record does not — and
  * publishes only what changed. It owns no fact index, no derivation and no write rule of its
  * own (`[ENGINE-7.1.2]`, `[ENGINE-5.1.3]`).
+ *
+ * It opens over a `SessionSource`, not an artifact, so a compiled form and an opaque preview run
+ * this one implementation: the source answers the four facts the shell would otherwise read from
+ * a `CompiledSchema` (declarations, message catalogue, chrome, engine door) and withholds the
+ * artifact from a preview entirely.
  */
 export class FormStore {
-  readonly compiled: CompiledSchema;
+  /** The artifact or draft every derivation reads, and the one engine door a session opens. */
+  readonly source: SessionSource;
   private readonly facts: ReadonlyMap<string, FieldFacts>;
-  /** Every rule's declared reads, from the artifact's cached dependency inspection. */
+  /** Every rule's declared reads, from the source: an artifact's inspection, or a draft's own. */
   private readonly ruleReads: ReadonlyMap<string, readonly FieldRef[]>;
   private readonly initialValues: Readonly<Record<string, WireValue>>;
   private readonly idFactory: IdFactory | undefined;
@@ -353,11 +363,11 @@ export class FormStore {
   private readonly optionPages: OptionPages;
   private optionDomains: OptionDomains | undefined;
   private layoutCache:
-    | { readonly form: FormState; readonly views: readonly LayoutNodeView[] }
+    | { readonly form: SessionFormState; readonly views: readonly LayoutNodeView[] }
     | undefined;
   /** The declaration index every slice one publish reads shares, keyed by committed form. */
   private fieldIndex:
-    | { readonly form: FormState; readonly byId: ReadonlyMap<string, FormFieldState> }
+    | { readonly form: SessionFormState; readonly byId: ReadonlyMap<string, FormFieldState> }
     | undefined;
   /**
    * One slice per layout node and section id. The keys are artifact identifiers, so the map is
@@ -438,7 +448,7 @@ export class FormStore {
    * committable. A declined candidate is never applied, and the weak set lets it go with the
    * proposal the host stopped holding.
    */
-  private readonly declinedCandidates = new WeakSet<EngineCandidate>();
+  private readonly declinedCandidates = new WeakSet<SessionCandidate>();
   /**
    * The high-level user writes behind a staged candidate.
    *
@@ -446,7 +456,7 @@ export class FormStore {
    * marks the container. The candidate key carries that fact through a reconstructed public
    * wrapper without letting wrapper metadata describe a different change set.
    */
-  private readonly proposalUserWrites = new WeakMap<EngineCandidate, readonly FieldRef[]>();
+  private readonly proposalUserWrites = new WeakMap<SessionCandidate, readonly FieldRef[]>();
   /**
    * The bindings the user has written in this session, by binding key.
    *
@@ -458,7 +468,7 @@ export class FormStore {
   private readonly userWrites = new Set<string>();
   /** The addressable-row index, memoised by the committed form object `publish` saw. */
   private rowIndex:
-    | { readonly form: FormState; readonly rows: ReadonlyMap<string, ReadonlySet<string>> }
+    | { readonly form: SessionFormState; readonly rows: ReadonlyMap<string, ReadonlySet<string>> }
     | undefined;
   /** The view identity a summary is keyed to; a write, blur or submit advances it. */
   private snapshotEpoch = 0;
@@ -476,9 +486,9 @@ export class FormStore {
 
   constructor(config: FormStoreConfig, idPrefix: string) {
     this.idPrefix = idPrefix;
-    this.compiled = config.compiled;
-    this.facts = fieldFacts(config.compiled);
-    this.ruleReads = ruleReadsOf(config.compiled);
+    this.source = sessionSourceOf(config);
+    this.facts = fieldFacts(this.source.fields);
+    this.ruleReads = this.source.ruleReads;
     this.hostOverrides = config;
     this.optionPages = new OptionPages(
       config.optionSources ?? {},
@@ -562,7 +572,7 @@ export class FormStore {
   ): () => void {
     const ref =
       typeof rowKey === 'function' ? bindingRef(fieldId, undefined) : bindingRef(fieldId, rowKey);
-    fieldFactsOf(this.facts, ref.fieldId, ref.rowKey, this.compiled.schemaId);
+    fieldFactsOf(this.facts, ref.fieldId, ref.rowKey, this.source.schemaId);
     const notify = typeof rowKey === 'function' ? rowKey : listener;
     if (notify === undefined) throw new Error('a subscription needs a listener');
     return this.subscriptions.subscribe(ref, notify);
@@ -744,7 +754,7 @@ export class FormStore {
       // snapshot layer, which keeps its identity while the binding's state holds; the published
       // extension is a different object by construction and would notify every subscriber.
       const previous = this.snapshots.current(key);
-      const facts = fieldFactsOf(this.facts, ref.fieldId, ref.rowKey, this.compiled.schemaId);
+      const facts = fieldFactsOf(this.facts, ref.fieldId, ref.rowKey, this.source.schemaId);
       const state = this.engineStateOf(this.session, ref.fieldId, ref.rowKey);
       return this.snapshotOf(this.session, key, facts, state, ref.fieldId, ref.rowKey) !== previous;
     });
@@ -883,14 +893,14 @@ export class FormStore {
 
   /** Registers `listener` for one array's structure; the returned release is idempotent. */
   subscribeArray(fieldId: string, listener: () => void): () => void {
-    fieldFactsOf(this.facts, fieldId, undefined, this.compiled.schemaId);
+    fieldFactsOf(this.facts, fieldId, undefined, this.source.schemaId);
     return this.arraySubscriptions.subscribe(fieldId, listener);
   }
 
   /** The five structural operations of one array, with stable identities. */
   arrayControls(fieldId: string): FieldArrayControls {
     return this.arrayWriters.for(fieldId, () => {
-      const facts = fieldFactsOf(this.facts, fieldId, undefined, this.compiled.schemaId);
+      const facts = fieldFactsOf(this.facts, fieldId, undefined, this.source.schemaId);
       const declaration = itemDeclarationFor(facts);
       const parse = (value: WireValue): WireValue =>
         toWireValue(value, `$.values.${fieldId}`, declaration);
@@ -921,7 +931,7 @@ export class FormStore {
    * domain, and the page machine publishes it and owns the request that answers it.
    */
   optionBasis(fieldId: string, rowKey?: string | number): OptionBasis {
-    const facts = fieldFactsOf(this.facts, fieldId, rowKey, this.compiled.schemaId);
+    const facts = fieldFactsOf(this.facts, fieldId, rowKey, this.source.schemaId);
     const source = hostOptionSource(facts.field.optionSource, fieldId);
     const dependsOn: Record<string, WireValue | undefined> = {};
     let readable = true;
@@ -940,7 +950,7 @@ export class FormStore {
       .map((depId) => `${depId}=${valueSignature(dependsOn[depId])}`)
       .join('\u0001');
     const signature = [
-      this.compiled.schemaId,
+      this.source.schemaId,
       optionPageKey(fieldId, rowKey),
       source.sourceId,
       recordDate ?? '',
@@ -965,7 +975,7 @@ export class FormStore {
    * in that row, so the list re-renders only for the values its own page keys on.
    */
   optionDependencyRefs(fieldId: string, rowKey?: string | number): readonly FieldRef[] {
-    const facts = fieldFactsOf(this.facts, fieldId, rowKey, this.compiled.schemaId);
+    const facts = fieldFactsOf(this.facts, fieldId, rowKey, this.source.schemaId);
     const source = hostOptionSource(facts.field.optionSource, fieldId);
     return (source.dependsOn ?? []).map((depId) => {
       const dependency = this.facts.get(depId);
@@ -1030,7 +1040,7 @@ export class FormStore {
       session.engine.values(),
       session.engine.sessionWrites(),
     );
-    const views = layoutOf(this.compiled, input, session.inputs.env);
+    const views = this.source.evaluateLayout(input, session.inputs.env);
     const previous = this.layoutCache?.views;
     // An edit that moves no chrome keeps the array a `useLayout` consumer already rendered.
     const chosen = previous !== undefined && sameLayoutViews(previous, views) ? previous : views;
@@ -1043,7 +1053,7 @@ export class FormStore {
     const node = findLayoutNode(this.layoutViews(candidate), nodeId);
     if (node === undefined) {
       throw new Error(
-        `@azx-pbc/axiom-react: layout node ${JSON.stringify(nodeId)} is not declared by schema ${this.compiled.schemaId}`,
+        `@azx-pbc/axiom-react: layout node ${JSON.stringify(nodeId)} is not declared by schema ${this.source.schemaId}`,
       );
     }
     return this.layoutSliceOf(candidate, `node\u0000${nodeId}`, node);
@@ -1054,18 +1064,33 @@ export class FormStore {
     const node = findLayoutSection(this.layoutViews(candidate), sectionId);
     if (node === undefined) {
       throw new Error(
-        `@azx-pbc/axiom-react: layout section ${JSON.stringify(sectionId)} is not declared by schema ${this.compiled.schemaId}`,
+        `@azx-pbc/axiom-react: layout section ${JSON.stringify(sectionId)} is not declared by schema ${this.source.schemaId}`,
       );
     }
     return this.layoutSliceOf(candidate, `section\u0000${sectionId}`, node);
   }
 
+  /**
+   * Whether the layout declares one wizard step, so a starting step is seeded only when it exists.
+   *
+   * The answer comes from the same chrome pass a render reads (cached with it, so a provider that
+   * validates its starting step pays for the layout once), because a preview session states no
+   * declared layout nodes to walk. An undeclared or stale id is ignored rather than seeded, which
+   * keeps the shared cursor off a page no move can leave.
+   */
+  declaresStep(stepId: string | undefined): boolean {
+    if (stepId === undefined) return false;
+    return this.layoutViews(undefined).some(
+      (node) => node.kind === 'wizard' && node.children.some((step) => step.stepId === stepId),
+    );
+  }
+
   /** One gate's state: the named one, or the artifact's primary gate when none is named. */
   gateView(candidate: FormCandidate | undefined, gateId: string | undefined): GateView | undefined {
-    const named = gateId ?? this.compiled.primaryGateId;
+    const named = gateId ?? this.source.primaryGateId;
     if (named === undefined) return undefined;
     const form = this.sessionFor(candidate).engine.getFormState();
-    const next = gateViewOf(this.compiled, form, gateId);
+    const next = gateViewOf(this.source, form, gateId);
     if (next === undefined) return undefined;
     const previous = this.gateMemo.get(named);
     if (previous !== undefined && sameGateView(previous, next)) return previous;
@@ -1094,7 +1119,7 @@ export class FormStore {
   }
 
   private arrayViewOf(session: Session, fieldId: string): FieldArrayView {
-    const facts = fieldFactsOf(this.facts, fieldId, undefined, this.compiled.schemaId);
+    const facts = fieldFactsOf(this.facts, fieldId, undefined, this.source.schemaId);
     if (facts.field.primitive !== 'array') {
       throw new AxiomError(
         'ENGINE_ERROR',
@@ -1129,7 +1154,7 @@ export class FormStore {
   }
 
   /** Issues one structural write the engine expresses as a call rather than as an operation. */
-  private structuralRun(run: (engine: Engine) => EngineOutcome): void {
+  private structuralRun(run: (engine: SessionEngine) => EngineOutcome): void {
     const outcome = run(this.session.engine);
     if (outcome.outcome === 'refused') throw writeRefusalError(outcome);
     this.structuralApplied();
@@ -1171,7 +1196,7 @@ export class FormStore {
     const form = session.engine.getFormState();
     const next = layoutSliceOf(
       node,
-      this.compiled,
+      this.source,
       session.engine,
       form,
       this.facts,
@@ -1186,10 +1211,10 @@ export class FormStore {
   /**
    * The declaration list indexed by field, shared by every slice one publish reads.
    *
-   * Each slice needs the `FormState` entry for each field it places; indexing once per form
-   * keeps a host that reads many slices from paying one pass per slice.
+   * Each slice needs the `SessionFormState` entry for each field it places; indexing once per
+   * form keeps a host that reads many slices from paying one pass per slice.
    */
-  private fieldsById(form: FormState): ReadonlyMap<string, FormFieldState> {
+  private fieldsById(form: SessionFormState): ReadonlyMap<string, FormFieldState> {
     const cached = this.fieldIndex;
     if (cached !== undefined && cached.form === form) return cached.byId;
     const byId = fieldsByIdOf(form);
@@ -1327,7 +1352,7 @@ export class FormStore {
     const outcome = this.session.engine.setContext(root, value);
     if (outcome.outcome === 'committed') {
       const name = root.replace(/^context\./, '');
-      const declaration = this.compiled.context?.roots.find(
+      const declaration = this.source.contextRoots?.find(
         (entry) => entry.path.replace(/^context\./, '') === name,
       );
       if (declaration === undefined) {
@@ -1429,7 +1454,7 @@ export class FormStore {
       operations: candidate.operations,
       candidate,
       addedBlockers: proposed.addedBlockers,
-      get delta(): CandidateDelta {
+      get delta(): SessionCandidateDelta {
         return proposed.delta;
       },
     });
@@ -1618,7 +1643,7 @@ export class FormStore {
       switch (operation.kind) {
         case 'context': {
           const name = operation.root.replace(/^context\./, '');
-          const declaration = this.compiled.context?.roots.find(
+          const declaration = this.source.contextRoots?.find(
             (entry) => entry.path.replace(/^context\./, '') === name,
           );
           // The engine refused an undeclared root, so the batch never committed and this walk
@@ -2001,7 +2026,7 @@ export class FormStore {
     fieldId: string,
     rowKey: string | number | undefined,
   ): PublishedFieldProps {
-    const facts = fieldFactsOf(this.facts, fieldId, rowKey, this.compiled.schemaId);
+    const facts = fieldFactsOf(this.facts, fieldId, rowKey, this.source.schemaId);
     const key = bindingKey(fieldId, rowKey);
     const state = this.engineStateOf(session, fieldId, rowKey);
     const base = this.snapshotOf(session, key, facts, state, fieldId, rowKey);
@@ -2094,7 +2119,7 @@ export class FormStore {
     fieldId: string,
     rowKey: string | number | undefined,
   ): ValueState {
-    fieldFactsOf(this.facts, fieldId, rowKey, this.compiled.schemaId);
+    fieldFactsOf(this.facts, fieldId, rowKey, this.source.schemaId);
     return this.watched.read(
       session.candidate,
       session === this.session,
@@ -2178,7 +2203,7 @@ export class FormStore {
     kind: 'value' | 'null' | 'remove',
     value?: WireValue,
   ): AttemptedWrite {
-    const facts = fieldFactsOf(this.facts, ref.fieldId, ref.rowKey, this.compiled.schemaId);
+    const facts = fieldFactsOf(this.facts, ref.fieldId, ref.rowKey, this.source.schemaId);
     const engine = this.session.engine;
     const state = engine.getField(ref.fieldId, ref.rowKey);
     const refusal = checkWrite({
@@ -2381,7 +2406,7 @@ export class FormStore {
    * publish from re-deriving props whose painted answer did not move.
    */
   private visibilityOf(
-    engine: Engine,
+    engine: SessionEngine,
     state: EngineFieldState,
     fieldId: string,
     rowKey: string | number | undefined,
@@ -2569,13 +2594,13 @@ export class FormStore {
    * The record is read once here, not per derivation: the baseline is what `dirty` compares a
    * binding against, and only this moment and a reset define it.
    */
-  private captureBaseline(engine: Engine): void {
+  private captureBaseline(engine: SessionEngine): void {
     const form = engine.getFormState();
     this.view.capture(form, heldValuesOf(engine.values(), form, this.facts));
   }
 
   private newCandidate(
-    engine: Engine,
+    engine: SessionEngine,
     inputs: SessionInputs,
     display: DisplayOptions,
     overrides: FormStoreOverrides,
@@ -2585,7 +2610,7 @@ export class FormStore {
   }
 
   private newSession(
-    engine: Engine,
+    engine: SessionEngine,
     inputs: SessionInputs,
     display: DisplayOptions,
     overrides: FormStoreOverrides,
@@ -2689,8 +2714,16 @@ export class FormStore {
     values: Readonly<Record<string, WireValue>>,
     sessionWrites: readonly FieldRef[],
     identity: Readonly<Record<string, readonly string[]>> | undefined,
-  ): Engine {
-    return openEngine(this.compiled, inputs, values, sessionWrites, this.idFactory, identity);
+  ): SessionEngine {
+    return this.source.openEngine({
+      input: evaluationInputOf(inputs, values, sessionWrites),
+      env: inputs.env,
+      ...(identity === undefined ? {} : { identity }),
+      ports: {
+        ...(this.idFactory === undefined ? {} : { idFactory: this.idFactory }),
+        ...(inputs.optionDomains === undefined ? {} : { optionDomains: inputs.optionDomains }),
+      },
+    });
   }
 }
 
@@ -2753,7 +2786,7 @@ function sameValueState(left: ValueState, right: ValueState): boolean {
  * what it cannot answer is whether the old binding's value moved, and a retired binding has no
  * touch fact to carry.
  */
-function valueAfter(engine: Engine, ref: FieldRef): ValueState | undefined {
+function valueAfter(engine: SessionEngine, ref: FieldRef): ValueState | undefined {
   try {
     return engine.getField(ref.fieldId, ref.rowKey).value;
   } catch {
@@ -2765,9 +2798,6 @@ function valueAfter(engine: Engine, ref: FieldRef): ValueState | undefined {
 function writeKey(ref: FieldRef): string {
   return bindingKey(ref.fieldId, ref.rowKey);
 }
-
-/** The shared empty read map of an artifact whose dependency inspection refused to order it. */
-const NO_RULE_READS: ReadonlyMap<string, readonly FieldRef[]> = new Map();
 
 /** The empty reveal set, shared so a retired row's entry is cleared without an allocation. */
 const EMPTY_REVEALED: ReadonlySet<string> = Object.freeze(new Set<string>());
@@ -2782,22 +2812,6 @@ const STAGED: UserWriteOutcome = Object.freeze({
   outcome: Object.freeze({ outcome: 'queued' as const }),
   staged: true,
 });
-
-/**
- * Every rule's declared reads, from the artifact's own dependency inspection.
- *
- * `inspectDeps` caches its answer against the compiled object, so this map is built once per
- * artifact and the incomplete-operand question never walks an expression again. An artifact the
- * inspection refuses has no order to derive reads from; the empty map then makes every rule's
- * operands "complete", which can only paint a failure, never hide one the engine decided.
- */
-function ruleReadsOf(compiled: CompiledSchema): ReadonlyMap<string, readonly FieldRef[]> {
-  const inspection = inspectDeps(compiled);
-  if (!inspection.ok) return NO_RULE_READS;
-  const reads = new Map<string, readonly FieldRef[]>();
-  for (const rule of inspection.report.rules) reads.set(rule.ruleId, rule.reads);
-  return reads;
-}
 
 /**
  * The bindings one operation writes as the user, which the session owns from then on.

@@ -70,7 +70,7 @@ function countingForm(form: FormState): { readonly form: FormState; readonly rea
 function readsFor(count: number): number {
   const engine = createEngine(SCHEMA, { input: { values: valuesOf(count), access: ACCESS } });
   const counted = countingForm(engine.getFormState());
-  heldValuesOf(engine.values(), counted.form, fieldFacts(SCHEMA));
+  heldValuesOf(engine.values(), counted.form, fieldFacts(SCHEMA.fields));
   return counted.reads();
 }
 

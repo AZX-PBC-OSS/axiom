@@ -1,12 +1,11 @@
 import type {
-  Engine,
   FieldRef,
   FormBlocker,
-  FormState,
   FormUndeterminedCheck,
   FormUndeterminedComputation,
   SubmissionVerdict,
 } from '@azx-pbc/axiom-runtime';
+import type { SessionEngine, SessionFormState } from '../session-engine.js';
 import { sameWireValue } from '@azx-pbc/axiom-runtime';
 import type { FieldError } from '../field-error.js';
 import { bindingKey } from './bindings.js';
@@ -182,8 +181,8 @@ export interface FormSummary {
 
 /** Everything one summary build reads. */
 export interface FormChannelInput {
-  readonly engine: Engine;
-  readonly form: FormState;
+  readonly engine: SessionEngine;
+  readonly form: SessionFormState;
   readonly facts: ReadonlyMap<string, FieldFacts>;
   readonly view: SessionView;
   readonly submitCount: number;
@@ -320,7 +319,7 @@ function requiredKeysOf(blockers: readonly FormBlocker[]): string[] {
 }
 
 /** One blocking screen as the summary states it, from the engine's folded screen entry. */
-function screenErrorOf(screen: FormState['screens'][number]): FieldError {
+function screenErrorOf(screen: SessionFormState['screens'][number]): FieldError {
   return Object.freeze({
     kind: 'screen',
     blocking: true,
