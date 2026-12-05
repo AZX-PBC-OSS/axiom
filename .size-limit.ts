@@ -120,6 +120,12 @@ import type { SizeLimitConfig } from 'size-limit';
  *    plain-string `content` fallback beside it for the browsers that cannot parse alternative
  *    text. Every other door measured inside its 1% band, so its earlier exact seed stands.
  *    Ceilings derive from the new measurements as always.
+ * 22. Client-safe dataset reader: re-measured `runtime-root` (142,557 to 145,346 B), the
+ *    `runtime-lookup` door that now admits every document through the same reader (28,186 to
+ *    31,792 B), and `axiom-root` (181,979 to 184,810 B), which carries the runtime root. A browser
+ *    or Hermes host parses a lookup table without the compiler, so the closed contract's reader
+ *    is device cost on the root entry; the store it feeds stays on `./lookup`. Every other door
+ *    measured inside its 1% band. Ceilings derive from the new measurements as always.
  */
 
 /**
@@ -155,8 +161,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'runtime-root',
     path: 'packages/runtime/dist/index.js',
-    measuredBytes: 142_557,
-    limitKb: 146.9,
+    measuredBytes: 145_346,
+    limitKb: 149.8,
   },
   {
     name: 'runtime-evaluate',
@@ -167,8 +173,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'runtime-lookup',
     path: 'packages/runtime/dist/lookup/index.js',
-    measuredBytes: 28_186,
-    limitKb: 29.1,
+    measuredBytes: 31_792,
+    limitKb: 32.8,
   },
   {
     name: 'runtime-cache',
@@ -257,8 +263,8 @@ export const SIZE_DOOR_SEEDS: readonly SizeDoorSeed[] = [
   {
     name: 'axiom-root',
     path: 'packages/axiom/dist/index.js',
-    measuredBytes: 181_979,
-    limitKb: 187.5,
+    measuredBytes: 184_810,
+    limitKb: 190.4,
   },
   {
     name: 'native-root',
