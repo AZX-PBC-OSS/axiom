@@ -29,7 +29,7 @@ export interface ReferencePickerLabels {
 }
 
 /** The overridable chrome, with the package's English defaults. */
-const DEFAULT_REFERENCE_PICKER_LABELS: ReferencePickerLabels = {
+export const DEFAULT_REFERENCE_PICKER_LABELS: ReferencePickerLabels = {
   label: 'Insert a question',
   placeholder: 'Search questions',
   empty: 'This form has no questions yet.',

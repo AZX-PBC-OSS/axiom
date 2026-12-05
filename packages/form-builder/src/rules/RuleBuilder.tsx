@@ -88,7 +88,8 @@ export interface RuleBuilderLabels {
   readonly problem: (problem: RuleProblem) => string;
 }
 
-const DEFAULT_LABELS: RuleBuilderLabels = {
+/** The English chrome a host starts from and overrides key by key. */
+export const DEFAULT_RULE_BUILDER_LABELS: RuleBuilderLabels = {
   template: 'What it does',
   ruleId: 'Check name (optional)',
   ruleIdHelp: 'A short name you can use to find this check again.',
@@ -234,7 +235,7 @@ export type RuleBuilderProps = RuleBuilderBaseProps & HostMessageProps;
  * that is not ready still renders its sentence and the reason it is not ready.
  */
 export function RuleBuilder(props: RuleBuilderProps): ReactElement {
-  const labels: RuleBuilderLabels = { ...DEFAULT_LABELS, ...props.labels };
+  const labels: RuleBuilderLabels = { ...DEFAULT_RULE_BUILDER_LABELS, ...props.labels };
   const reactId = useId();
   const baseId = props.id ?? `axb-rule-builder-${reactId}`;
   const requirement = ruleTemplateMessageRequirement(props.value.template);

@@ -6,7 +6,7 @@
  * that inserts either into a source. Everything else the token walk needs stays internal, so the
  * door is the mapping, the picker and their types.
  */
-export { ReferencePicker } from './ReferencePicker.js';
+export { ReferencePicker, DEFAULT_REFERENCE_PICKER_LABELS } from './ReferencePicker.js';
 export type { ReferencePickerLabels, ReferencePickerProps } from './ReferencePicker.js';
 export {
   insertReferenceAtCaret,

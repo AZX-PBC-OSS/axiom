@@ -1086,7 +1086,13 @@ import type { ReactElement } from 'react';
 import type { AuthoringCommand, AuthoringDocument } from '@azx-pbc/axiom-builder';
 import {
   ConditionEditor,
+  DEFAULT_CONDITION_EDITOR_LABELS,
+  DEFAULT_REFERENCE_PICKER_LABELS,
+  DEFAULT_RULE_BUILDER_LABELS,
+  DEFAULT_RULE_LIST_LABELS,
+  DEFAULT_RULE_MESSAGE_LABELS,
   DEFAULT_RULE_SENTENCE_LABELS,
+  DEFAULT_VALIDATION_EDITOR_LABELS,
   RULE_TEMPLATES,
   ReferencePicker,
   RuleBuilder,
@@ -1172,7 +1178,13 @@ import type {
 /** Every surviving value, named so the compiler proves the door and not a README. */
 export const SURFACES = {
   ConditionEditor,
+  DEFAULT_CONDITION_EDITOR_LABELS,
+  DEFAULT_REFERENCE_PICKER_LABELS,
+  DEFAULT_RULE_BUILDER_LABELS,
+  DEFAULT_RULE_LIST_LABELS,
+  DEFAULT_RULE_MESSAGE_LABELS,
   DEFAULT_RULE_SENTENCE_LABELS,
+  DEFAULT_VALIDATION_EDITOR_LABELS,
   RULE_TEMPLATES,
   ReferencePicker,
   RuleBuilder,
@@ -1206,6 +1218,26 @@ export const SURFACES = {
   withValidationField,
   withValidationOperator,
 } as const;
+
+/**
+ * The exported default catalogues, extended the way a host localizes one: spread the catalogue and
+ * override the keys it translates, so every other key keeps the package's own words.
+ */
+export const EXTENDED_CATALOGUES: {
+  readonly builder: RuleBuilderLabels;
+  readonly list: RuleListLabels;
+  readonly message: RuleMessageLabels;
+  readonly condition: ConditionEditorLabels;
+  readonly validation: ValidationEditorLabels;
+  readonly picker: ReferencePickerLabels;
+} = {
+  builder: { ...DEFAULT_RULE_BUILDER_LABELS, template: 'What this check does' },
+  list: { ...DEFAULT_RULE_LIST_LABELS, empty: 'Nothing here yet.' },
+  message: { ...DEFAULT_RULE_MESSAGE_LABELS, title: 'Rule message' },
+  condition: { ...DEFAULT_CONDITION_EDITOR_LABELS, condition: 'When' },
+  validation: { ...DEFAULT_VALIDATION_EDITOR_LABELS, value: 'Entry' },
+  picker: { ...DEFAULT_REFERENCE_PICKER_LABELS, label: 'Pick a question' },
+};
 
 /** Every surviving type, named for the same reason. */
 export type SurfaceTypes = readonly [

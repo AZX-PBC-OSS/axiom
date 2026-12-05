@@ -25,7 +25,8 @@ export interface RuleMessageLabels {
   readonly keyRequired: string;
 }
 
-const DEFAULT_LABELS: RuleMessageLabels = {
+/** The English chrome a host starts from and overrides key by key. */
+export const DEFAULT_RULE_MESSAGE_LABELS: RuleMessageLabels = {
   title: 'Message',
   messageKey: 'Message name',
   keyPlaceholder: 'message.name',
@@ -62,7 +63,7 @@ export interface RuleMessageEditorProps {
  * translation is never overwritten.
  */
 export function RuleMessageEditor(props: RuleMessageEditorProps): ReactElement {
-  const labels: RuleMessageLabels = { ...DEFAULT_LABELS, ...props.labels };
+  const labels: RuleMessageLabels = { ...DEFAULT_RULE_MESSAGE_LABELS, ...props.labels };
   const reactId = useId();
   const baseId = props.id ?? `axb-message-${reactId}`;
   const rows = messageRows(props.catalogue, props.messageKey);

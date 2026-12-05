@@ -22,7 +22,8 @@ export interface RuleListLabels {
   readonly kind: Readonly<Record<ReadableRule['kind'], string>>;
 }
 
-const DEFAULT_LABELS: RuleListLabels = {
+/** The English chrome a host starts from and overrides key by key. */
+export const DEFAULT_RULE_LIST_LABELS: RuleListLabels = {
   empty: 'No checks yet.',
   expression: 'Condition',
   advanced: 'Advanced',
@@ -77,7 +78,7 @@ export interface RuleListProps {
  * meaning for an expression it cannot read.
  */
 export function RuleList(props: RuleListProps): ReactElement {
-  const labels: RuleListLabels = { ...DEFAULT_LABELS, ...props.labels };
+  const labels: RuleListLabels = { ...DEFAULT_RULE_LIST_LABELS, ...props.labels };
   const sentenceLabels: RuleSentenceLabels = {
     ...DEFAULT_RULE_SENTENCE_LABELS,
     ...props.sentenceLabels,
