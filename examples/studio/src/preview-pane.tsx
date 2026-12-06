@@ -10,11 +10,10 @@ import {
   useLocaleAttributes,
 } from '@azx-pbc/axiom-react';
 import type { RenderErrorSummaryNode, RenderTranslate } from '@azx-pbc/axiom-react';
-import { assertNever } from '@azx-pbc/axiom-runtime';
+import { assertNever, toEngineOperations } from '@azx-pbc/axiom-runtime';
 import type {
   AccessOverlay,
   CompiledField,
-  EngineOperation,
   EvaluatedSuggestion,
   FieldAccess,
   FormBlocker,
@@ -22,7 +21,7 @@ import type {
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import type { ReactElement, ReactNode } from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   AuthoringDocument,
   PreviewCompileResult,
@@ -308,42 +307,38 @@ function usePreviewTranslate(locale: string): RenderTranslate {
   return useMemo(() => (key, params) => format(key, params ?? {}), [format]);
 }
 
-/** Maps one evaluated alternative write into an engine user operation. */
-function suggestedToEngineOperation(operation: SuggestedOperation): EngineOperation {
-  switch (operation.kind) {
-    case 'value':
-      return { kind: 'value', ref: operation.ref, value: operation.value, origin: 'user' };
-    case 'null':
-      return { kind: 'null', ref: operation.ref, origin: 'user' };
-    case 'remove':
-      return { kind: 'remove', ref: operation.ref, origin: 'user' };
-    case 'append':
-      return { kind: 'append', fieldId: operation.fieldId, value: operation.row, origin: 'user' };
-    case 'removeRow':
-      return {
-        kind: 'removeRow',
-        fieldId: operation.fieldId,
-        rowKey: operation.rowKey,
-        origin: 'user',
-      };
-    default:
-      return assertNever(operation);
+/** Maps every declared field id (including nested row members) to its top-level owning field id. */
+function topLevelOwnerMap(fields: readonly CompiledField[]): ReadonlyMap<string, string> {
+  const owners = new Map<string, string>();
+  const visit = (entries: readonly CompiledField[], owner: string): void => {
+    for (const field of entries) {
+      owners.set(field.fieldId, owner);
+      if (field.fields !== undefined) visit(field.fields, owner);
+    }
+  };
+  for (const field of fields) {
+    owners.set(field.fieldId, field.fieldId);
+    if (field.fields !== undefined) visit(field.fields, field.fieldId);
   }
+  return owners;
 }
 
 /** Unique top-level field ids touched by a suggestion's operations. */
-function affectedFieldIdsOf(operations: readonly SuggestedOperation[]): readonly string[] {
+function affectedTopLevelFieldIdsOf(
+  operations: readonly SuggestedOperation[],
+  owners: ReadonlyMap<string, string>,
+): readonly string[] {
   const ids = new Set<string>();
   for (const operation of operations) {
     switch (operation.kind) {
       case 'value':
       case 'null':
       case 'remove':
-        ids.add(operation.ref.fieldId);
+        ids.add(owners.get(operation.ref.fieldId) ?? operation.ref.fieldId);
         break;
       case 'append':
       case 'removeRow':
-        ids.add(operation.fieldId);
+        ids.add(owners.get(operation.fieldId) ?? operation.fieldId);
         break;
       default:
         assertNever(operation);
@@ -352,15 +347,53 @@ function affectedFieldIdsOf(operations: readonly SuggestedOperation[]): readonly
   return [...ids];
 }
 
-/** Every guided alternative carried by the active blockers. */
-function blockerSuggestionsOf(blockers: readonly FormBlocker[]): readonly EvaluatedSuggestion[] {
-  const found: EvaluatedSuggestion[] = [];
+/** One blocker-carried suggestion paired with its owner and optional row identity. */
+interface BlockerSuggestionEntry {
+  readonly suggestion: EvaluatedSuggestion;
+  readonly rowKey?: string | number;
+  readonly ownerKey: string;
+}
+
+/** Every guided alternative carried by the active blockers, preserving row identity. */
+function blockerSuggestionsOf(blockers: readonly FormBlocker[]): readonly BlockerSuggestionEntry[] {
+  const found: BlockerSuggestionEntry[] = [];
   for (const blocker of blockers) {
-    if (
-      (blocker.kind === 'rule' || blocker.kind === 'unavailableOption') &&
-      blocker.suggestions !== undefined
-    ) {
-      found.push(...blocker.suggestions);
+    switch (blocker.kind) {
+      case 'rule':
+        for (const suggestion of blocker.suggestions ?? []) {
+          found.push({
+            suggestion,
+            ...(blocker.rowKey === undefined ? {} : { rowKey: blocker.rowKey }),
+            ownerKey:
+              blocker.rowKey === undefined
+                ? `rule:${blocker.ruleId}`
+                : `rule:${blocker.ruleId}:${String(blocker.rowKey)}`,
+          });
+        }
+        break;
+      case 'unavailableOption':
+        for (const suggestion of blocker.suggestions ?? []) {
+          found.push({
+            suggestion,
+            ...(blocker.rowKey === undefined ? {} : { rowKey: blocker.rowKey }),
+            ownerKey:
+              blocker.rowKey === undefined
+                ? `option:${blocker.fieldId}`
+                : `option:${blocker.fieldId}:${String(blocker.rowKey)}`,
+          });
+        }
+        break;
+      case 'required':
+      case 'gate':
+      case 'cardinality':
+      case 'scale':
+      case 'media':
+      case 'rowCount':
+      case 'invalidOption':
+      case 'screen':
+        break;
+      default:
+        assertNever(blocker);
     }
   }
   return found;
@@ -384,7 +417,10 @@ function PreviewSummary(props: {
   const summary = useFormState();
   const copy = useStudioCopy();
   const idPrefix = useIdPrefix();
+  const statusId = `${idPrefix}-preview-status`;
   const translate = usePreviewTranslate(props.locale);
+  const owners = useMemo(() => topLevelOwnerMap(props.fields), [props.fields]);
+  const [applySequence, setApplySequence] = useState(0);
   const errors = useMemo(
     () =>
       blockerErrorsOf({
@@ -408,13 +444,24 @@ function PreviewSummary(props: {
     [errors, props.fields, translate, idPrefix, props.summaryId],
   );
   const suggestions = useMemo(() => blockerSuggestionsOf(summary.blockers), [summary.blockers]);
+  useEffect(() => {
+    if (applySequence === 0) return;
+    const nextButton = globalThis.document.querySelector<HTMLButtonElement>(
+      `[data-preview-suggestions="${props.summaryId}"] button:not([disabled])`,
+    );
+    if (nextButton !== null) {
+      nextButton.focus();
+      return;
+    }
+    globalThis.document.getElementById(statusId)?.focus();
+  }, [applySequence, props.summaryId, statusId]);
   const blocked = summary.blockers.length > 0;
   return (
     <>
       <p
         aria-live="polite"
         data-preview-ready={summary.verdict === 'SUBMIT'}
-        id={`${idPrefix}-preview-status`}
+        id={statusId}
         tabIndex={-1}
       >
         {summary.verdict === 'SUBMIT' ? copy.preview.ready : copy.preview.notReady}
@@ -428,8 +475,11 @@ function PreviewSummary(props: {
       {suggestions.length === 0 ? null : (
         <PreviewSuggestions
           suggestions={suggestions}
+          owners={owners}
+          summaryId={props.summaryId}
           translate={translate}
           onValueChange={props.onValueChange}
+          onApplied={() => setApplySequence((current) => current + 1)}
         />
       )}
     </>
@@ -438,44 +488,95 @@ function PreviewSummary(props: {
 
 /** Guided alternatives the current blockers offer, applied through `form.propose`. */
 function PreviewSuggestions(props: {
-  readonly suggestions: readonly EvaluatedSuggestion[];
+  readonly suggestions: readonly BlockerSuggestionEntry[];
+  readonly owners: ReadonlyMap<string, string>;
+  readonly summaryId: string;
   readonly translate: RenderTranslate;
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
+  readonly onApplied: () => void;
 }): ReactElement {
   const copy = useStudioCopy();
   const form = useFormHandle();
+  const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  const headingId = `${props.summaryId}-suggestions-heading`;
   const apply = (suggestion: EvaluatedSuggestion): void => {
-    const operations = suggestion.operations.map(suggestedToEngineOperation);
+    const operations = toEngineOperations(suggestion.operations, 'user');
     const proposal = form.propose(operations);
-    if (proposal.outcome !== 'proposed') return;
+    if (proposal.outcome !== 'proposed') {
+      setRefusal(copy.form.writeRefused());
+      return;
+    }
     const outcome = form.applyProposal(proposal);
-    if (outcome.outcome !== 'committed') return;
+    if (outcome.outcome !== 'committed') {
+      setRefusal(copy.form.writeRefused());
+      return;
+    }
+    setRefusal(undefined);
     const values = form.getValues();
-    for (const fieldId of affectedFieldIdsOf(suggestion.operations)) {
+    for (const fieldId of affectedTopLevelFieldIdsOf(suggestion.operations, props.owners)) {
       props.onValueChange(fieldId, values[fieldId]);
     }
+    props.onApplied();
   };
   return (
     <div
       className="ax-preview-suggestions"
       role="region"
-      aria-label={copy.preview.suggestionsHeading}
-      data-preview-suggestions=""
+      aria-labelledby={headingId}
+      data-preview-suggestions={props.summaryId}
     >
-      <p className="ax-preview-suggestions__heading">{copy.preview.suggestionsHeading}</p>
+      <p id={headingId} className="ax-preview-suggestions__heading">
+        {copy.preview.suggestionsHeading}
+      </p>
+      {refusal === undefined ? null : (
+        <p
+          role="status"
+          className="ax-preview-suggestions__refusal"
+          data-preview-suggestion-refusal=""
+        >
+          {refusal}
+        </p>
+      )}
       <ul>
-        {withKeys(props.suggestions, (suggestion) => suggestion.labelKey).map(({ item, key }) => {
-          const label = props.translate(item.labelKey);
+        {withKeys(
+          props.suggestions,
+          (entry) => `${entry.ownerKey}\u0000${entry.suggestion.labelKey}`,
+        ).map(({ item, key, index }) => {
+          const { suggestion, rowKey } = item;
+          const label = props.translate(suggestion.labelKey);
+          const actionText =
+            rowKey === undefined
+              ? copy.preview.applySuggestion(label)
+              : copy.preview.applyRowSuggestion(label, String(rowKey));
+          const hook =
+            rowKey === undefined ? suggestion.labelKey : `${suggestion.labelKey}@${String(rowKey)}`;
+          const disabledReasonText =
+            suggestion.disabledReason === 'read_only' ? copy.preview.suggestionReadOnly : undefined;
+          const reasonId =
+            disabledReasonText === undefined
+              ? undefined
+              : `${props.summaryId}-suggestion-reason-${String(index)}`;
           return (
             <li key={key}>
               <button
                 type="button"
-                data-preview-suggestion={item.labelKey}
-                disabled={item.disabledReason !== undefined}
-                onClick={() => apply(item)}
+                data-preview-suggestion={hook}
+                data-preview-suggestion-row={rowKey === undefined ? undefined : String(rowKey)}
+                disabled={suggestion.disabledReason !== undefined}
+                aria-describedby={reasonId}
+                onClick={() => apply(suggestion)}
               >
-                {copy.preview.applySuggestion(label)}
+                {actionText}
               </button>
+              {disabledReasonText === undefined ? null : (
+                <span
+                  id={reasonId}
+                  className="ax-preview-suggestions__reason"
+                  data-preview-suggestion-reason=""
+                >
+                  {disabledReasonText}
+                </span>
+              )}
             </li>
           );
         })}

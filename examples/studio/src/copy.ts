@@ -386,7 +386,10 @@ export interface StudioCopy {
     /** Guided alternatives offered by the preview when an answer is blocked or unavailable. */
     suggestionsHeading: string;
     applySuggestion: (label: string) => string;
-    optionUnavailable: (option: string) => string;
+    applyRowSuggestion: (label: string, row: string) => string;
+    suggestionReadOnly: string;
+    optionUnavailable: string;
+    optionUndetermined: (cause: 'deferred' | 'unknown') => string;
   }>;
   readonly translations: Readonly<{
     /**
@@ -416,9 +419,11 @@ export interface StudioCopy {
     needsQuestion: string;
     /** Why the store refused the declaration the author typed. */
     notAdded: string;
-    translate: string;
-    /** What the copy-from-English action writes, and why it is not a translation. */
-    machineNote: string;
+    translate: (sourceLocale: string) => string;
+    /** What the copy-from-default action writes, and why it is not a translation. */
+    machineNote: (sourceLocale: string) => string;
+    /** Reason a locale with missing sentences cannot be promoted to default yet. */
+    defaultRequiresComplete: (locale: string) => string;
     /** The accessible label of one translation entry input. */
     entryLabel: (question: string, locale: string) => string;
     /** Toggle to review and fix already-translated entries. */
@@ -479,6 +484,8 @@ export interface StudioCopy {
     revisionNeedsMigration: string;
     /** The one action that carries a reviewed draft into a published edition. */
     action: string;
+    /** Explanation attached to the disabled Publish control when readiness checks are not met. */
+    unavailableReason: string;
     /** The published edition and the behaviour identity, stated after the action succeeds. */
     publishedEdition: (edition: number) => string;
     behaviorHash: string;
@@ -704,6 +711,7 @@ export interface StudioCopy {
     stepHelp: string;
     anyAmount: string;
     invalidWholeNumber: string;
+    wholeNumberOutOfRange: (min: number | undefined, max: number | undefined) => string;
     invalidDecimal: string;
     invalidPositiveDecimal: string;
     choiceOrder: string;
@@ -1146,7 +1154,13 @@ const EN: LocaleWords = {
     listPlaceholder: 'Type an answer',
     suggestionsHeading: 'Suggested fixes',
     applySuggestion: (label) => `Apply ${label}`,
-    optionUnavailable: (option) => `${option} is unavailable.`,
+    applyRowSuggestion: (label, row) => `Apply ${label} (row ${row})`,
+    suggestionReadOnly: 'Read-only access prevents applying this fix.',
+    optionUnavailable: 'Unavailable',
+    optionUndetermined: (cause) =>
+      cause === 'deferred'
+        ? 'Availability pending server check.'
+        : 'Availability could not be determined.',
   },
   translations: {
     summary: (missing, copied) => {
@@ -1164,9 +1178,11 @@ const EN: LocaleWords = {
     add: 'Add',
     needsQuestion: 'Add a question first: a form needs one before it can hold another language.',
     notAdded: 'This language was not added. Try a different tag.',
-    translate: 'Copy the English text (needs a translator)',
-    machineNote:
-      'This copies the English text into each language that is missing it. A translator still has to replace it, and you cannot publish until they do. The host can waive the copied text instead.',
+    translate: (sourceLocale) => `Copy from ${sourceLocale} (needs a translator)`,
+    machineNote: (sourceLocale) =>
+      `This copies the ${sourceLocale} text into each language that is missing it. A translator still has to replace it, and you cannot publish until they do. The host can waive the copied text instead.`,
+    defaultRequiresComplete: (locale) =>
+      `Finish all ${locale} sentences before making it the default.`,
     entryLabel: (question, locale) => `${question} in ${locale}`,
     showTranslated: 'Review translated sentences',
     hideTranslated: 'Hide translated sentences',
@@ -1176,10 +1192,10 @@ const EN: LocaleWords = {
     removeLanguage: (locale) => `Remove ${locale}`,
   },
   machineText: {
-    title: 'Copied from English. Needs a translator',
+    title: 'Copied from the default language. Needs a translator',
     intro:
-      'These rows were copied from English. Each one needs a translator, and only the host can waive it. You cannot publish while any row is still copied.',
-    none: 'No text was copied from English.',
+      'These rows were copied from the default language. Each one needs a translator, and only the host can waive it. You cannot publish while any row is still copied.',
+    none: 'No text was copied from the default language.',
     unwaived: (count) =>
       `${counted('en', count, '{count} copied row still blocks', '{count} copied rows still block')} publishing.`,
     waived: (count) =>
@@ -1234,6 +1250,7 @@ const EN: LocaleWords = {
     revisionRefused: () => 'The change could not be checked. Fix the problem shown below.',
     revisionNeedsMigration: 'Saved answers need a migration before this version can publish.',
     action: 'Publish',
+    unavailableReason: 'Complete the checklist in Publish before publishing.',
     publishedEdition: (edition) => `Published version ${String(edition)}`,
     behaviorHash: 'Behaviour hash',
     bumpAndPublish: (version) => `Move to version ${String(version)} and publish`,
@@ -1386,7 +1403,7 @@ const EN: LocaleWords = {
           ? `${counted('en', unwaived, '{count} copied row still needs', '{count} copied rows still need')} a translator.`
           : waived > 0
             ? `${counted('en', waived, '{count} copied row was', '{count} copied rows were')} waived by the host.`
-            : 'No text was copied from English.',
+            : 'No text was copied from the default language.',
       gates: (gates, primary, items, hard) =>
         gates === 0
           ? 'This form has no submit blocker.'
@@ -1473,6 +1490,14 @@ const EN: LocaleWords = {
     stepHelp: 'The amount the answer moves by.',
     anyAmount: 'Any amount',
     invalidWholeNumber: 'Enter a whole number.',
+    wholeNumberOutOfRange: (min, max) => {
+      if (min !== undefined && max !== undefined) {
+        return `Enter a whole number between ${String(min)} and ${String(max)}.`;
+      }
+      if (min !== undefined) return `Enter a whole number of at least ${String(min)}.`;
+      if (max !== undefined) return `Enter a whole number of at most ${String(max)}.`;
+      return 'Enter a whole number.';
+    },
     invalidDecimal: 'Enter a valid number.',
     invalidPositiveDecimal: 'Enter a number greater than zero.',
     choiceOrder: 'Choice order',
@@ -1896,7 +1921,13 @@ const ES: LocaleWords = {
     listPlaceholder: 'Escriba una respuesta',
     suggestionsHeading: 'Correcciones sugeridas',
     applySuggestion: (label) => `Aplicar ${label}`,
-    optionUnavailable: (option) => `${option} no está disponible.`,
+    applyRowSuggestion: (label, row) => `Aplicar ${label} (fila ${row})`,
+    suggestionReadOnly: 'El acceso de solo lectura impide aplicar esta corrección.',
+    optionUnavailable: 'No disponible',
+    optionUndetermined: (cause) =>
+      cause === 'deferred'
+        ? 'Disponibilidad pendiente de comprobación en el servidor.'
+        : 'No se pudo determinar la disponibilidad.',
   },
   translations: {
     summary: (missing, copied) => {
@@ -1915,9 +1946,11 @@ const ES: LocaleWords = {
     needsQuestion:
       'Añade primero una pregunta: un formulario necesita una antes de poder tener otro idioma.',
     notAdded: 'No se ha añadido el idioma. Prueba con otra etiqueta.',
-    translate: 'Copiar el texto en inglés (necesita un traductor)',
-    machineNote:
-      'Esto copia el texto en inglés a cada idioma al que le falta. Un traductor todavía tiene que sustituirlo, y no se puede publicar hasta que lo haga, o hasta que el host exima el texto copiado.',
+    translate: (sourceLocale) => `Copiar desde ${sourceLocale} (necesita un traductor)`,
+    machineNote: (sourceLocale) =>
+      `Esto copia el texto de ${sourceLocale} a cada idioma al que le falta. Un traductor todavía tiene que sustituirlo, y no se puede publicar hasta que lo haga, o hasta que el host exima el texto copiado.`,
+    defaultRequiresComplete: (locale) =>
+      `Completa todas las frases en ${locale} antes de hacerlo predeterminado.`,
     entryLabel: (question, locale) => `${question} en ${locale}`,
     showTranslated: 'Revisar frases traducidas',
     hideTranslated: 'Ocultar frases traducidas',
@@ -1927,10 +1960,10 @@ const ES: LocaleWords = {
     removeLanguage: (locale) => `Quitar ${locale}`,
   },
   machineText: {
-    title: 'Copiado del inglés. Necesita un traductor',
+    title: 'Copiado del idioma predeterminado. Necesita un traductor',
     intro:
-      'Estas filas se copiaron del inglés. Cada una necesita un traductor, y solo el host puede eximirla. No se puede publicar mientras quede alguna fila copiada.',
-    none: 'No se copió ningún texto del inglés.',
+      'Estas filas se copiaron del idioma predeterminado. Cada una necesita un traductor, y solo el host puede eximirla. No se puede publicar mientras quede alguna fila copiada.',
+    none: 'No se copió ningún texto del idioma predeterminado.',
     unwaived: (count) =>
       `${counted('es', count, '{count} fila copiada todavía bloquea', '{count} filas copiadas todavía bloquean')} la publicación.`,
     waived: (count) =>
@@ -1986,6 +2019,7 @@ const ES: LocaleWords = {
     revisionNeedsMigration:
       'Las respuestas guardadas necesitan una migración antes de publicar esta versión.',
     action: 'Publicar',
+    unavailableReason: 'Completa la lista de verificación en Publicar antes de publicar.',
     publishedEdition: (edition) => `Versión ${String(edition)} publicada`,
     behaviorHash: 'Huella de comportamiento',
     bumpAndPublish: (version) => `Pasar a la versión ${String(version)} y publicar`,
@@ -2133,7 +2167,7 @@ const ES: LocaleWords = {
           ? `${counted('es', unwaived, '{count} fila copiada todavía necesita', '{count} filas copiadas todavía necesitan')} un traductor.`
           : waived > 0
             ? `${counted('es', waived, '{count} fila copiada fue', '{count} filas copiadas fueron')} eximida por el host.`
-            : 'No se copió ningún texto del inglés.',
+            : 'No se copió ningún texto del idioma predeterminado.',
       gates: (gates, primary, items, hard) =>
         gates === 0
           ? 'Este formulario no tiene ningún bloqueo de envío.'
@@ -2220,6 +2254,14 @@ const ES: LocaleWords = {
     stepHelp: 'La cantidad en que cambia la respuesta.',
     anyAmount: 'Cualquier valor',
     invalidWholeNumber: 'Escribe un número entero.',
+    wholeNumberOutOfRange: (min, max) => {
+      if (min !== undefined && max !== undefined) {
+        return `Escribe un número entero entre ${String(min)} y ${String(max)}.`;
+      }
+      if (min !== undefined) return `Escribe un número entero de al menos ${String(min)}.`;
+      if (max !== undefined) return `Escribe un número entero de como máximo ${String(max)}.`;
+      return 'Escribe un número entero.';
+    },
     invalidDecimal: 'Escribe un número válido.',
     invalidPositiveDecimal: 'Escribe un número mayor que cero.',
     choiceOrder: 'Orden de las opciones',
@@ -2646,7 +2688,13 @@ const PT: LocaleWords = {
     listPlaceholder: 'Escreva uma resposta',
     suggestionsHeading: 'Correções sugeridas',
     applySuggestion: (label) => `Aplicar ${label}`,
-    optionUnavailable: (option) => `${option} não está disponível.`,
+    applyRowSuggestion: (label, row) => `Aplicar ${label} (linha ${row})`,
+    suggestionReadOnly: 'O acesso só de leitura impede aplicar esta correção.',
+    optionUnavailable: 'Indisponível',
+    optionUndetermined: (cause) =>
+      cause === 'deferred'
+        ? 'Disponibilidade pendente de verificação no servidor.'
+        : 'Não foi possível determinar a disponibilidade.',
   },
   translations: {
     summary: (missing, copied) => {
@@ -2665,9 +2713,11 @@ const PT: LocaleWords = {
     needsQuestion:
       'Adicione primeiro uma pergunta: um formulário precisa de uma antes de poder ter outro idioma.',
     notAdded: 'O idioma não foi adicionado. Tente outra etiqueta.',
-    translate: 'Copiar o texto em inglês (precisa de um tradutor)',
-    machineNote:
-      'Isto copia o texto em inglês para cada idioma a que falta. Um tradutor ainda tem de o substituir, e não é possível publicar até o fazer, ou até o host dispensar o texto copiado.',
+    translate: (sourceLocale) => `Copiar de ${sourceLocale} (precisa de um tradutor)`,
+    machineNote: (sourceLocale) =>
+      `Isto copia o texto de ${sourceLocale} para cada idioma a que falta. Um tradutor ainda tem de o substituir, e não é possível publicar até o fazer, ou até o host dispensar o texto copiado.`,
+    defaultRequiresComplete: (locale) =>
+      `Conclua todas as frases em ${locale} antes de o tornar predefinido.`,
     entryLabel: (question, locale) => `${question} em ${locale}`,
     showTranslated: 'Rever frases traduzidas',
     hideTranslated: 'Ocultar frases traduzidas',
@@ -2677,10 +2727,10 @@ const PT: LocaleWords = {
     removeLanguage: (locale) => `Remover ${locale}`,
   },
   machineText: {
-    title: 'Copiado do inglês. Precisa de um tradutor',
+    title: 'Copiado do idioma predefinido. Precisa de um tradutor',
     intro:
-      'Estas linhas foram copiadas do inglês. Cada uma precisa de um tradutor, e só o host a pode dispensar. Não é possível publicar enquanto restar alguma linha copiada.',
-    none: 'Não foi copiado nenhum texto do inglês.',
+      'Estas linhas foram copiadas do idioma predefinido. Cada uma precisa de um tradutor, e só o host a pode dispensar. Não é possível publicar enquanto restar alguma linha copiada.',
+    none: 'Não foi copiado nenhum texto do idioma predefinido.',
     unwaived: (count) =>
       `${counted('pt', count, '{count} linha copiada ainda bloqueia', '{count} linhas copiadas ainda bloqueiam')} a publicação.`,
     waived: (count) =>
@@ -2736,6 +2786,7 @@ const PT: LocaleWords = {
     revisionNeedsMigration:
       'As respostas guardadas precisam de uma migração antes de publicar esta versão.',
     action: 'Publicar',
+    unavailableReason: 'Conclua a lista de verificação em Publicar antes de publicar.',
     publishedEdition: (edition) => `Versão ${String(edition)} publicada`,
     behaviorHash: 'Impressão de comportamento',
     bumpAndPublish: (version) => `Passar para a versão ${String(version)} e publicar`,
@@ -2883,7 +2934,7 @@ const PT: LocaleWords = {
           ? `${counted('pt', unwaived, '{count} linha copiada ainda precisa', '{count} linhas copiadas ainda precisam')} de um tradutor.`
           : waived > 0
             ? `${counted('pt', waived, '{count} linha copiada foi', '{count} linhas copiadas foram')} dispensada pelo host.`
-            : 'Não foi copiado nenhum texto do inglês.',
+            : 'Não foi copiado nenhum texto do idioma predefinido.',
       gates: (gates, primary, items, hard) =>
         gates === 0
           ? 'Este formulário não tem nenhum bloqueio de envio.'
@@ -2970,6 +3021,14 @@ const PT: LocaleWords = {
     stepHelp: 'O valor em que a resposta muda.',
     anyAmount: 'Qualquer valor',
     invalidWholeNumber: 'Escreva um número inteiro.',
+    wholeNumberOutOfRange: (min, max) => {
+      if (min !== undefined && max !== undefined) {
+        return `Escreva um número inteiro entre ${String(min)} e ${String(max)}.`;
+      }
+      if (min !== undefined) return `Escreva um número inteiro de pelo menos ${String(min)}.`;
+      if (max !== undefined) return `Escreva um número inteiro de no máximo ${String(max)}.`;
+      return 'Escreva um número inteiro.';
+    },
     invalidDecimal: 'Escreva um número válido.',
     invalidPositiveDecimal: 'Escreva um número maior que zero.',
     choiceOrder: 'Ordem das opções',
@@ -3409,7 +3468,13 @@ const FR: LocaleWords = {
     listPlaceholder: 'Saisissez une réponse',
     suggestionsHeading: 'Corrections suggérées',
     applySuggestion: (label) => `Appliquer ${label}`,
-    optionUnavailable: (option) => `${option} n’est pas disponible.`,
+    applyRowSuggestion: (label, row) => `Appliquer ${label} (ligne ${row})`,
+    suggestionReadOnly: 'L’accès en lecture seule empêche d’appliquer cette correction.',
+    optionUnavailable: 'Indisponible',
+    optionUndetermined: (cause) =>
+      cause === 'deferred'
+        ? 'Disponibilité en attente de vérification serveur.'
+        : 'Impossible de déterminer la disponibilité.',
   },
   translations: {
     summary: (missing, copied) => {
@@ -3428,9 +3493,11 @@ const FR: LocaleWords = {
     needsQuestion:
       'Ajoutez d’abord une question : un formulaire en a besoin avant de pouvoir accueillir une autre langue.',
     notAdded: 'Cette langue n’a pas été ajoutée. Essayez une autre étiquette.',
-    translate: 'Copier le texte anglais (nécessite un traducteur)',
-    machineNote:
-      'Cela copie le texte anglais dans chaque langue où il manque. Un traducteur doit encore le remplacer, et vous ne pouvez pas publier tant que ce n’est pas fait, ou que l’hôte déroge au texte copié.',
+    translate: (sourceLocale) => `Copier depuis ${sourceLocale} (nécessite un traducteur)`,
+    machineNote: (sourceLocale) =>
+      `Cela copie le texte de ${sourceLocale} dans chaque langue où il manque. Un traducteur doit encore le remplacer, et vous ne pouvez pas publier tant que ce n’est pas fait, ou que l’hôte déroge au texte copié.`,
+    defaultRequiresComplete: (locale) =>
+      `Terminez toutes les phrases en ${locale} avant de définir cette langue par défaut.`,
     entryLabel: (question, locale) => `${question} en ${locale}`,
     showTranslated: 'Revoir les phrases traduites',
     hideTranslated: 'Masquer les phrases traduites',
@@ -3440,10 +3507,10 @@ const FR: LocaleWords = {
     removeLanguage: (locale) => `Retirer ${locale}`,
   },
   machineText: {
-    title: 'Copié de l’anglais. Nécessite un traducteur',
+    title: 'Copié de la langue par défaut. Nécessite un traducteur',
     intro:
-      'Ces lignes ont été copiées de l’anglais. Chacune a besoin d’un traducteur, et seul l’hôte peut y déroger. Vous ne pouvez pas publier tant qu’une ligne reste copiée.',
-    none: 'Aucun texte n’a été copié de l’anglais.',
+      'Ces lignes ont été copiées de la langue par défaut. Chacune a besoin d’un traducteur, et seul l’hôte peut y déroger. Vous ne pouvez pas publier tant qu’une ligne reste copiée.',
+    none: 'Aucun texte n’a été copié de la langue par défaut.',
     unwaived: (count) =>
       `${counted('fr', count, '{count} ligne copiée bloque encore', '{count} lignes copiées bloquent encore')} la publication.`,
     waived: (count) =>
@@ -3500,6 +3567,7 @@ const FR: LocaleWords = {
     revisionNeedsMigration:
       'Les réponses enregistrées ont besoin d’une migration avant cette version.',
     action: 'Publier',
+    unavailableReason: 'Complétez la liste de contrôle dans Publier avant de publier.',
     publishedEdition: (edition) => `Version ${String(edition)} publiée`,
     behaviorHash: 'Empreinte de comportement',
     bumpAndPublish: (version) => `Passer à la version ${String(version)} et publier`,
@@ -3647,7 +3715,7 @@ const FR: LocaleWords = {
           ? `${counted('fr', unwaived, '{count} ligne copiée a encore besoin', '{count} lignes copiées ont encore besoin')} d’un traducteur.`
           : waived > 0
             ? `${counted('fr', waived, '{count} ligne copiée a été', '{count} lignes copiées ont été')} exemptée par l’hôte.`
-            : 'Aucun texte n’a été copié de l’anglais.',
+            : 'Aucun texte n’a été copié de la langue par défaut.',
       gates: (gates, primary, items, hard) =>
         gates === 0
           ? 'Ce formulaire n’a aucun blocage d’envoi.'
@@ -3734,6 +3802,14 @@ const FR: LocaleWords = {
     stepHelp: 'L’écart entre deux valeurs.',
     anyAmount: 'N’importe quelle valeur',
     invalidWholeNumber: 'Saisissez un nombre entier.',
+    wholeNumberOutOfRange: (min, max) => {
+      if (min !== undefined && max !== undefined) {
+        return `Saisissez un nombre entier entre ${String(min)} et ${String(max)}.`;
+      }
+      if (min !== undefined) return `Saisissez un nombre entier d'au moins ${String(min)}.`;
+      if (max !== undefined) return `Saisissez un nombre entier d'au plus ${String(max)}.`;
+      return 'Saisissez un nombre entier.';
+    },
     invalidDecimal: 'Saisissez un nombre valide.',
     invalidPositiveDecimal: 'Saisissez un nombre supérieur à zéro.',
     choiceOrder: 'Ordre des choix',

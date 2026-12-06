@@ -295,9 +295,18 @@ export function ruleBuilderBuild(draft: RuleTemplateDraft, context: RuleContext)
   }
 }
 
+function isTargetableField(field: RuleField): boolean {
+  return field.deprecated !== true;
+}
+
+function targetFieldById(fields: readonly RuleField[], fieldId: string): RuleField | undefined {
+  const field = fieldById(fields, fieldId);
+  return field !== undefined && isTargetableField(field) ? field : undefined;
+}
+
 function buildRequire(draft: RequireRuleDraft, context: RuleContext): RuleBuild {
   const problems: RuleProblem[] = [];
-  const field = fieldById(context.fields, draft.fieldId);
+  const field = targetFieldById(context.fields, draft.fieldId);
   if (field === undefined) problems.push({ code: 'missing-field', fieldId: draft.fieldId });
   const node =
     draft.condition === undefined
@@ -334,7 +343,7 @@ function buildShowHide(draft: ShowHideRuleDraft, context: RuleContext): RuleBuil
       shape = { kind: 'visible', scope: 'record', fieldIds: section.fieldIds };
     }
   } else {
-    if (fieldById(context.fields, target.fieldId) === undefined) {
+    if (targetFieldById(context.fields, target.fieldId) === undefined) {
       problems.push({ code: 'missing-field', fieldId: target.fieldId });
     }
     shape = { kind: 'visible', scope: 'field', fieldId: target.fieldId };
@@ -355,7 +364,7 @@ function buildShowHide(draft: ShowHideRuleDraft, context: RuleContext): RuleBuil
 
 function buildTotal(draft: CalculateTotalRuleDraft, context: RuleContext): RuleBuild {
   const problems: RuleProblem[] = [];
-  const field = fieldById(context.fields, draft.fieldId);
+  const field = targetFieldById(context.fields, draft.fieldId);
   if (field === undefined) problems.push({ code: 'missing-field', fieldId: draft.fieldId });
   const table = tableFieldOf(draft.tableFieldId, context, problems);
   if (table === undefined) return notBuilt(problems);
@@ -384,7 +393,7 @@ function buildPredicateAggregate(
   context: RuleContext,
 ): RuleBuild {
   const problems: RuleProblem[] = [];
-  const field = fieldById(context.fields, draft.fieldId);
+  const field = targetFieldById(context.fields, draft.fieldId);
   if (field === undefined) problems.push({ code: 'missing-field', fieldId: draft.fieldId });
   const table = tableFieldOf(draft.tableFieldId, context, problems);
   if (table === undefined) return notBuilt(problems);
@@ -415,14 +424,17 @@ function buildPredicateAggregate(
 
 function buildFormula(draft: CalculateFormulaRuleDraft, context: RuleContext): RuleBuild {
   const problems: RuleProblem[] = [];
-  if (fieldById(context.fields, draft.fieldId) === undefined) {
+  if (targetFieldById(context.fields, draft.fieldId) === undefined) {
     problems.push({ code: 'missing-field', fieldId: draft.fieldId });
   }
   const overrideFieldId =
     draft.overrideFieldId !== undefined && draft.overrideFieldId.length > 0
       ? draft.overrideFieldId
       : undefined;
-  if (overrideFieldId !== undefined && fieldById(context.fields, overrideFieldId) === undefined) {
+  if (
+    overrideFieldId !== undefined &&
+    targetFieldById(context.fields, overrideFieldId) === undefined
+  ) {
     problems.push({ code: 'missing-field', fieldId: overrideFieldId });
   }
   if (draft.source.trim().length === 0) {
@@ -450,6 +462,12 @@ function buildCheck(draft: CheckRuleDraft, context: RuleContext): RuleBuild {
   if (draft.messageKey === undefined || draft.messageKey.length === 0) {
     problems.push({ code: 'missing-message-key' });
   }
+  if (
+    draft.validation.fieldId.length > 0 &&
+    fieldById(context.fields, draft.validation.fieldId)?.deprecated === true
+  ) {
+    problems.push({ code: 'missing-field', fieldId: draft.validation.fieldId });
+  }
   const built = validationExpression(draft.validation, context);
   if (!built.ok) {
     problems.push({ code: 'expression', problem: built.problem });
@@ -475,7 +493,7 @@ function buildNoDuplicate(draft: NoDuplicateRuleDraft, context: RuleContext): Ru
   if (draft.messageKey === undefined || draft.messageKey.length === 0) {
     problems.push({ code: 'missing-message-key' });
   }
-  const table = tableFieldOf(draft.tableFieldId, context, problems);
+  const table = tableFieldOf(draft.tableFieldId, context, problems, true);
   if (table === undefined) return notBuilt(problems);
   if (!hasColumn(table, draft.columnFieldId)) {
     problems.push({ code: 'missing-column', columnId: draft.columnFieldId });
@@ -539,7 +557,7 @@ function buildGate(draft: BlockSubmissionRuleDraft, context: RuleContext): RuleB
 
 function buildChoose(draft: ChooseFromTableRuleDraft, context: RuleContext): RuleBuild {
   const problems: RuleProblem[] = [];
-  if (fieldById(context.fields, draft.fieldId) === undefined) {
+  if (targetFieldById(context.fields, draft.fieldId) === undefined) {
     problems.push({ code: 'missing-field', fieldId: draft.fieldId });
   }
   if (draft.messageKey === undefined || draft.messageKey.length === 0) {
@@ -622,8 +640,11 @@ function tableFieldOf(
   fieldId: string,
   context: RuleContext,
   problems: RuleProblem[],
+  requireTargetable = false,
 ): RuleField | undefined {
-  const field = fieldById(context.fields, fieldId);
+  const field = requireTargetable
+    ? targetFieldById(context.fields, fieldId)
+    : fieldById(context.fields, fieldId);
   if (field === undefined) {
     problems.push({ code: 'missing-field', fieldId });
     return undefined;
@@ -708,13 +729,18 @@ export function defaultRuleTemplateDraft(
   template: RuleTemplateId,
   context: RuleContext,
 ): RuleTemplateDraft {
-  const firstField = context.fields.find((candidate) => candidate.primitive !== 'array');
+  const targetableFields = context.fields.filter(isTargetableField);
+  const firstField = targetableFields.find((candidate) => candidate.primitive !== 'array');
   const fieldId = firstField?.fieldId ?? '';
   // A total, a count and a uniqueness test all need rows with columns. A scalar list holds
   // values rather than row fields, so a template that names it can never be completed.
   const table = firstRecordTable(context.fields);
+  const targetTable = firstRecordTable(targetableFields);
   const tableFieldId = table?.fieldId ?? '';
+  const targetTableFieldId = targetTable?.fieldId ?? '';
   const columnFieldId = firstNumericColumn(table) ?? table?.columns?.[0]?.fieldId ?? '';
+  const targetColumnFieldId =
+    firstNumericColumn(targetTable) ?? targetTable?.columns?.[0]?.fieldId ?? '';
   const condition = defaultCondition(context);
   const decisionTable = context.tables?.find((candidate) => candidate.kind === 'decision_table');
   switch (template) {
@@ -725,14 +751,14 @@ export function defaultRuleTemplateDraft(
     case 'calculate-total':
       return {
         template,
-        fieldId: firstNumericField(context.fields)?.fieldId ?? fieldId,
+        fieldId: firstNumericField(targetableFields)?.fieldId ?? fieldId,
         tableFieldId,
         columnFieldId,
       };
     case 'calculate-count':
     case 'calculate-any':
     case 'calculate-all': {
-      const target = context.fields.find((candidate) =>
+      const target = targetableFields.find((candidate) =>
         template === 'calculate-count'
           ? candidate.primitive === 'integer'
           : candidate.primitive === 'boolean',
@@ -754,7 +780,7 @@ export function defaultRuleTemplateDraft(
         validation: defaultValidationDraft(fieldId, defaultOperatorFor(firstField)),
       };
     case 'no-duplicate':
-      return { template, tableFieldId, columnFieldId };
+      return { template, tableFieldId: targetTableFieldId, columnFieldId: targetColumnFieldId };
     case 'block-submission':
       return { template, condition, hard: true };
     case 'choose-from-table':

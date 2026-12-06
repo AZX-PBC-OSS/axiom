@@ -43,7 +43,7 @@ function openPageTab(label: string): void {
 
 /** Writes the default locale's text under the Spanish tag through the host's marked control. */
 function copyFromEnglish(): void {
-  fireEvent.click(document.querySelector('[data-copy-english]') as Element);
+  fireEvent.click(document.querySelector('[data-copy-default]') as Element);
 }
 
 /** Opens the translator pane for one question row. */

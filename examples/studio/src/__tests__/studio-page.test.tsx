@@ -15,6 +15,7 @@ import type {
 import { App } from '../App.js';
 import { documentNames, studioCopy } from '../copy.js';
 import { QuestionsPage } from '../editor/QuestionsPage.js';
+import { resolveCanvasDrop } from '../editor/commands.js';
 import { DRAFT_STORAGE_PREFIX } from '../studio/draft-storage.js';
 import { sourceEditorText } from './support/source-editor.js';
 
@@ -378,5 +379,150 @@ describe('placing a question beside a selected row', () => {
     const store = createAuthoringStore(read.document);
     expect(store.dispatch(added)).toMatchObject({ ok: true });
     expect(buildDocument(store.getState().document).ok).toBe(true);
+  });
+});
+
+describe('canvas drag-and-drop insertion agreement, containment refusal, container nesting menu, and dragEnd cleanup', () => {
+  it('agrees on insertion side and index for downward, upward, cross-parent, and illegal wizard drops', () => {
+    const read = readDocument({
+      schemaId: 'canvas_drop_matrix',
+      schemaVersion: 1,
+      exprVersion: 1,
+      defaultLocale: 'en',
+      locales: ['en'],
+      fields: [
+        { fieldId: 'f_a', primitive: 'string', control: 'text', labelKey: 'field.f_a' },
+        { fieldId: 'f_b', primitive: 'string', control: 'text', labelKey: 'field.f_b' },
+        { fieldId: 'f_c', primitive: 'string', control: 'text', labelKey: 'field.f_c' },
+        { fieldId: 'f_in', primitive: 'string', control: 'text', labelKey: 'field.f_in' },
+      ],
+      layout: [
+        { kind: 'field', fieldId: 'f_a' },
+        { kind: 'field', fieldId: 'f_b' },
+        { kind: 'field', fieldId: 'f_c' },
+        {
+          kind: 'section',
+          titleKey: 'sec.one',
+          children: [{ kind: 'field', fieldId: 'f_in' }],
+        },
+        {
+          kind: 'section',
+          titleKey: 'sec.two',
+          children: [],
+        },
+        {
+          kind: 'wizard',
+          children: [{ kind: 'step', stepId: 'st_1', titleKey: 'step.one', children: [] }],
+        },
+      ],
+      messages: {
+        'field.f_a': { en: 'A' },
+        'field.f_b': { en: 'B' },
+        'field.f_c': { en: 'C' },
+        'field.f_in': { en: 'Inside' },
+        'sec.one': { en: 'Section 1' },
+        'sec.two': { en: 'Section 2' },
+        'step.one': { en: 'Step 1' },
+      },
+    });
+    if (!read.ok) throw new Error(`fixture unreadable: ${read.refusal.code}`);
+    const idx = layoutIndex(read.document);
+    const nodeA = idx.nodeAt([0])!;
+    const nodeB = idx.nodeAt([1])!;
+    const nodeC = idx.nodeAt([2])!;
+    const nodeIn = idx.nodeAt([3, 0])!;
+    const sec1 = idx.nodeAt([3])!;
+    const sec2 = idx.nodeAt([4])!;
+    const wizard = idx.nodeAt([5])!;
+
+    // Same-parent downward: A onto B -> marker after B, index 1 (places A directly after B).
+    expect(resolveCanvasDrop(nodeA, nodeB)).toEqual({
+      kind: 'sibling',
+      placement: 'after',
+      parent: undefined,
+      index: 1,
+    });
+    // Same-parent upward: C onto A -> marker before A, index 0 (places C directly before A).
+    expect(resolveCanvasDrop(nodeC, nodeA)).toEqual({
+      kind: 'sibling',
+      placement: 'before',
+      parent: undefined,
+      index: 0,
+    });
+    // Cross-parent: f_in from Section 1 onto A -> marker after A, index 1 (places f_in directly after A).
+    expect(resolveCanvasDrop(nodeIn, nodeA)).toEqual({
+      kind: 'sibling',
+      placement: 'after',
+      parent: undefined,
+      index: 1,
+    });
+    // Same-kind sibling container: Section 1 onto Section 2 -> sibling reorder (after Section 2).
+    expect(resolveCanvasDrop(sec1, sec2)).toEqual({
+      kind: 'sibling',
+      placement: 'after',
+      parent: undefined,
+      index: 4,
+    });
+    // Illegal containment: wizard onto Section 1 -> attempts containment into Section 1, never falls through.
+    expect(resolveCanvasDrop(wizard, sec1)).toEqual({
+      kind: 'into',
+      parent: [3],
+    });
+    // Verify the store actually refuses placing wizard into Section 1 and commits cross-parent drop after A.
+    const store = createAuthoringStore(read.document);
+    expect(
+      store.dispatch({ kind: 'moveLayoutNode', target: wizard.path, parent: sec1.path }),
+    ).toMatchObject({ ok: false });
+    const crossPlan = resolveCanvasDrop(nodeIn, nodeA);
+    if (crossPlan.kind !== 'sibling') throw new Error('expected sibling plan');
+    const crossOutcome = store.dispatch({
+      kind: 'moveLayoutNode',
+      target: nodeIn.path,
+      ...(crossPlan.parent === undefined ? {} : { parent: crossPlan.parent }),
+      index: crossPlan.index,
+    });
+    expect(crossOutcome.ok, crossOutcome.ok ? '' : JSON.stringify(crossOutcome.refusal)).toBe(true);
+    expect(
+      store
+        .getState()
+        .document.layout.slice(0, 2)
+        .map((n) => n['fieldId']),
+    ).toEqual(['f_a', 'f_in']);
+  });
+
+  it('paints matching before/after markers, clears indicator on dragEnd outside a row, and offers Move to in container menus', () => {
+    const { container } = render(<App />);
+    fireEvent.click(container.querySelector('[data-blank]') as Element);
+    addTile('short_text');
+    addTile('short_text');
+    addTile('section');
+    // Select first question before adding a second sibling section.
+    selectRow('[data-question-row="f_short_text"]');
+    addTile('section');
+
+    const row0 = container.querySelector('[data-question-row="f_short_text"]') as Element;
+    const row1 = container.querySelector('[data-question-row="f_short_text_2"]') as Element;
+
+    // Downward hover paints marker after target; dragEnd outside any row cleans it up.
+    fireEvent.dragStart(row0);
+    fireEvent.dragOver(row1);
+    expect(container.querySelector('[data-insertion="after"]')).not.toBeNull();
+    fireEvent.dragEnd(row0);
+    expect(container.querySelector('[data-insertion]')).toBeNull();
+
+    // Upward hover paints marker before target.
+    fireEvent.dragStart(row1);
+    fireEvent.dragOver(row0);
+    expect(container.querySelector('[data-insertion="before"]')).not.toBeNull();
+    fireEvent.dragEnd(row1);
+    expect(container.querySelector('[data-insertion]')).toBeNull();
+
+    // Container menu offers explicit Move to nesting into the sibling section.
+    const firstSectionActions = container.querySelector(
+      '[data-container-row="section"] button[aria-haspopup="menu"]',
+    );
+    expect(firstSectionActions).not.toBeNull();
+    fireEvent.pointerDown(firstSectionActions as Element, { pointerType: 'mouse', button: 0 });
+    expect(screen.getByRole('menuitem', { name: 'Section 2' })).not.toBeNull();
   });
 });

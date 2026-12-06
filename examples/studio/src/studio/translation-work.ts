@@ -113,7 +113,8 @@ export interface TranslatedRow {
 }
 
 /**
- * Every non-default, already-translated catalogue entry (excluding outstanding copied rows).
+ * Every non-default, already-translated catalogue entry (excluding machine-copied rows, whether
+ * unwaived or waived).
  */
 export function translatedRows(
   document: AuthoringDocument,
@@ -124,7 +125,7 @@ export function translatedRows(
   if (locales.length === 0) return [];
   const cards = fieldCards(document);
   const questions = questionNames(document, cards, messageCardFieldIds(document));
-  const copiedKeys = new Set(machine.unwaived.map((row) => `${row.locale}\u0000${row.messageKey}`));
+  const copiedKeys = new Set(machine.rows.map((row) => `${row.locale}\u0000${row.messageKey}`));
   const rows: TranslatedRow[] = [];
   for (const [messageKey, entry] of Object.entries(document.messages)) {
     const sourceText = entry[defaultLocale] ?? '';
@@ -153,9 +154,9 @@ export function translatedRows(
  * The outstanding translation work, from the document and the machine-text ledger.
  *
  * The missing rows come from `exportMissingTranslations`, which is the same completeness walk the
- * compiler refuses on. The copied rows come from the ledger, so a sentence copied from English is
- * still outstanding here even though it now builds; only the host's waiver or a person's
- * replacement clears it.
+ * compiler refuses on. The copied rows come from the ledger, so a sentence copied from the default
+ * language is still outstanding here even though it now builds; only the host's waiver or a
+ * person's replacement clears it.
  */
 export function translationWork(
   document: AuthoringDocument,

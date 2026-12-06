@@ -84,6 +84,7 @@ function ruleFieldOf(
     ...(field.options === undefined
       ? {}
       : { optionCodes: field.options.map((option) => String(option.code)) }),
+    ...(field.annotations?.['deprecated'] === true ? { deprecated: true } : {}),
     ...(field.fields === undefined
       ? {}
       : {
@@ -98,12 +99,14 @@ function ruleFieldOf(
   };
 }
 
-/** Every declared field id, including the members nested inside a table's rows. */
-function declaredIds(document: AuthoringDocument): ReadonlySet<string> {
+/** Every declared non-retired field id, including the members nested inside a table's rows. */
+function targetableIds(document: AuthoringDocument): ReadonlySet<string> {
   const ids = new Set<string>();
   const visit = (fields: readonly AuthoringField[]): void => {
     for (const field of fields) {
-      ids.add(field.fieldId);
+      if (field.annotations?.['deprecated'] !== true) {
+        ids.add(field.fieldId);
+      }
       if (field.fields !== undefined) visit(field.fields);
     }
   };
@@ -111,13 +114,12 @@ function declaredIds(document: AuthoringDocument): ReadonlySet<string> {
   return ids;
 }
 
-/** Every declared field id inside one section's subtree, in document order. */
+/** Every declared non-retired field id inside one section's subtree, in document order. */
 function fieldsUnder(document: AuthoringDocument, nodes: readonly unknown[]): readonly string[] {
   // The walk is generic over every container kind: a group, a wizard and a step all hold their
   // rows in `children`, so a page whose questions sit inside a group reports those questions.
-  // The filter reads the flattened declaration set rather than the top-level list, so a table's
-  // nested members count as fields the section holds instead of vanishing from it.
-  const declared = declaredIds(document);
+  // Retired fields are omitted because the store refuses new section rules that target them.
+  const targetable = targetableIds(document);
   const found: string[] = [];
   const visit = (entries: readonly unknown[]): void => {
     for (const entry of entries) {
@@ -129,7 +131,7 @@ function fieldsUnder(document: AuthoringDocument, nodes: readonly unknown[]): re
     }
   };
   visit(nodes);
-  return found.filter((id) => declared.has(id));
+  return found.filter((id) => targetable.has(id));
 }
 
 /** Every section or wizard step of the layout, with the fields it holds, so a rule can target it. */

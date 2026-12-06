@@ -539,16 +539,19 @@ function selectedCode(field: FieldProps, value: WireValue | undefined): string |
   return selected === undefined ? undefined : String(selected.code);
 }
 
-/** Localized unavailability reason for one option, from its declared key or host copy. */
+/** Localized unavailability or undetermined reason for one option, from its declared key or host copy. */
 function unavailableOptionReason(
-  optionLabel: string,
   entry: UnavailableOption,
   format: MessageFormatter,
   copy: StudioCopy,
 ): string {
-  return entry.messageKey === undefined
-    ? copy.preview.optionUnavailable(optionLabel)
-    : format(entry.messageKey, entry.params ?? {});
+  if (entry.messageKey !== undefined) {
+    return format(entry.messageKey, entry.params ?? {});
+  }
+  if (entry.state === 'undetermined') {
+    return copy.preview.optionUndetermined(entry.cause ?? 'unknown');
+  }
+  return copy.preview.optionUnavailable;
 }
 
 /** One field of the live preview: its label, its control and the failures it shows. */
@@ -621,13 +624,13 @@ export function PreviewField(props: {
       option.labelKey === undefined ? String(option.code) : format(option.labelKey, {});
     const unavailable = unavailableOptions.find((entry) => sameWireValue(entry.code, option.code));
     const reason =
-      unavailable === undefined
-        ? undefined
-        : unavailableOptionReason(optionLabel, unavailable, format, copy);
+      unavailable === undefined ? undefined : unavailableOptionReason(unavailable, format, copy);
     return {
       code: option.code,
       label: optionLabel,
       unavailable: unavailable !== undefined,
+      state: unavailable?.state,
+      cause: unavailable?.cause,
       reason,
     };
   });
@@ -781,7 +784,12 @@ export function PreviewField(props: {
       {unavailableEntries.length === 0 ? null : (
         <ul className="ax-preview-unavailable" data-unavailable-options="">
           {unavailableEntries.map((entry) => (
-            <li key={String(entry.code)} data-unavailable-option={String(entry.code)}>
+            <li
+              key={String(entry.code)}
+              data-unavailable-option={String(entry.code)}
+              data-option-state={entry.state}
+              data-option-cause={entry.cause}
+            >
               <strong>{entry.label}</strong>: {entry.reason}
             </li>
           ))}

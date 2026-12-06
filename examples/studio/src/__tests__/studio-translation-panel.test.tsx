@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
+import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App.js';
+import { machineTextEvidence, machineTextKey } from '../studio/machine-text.js';
+import { translatedRows } from '../studio/translation-work.js';
 
 /**
  * The translation panel states one completeness count over one source, and lets a person write
@@ -120,5 +123,132 @@ describe('the preview after a language is added', () => {
       target: { value: 'Wrote this first' },
     });
     expect(screen.getByLabelText('Additional note')).toHaveProperty('value', 'Wrote this first');
+  });
+});
+
+describe('default-locale promotion, dynamic source labels, and translatedRows partitions', () => {
+  it('blocks promoting an incomplete locale to default and lets Copy fill its gaps from the default locale', () => {
+    const container = openTranslations();
+    const panel = container.querySelector('[data-missing-translations]');
+
+    fireEvent.change(screen.getByLabelText('Add a language'), { target: { value: 'fr' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    const promoteFr = container.querySelector<HTMLButtonElement>(
+      '[data-set-default-language="fr"]',
+    );
+    expect(promoteFr).not.toBeNull();
+    expect(promoteFr?.disabled).toBe(true);
+    const reasonId = promoteFr?.getAttribute('aria-describedby');
+    expect(reasonId).toBeTruthy();
+    expect(container.querySelector(`#${reasonId ?? ''}`)?.textContent).toContain('FR');
+
+    const missing = Number(panel?.getAttribute('data-missing-count'));
+    expect(missing).toBeGreaterThan(0);
+    const copyButton = container.querySelector<HTMLButtonElement>('[data-copy-default]');
+    expect(copyButton?.textContent).toContain('EN');
+    fireEvent.click(copyButton as Element);
+
+    expect(panel?.getAttribute('data-copied-count')).toBe(String(missing));
+    expect(panel?.getAttribute('data-missing-count')).toBe('0');
+  });
+
+  it('promotes a complete locale to default, names that locale on Copy, copies its text, and supports Undo', () => {
+    const container = openTranslations();
+
+    const makeEsDefault = container.querySelector<HTMLButtonElement>(
+      '[data-set-default-language="es"]',
+    );
+    expect(makeEsDefault).not.toBeNull();
+    expect(makeEsDefault?.disabled).toBe(false);
+    fireEvent.click(makeEsDefault as Element);
+
+    expect(
+      container.querySelector('[data-language-item="es"]')?.getAttribute('data-default-language'),
+    ).toBe('true');
+
+    // Undo restores EN as default, then Redo makes ES default again.
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(
+      container.querySelector('[data-language-item="en"]')?.getAttribute('data-default-language'),
+    ).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    expect(
+      container.querySelector('[data-language-item="es"]')?.getAttribute('data-default-language'),
+    ).toBe('true');
+
+    fireEvent.change(screen.getByLabelText('Add a language'), { target: { value: 'fr' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    const copyButton = container.querySelector<HTMLButtonElement>('[data-copy-default]');
+    expect(copyButton?.textContent).toContain('ES');
+    expect(copyButton?.textContent).not.toContain('English');
+    fireEvent.click(copyButton as Element);
+
+    const copied = container.querySelector<HTMLInputElement>(
+      '[data-translation-row][data-translation-state="copied"][data-message-key="field.f_region"] input',
+    );
+    expect(copied?.value).toBe('Región');
+  });
+
+  it('partitions translatedRows away from missing, unwaived copied, and waived copied rows', () => {
+    const doc: AuthoringDocument = {
+      schemaId: 'partition_test',
+      schemaVersion: 1,
+      exprVersion: 1,
+      defaultLocale: 'en',
+      locales: ['en', 'es'],
+      fields: [
+        { fieldId: 'f_a', primitive: 'string', control: 'text', labelKey: 'field.f_a' },
+        { fieldId: 'f_b', primitive: 'string', control: 'text', labelKey: 'field.f_b' },
+        { fieldId: 'f_c', primitive: 'string', control: 'text', labelKey: 'field.f_c' },
+        { fieldId: 'f_d', primitive: 'string', control: 'text', labelKey: 'field.f_d' },
+      ],
+      layout: [
+        { kind: 'field', fieldId: 'f_a' },
+        { kind: 'field', fieldId: 'f_b' },
+        { kind: 'field', fieldId: 'f_c' },
+        { kind: 'field', fieldId: 'f_d' },
+      ],
+      messages: {
+        // Human translated
+        'field.f_a': { en: 'Alpha', es: 'Alfa' },
+        // Unwaived copied
+        'field.f_b': { en: 'Beta', es: 'Beta' },
+        // Waived copied
+        'field.f_c': { en: 'Gamma', es: 'Gamma' },
+        // Missing in es
+        'field.f_d': { en: 'Delta' },
+      },
+    };
+    const machine = machineTextEvidence(
+      doc,
+      [
+        {
+          messageKey: 'field.f_b',
+          locale: 'es',
+          text: 'Beta',
+          recordedBy: 'studio@demo',
+          recordedAt: '2026-12-05T00:00:00Z',
+          source: 'copied-from-default',
+        },
+        {
+          messageKey: 'field.f_c',
+          locale: 'es',
+          text: 'Gamma',
+          recordedBy: 'studio@demo',
+          recordedAt: '2026-12-05T00:00:00Z',
+          source: 'copied-from-default',
+        },
+      ],
+      new Set([machineTextKey('field.f_c', 'es')]),
+    );
+
+    expect(machine.unwaived.map((r) => r.messageKey)).toEqual(['field.f_b']);
+    expect(machine.waived.map((r) => r.messageKey)).toEqual(['field.f_c']);
+    const rows = translatedRows(doc, machine);
+    expect(rows.map((r) => r.messageKey)).toEqual(['field.f_a']);
+    expect(rows[0]?.text).toBe('Alfa');
+    expect(rows[0]?.sourceText).toBe('Alpha');
   });
 });

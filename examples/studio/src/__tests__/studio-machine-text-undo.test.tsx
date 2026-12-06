@@ -54,7 +54,7 @@ describe('the copied-text ledger', () => {
     openPageTab('Translations');
     fireEvent.change(screen.getByLabelText('Add a language'), { target: { value: 'es' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    fireEvent.click(document.querySelector('[data-copy-english]') as Element);
+    fireEvent.click(document.querySelector('[data-copy-default]') as Element);
     expect(panelCount('data-copied-count')).toBe(28);
 
     // Every sentence a translator's own text, one sealed step each.

@@ -71,7 +71,7 @@ test.describe('the saved draft', () => {
     await pageTab(page, 'Translations').click();
     const work = page.locator('[data-missing-translations]');
     await expect(work).toHaveAttribute('data-missing-count', '1');
-    await page.locator('[data-copy-english]').click();
+    await page.locator('[data-copy-default]').click();
     await expect(work).toHaveAttribute('data-copied-count', '1');
     await expect(page.locator('[data-copied-outstanding]')).toBeVisible();
 

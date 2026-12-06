@@ -218,7 +218,6 @@ function DraftEditor(props: DraftEditorProps): ReactElement {
         if (
           tag === 'INPUT' ||
           tag === 'TEXTAREA' ||
-          tag === 'SELECT' ||
           target.isContentEditable ||
           target.closest('.cm-editor') !== null
         ) {
@@ -403,6 +402,7 @@ function DraftEditor(props: DraftEditorProps): ReactElement {
           session={session}
           onApplyOutcome={commands.apply}
           onRememberMachine={commands.rememberMachine}
+          onForgetMachine={commands.forgetMachine}
         />
       ),
     },

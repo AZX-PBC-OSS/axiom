@@ -85,22 +85,26 @@ test.describe('draft recovery and leave safety', () => {
   test('quarantines corrupt localStorage bytes and presents the recovery banner', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      // Seed only when empty so a subsequent click or reload does not re-corrupt storage.
-      const key = 'axiom.studio.draft.v2.blank';
-      if (window.localStorage.getItem(key) === null && window.localStorage.length === 0) {
-        window.localStorage.setItem('axiom.studio.draft.v2.active', key);
-        window.localStorage.setItem(key, '{not valid json');
-      }
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Admin Studio' })).toBeVisible();
+
+    // Seed only the real per-surface draft key so recovery exercises the genuine storage path.
+    await page.evaluate(() => {
+      window.localStorage.clear();
+      window.localStorage.setItem('axiom.studio.draft.v2.blank', '{not valid json');
     });
 
-    await page.goto('/');
+    await page.reload();
     const banner = page.locator('[data-draft-recovery]');
     await expect(banner).toBeVisible();
     await expect(page.locator('[data-discard-recovery]')).toBeVisible();
 
-    // Discarding the quarantined entry clears the recovery banner cleanly.
+    // Discarding removes the quarantined entry so the recovery banner does not return on reload.
     await page.locator('[data-discard-recovery]').click();
+    await expect(banner).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Admin Studio' })).toBeVisible();
     await expect(banner).toHaveCount(0);
   });
 });
@@ -117,19 +121,54 @@ for (const viewport of [
     await page.locator('[data-blank]').click();
     await expect(page.locator('[data-region="canvas"]')).toBeVisible();
 
-    // Header actions remain visible and usable with zero horizontal overflow.
-    const measureOverflow = async (): Promise<{ scrollWidth: number; innerWidth: number }> =>
-      page.evaluate(() => ({
-        scrollWidth: document.documentElement.scrollWidth,
-        innerWidth: window.innerWidth,
-      }));
+    // Verify header and action buttons stay strictly inside the visible header and viewport box,
+    // without relying on `.studio-app { overflow: hidden }` clipping document scrollWidth.
+    const assertHeaderFits = async (): Promise<void> => {
+      const metrics = await page.evaluate(() => {
+        const header = document.querySelector<HTMLElement>('[data-studio-header]');
+        const actions = document.querySelector<HTMLElement>('.studio-header__actions');
+        if (header === null || actions === null) {
+          return { ok: false, reason: 'missing header' };
+        }
+        const headerRect = header.getBoundingClientRect();
+        const actionsRect = actions.getBoundingClientRect();
+        const visibleButtons = [...actions.querySelectorAll<HTMLElement>('button')].filter(
+          (button) => getComputedStyle(button).display !== 'none',
+        );
+        const outOfBounds = visibleButtons.filter((button) => {
+          const rect = button.getBoundingClientRect();
+          return (
+            rect.left < headerRect.left - 1 ||
+            rect.right > headerRect.right + 1 ||
+            rect.right > window.innerWidth + 1
+          );
+        });
+        return {
+          ok:
+            header.scrollWidth <= header.clientWidth + 1 &&
+            actions.scrollWidth <= actions.clientWidth + 1 &&
+            headerRect.right <= window.innerWidth + 1 &&
+            actionsRect.right <= headerRect.right + 1 &&
+            outOfBounds.length === 0,
+          headerScrollWidth: header.scrollWidth,
+          headerClientWidth: header.clientWidth,
+          actionsScrollWidth: actions.scrollWidth,
+          actionsClientWidth: actions.clientWidth,
+          outOfBoundsCount: outOfBounds.length,
+        };
+      });
+      expect(metrics).toMatchObject({ ok: true });
+    };
 
     await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Redo', exact: true })).toBeVisible();
-    await expect(page.locator('[data-publish-action]')).toBeVisible();
-    const initialOverflow = await measureOverflow();
-    expect(initialOverflow.scrollWidth).toBeLessThanOrEqual(initialOverflow.innerWidth + 1);
+    const publishButton = page.locator('[data-publish-action]');
+    await expect(publishButton).toBeVisible();
+    await expect(publishButton).toBeDisabled();
+    await expect(publishButton).toHaveAttribute('aria-describedby', 'studio-publish-reason');
+    await expect(page.locator('#studio-readiness-status')).toBeHidden();
+    await assertHeaderFits();
 
     // Add a Whole number question via the compact Add question menu.
     await page.getByRole('button', { name: 'Add question', exact: true }).click();
@@ -138,10 +177,11 @@ for (const viewport of [
     const rail = page.locator('[data-region="rail"]');
     await expect(rail).toBeVisible();
 
-    // Set Help text on the newly added field.
+    // Set Help text on the newly added field and verify it persists in the rail input.
     const helpInput = rail.getByLabel('Help text', { exact: true });
     await helpInput.fill('Count every unit on site.');
     await helpInput.press('Enter');
+    await expect(helpInput).toHaveValue('Count every unit on site.');
 
     // Set and then clear the numeric Minimum value bound back to empty.
     const minInput = rail.getByLabel('Minimum value', { exact: true });
@@ -162,9 +202,8 @@ for (const viewport of [
     await page.keyboard.press(`${shortcutModifier}+Shift+z`);
     await expect(minInput).toHaveValue('');
 
-    // Verify zero horizontal overflow with rail open, then reach Settings -> Back to templates.
-    const railOverflow = await measureOverflow();
-    expect(railOverflow.scrollWidth).toBeLessThanOrEqual(railOverflow.innerWidth + 1);
+    // Verify header still fits with rail open, then reach Settings -> Back to templates.
+    await assertHeaderFits();
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Back to templates', exact: true }).click();

@@ -2412,6 +2412,7 @@ body,
   }
 
   .studio-header__actions [data-readiness],
+  .studio-header__actions #studio-readiness-status,
   .studio-header__actions [data-bump-publish],
   .studio-published {
     display: none;

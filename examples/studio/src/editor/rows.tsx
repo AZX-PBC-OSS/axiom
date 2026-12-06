@@ -152,10 +152,14 @@ export function NumberRow(props: {
       return;
     }
     const next = WHOLE_NUMBER_PATTERN.test(trimmed) ? Number(trimmed) : Number.NaN;
+    if (!Number.isSafeInteger(next)) {
+      setError(copy.rail.invalidWholeNumber);
+      return;
+    }
     const withinMin = props.min === undefined || next >= props.min;
     const withinMax = props.max === undefined || next <= props.max;
-    if (!Number.isSafeInteger(next) || !withinMin || !withinMax) {
-      setError(copy.rail.invalidWholeNumber);
+    if (!withinMin || !withinMax) {
+      setError(copy.rail.wholeNumberOutOfRange(props.min, props.max));
       return;
     }
     setEdit(undefined);

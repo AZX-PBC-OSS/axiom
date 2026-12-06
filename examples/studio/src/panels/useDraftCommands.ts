@@ -50,6 +50,7 @@ export interface DraftCommandsState {
   readonly applyPalette: (command: AuthoringCommand, announcementText?: string) => CommandOutcome;
   readonly applyInspectorChange: (change: InspectorChange) => void;
   readonly rememberMachine: (records: readonly MachineTextRecord[]) => void;
+  readonly forgetMachine: (messageKey: string, locale: string) => void;
 }
 
 /**
@@ -125,6 +126,16 @@ export function useDraftCommands(input: DraftCommandsInput): DraftCommandsState 
       for (const record of records) {
         next.set(machineTextKey(record.messageKey, record.locale), record);
       }
+      return next;
+    });
+  };
+
+  const forgetMachine = (messageKey: string, targetLocale: string): void => {
+    const key = machineTextKey(messageKey, targetLocale);
+    setMachineRecords((current) => {
+      if (!current.has(key)) return current;
+      const next = new Map(current);
+      next.delete(key);
       return next;
     });
   };
@@ -206,5 +217,6 @@ export function useDraftCommands(input: DraftCommandsInput): DraftCommandsState 
     applyPalette,
     applyInspectorChange,
     rememberMachine,
+    forgetMachine,
   };
 }

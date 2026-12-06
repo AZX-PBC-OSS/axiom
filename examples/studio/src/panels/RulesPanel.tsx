@@ -16,10 +16,10 @@ import type {
   RuleContext,
   RuleField,
   RuleStatus,
-  RuleTable,
   RuleTemplateDraft,
+  ValidationDraft,
 } from '@azx-pbc/axiom-form-builder';
-import { evaluate } from '@azx-pbc/axiom-runtime';
+import { assertNever, evaluate } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
 import type { ReactElement } from 'react';
 import { useMemo, useRef, useState } from 'react';
@@ -27,7 +27,7 @@ import { useStudioCopy } from '../copy.js';
 import { CheckEditor } from '../editor/CheckEditor.js';
 import type { CheckEditorEdit } from '../editor/CheckEditor.js';
 import { PageFrame } from '../editor/PageFrame.js';
-import { STUDIO_LOOKUP, STUDIO_TABLE_DOCUMENTS } from '../fixtures/tables.js';
+import { STUDIO_LOOKUP } from '../fixtures/tables.js';
 import { RefusalNotice } from '../refusal-view.js';
 import type { CommandOutcome } from '../studio/authoring.js';
 import {
@@ -84,45 +84,67 @@ export interface RulesPanelProps {
   readonly onOpenSource: () => void;
 }
 
-/** The Studio's host datasets projected into rule-builder descriptors. */
-const STUDIO_RULE_TABLES: readonly RuleTable[] = STUDIO_TABLE_DOCUMENTS.map((table) => ({
-  tableId: table.tableId,
-  label: table.tableId,
-  kind: table.kind,
-  binding: table.binding,
-  ...(table.hitPolicy === undefined ? {} : { hitPolicy: table.hitPolicy }),
-  ...(table.columns === undefined
-    ? {}
-    : {
-        columns: table.columns.map((column) => ({
-          columnId: column.columnId,
-          label: column.columnId,
-          primitive: column.primitive,
-          role: column.role,
-        })),
-      }),
-}));
+/** Whether one validation predicate names an empty, removed, or invalid field or table. */
+function validationNeedsRepair(
+  validation: ValidationDraft,
+  validFieldIds: ReadonlySet<string>,
+  validDatasetIds: ReadonlySet<string>,
+  subjectFieldIds: ReadonlySet<string> = validFieldIds,
+): boolean {
+  if (validation.fieldId === '' || !subjectFieldIds.has(validation.fieldId)) return true;
+  switch (validation.operator) {
+    case 'is_empty':
+    case 'is_not_empty':
+    case 'matches_pattern':
+      return false;
+    case 'equals':
+    case 'not_equals':
+    case 'greater_than':
+    case 'less_than':
+    case 'greater_or_equal':
+    case 'less_or_equal':
+    case 'contains':
+    case 'starts_with':
+    case 'ends_with':
+      return validation.operand.kind === 'field' && !validFieldIds.has(validation.operand.fieldId);
+    case 'one_of':
+    case 'not_one_of':
+      if (validation.operand.kind === 'field') {
+        return !validFieldIds.has(validation.operand.fieldId);
+      }
+      if (validation.operand.kind === 'table') {
+        return !validDatasetIds.has(validation.operand.tableId);
+      }
+      return false;
+    case 'between':
+      return (
+        (validation.lower.kind === 'field' && !validFieldIds.has(validation.lower.fieldId)) ||
+        (validation.upper.kind === 'field' && !validFieldIds.has(validation.upper.fieldId))
+      );
+    default:
+      return assertNever(validation);
+  }
+}
 
-/** Whether a condition tree names an empty or removed field. */
+/** Whether a condition tree names an empty or removed field or table. */
 function conditionNeedsRepair(
   condition: ConditionDraft,
   validFieldIds: ReadonlySet<string>,
+  validDatasetIds: ReadonlySet<string>,
 ): boolean {
   switch (condition.kind) {
     case 'predicate':
-      return condition.predicate.fieldId === '' || !validFieldIds.has(condition.predicate.fieldId);
+      return validationNeedsRepair(condition.predicate, validFieldIds, validDatasetIds);
     case 'and':
     case 'or':
       return (
-        conditionNeedsRepair(condition.operands[0], validFieldIds) ||
-        conditionNeedsRepair(condition.operands[1], validFieldIds)
+        conditionNeedsRepair(condition.operands[0], validFieldIds, validDatasetIds) ||
+        conditionNeedsRepair(condition.operands[1], validFieldIds, validDatasetIds)
       );
     case 'not':
-      return conditionNeedsRepair(condition.operand, validFieldIds);
-    default: {
-      const unreachable: never = condition;
-      throw new Error(`unhandled condition draft: ${JSON.stringify(unreachable)}`);
-    }
+      return conditionNeedsRepair(condition.operand, validFieldIds, validDatasetIds);
+    default:
+      return assertNever(condition);
   }
 }
 
@@ -142,27 +164,40 @@ function firstColumnOf(table: RuleField | undefined, preferNumeric: boolean): st
 /**
  * Reconciles a retained rule-builder draft against the live document context.
  *
- * `RulesPanel` stays mounted while an author adds questions to a blank form or deletes a field
- * that the draft was pointing at. Without reconciliation, a draft seeded with `fieldId: ''` (or
- * a deleted id) leaves native `<select>` elements showing the sole remaining option while state
- * stays stale and disables `Add check`.
+ * `RulesPanel` stays mounted while an author adds questions to a blank form, deletes a field, or
+ * retires a target that the draft was pointing at. Without reconciliation, a draft seeded with
+ * `fieldId: ''` (or a deleted/retired id) leaves native `<select>` elements showing a different
+ * option while state stays stale and disables `Add check`.
  */
-function reconcileRuleDraft(draft: RuleTemplateDraft, context: RuleContext): RuleTemplateDraft {
-  const fieldIds = new Set(context.fields.map((field) => field.fieldId));
+export function reconcileRuleDraft(
+  draft: RuleTemplateDraft,
+  context: RuleContext,
+): RuleTemplateDraft {
+  const allFieldIds = new Set(context.fields.map((field) => field.fieldId));
+  const targetFieldIds = new Set(
+    context.fields.filter((field) => field.deprecated !== true).map((field) => field.fieldId),
+  );
   const tableById = new Map(
     context.fields
       .filter((field) => field.primitive === 'array')
       .map((field) => [field.fieldId, field]),
   );
-  const sectionIds = new Set((context.sections ?? []).map((section) => section.sectionId));
+  const usableSections = (context.sections ?? []).filter((section) => section.fieldIds.length > 0);
+  const usableSectionIds = new Set(usableSections.map((section) => section.sectionId));
   const datasetIds = new Set((context.tables ?? []).map((table) => table.tableId));
+  const decisionTableById = new Map(
+    (context.tables ?? [])
+      .filter((table) => table.kind === 'decision_table')
+      .map((table) => [table.tableId, table]),
+  );
   const fresh = (): RuleTemplateDraft => defaultRuleTemplateDraft(draft.template, context);
 
   switch (draft.template) {
     case 'require': {
-      const hasField = draft.fieldId !== '' && fieldIds.has(draft.fieldId);
+      const hasField = draft.fieldId !== '' && targetFieldIds.has(draft.fieldId);
       const conditionBroken =
-        draft.condition !== undefined && conditionNeedsRepair(draft.condition, fieldIds);
+        draft.condition !== undefined &&
+        conditionNeedsRepair(draft.condition, allFieldIds, datasetIds);
       if (hasField && !conditionBroken) return draft;
       const seeded = fresh();
       if (seeded.template !== 'require') return draft;
@@ -176,20 +211,25 @@ function reconcileRuleDraft(draft: RuleTemplateDraft, context: RuleContext): Rul
     case 'show-hide': {
       const targetOk =
         draft.target.kind === 'field'
-          ? draft.target.fieldId !== '' && fieldIds.has(draft.target.fieldId)
-          : draft.target.sectionId !== '' && sectionIds.has(draft.target.sectionId);
-      const conditionBroken = conditionNeedsRepair(draft.condition, fieldIds);
+          ? draft.target.fieldId !== '' && targetFieldIds.has(draft.target.fieldId)
+          : draft.target.sectionId !== '' && usableSectionIds.has(draft.target.sectionId);
+      const conditionBroken = conditionNeedsRepair(draft.condition, allFieldIds, datasetIds);
       if (targetOk && !conditionBroken) return draft;
       const seeded = fresh();
       if (seeded.template !== 'show-hide') return draft;
+      const repairedTarget = targetOk
+        ? draft.target
+        : draft.target.kind === 'section' && usableSections[0] !== undefined
+          ? { kind: 'section' as const, sectionId: usableSections[0].sectionId }
+          : seeded.target;
       return {
         ...draft,
-        target: targetOk ? draft.target : seeded.target,
+        target: repairedTarget,
         condition: conditionBroken ? seeded.condition : draft.condition,
       };
     }
     case 'calculate-total': {
-      const hasField = draft.fieldId !== '' && fieldIds.has(draft.fieldId);
+      const hasField = draft.fieldId !== '' && targetFieldIds.has(draft.fieldId);
       const table = tableById.get(draft.tableFieldId);
       const hasTable = table !== undefined;
       const hasColumn =
@@ -213,11 +253,12 @@ function reconcileRuleDraft(draft: RuleTemplateDraft, context: RuleContext): Rul
     case 'calculate-count':
     case 'calculate-any':
     case 'calculate-all': {
-      const hasField = draft.fieldId !== '' && fieldIds.has(draft.fieldId);
+      const hasField = draft.fieldId !== '' && targetFieldIds.has(draft.fieldId);
       const table = tableById.get(draft.tableFieldId);
       const hasTable = table !== undefined;
       const columnIds = new Set((table?.columns ?? []).map((col) => col.fieldId));
-      const conditionBroken = !hasTable || conditionNeedsRepair(draft.condition, columnIds);
+      const conditionBroken =
+        !hasTable || conditionNeedsRepair(draft.condition, columnIds, datasetIds);
       if (hasField && hasTable && !conditionBroken) return draft;
       const seeded = fresh();
       if (seeded.template !== draft.template) return draft;
@@ -229,13 +270,17 @@ function reconcileRuleDraft(draft: RuleTemplateDraft, context: RuleContext): Rul
       };
     }
     case 'calculate-formula': {
-      const hasField = draft.fieldId !== '' && fieldIds.has(draft.fieldId);
+      const hasField = draft.fieldId !== '' && targetFieldIds.has(draft.fieldId);
+      const seeded = hasField ? undefined : fresh();
+      const nextFieldId = hasField
+        ? draft.fieldId
+        : seeded !== undefined && seeded.template === 'calculate-formula'
+          ? seeded.fieldId || draft.fieldId
+          : draft.fieldId;
       const overrideBroken =
-        draft.overrideFieldId !== undefined && !fieldIds.has(draft.overrideFieldId);
+        draft.overrideFieldId !== undefined &&
+        (!targetFieldIds.has(draft.overrideFieldId) || draft.overrideFieldId === nextFieldId);
       if (hasField && !overrideBroken) return draft;
-      const seeded = fresh();
-      if (seeded.template !== 'calculate-formula') return draft;
-      const nextFieldId = hasField ? draft.fieldId : seeded.fieldId || draft.fieldId;
       if (overrideBroken) {
         const { overrideFieldId: _stale, ...withoutOverride } = draft;
         return { ...withoutOverride, fieldId: nextFieldId };
@@ -243,8 +288,9 @@ function reconcileRuleDraft(draft: RuleTemplateDraft, context: RuleContext): Rul
       return nextFieldId === draft.fieldId ? draft : { ...draft, fieldId: nextFieldId };
     }
     case 'check': {
-      const hasField = draft.validation.fieldId !== '' && fieldIds.has(draft.validation.fieldId);
-      if (hasField) return draft;
+      if (!validationNeedsRepair(draft.validation, allFieldIds, datasetIds, targetFieldIds)) {
+        return draft;
+      }
       const seeded = fresh();
       return seeded.template === 'check' && seeded.validation.fieldId !== ''
         ? { ...draft, validation: seeded.validation }
@@ -252,7 +298,7 @@ function reconcileRuleDraft(draft: RuleTemplateDraft, context: RuleContext): Rul
     }
     case 'no-duplicate': {
       const table = tableById.get(draft.tableFieldId);
-      const hasTable = table !== undefined;
+      const hasTable = table !== undefined && targetFieldIds.has(draft.tableFieldId);
       const hasColumn =
         hasTable &&
         draft.columnFieldId !== '' &&
@@ -271,30 +317,43 @@ function reconcileRuleDraft(draft: RuleTemplateDraft, context: RuleContext): Rul
       };
     }
     case 'block-submission': {
-      if (!conditionNeedsRepair(draft.condition, fieldIds)) return draft;
+      if (!conditionNeedsRepair(draft.condition, allFieldIds, datasetIds)) return draft;
       const seeded = fresh();
       return seeded.template === 'block-submission'
         ? { ...draft, condition: seeded.condition }
         : draft;
     }
     case 'choose-from-table': {
-      const hasField = draft.fieldId !== '' && fieldIds.has(draft.fieldId);
-      const hasTable = draft.tableId !== '' && datasetIds.has(draft.tableId);
-      const keysValid = draft.keyFieldIds.every((id) => id !== '' && fieldIds.has(id));
-      if (hasField && hasTable && keysValid) return draft;
+      const hasField = draft.fieldId !== '' && targetFieldIds.has(draft.fieldId);
+      const table = decisionTableById.get(draft.tableId);
+      const hasTable = table !== undefined;
+      const keyColumns = (table?.columns ?? []).filter((col) => col.role === 'key');
+      const keysValid =
+        hasTable &&
+        draft.keyFieldIds.length === keyColumns.length &&
+        draft.keyFieldIds.every((id) => id !== '' && allFieldIds.has(id));
+      const outputValid =
+        draft.outputColumnId === undefined ||
+        (hasTable &&
+          (table.columns ?? []).some(
+            (col) => col.columnId === draft.outputColumnId && col.role === 'output',
+          ));
+      if (hasField && hasTable && keysValid && outputValid) return draft;
       const seeded = fresh();
       if (seeded.template !== 'choose-from-table') return draft;
+      const { outputColumnId: priorOutput, ...withoutOutput } = draft;
       return {
-        ...draft,
+        ...withoutOutput,
         fieldId: hasField ? draft.fieldId : seeded.fieldId,
         tableId: hasTable ? draft.tableId : seeded.tableId,
         keyFieldIds: hasTable && keysValid ? draft.keyFieldIds : seeded.keyFieldIds,
+        ...(hasTable && outputValid && priorOutput !== undefined
+          ? { outputColumnId: priorOutput }
+          : {}),
       };
     }
-    default: {
-      const unreachable: never = draft;
-      throw new Error(`unhandled rule template draft: ${JSON.stringify(unreachable)}`);
-    }
+    default:
+      return assertNever(draft);
   }
 }
 
@@ -306,10 +365,7 @@ export function RulesPanel(props: RulesPanelProps): ReactElement {
   const copy = useStudioCopy();
   const { document, locale, compiledSchema, previewValues, session } = props;
 
-  const ruleContext = useMemo(
-    () => ruleContextOf(document, locale, { tables: STUDIO_RULE_TABLES }),
-    [document, locale],
-  );
+  const ruleContext = useMemo(() => ruleContextOf(document, locale), [document, locale]);
   const readableRules = useMemo(() => readableRulesOf(document), [document]);
   // The rule list names a rule's message in the author's language, not by its catalogue key.
   const ruleCopy = useMemo(

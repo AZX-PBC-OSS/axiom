@@ -41,6 +41,16 @@ test.describe('translations workflow and cross-panel history', () => {
     await expect(page.locator('[data-language="es"]')).toHaveText('ES');
     await expect(work).toHaveAttribute('data-missing-count', '2');
 
+    // Atomic Copy from default copies both missing rows in a single undo step.
+    await page.locator('[data-copy-default]').click();
+    await expect(work).toHaveAttribute('data-copied-count', '2');
+    await expect(work).toHaveAttribute('data-missing-count', '0');
+
+    // One Undo reverts both copied rows together back to missing.
+    await undo(page);
+    await expect(work).toHaveAttribute('data-copied-count', '0');
+    await expect(work).toHaveAttribute('data-missing-count', '2');
+
     // Translate "Total" as the Spanish cognate "Total" directly on a missing row.
     const totalRow = page.locator(
       '[data-translation-row][data-translation-state="missing"][data-message-key="field.f_short_text"]',
@@ -50,9 +60,8 @@ test.describe('translations workflow and cross-panel history', () => {
     await totalInput.press('Enter');
     await expect(work).toHaveAttribute('data-missing-count', '1');
 
-    // Atomic Copy English copies the remaining missing row in one undo step, and does not list
-    // unwaived copied rows under "Review translated sentences".
-    await page.locator('[data-copy-english]').click();
+    // Copy the remaining missing row and verify unwaived copied rows stay out of "Review translated sentences".
+    await page.locator('[data-copy-default]').click();
     await expect(work).toHaveAttribute('data-copied-count', '1');
     await expect(work).toHaveAttribute('data-missing-count', '0');
 
@@ -63,14 +72,7 @@ test.describe('translations workflow and cross-panel history', () => {
       0,
     );
 
-    // One Undo reverts Copy English completely back to missing.
-    await undo(page);
-    await expect(work).toHaveAttribute('data-copied-count', '0');
-    await expect(work).toHaveAttribute('data-missing-count', '1');
-
-    // Re-copy, then replace the copied row with a real translation.
-    await page.locator('[data-copy-english]').click();
-    await expect(work).toHaveAttribute('data-copied-count', '1');
+    // Replace the copied row with a real translation.
     const copiedRow = page.locator(
       '[data-translation-row][data-translation-state="copied"][data-message-key="field.f_short_text_2"]',
     );
@@ -131,7 +133,7 @@ test.describe('translations workflow and cross-panel history', () => {
     await pageTab(page, 'Translations').click();
     const work = page.locator('[data-missing-translations]');
     await expect(work).toHaveAttribute('data-missing-count', '1');
-    await page.locator('[data-copy-english]').click();
+    await page.locator('[data-copy-default]').click();
     await expect(work).toHaveAttribute('data-copied-count', '1');
 
     // Step 2: Translate the copied row to clear machine-text debt.

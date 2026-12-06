@@ -164,7 +164,7 @@ test.describe('the Admin Studio', () => {
     // The panel's one convenience writes the English text under the Spanish tag and says exactly
     // that: copied text a translator must replace. It never calls the catalogue complete — the old
     // "every language is complete" claim is gone — and the copied count is the debt it states.
-    await page.locator('[data-copy-english]').click();
+    await page.locator('[data-copy-default]').click();
     await expect(outstanding).toHaveAttribute('data-missing-count', '0');
     await expect(outstanding).toHaveAttribute('data-copied-count', String(beforeTranslate));
     await expect(outstanding).toContainText(/copied sentences? still need a translator/i);

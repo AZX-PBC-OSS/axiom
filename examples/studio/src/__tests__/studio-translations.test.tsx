@@ -103,7 +103,7 @@ describe('the translation surface', () => {
     expect(panel).not.toBeNull();
     expect(panel?.textContent).toContain('ES');
 
-    const copy = document.querySelector('[data-copy-english]');
+    const copy = document.querySelector('[data-copy-default]');
     expect(copy).not.toBeNull();
     expect(copy?.textContent ?? '').toMatch(/needs a translator/i);
     expect(document.querySelector('[data-machine-text-note]')?.textContent ?? '').toMatch(

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createAuthoringStore } from '@azx-pbc/axiom-builder';
+import { createAuthoringStore, exportMissingTranslations } from '@azx-pbc/axiom-builder';
 import type { AuthoringDocument } from '@azx-pbc/axiom-builder';
 import {
   RuleBuilder,
@@ -1627,5 +1627,253 @@ describe('class-level contract matrix: EmittedRule, InspectorChange, freshRuleId
     expect(added?.ruleId).toBe('r_default_compute');
     expect(added?.kind).toBe('defaultCompute');
     expect(added?.overrideFieldId).toBe('f_name');
+  });
+
+  it('prunes unreferenced generated messages when clearing bounds, required, help text, or placeholder', () => {
+    const store = createAuthoringStore(baseDocument());
+
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        { kind: 'bounds', fieldId: 'f_name', bounds: { minLength: 2, maxLength: 40 } },
+        'en',
+      ).commands,
+    );
+    expect(Object.keys(store.getState().document.messages)).toContain('f_name.minlength');
+    expect(Object.keys(store.getState().document.messages)).toContain('f_name.maxlength');
+
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        { kind: 'bounds', fieldId: 'f_name', bounds: { minLength: null, maxLength: null } },
+        'en',
+      ).commands,
+    );
+    expect(store.getState().document.fields[0]?.minLength).toBeUndefined();
+    expect(store.getState().document.messages['f_name.minlength']).toBeUndefined();
+    expect(store.getState().document.messages['f_name.maxlength']).toBeUndefined();
+    expect(
+      exportMissingTranslations(store.getState().document).map((gap) => gap.messageKey),
+    ).toEqual([]);
+
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        {
+          kind: 'text',
+          fieldId: 'f_name',
+          member: 'help',
+          messageKey: 'field.f_name.description',
+          locale: 'en',
+          text: 'Enter your full name.',
+        },
+        'en',
+      ).commands,
+    );
+    expect(store.getState().document.messages['field.f_name.description']).toEqual({
+      en: 'Enter your full name.',
+    });
+    expect(
+      store.dispatch({
+        kind: 'editField',
+        fieldId: 'f_name',
+        field: { descriptionKey: null },
+      }),
+    ).toMatchObject({ ok: true });
+    expect(store.getState().document.messages['field.f_name.description']).toBeUndefined();
+    expect(
+      exportMissingTranslations(store.getState().document).map((gap) => gap.messageKey),
+    ).toEqual([]);
+  });
+
+  it('clears bounds and required atomically when declarations carry sibling test evidence', () => {
+    const doc = baseDocument();
+    const withEvidence: AuthoringDocument = {
+      ...doc,
+      fields: doc.fields.map((field) => {
+        if (field.fieldId === 'f_name') {
+          return {
+            ...field,
+            required: true,
+            requiredMessageKey: 'f_name.required',
+            requiredTestCases: [
+              { caseId: 'c_missing', values: { f_name: null }, expected: 'FAIL' },
+            ],
+            minLength: 2,
+            minLengthMessageKey: 'f_name.minlength',
+            minLengthTestCases: [
+              { caseId: 'c_short', values: { f_name: 'a' }, expected: 'FAIL' },
+              { caseId: 'c_long', values: { f_name: 'ab' }, expected: 'PASS' },
+            ],
+            maxLength: 20,
+            maxLengthMessageKey: 'f_name.maxlength',
+            maxLengthTestCases: [{ caseId: 'c_fit', values: { f_name: 'ab' }, expected: 'PASS' }],
+          };
+        }
+        if (field.fieldId === 'f_amount') {
+          return {
+            ...field,
+            minimum: 1,
+            minimumMessageKey: 'f_amount.minimum',
+            minimumTestCases: [{ caseId: 'c_low', values: { f_amount: 0 }, expected: 'FAIL' }],
+            maximum: 100,
+            maximumMessageKey: 'f_amount.maximum',
+            maximumTestCases: [{ caseId: 'c_high', values: { f_amount: 101 }, expected: 'FAIL' }],
+          };
+        }
+        return field;
+      }),
+      messages: {
+        ...doc.messages,
+        'f_name.required': { en: 'Required.', fr: 'Requis.' },
+        'f_name.minlength': { en: 'Too short.', fr: 'Trop court.' },
+        'f_name.maxlength': { en: 'Too long.', fr: 'Trop long.' },
+        'f_amount.minimum': { en: 'Too small.', fr: 'Trop petit.' },
+        'f_amount.maximum': { en: 'Too large.', fr: 'Trop grand.' },
+      },
+    };
+    const store = createAuthoringStore(withEvidence);
+    expect(store.getState().diagnostics).toEqual([]);
+
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        { kind: 'bounds', fieldId: 'f_name', bounds: { minLength: null, maxLength: null } },
+        'en',
+      ).commands,
+    );
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        { kind: 'bounds', fieldId: 'f_amount', bounds: { minimum: null, maximum: null } },
+        'en',
+      ).commands,
+    );
+    dispatchCommands(
+      store,
+      commandsForInspectorChange(
+        store.getState().document,
+        { kind: 'required', fieldId: 'f_name', required: false, messageKey: 'f_name.required' },
+        'en',
+      ).commands,
+    );
+
+    const nameAfter = store.getState().document.fields.find((f) => f.fieldId === 'f_name');
+    const amountAfter = store.getState().document.fields.find((f) => f.fieldId === 'f_amount');
+    expect(nameAfter?.minLength).toBeUndefined();
+    expect(nameAfter?.minLengthTestCases).toBeUndefined();
+    expect(nameAfter?.maxLengthTestCases).toBeUndefined();
+    expect(nameAfter?.required).toBeUndefined();
+    expect(nameAfter?.requiredTestCases).toBeUndefined();
+    expect(amountAfter?.minimum).toBeUndefined();
+    expect(amountAfter?.minimumTestCases).toBeUndefined();
+    expect(amountAfter?.maximumTestCases).toBeUndefined();
+
+    // One undo restores required together with its evidence and catalogue sentence.
+    store.undo();
+    const restoredName = store.getState().document.fields.find((f) => f.fieldId === 'f_name');
+    expect(restoredName?.required).toBe(true);
+    expect(restoredName?.requiredTestCases).toHaveLength(1);
+    expect(store.getState().document.messages['f_name.required']).toEqual({
+      en: 'Required.',
+      fr: 'Requis.',
+    });
+  });
+
+  it('marks retired fields in ruleContextOf and excludes them from new rule target selectors', () => {
+    const store = createAuthoringStore(baseDocument());
+    expect(store.dispatch({ kind: 'deprecateField', fieldId: 'f_name' })).toMatchObject({
+      ok: true,
+    });
+    const context = ruleContextOf(store.getState().document, 'en');
+
+    // Descriptor remains present for existing rule display, with deprecated metadata.
+    const retired = context.fields.find((field) => field.fieldId === 'f_name');
+    expect(retired?.deprecated).toBe(true);
+    expect(retired?.label).toBe('Name');
+
+    // Section target fieldIds omit retired fields so new section visibility rules succeed.
+    const mainSection = context.sections?.find((section) => section.sectionId === 's_main');
+    expect(mainSection?.fieldIds).not.toContain('f_name');
+    expect(mainSection?.fieldIds).toContain('f_amount');
+
+    // Default draft skips the retired first field and chooses an active target.
+    const draft = defaultRuleTemplateDraft('require', context);
+    expect(draft.template === 'require' ? draft.fieldId : '').toBe('f_amount');
+
+    // Building a rule targeting the retired field is not ready.
+    const staleBuild = ruleBuilderBuild({ template: 'require', fieldId: 'f_name' }, context);
+    expect(staleBuild.ready).toBe(false);
+    expect(staleBuild.problems).toContainEqual({ code: 'missing-field', fieldId: 'f_name' });
+
+    // RuleBuilder does not offer the retired field in its target select.
+    render(
+      createElement(RuleBuilder, {
+        value: draft,
+        context,
+        onChange: () => {},
+        onCommit: () => {},
+      }),
+    );
+    const select = screen.getByLabelText('Question') as HTMLSelectElement;
+    const optionValues = [...select.options].map((option) => option.value);
+    expect(optionValues).not.toContain('f_name');
+    expect(optionValues).toContain('f_amount');
+  });
+
+  it('renders a disabled placeholder option for stale overrideFieldId and outputColumnId', () => {
+    const tables: NonNullable<RuleContextOptions['tables']> = [
+      {
+        tableId: 't_rates',
+        label: 'Regional rates',
+        kind: 'decision_table',
+        binding: 'data',
+        columns: [
+          { columnId: 'region', label: 'Region', primitive: 'string', role: 'key' },
+          { columnId: 'rate', label: 'Rate', primitive: 'decimal', role: 'output' },
+        ],
+      },
+    ];
+    const context = ruleContextOf(baseDocument(), 'en', { tables });
+
+    const { rerender } = render(
+      createElement(RuleBuilder, {
+        value: {
+          template: 'calculate-formula',
+          fieldId: 'f_amount',
+          overrideFieldId: 'f_deleted',
+          source: '10',
+        },
+        context,
+        onChange: () => {},
+      }),
+    );
+    const overrideSelect = screen.getByLabelText(
+      'Override question (optional)',
+    ) as HTMLSelectElement;
+    expect(overrideSelect.value).toBe('f_deleted');
+    expect(overrideSelect.selectedOptions[0]?.disabled).toBe(true);
+
+    rerender(
+      createElement(RuleBuilder, {
+        value: {
+          template: 'choose-from-table',
+          fieldId: 'f_amount',
+          tableId: 't_rates',
+          keyFieldIds: ['f_name'],
+          outputColumnId: 'c_deleted',
+        },
+        context,
+        onChange: () => {},
+      }),
+    );
+    const outputSelect = screen.getByLabelText('Output column (optional)') as HTMLSelectElement;
+    expect(outputSelect.value).toBe('c_deleted');
+    expect(outputSelect.selectedOptions[0]?.disabled).toBe(true);
   });
 });

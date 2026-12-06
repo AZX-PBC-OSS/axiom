@@ -458,6 +458,21 @@ function availabilityDraftOf(
   };
 }
 
+/** Whether the published web control for `field` renders `node.placeholder`. */
+function supportsPlaceholder(field: AuthoringField): boolean {
+  if (field.placeholderKey !== undefined) return true;
+  if (field.options !== undefined && field.options.length > 0) return false;
+  if (field.control === 'slider') return false;
+  return (
+    field.primitive === 'string' ||
+    field.primitive === 'integer' ||
+    field.primitive === 'decimal' ||
+    field.primitive === 'money' ||
+    field.primitive === 'quantity' ||
+    field.primitive === 'duration'
+  );
+}
+
 /** The option domain as one line per choice. */
 function OptionsRow(props: {
   readonly field: AuthoringField;
@@ -465,6 +480,7 @@ function OptionsRow(props: {
   readonly document: AuthoringDocument;
   readonly onChange: (change: InspectorChange) => void;
   readonly onCommand: CommandHandler;
+  readonly onFocusHeading: () => void;
 }): ReactElement | null {
   const copy = useStudioCopy();
   const options = props.field.options ?? [];
@@ -539,13 +555,31 @@ function OptionsRow(props: {
                   label={copy.rail.retireChoice(option.label)}
                   icon={Archive}
                   variant="ghost"
-                  onClick={() =>
-                    props.onCommand({
+                  data-retire-option={String(option.code)}
+                  onClick={(event) => {
+                    const row = event.currentTarget.closest<HTMLElement>('[data-option-code]');
+                    const result = props.onCommand({
                       kind: 'deprecateOption',
                       fieldId: props.field.fieldId,
                       code: option.code,
-                    })
-                  }
+                    });
+                    if (!result.accepted) return;
+                    const survivingInRow = row?.querySelector<HTMLButtonElement>(
+                      'button:not([disabled]):not([data-retire-option])',
+                    );
+                    if (survivingInRow !== null && survivingInRow !== undefined) {
+                      survivingInRow.focus();
+                      return;
+                    }
+                    const siblingRow = row?.nextElementSibling ?? row?.previousElementSibling;
+                    const siblingButton =
+                      siblingRow?.querySelector<HTMLButtonElement>('button:not([disabled])');
+                    if (siblingButton !== null && siblingButton !== undefined) {
+                      siblingButton.focus();
+                      return;
+                    }
+                    props.onFocusHeading();
+                  }}
                 />
               )}
             </li>
@@ -670,6 +704,7 @@ function FieldPane(props: {
   readonly field: AuthoringField;
   readonly onChange: (change: InspectorChange) => void;
   readonly onCommand: CommandHandler;
+  readonly onFocusHeading: () => void;
 }): ReactElement {
   const copy = useStudioCopy();
   const { document, field } = props;
@@ -735,16 +770,7 @@ function FieldPane(props: {
           });
         }}
       />
-      {field.placeholderKey !== undefined ||
-      ((field.primitive === 'string' ||
-        field.primitive === 'integer' ||
-        field.primitive === 'decimal' ||
-        field.primitive === 'money' ||
-        field.primitive === 'quantity' ||
-        field.primitive === 'date' ||
-        field.primitive === 'time' ||
-        field.primitive === 'instant') &&
-        (field.options === undefined || field.options.length === 0)) ? (
+      {supportsPlaceholder(field) ? (
         <TextRow
           label={copy.rail.placeholder}
           value={
@@ -785,6 +811,7 @@ function FieldPane(props: {
         document={document}
         onChange={props.onChange}
         onCommand={props.onCommand}
+        onFocusHeading={props.onFocusHeading}
       />
       <TableColumnsPanel
         document={document}
@@ -838,7 +865,10 @@ function FieldPane(props: {
           variant="ghost"
           leadingIcon={Archive}
           data-retire-field={field.fieldId}
-          onClick={() => props.onCommand({ kind: 'deprecateField', fieldId: field.fieldId })}
+          onClick={() => {
+            const result = props.onCommand({ kind: 'deprecateField', fieldId: field.fieldId });
+            if (result.accepted) props.onFocusHeading();
+          }}
         >
           {copy.rail.retireQuestion(fieldLabel(document, field, defaultLocale))}
         </Button>
@@ -979,6 +1009,7 @@ function QuestionRail(props: {
   readonly onChange: (change: InspectorChange) => void;
   readonly onCommand: CommandHandler;
   readonly onOpenChecks: () => void;
+  readonly onFocusHeading: () => void;
 }): ReactElement {
   const copy = useStudioCopy();
   const { document, locale, field } = props;
@@ -1002,6 +1033,7 @@ function QuestionRail(props: {
                 field={field}
                 onChange={props.onChange}
                 onCommand={props.onCommand}
+                onFocusHeading={props.onFocusHeading}
               />
             ),
           },
@@ -1061,7 +1093,7 @@ function ContainerRail(props: {
           label={copy.rail.name}
           value={name ?? ''}
           onCommit={(text) => {
-            const command = setContainerTitle(document, node, text, locale);
+            const command = setContainerTitle(node, text, locale);
             if (command !== undefined) props.onCommand(command);
           }}
         />
@@ -1179,6 +1211,7 @@ export function Rail(props: RailProps): ReactElement | null {
             onChange={props.onChange}
             onCommand={props.onCommand}
             onOpenChecks={props.onOpenChecks}
+            onFocusHeading={() => headingRef.current?.focus({ preventScroll: true })}
           />
         ) : node !== undefined ? (
           <ContainerRail
