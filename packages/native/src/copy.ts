@@ -31,14 +31,22 @@ import { isTimeslotRecord, isValidTimeslotRecord } from './timeslot.js';
  *
  * The sentences the reference renderer also paints are **its** words, not this example's:
  * `required`, `cardinality`, `mediaConstraint`, `rowCount`, `invalidValue`, `unavailableOption`,
- * `emptyOptions`, `undeterminedOption`, `loadMoreOptions`, `deferredValue`, `notEditable`,
- * `rowKey`, `sectionToggle`, the wizard checkpoints (`stepsLabel`, `stepAnnouncement`,
- * `stepStateCurrent`, `stepStateComplete`, `stepStateUnvisited`, `stepStateBlocked`), the row
- * controls (`rowsEmpty`, `nestedListRefused`, `rowRemoved`, `rowAtPosition`, `addRow`, `removeRow`,
- * `rowRemoveFailed`, `rowAddFailed`, `rowRefused`), `loadingOptions`, `optionsFailed`, `signed`,
- * `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`, `scanBarcode`,
- * `barcodeScanning`, `barcodeFailed`, `formRenderError`, `durationUnit`, and `buffer` must
- * read exactly as `@azx-pbc/axiom-web`'s `FormCopy` does.
+ * `emptyOptions`, `noMatches`, `undeterminedOption`, `loadMoreOptions`, `deferredValue`,
+ * `notEditable`, `rowKey`, `sectionToggle`, the wizard checkpoints (`stepsLabel`,
+ * `stepAnnouncement`, `stepStateCurrent`, `stepStateComplete`, `stepStateUnvisited`,
+ * `stepStateBlocked`), the row controls (`rowsEmpty`, `nestedListRefused`, `rowAdded`,
+ * `rowRemoved`, `rowAtPosition`, `requiredMarker`, `addRow`, `removeRow`, `rowRemoveFailed`,
+ * `rowAddFailed`, `rowRefused`), `loadingOptions`, `optionsFailed`, the ranking and stepper
+ * controls (`rankMoveUp`, `rankMoveDown`, `rankRemove`, `rankMoved`, `integerStep`), the address
+ * and coordinate labels (`addressLine1`, `addressLine2`, `addressCity`, `addressRegion`,
+ * `addressPostalCode`, `addressCountry`, `coordinateLatitude`, `coordinateLongitude`,
+ * `coordinateRange`, `coordinateOutOfRange`, `coordinateNotDecimal`), the device capture actions
+ * (`signed`, `captureSignature`, `captureFailed`, `signerFailed`, `signatureUnavailable`,
+ * `attachMedia`, `removeMedia`, `mediaFailed`, `scanBarcode`, `barcodeScanning`, `barcodeFailed`,
+ * `positionCapture`, `positionRequesting`, `positionIdleHint`, `positionManualHint`,
+ * `positionDenied`, `positionUnavailable`, `positionTimedOut`, `positionFailed`,
+ * `positionInvalidReading`), `formRenderError`, `durationUnit`, and `buffer` must read exactly as
+ * `@azx-pbc/axiom-web`'s `FormCopy` does.
  * This example cannot import that package (it is the DOM renderer, and a native bundle must not
  * carry `react-dom`), so the table is duplicated deliberately and `test/a11y/copy-parity.test.ts`
  * holds every shared key to the reference catalogue. A change to a sentence belongs in both
@@ -54,15 +62,17 @@ import { isTimeslotRecord, isValidTimeslotRecord } from './timeslot.js';
  * start and end instants, keeping the date and clock self-consistent across midnight without
  * inventing a timezone.
  *
- * This example owns twenty-one keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
+ * This example owns twenty-seven keys absent from `FormCopy`, pinned by `NATIVE_OWNED` in
  * `test/a11y/copy-parity.test.ts`: `screenUnavailable` (states the screen id when no artifact
  * catalogue is at hand), `optionsNeedDependencies` (prompts for unanswered host-source
- * prerequisite fields), and the nineteen offline cache screen keys (`cacheLoading`,
- * `cacheOpenFailed`, `cacheOpenFailedDetail`, `cacheReopenFailed`, `cacheOffline`, `cacheRetry`,
- * `cacheSubmit`, `cacheSubmitWriteFailed`, `cacheSubmitInvalid`, `cacheSavedQueued`,
- * `cacheSavedExisting`, `cacheDraftTitle`, `cacheDraftBody`, `cacheDraftResume`,
- * `cacheDraftDiscard`, `cacheDraftDiscardFailed`, `cacheDraftReadFailed`, `cacheRefusal`,
- * `cachePublishRefusal`).
+ * prerequisite fields), `searchOptions` (combobox search label and placeholder), `stepPrevious`
+ * and `stepNext` (wizard step navigation buttons), `positionClear` (clears a recorded coordinate),
+ * `timeFormat` and `instantFormat` (inline format hints for buffered time and UTC instant entry),
+ * and the nineteen offline cache screen keys (`cacheLoading`, `cacheOpenFailed`,
+ * `cacheOpenFailedDetail`, `cacheReopenFailed`, `cacheOffline`, `cacheRetry`, `cacheSubmit`,
+ * `cacheSubmitWriteFailed`, `cacheSubmitInvalid`, `cacheSavedQueued`, `cacheSavedExisting`,
+ * `cacheDraftTitle`, `cacheDraftBody`, `cacheDraftResume`, `cacheDraftDiscard`,
+ * `cacheDraftDiscardFailed`, `cacheDraftReadFailed`, `cacheRefusal`, `cachePublishRefusal`).
  *
  * The two ports below follow the same rule. A buffered entry refuses with a stable reason key,
  * which the host translates here; and a boolean or a list has no locale-neutral spelling, so the
@@ -106,6 +116,10 @@ export interface HostCopy {
   readonly unavailableOption: (label: string) => string;
   /** A host domain that resolved without offering an option. */
   readonly emptyOptions: () => string;
+  /** Shown when a combobox search matches no offered option. */
+  readonly noMatches: () => string;
+  /** Accessible label for a combobox option search input. */
+  readonly searchOptions: (label: string) => string;
   /** A host option source whose prerequisite fields have not been answered yet. */
   readonly optionsNeedDependencies: (labels: readonly string[]) => string;
   /**
@@ -146,10 +160,16 @@ export interface HostCopy {
   readonly stepStateUnvisited: () => string;
   /** The count a blocked checkpoint states, visible and announced. */
   readonly stepStateBlocked: (count: number) => string;
+  /** The wizard button that moves to the previous visible step. */
+  readonly stepPrevious: () => string;
+  /** The wizard button that moves to the next visible step. */
+  readonly stepNext: () => string;
   /** A repeating record with no committed rows. */
   readonly rowsEmpty: () => string;
   /** An array declared inside another array's row, which v1 cannot address. */
   readonly nestedListRefused: () => string;
+  /** The polite announcement after a row is appended. */
+  readonly rowAdded: (position: number, total: number) => string;
   /** The polite count after a row is removed. */
   readonly rowRemoved: (count: number) => string;
   /** A row's name when the host assigned no natural key. */
@@ -172,6 +192,22 @@ export interface HostCopy {
   readonly rankMoveDown: (label: string) => string;
   /** Removes one ranked item from the respondent's order. */
   readonly rankRemove: (label: string) => string;
+  /** The polite announcement after a row or ranked item moves position. */
+  readonly rankMoved: (label: string, position: number, total: number) => string;
+  /** Accessible label for a numeric or slider stepper button. */
+  readonly integerStep: (label: string, direction: 'increase' | 'decrease') => string;
+  /** Labels and inline validation messages for manual coordinate entry. */
+  readonly coordinateLatitude: () => string;
+  readonly coordinateLongitude: () => string;
+  readonly coordinateRange: (low: string, high: string) => string;
+  readonly coordinateOutOfRange: (member: string, low: string, high: string) => string;
+  readonly coordinateNotDecimal: (member: string) => string;
+  /** Clears a recorded coordinate value. */
+  readonly positionClear: (label: string) => string;
+  /** Format hint when a local time entry cannot be parsed. */
+  readonly timeFormat: () => string;
+  /** Format hint when a UTC instant entry cannot be parsed. */
+  readonly instantFormat: () => string;
   /** Labels for the six declared members of an `address` record (`MODEL-2.1.25`). */
   readonly addressLine1: () => string;
   readonly addressLine2: () => string;
@@ -206,6 +242,10 @@ export interface HostCopy {
   readonly positionCapture: (label: string) => string;
   /** Shown while the device is waiting for a position reading. */
   readonly positionRequesting: () => string;
+  /** Instructional hint when both GPS capture and manual coordinate entry are available. */
+  readonly positionIdleHint: () => string;
+  /** Instructional hint when only manual coordinate entry is available. */
+  readonly positionManualHint: () => string;
   /** Shown when location permission was denied. */
   readonly positionDenied: () => string;
   /** Shown when the device cannot provide a position reading. */
@@ -2063,6 +2103,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     barcodeFailed: () => 'The barcode could not be scanned. Enter the code manually instead.',
     positionCapture: (label) => `Use my location for ${label}`,
     positionRequesting: () => 'Requesting your location…',
+    positionIdleHint: () => 'Use your current location, or enter the coordinates below.',
+    positionManualHint: () => 'Enter the coordinates below.',
     positionDenied: () => 'Location permission was denied. Enter the coordinates below instead.',
     positionUnavailable: () =>
       'This device cannot provide a location. Enter the coordinates below instead.',
@@ -2081,6 +2123,27 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `Move ${label} up`,
     rankMoveDown: (label) => `Move ${label} down`,
     rankRemove: (label) => `Remove ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} is now at position ${String(position)} of ${String(total)}.`,
+    rowAdded: (position, total) => {
+      const noun = countForm('en', total, { one: 'row', other: 'rows' });
+      return `Row ${String(position)} added. The list now has ${String(total)} ${noun}.`;
+    },
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `Increase ${label}` : `Decrease ${label}`,
+    coordinateLatitude: () => 'Latitude',
+    coordinateLongitude: () => 'Longitude',
+    coordinateRange: (low, high) => `Between ${low} and ${high}`,
+    coordinateOutOfRange: (member, low, high) =>
+      `Enter a ${member.toLowerCase()} between ${low} and ${high}.`,
+    coordinateNotDecimal: (member) => `${member}: enter a decimal number, for example -33.8688.`,
+    positionClear: (label) => `Clear ${label}`,
+    noMatches: () => 'No options match that search.',
+    searchOptions: (label) => `Search ${label}`,
+    stepPrevious: () => 'Previous',
+    stepNext: () => 'Next',
+    timeFormat: () => 'Use the format HH:MM or HH:MM:SS.',
+    instantFormat: () => 'Use the format YYYY-MM-DDTHH:mm:ss.sssZ.',
     addressLine1: () => 'Line 1',
     addressLine2: () => 'Line 2',
     addressCity: () => 'City',
@@ -2253,6 +2316,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       'No se pudo escanear el código de barras. Introduce el código manualmente.',
     positionCapture: (label) => `Usar mi ubicación para ${label}`,
     positionRequesting: () => 'Solicitando tu ubicación…',
+    positionIdleHint: () => 'Usa tu ubicación actual o introduce las coordenadas abajo.',
+    positionManualHint: () => 'Introduce las coordenadas abajo.',
     positionDenied: () => 'Se denegó el permiso de ubicación. Introduce las coordenadas abajo.',
     positionUnavailable: () =>
       'Este dispositivo no puede proporcionar una ubicación. Introduce las coordenadas abajo.',
@@ -2271,6 +2336,23 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `Subir ${label}`,
     rankMoveDown: (label) => `Bajar ${label}`,
     rankRemove: (label) => `Quitar ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} ahora está en la posición ${String(position)} de ${String(total)}.`,
+    rowAdded: (position, total) => `Fila ${String(position)} de ${String(total)} añadida.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `Aumentar ${label}` : `Disminuir ${label}`,
+    coordinateLatitude: () => 'Latitud',
+    coordinateLongitude: () => 'Longitud',
+    coordinateRange: (low, high) => `Entre ${low} y ${high}`,
+    coordinateOutOfRange: (member, low, high) => `${member} debe estar entre ${low} y ${high}.`,
+    coordinateNotDecimal: (member) => `${member}: usa un número decimal, por ejemplo -33.8688.`,
+    positionClear: (label) => `Borrar ${label}`,
+    noMatches: () => 'Ninguna opción coincide con esa búsqueda.',
+    searchOptions: (label) => `Buscar en ${label}`,
+    stepPrevious: () => 'Anterior',
+    stepNext: () => 'Siguiente',
+    timeFormat: () => 'Usa el formato HH:MM o HH:MM:SS.',
+    instantFormat: () => 'Usa el formato AAAA-MM-DDTHH:mm:ss.sssZ.',
     addressLine1: () => 'Línea 1',
     addressLine2: () => 'Línea 2',
     addressCity: () => 'Ciudad',
@@ -2443,6 +2525,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     barcodeFailed: () => 'Não foi possível ler o código de barras. Introduza o código manualmente.',
     positionCapture: (label) => `Usar a minha localização para ${label}`,
     positionRequesting: () => 'A pedir a tua localização…',
+    positionIdleHint: () => 'Usa a tua localização atual ou introduz as coordenadas abaixo.',
+    positionManualHint: () => 'Introduz as coordenadas abaixo.',
     positionDenied: () =>
       'A permissão de localização foi recusada. Introduz as coordenadas abaixo.',
     positionUnavailable: () =>
@@ -2462,6 +2546,23 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `Mover ${label} para cima`,
     rankMoveDown: (label) => `Mover ${label} para baixo`,
     rankRemove: (label) => `Remover ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} está agora na posição ${String(position)} de ${String(total)}.`,
+    rowAdded: (position, total) => `Linha ${String(position)} de ${String(total)} adicionada.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `Aumentar ${label}` : `Diminuir ${label}`,
+    coordinateLatitude: () => 'Latitude',
+    coordinateLongitude: () => 'Longitude',
+    coordinateRange: (low, high) => `Entre ${low} e ${high}`,
+    coordinateOutOfRange: (member, low, high) => `${member} tem de estar entre ${low} e ${high}.`,
+    coordinateNotDecimal: (member) => `${member}: usa um número decimal, por exemplo -33.8688.`,
+    positionClear: (label) => `Limpar ${label}`,
+    noMatches: () => 'Nenhuma opção corresponde a essa pesquisa.',
+    searchOptions: (label) => `Pesquisar em ${label}`,
+    stepPrevious: () => 'Anterior',
+    stepNext: () => 'Seguinte',
+    timeFormat: () => 'Usa o formato HH:MM ou HH:MM:SS.',
+    instantFormat: () => 'Usa o formato AAAA-MM-DDTHH:mm:ss.sssZ.',
     addressLine1: () => 'Linha 1',
     addressLine2: () => 'Linha 2',
     addressCity: () => 'Cidade',
@@ -2672,6 +2773,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     barcodeFailed: () => 'تعذّر مسح الرمز الشريطي. أدخل الرمز يدويًا.',
     positionCapture: (label) => `استخدم موقعي الحالي لـ ${label}`,
     positionRequesting: () => 'جارٍ طلب موقعك…',
+    positionIdleHint: () => 'استخدم موقعك الحالي أو أدخل الإحداثيات أدناه.',
+    positionManualHint: () => 'أدخل الإحداثيات أدناه.',
     positionDenied: () => 'تم رفض إذن الموقع. أدخل الإحداثيات أدناه.',
     positionUnavailable: () => 'لا يمكن لهذا الجهاز تحديد الموقع. أدخل الإحداثيات أدناه.',
     positionTimedOut: () => 'انتهت مهلة طلب الموقع. أدخل الإحداثيات أدناه.',
@@ -2686,6 +2789,23 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `نقل ${label} لأعلى`,
     rankMoveDown: (label) => `نقل ${label} لأسفل`,
     rankRemove: (label) => `إزالة ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} أصبح الآن في الموضع ${String(position)} من ${String(total)}.`,
+    rowAdded: (position, total) => `تمت إضافة الصف ${String(position)} من ${String(total)}.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `زيادة ${label}` : `إنقاص ${label}`,
+    coordinateLatitude: () => 'خط العرض',
+    coordinateLongitude: () => 'خط الطول',
+    coordinateRange: (low, high) => `بين ${low} و${high}`,
+    coordinateOutOfRange: (member, low, high) => `${member} يجب أن يكون بين ${low} و${high}.`,
+    coordinateNotDecimal: (member) => `${member}: أدخل رقمًا عشريًا، مثل -33.8688.`,
+    positionClear: (label) => `مسح ${label}`,
+    noMatches: () => 'لا يوجد أي خيار يطابق هذا البحث.',
+    searchOptions: (label) => `البحث في ${label}`,
+    stepPrevious: () => 'السابق',
+    stepNext: () => 'التالي',
+    timeFormat: () => 'استخدم الصيغة HH:MM أو HH:MM:SS.',
+    instantFormat: () => 'استخدم الصيغة YYYY-MM-DDTHH:mm:ss.sssZ.',
     addressLine1: () => 'السطر 1',
     addressLine2: () => 'السطر 2',
     addressCity: () => 'المدينة',
@@ -2856,6 +2976,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     barcodeFailed: () => "Le code-barres n'a pas pu être scanné. Saisissez le code manuellement.",
     positionCapture: (label) => `Utiliser ma position pour ${label}`,
     positionRequesting: () => 'Demande de votre position…',
+    positionIdleHint: () =>
+      'Utilisez votre position actuelle ou saisissez les coordonnées ci-dessous.',
+    positionManualHint: () => 'Saisissez les coordonnées ci-dessous.',
     positionDenied: () =>
       "L'autorisation de localisation a été refusée. Saisissez les coordonnées ci-dessous.",
     positionUnavailable: () =>
@@ -2875,6 +2998,24 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `Monter ${label}`,
     rankMoveDown: (label) => `Descendre ${label}`,
     rankRemove: (label) => `Retirer ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} est maintenant à la position ${String(position)} sur ${String(total)}.`,
+    rowAdded: (position, total) => `Ligne ${String(position)} sur ${String(total)} ajoutée.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `Augmenter ${label}` : `Diminuer ${label}`,
+    coordinateLatitude: () => 'Latitude',
+    coordinateLongitude: () => 'Longitude',
+    coordinateRange: (low, high) => `Entre ${low} et ${high}`,
+    coordinateOutOfRange: (member, low, high) => `${member} doit être entre ${low} et ${high}.`,
+    coordinateNotDecimal: (member) =>
+      `${member} : saisissez un nombre décimal, par exemple -33.8688.`,
+    positionClear: (label) => `Effacer ${label}`,
+    noMatches: () => 'Aucune option ne correspond à cette recherche.',
+    searchOptions: (label) => `Rechercher dans ${label}`,
+    stepPrevious: () => 'Précédent',
+    stepNext: () => 'Suivant',
+    timeFormat: () => 'Utilisez le format HH:MM ou HH:MM:SS.',
+    instantFormat: () => 'Utilisez le format AAAA-MM-JJTHH:mm:ss.sssZ.',
     addressLine1: () => 'Ligne 1',
     addressLine2: () => 'Ligne 2',
     addressCity: () => 'Ville',
@@ -3060,6 +3201,9 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       'Der Barcode konnte nicht gescannt werden. Geben Sie den Code stattdessen manuell ein.',
     positionCapture: (label) => `Meinen Standort für ${label} verwenden`,
     positionRequesting: () => 'Standort wird abgefragt…',
+    positionIdleHint: () =>
+      'Verwenden Sie Ihren aktuellen Standort oder geben Sie die Koordinaten unten ein.',
+    positionManualHint: () => 'Geben Sie die Koordinaten unten ein.',
     positionDenied: () =>
       'Der Standortzugriff wurde abgelehnt. Geben Sie die Koordinaten unten ein.',
     positionUnavailable: () =>
@@ -3079,6 +3223,25 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `${label} nach oben verschieben`,
     rankMoveDown: (label) => `${label} nach unten verschieben`,
     rankRemove: (label) => `${label} entfernen`,
+    rankMoved: (label, position, total) =>
+      `${label} steht jetzt an Position ${String(position)} von ${String(total)}.`,
+    rowAdded: (position, total) => `Zeile ${String(position)} von ${String(total)} hinzugefügt.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `${label} erhöhen` : `${label} verringern`,
+    coordinateLatitude: () => 'Breitengrad',
+    coordinateLongitude: () => 'Längengrad',
+    coordinateRange: (low, high) => `Zwischen ${low} und ${high}`,
+    coordinateOutOfRange: (member, low, high) =>
+      `${member} muss zwischen ${low} und ${high} liegen.`,
+    coordinateNotDecimal: (member) =>
+      `${member}: Geben Sie eine Dezimalzahl ein, zum Beispiel -33.8688.`,
+    positionClear: (label) => `${label} löschen`,
+    noMatches: () => 'Keine Option entspricht dieser Suche.',
+    searchOptions: (label) => `${label} durchsuchen`,
+    stepPrevious: () => 'Zurück',
+    stepNext: () => 'Weiter',
+    timeFormat: () => 'Verwenden Sie das Format HH:MM oder HH:MM:SS.',
+    instantFormat: () => 'Verwenden Sie das Format JJJJ-MM-TTTHH:mm:ss.sssZ.',
     addressLine1: () => 'Adresszeile 1',
     addressLine2: () => 'Adresszeile 2',
     addressCity: () => 'Ort',
@@ -3266,6 +3429,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
       'Non è stato possibile scansionare il codice a barre. Inserisci il codice manualmente.',
     positionCapture: (label) => `Usa la mia posizione per ${label}`,
     positionRequesting: () => 'Richiesta della posizione…',
+    positionIdleHint: () => 'Usa la posizione attuale oppure inserisci le coordinate qui sotto.',
+    positionManualHint: () => 'Inserisci le coordinate qui sotto.',
     positionDenied: () =>
       "L'accesso alla posizione è stato negato. Inserisci le coordinate qui sotto.",
     positionUnavailable: () =>
@@ -3285,6 +3450,24 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `Sposta ${label} in alto`,
     rankMoveDown: (label) => `Sposta ${label} in basso`,
     rankRemove: (label) => `Rimuovi ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} è ora in posizione ${String(position)} di ${String(total)}.`,
+    rowAdded: (position, total) => `Aggiunta la riga ${String(position)} di ${String(total)}.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `Aumenta ${label}` : `Riduci ${label}`,
+    coordinateLatitude: () => 'Latitudine',
+    coordinateLongitude: () => 'Longitudine',
+    coordinateRange: (low, high) => `Tra ${low} e ${high}`,
+    coordinateOutOfRange: (member, low, high) => `${member} deve essere tra ${low} e ${high}.`,
+    coordinateNotDecimal: (member) =>
+      `${member}: inserisci un numero decimale, per esempio -33.8688.`,
+    positionClear: (label) => `Cancella ${label}`,
+    noMatches: () => 'Nessuna opzione corrisponde a questa ricerca.',
+    searchOptions: (label) => `Cerca in ${label}`,
+    stepPrevious: () => 'Precedente',
+    stepNext: () => 'Avanti',
+    timeFormat: () => 'Usa il formato HH:MM o HH:MM:SS.',
+    instantFormat: () => 'Usa il formato AAAA-MM-GGTHH:mm:ss.sssZ.',
     addressLine1: () => 'Indirizzo, riga 1',
     addressLine2: () => 'Indirizzo, riga 2',
     addressCity: () => 'Città',
@@ -3495,6 +3678,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     barcodeFailed: () => 'Не удалось отсканировать штрихкод. Введите код вручную.',
     positionCapture: (label) => `Использовать моё местоположение: ${label}`,
     positionRequesting: () => 'Запрашиваем местоположение…',
+    positionIdleHint: () => 'Используйте текущее местоположение или укажите координаты ниже.',
+    positionManualHint: () => 'Укажите координаты ниже.',
     positionDenied: () => 'Доступ к местоположению запрещён. Укажите координаты ниже.',
     positionUnavailable: () =>
       'Это устройство не может определить местоположение. Укажите координаты ниже.',
@@ -3511,6 +3696,24 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `Переместить выше: ${label}`,
     rankMoveDown: (label) => `Переместить ниже: ${label}`,
     rankRemove: (label) => `Удалить: ${label}`,
+    rankMoved: (label, position, total) =>
+      `${label}: теперь на позиции ${String(position)} из ${String(total)}.`,
+    rowAdded: (position, total) => `Добавлена строка ${String(position)} из ${String(total)}.`,
+    integerStep: (label, direction) =>
+      direction === 'increase' ? `Увеличить: ${label}` : `Уменьшить: ${label}`,
+    coordinateLatitude: () => 'Широта',
+    coordinateLongitude: () => 'Долгота',
+    coordinateRange: (low, high) => `От ${low} до ${high}`,
+    coordinateOutOfRange: (member, low, high) =>
+      `${member}: значение должно быть от ${low} до ${high}.`,
+    coordinateNotDecimal: (member) => `${member}: укажите десятичное число, например -33.8688.`,
+    positionClear: (label) => `Очистить: ${label}`,
+    noMatches: () => 'Ни один вариант не соответствует этому поиску.',
+    searchOptions: (label) => `Поиск: ${label}`,
+    stepPrevious: () => 'Назад',
+    stepNext: () => 'Далее',
+    timeFormat: () => 'Используйте формат ЧЧ:ММ или ЧЧ:ММ:СС.',
+    instantFormat: () => 'Используйте формат ГГГГ-ММ-ДДTЧЧ:мм:сс.сссZ.',
     addressLine1: () => 'Строка адреса 1',
     addressLine2: () => 'Строка адреса 2',
     addressCity: () => 'Город',
@@ -3679,6 +3882,8 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     barcodeFailed: () => '无法扫描条形码。请手动输入代码。',
     positionCapture: (label) => `使用我的位置填写${label}`,
     positionRequesting: () => '正在获取位置……',
+    positionIdleHint: () => '可以使用当前位置，也可以在下方填写坐标。',
+    positionManualHint: () => '请在下方填写坐标。',
     positionDenied: () => '位置权限已被拒绝。请在下方填写坐标。',
     positionUnavailable: () => '此设备无法提供位置。请在下方填写坐标。',
     positionTimedOut: () => '获取位置超时。请在下方填写坐标。',
@@ -3693,6 +3898,22 @@ const CATALOGUE: Readonly<Record<HostCopyLocale, CopyTable>> = {
     rankMoveUp: (label) => `上移${label}`,
     rankMoveDown: (label) => `下移${label}`,
     rankRemove: (label) => `移除${label}`,
+    rankMoved: (label, position, total) =>
+      `${label} 现在位于第 ${String(position)} 位，共 ${String(total)} 项。`,
+    rowAdded: (position, total) => `已添加第 ${String(position)} 行，共 ${String(total)} 行。`,
+    integerStep: (label, direction) => (direction === 'increase' ? `增加${label}` : `减少${label}`),
+    coordinateLatitude: () => '纬度',
+    coordinateLongitude: () => '经度',
+    coordinateRange: (low, high) => `${low} 至 ${high}`,
+    coordinateOutOfRange: (member, low, high) => `${member}必须介于 ${low} 和 ${high} 之间。`,
+    coordinateNotDecimal: (member) => `${member}：请填写小数，例如 -33.8688。`,
+    positionClear: (label) => `清除${label}`,
+    noMatches: () => '没有匹配该搜索的选项。',
+    searchOptions: (label) => `搜索${label}`,
+    stepPrevious: () => '上一步',
+    stepNext: () => '下一步',
+    timeFormat: () => '请使用 HH:MM 或 HH:MM:SS 的格式。',
+    instantFormat: () => '请使用 YYYY-MM-DDTHH:mm:ss.sssZ 的格式。',
     addressLine1: () => '地址行 1',
     addressLine2: () => '地址行 2',
     addressCity: () => '城市',

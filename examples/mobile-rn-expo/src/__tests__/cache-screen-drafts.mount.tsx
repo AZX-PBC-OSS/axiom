@@ -506,7 +506,11 @@ describe('the cached screen files the rows the session holds', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: hostCopy('en').removeMedia(firstPhotoLabel) }),
     );
-    fireEvent.click(await screen.findByRole('button', { name: hostCopy('en').attachMedia() }));
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: `Site photos (${hostCopy('en').requiredMarker()}): ${hostCopy('en').attachMedia()}`,
+      }),
+    );
     expect(await screen.findByText('JPEG · 6.1 KB')).toBeDefined();
     fireEvent.click(await screen.findByRole('button', { name: hostCopy('en').cacheSubmit() }));
     await waitFor(() => {

@@ -15,6 +15,7 @@ import {
   useIdPrefix,
   useLayout,
   useLayoutNode,
+  useLocaleAttributes,
   useWizard,
 } from '@azx-pbc/axiom-react';
 import type {
@@ -26,8 +27,8 @@ import type {
   RenderTranslate,
   WizardStep,
 } from '@azx-pbc/axiom-react';
-import { assertNever } from '@azx-pbc/axiom-runtime';
-import type { CompiledField, FormBlocker, WireRecord } from '@azx-pbc/axiom-runtime';
+import { assertNever, directionOf } from '@azx-pbc/axiom-runtime';
+import type { CompiledField, Direction, FormBlocker, WireRecord } from '@azx-pbc/axiom-runtime';
 import type { ReactElement, ReactNode, RefObject } from 'react';
 import {
   createContext,
@@ -187,6 +188,8 @@ function summaryTargetsOf(
 const HandledSubmitContext = createContext<RefObject<number | null> | undefined>(undefined);
 // Storage lives above `ErrorSummary`; only that component activates it for the painted view.
 const SharedHandledSubmitContext = createContext<RefObject<number | null> | undefined>(undefined);
+// Distinguishes decided failures (assertive alert) from untouched unanswered requirements (polite status).
+const ErrorSummaryToneContext = createContext<'alert' | 'status'>('alert');
 
 /**
  * Shares one focus registry between a form and the controls a host paints beside it.
@@ -227,14 +230,22 @@ export interface LayoutTreeProps {
   readonly viewportWidth?: number | undefined;
   /** The width band to paint at, when the host already decided it rather than measured it. */
   readonly sizeClass?: NativeSizeClass | undefined;
+  /** Active locale tag for built-in RTL layout direction and accessibility language attribution. */
+  readonly locale?: string | undefined;
+  /** Explicit text direction override (`'ltr'` or `'rtl'`); derived from `locale` when omitted. */
+  readonly direction?: Direction | undefined;
 }
 
 function LayoutTreeBody({
   nodes,
   translate,
+  locale,
+  direction,
 }: {
   readonly nodes: readonly RenderNode[];
   readonly translate: RenderTranslate;
+  readonly locale?: string | undefined;
+  readonly direction?: Direction | undefined;
 }): ReactElement {
   const activeTheme = useNativeTheme();
   const styles = treeStylesFor(activeTheme);
@@ -242,9 +253,23 @@ function LayoutTreeBody({
   const parentOrder = useContext(InputOrderContext);
   const [localChain] = useState(createInputChain);
   const chain = parentChain ?? localChain;
+  const resolvedDirection = direction ?? (locale === undefined ? undefined : directionOf(locale));
+  const resolvedLang = locale === undefined ? undefined : locale.replaceAll('_', '-');
+  const localeProps = {
+    ...(resolvedDirection === undefined ? {} : { dir: resolvedDirection }),
+    ...(resolvedLang === undefined
+      ? {}
+      : { lang: resolvedLang, accessibilityLanguage: resolvedLang }),
+  };
   return (
     <InputChainContext.Provider value={chain}>
-      <View style={styles.root}>
+      <View
+        {...localeProps}
+        style={[
+          styles.root,
+          resolvedDirection === undefined ? undefined : { direction: resolvedDirection },
+        ]}
+      >
         {nodes.map((node, index) => (
           <NodeView
             key={node.nodeId}
@@ -276,6 +301,8 @@ export function LayoutTree({
   theme: themeOverride,
   viewportWidth,
   sizeClass,
+  locale,
+  direction,
 }: LayoutTreeProps): ReactElement {
   const outerComponents = useControlComponents();
   const outerLayout = useLayoutComponents();
@@ -297,7 +324,14 @@ export function LayoutTree({
           : { ...outerLayout, ...layout },
     [outerLayout, layout],
   );
-  let tree: ReactElement = <LayoutTreeBody nodes={nodes} translate={translate} />;
+  let tree: ReactElement = (
+    <LayoutTreeBody
+      nodes={nodes}
+      translate={translate}
+      {...(locale === undefined ? {} : { locale })}
+      {...(direction === undefined ? {} : { direction })}
+    />
+  );
   if (layout !== undefined && mergedLayout !== undefined) {
     tree = (
       <LayoutComponentsContext.Provider value={mergedLayout}>
@@ -587,6 +621,22 @@ function SectionToggle({
   );
 }
 
+/** Whether jumping forward to `step` is gated by an earlier step that still has blockers or an unsatisfied gate. */
+function isStepLocked(
+  steps: readonly WizardStep[],
+  step: WizardStep,
+  currentIndex: number,
+): boolean {
+  if (step.index <= currentIndex) return false;
+  // A step the reader has already visited stays reachable so returning to fix an earlier step
+  // never strands them from revisiting progress; only unvisited steps ahead are gated.
+  if (step.status !== 'unvisited') return false;
+  for (let index = 0; index < step.index; index += 1) {
+    if ((steps[index]?.problemCount ?? 0) > 0) return true;
+  }
+  return false;
+}
+
 function WizardView({
   node,
   translate,
@@ -602,6 +652,8 @@ function WizardView({
   const wizard = useWizard();
   const props = toNativeProps(node);
   const current = node.children.find((step) => step.stepId === wizard.stepId) ?? node.children[0];
+  const currentIndex =
+    current === undefined ? -1 : wizard.steps.findIndex((step) => step.stepId === current.stepId);
   const [expanded, setExpandedMap] = useState<Readonly<Record<string, boolean>>>({});
   const [refusals, setRefusalMap] = useState<Readonly<Record<string, RowRefusalState | undefined>>>(
     {},
@@ -617,6 +669,22 @@ function WizardView({
     [expanded, setExpanded, refusals, setRefusal],
   );
   const total = wizard.steps.length;
+  const announcement =
+    current === undefined || currentIndex < 0
+      ? ''
+      : copy.stepAnnouncement(currentIndex + 1, total, current.title);
+  const previousStepIdRef = useRef<string | undefined>(current?.stepId);
+  useEffect(() => {
+    if (current === undefined || previousStepIdRef.current === current.stepId) return;
+    previousStepIdRef.current = current.stepId;
+    announceUpdate(announcement, Platform.OS, true);
+  }, [current, announcement]);
+  const hasPrevious = currentIndex > 0;
+  const nextStep = currentIndex >= 0 ? wizard.steps[currentIndex + 1] : undefined;
+  const canMoveNext =
+    nextStep !== undefined &&
+    wizard.canAdvance &&
+    !isStepLocked(wizard.steps, nextStep, currentIndex);
   return (
     <WizardUiContext.Provider value={uiState}>
       <View>
@@ -625,20 +693,27 @@ function WizardView({
           accessibilityLabel={copy.stepsLabel()}
           style={styles.row}
         >
-          {wizard.steps.map((step) => (
-            <Checkpoint
-              key={step.stepId}
-              step={step}
-              total={total}
-              translate={translate}
-              current={step.stepId === wizard.stepId}
-              onSelect={() => {
-                wizard.setStepId(step.stepId);
-              }}
-              styles={styles}
-            />
-          ))}
+          {wizard.steps.map((step) => {
+            const locked = isStepLocked(wizard.steps, step, currentIndex);
+            return (
+              <Checkpoint
+                key={step.stepId}
+                step={step}
+                total={total}
+                translate={translate}
+                current={step.stepId === wizard.stepId}
+                locked={locked}
+                onSelect={() => {
+                  if (!locked) wizard.setStepId(step.stepId);
+                }}
+                styles={styles}
+              />
+            );
+          })}
         </View>
+        <Text style={styles.muted} accessibilityLiveRegion="polite" testID="wizard-step-status">
+          {announcement}
+        </Text>
         {current === undefined ? null : (
           <NodeView
             node={current}
@@ -647,6 +722,36 @@ function WizardView({
             orderPath={orderPath}
           />
         )}
+        {total > 1 ? (
+          <View style={styles.row}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={copy.stepPrevious()}
+              accessibilityState={{ disabled: !hasPrevious }}
+              aria-disabled={!hasPrevious}
+              disabled={!hasPrevious}
+              onPress={() => {
+                if (hasPrevious) wizard.previous();
+              }}
+              style={styles.option}
+            >
+              <Text style={styles.body}>{copy.stepPrevious()}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={copy.stepNext()}
+              accessibilityState={{ disabled: !canMoveNext }}
+              aria-disabled={!canMoveNext}
+              disabled={!canMoveNext}
+              onPress={() => {
+                if (canMoveNext) wizard.next();
+              }}
+              style={styles.option}
+            >
+              <Text style={styles.body}>{copy.stepNext()}</Text>
+            </Pressable>
+          </View>
+        ) : null}
       </View>
     </WizardUiContext.Provider>
   );
@@ -693,6 +798,7 @@ function Checkpoint({
   total,
   translate,
   current,
+  locked,
   onSelect,
   styles,
 }: {
@@ -700,6 +806,7 @@ function Checkpoint({
   readonly total: number;
   readonly translate: RenderTranslate;
   readonly current: boolean;
+  readonly locked: boolean;
   readonly onSelect: () => void;
   readonly styles: TreeStyles;
 }): ReactElement {
@@ -719,8 +826,13 @@ function Checkpoint({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled: locked }}
+      aria-disabled={locked}
+      disabled={locked}
       aria-current={current ? 'step' : undefined}
-      onPress={onSelect}
+      onPress={() => {
+        if (!locked) onSelect();
+      }}
       style={current ? styles.selected : styles.option}
     >
       <Text style={current ? styles.checkpointCurrent : styles.body}>
@@ -745,8 +857,16 @@ function StepView({
   const sizeClass = useNativeSizeClass();
   const columns = effectiveColumns(node.columns, sizeClass);
   const props = toNativeProps(node);
+  const headingRef = useRef<ViewInstance | null>(null);
+  // Move focus to the active step heading on step transitions while keeping initial mount polite.
+  const shownStepIdRef = useRef(node.stepId);
+  useEffect(() => {
+    if (shownStepIdRef.current === node.stepId) return;
+    shownStepIdRef.current = node.stepId;
+    focusTarget(headingRef.current, Platform.OS);
+  }, [node.stepId]);
   return (
-    <View {...headingViewProps(props, `step:${node.stepId}`)}>
+    <View ref={headingRef} tabIndex={-1} {...headingViewProps(props, `step:${node.stepId}`)}>
       <Text style={styles.subheading}>{node.title}</Text>
       {node.description === undefined ? null : <Text style={styles.muted}>{node.description}</Text>}
       <View style={styles.grid}>
@@ -820,10 +940,16 @@ function SummaryField({
   );
 }
 
-/** Where focus goes once the row list has committed the removal. */
+/** Where focus goes once the row list has committed a structural mutation. */
 type RowFocusTarget =
   | { readonly kind: 'remove'; readonly rowKey: string | number }
-  | { readonly kind: 'add' };
+  | { readonly kind: 'add' }
+  | { readonly kind: 'appended' }
+  | {
+      readonly kind: 'move';
+      readonly rowKey: string | number;
+      readonly direction: 'up' | 'down';
+    };
 
 /** A structural refusal's detail: the engine's own message, or the host's fallback sentence. */
 function refusalDetail(error: unknown, copy: HostCopy): string {
@@ -1018,14 +1144,44 @@ function tryAppendRow(
   }
 }
 
+/** Runs `array.moveRow` outside `RecordsView` so the component compiles with zero compiler bailouts. */
+function tryMoveRow(
+  moveRow: (rowKey: string | number, toIndex: number) => void,
+  rowKey: string | number,
+  toIndex: number,
+  copy: HostCopy,
+): RowRefusalState | undefined {
+  try {
+    moveRow(rowKey, toIndex);
+    return undefined;
+  } catch (error) {
+    return {
+      sentence: copy.rowRefused(),
+      detail: refusalDetail(error, copy),
+    };
+  }
+}
+
+/** Finds the first field member id inside a repeating record template, for focus on row append. */
+function firstFieldMemberId(members: RenderRecordsNode['members']): string | undefined {
+  for (const member of members) {
+    if (member.kind === 'field') return member.fieldId;
+    if (member.kind === 'record') {
+      const nested = firstFieldMemberId(member.members);
+      if (nested !== undefined) return nested;
+    }
+  }
+  return undefined;
+}
+
 /**
  * A repeating record: one row per committed identity, each member bound by its row key.
  *
  * The rows are the session's own identities, so an edit in one row re-renders that row and the
  * list does not move. A row the container permits removing gets a control that names the row's
  * own key, because a position is not an identity once a row has been removed. A structural
- * refusal is painted rather than thrown out of the handler, and a successful removal moves
- * accessibility focus to the next row's control and announces how many remain.
+ * refusal is painted rather than thrown out of the handler, and a successful append, move, or
+ * removal moves accessibility focus and announces the updated list state.
  */
 function RecordsView({
   node,
@@ -1042,6 +1198,7 @@ function RecordsView({
   const styles = treeStylesFor(activeTheme);
   const array = useFieldArray(node.fieldId);
   const copy = useHostCopy();
+  const chain = useContext(InputChainContext);
   const wizardUi = useContext(WizardUiContext);
   const [localRefusal, setLocalRefusal] = useState<RowRefusalState | undefined>(undefined);
   const refusal = wizardUi !== undefined ? wizardUi.refusals[node.nodeId] : localRefusal;
@@ -1050,22 +1207,58 @@ function RecordsView({
     else setLocalRefusal(next);
   };
   const [status, setStatus] = useState<string | undefined>(undefined);
-  const [rowFocus, setRowFocus] = useState<RowFocusTarget | undefined>(undefined);
+  const [rowFocus, setRowFocus] = useState<
+    { readonly id: number; readonly target: RowFocusTarget } | undefined
+  >(undefined);
+  const nextRowFocusId = useRef(0);
+  const handledRowFocusId = useRef<number | undefined>(undefined);
   const removeButtons = useRef<Map<string, PressableInstance> | null>(null);
+  const moveUpButtons = useRef<Map<string, PressableInstance> | null>(null);
+  const moveDownButtons = useRef<Map<string, PressableInstance> | null>(null);
   const addButton = useRef<PressableInstance | null>(null);
   const props = toNativeProps(node);
+  const firstMemberId = firstFieldMemberId(node.members);
+  const requestRowFocus = (target: RowFocusTarget): void => {
+    nextRowFocusId.current += 1;
+    setRowFocus({ id: nextRowFocusId.current, target });
+  };
   useEffect(() => {
-    if (rowFocus === undefined) return;
+    // Consume each row-focus request at most once so subsequent `array.rows` republishes
+    // (permission toggles or natural-key edits) never replay stale focus movement.
+    if (rowFocus === undefined || handledRowFocusId.current === rowFocus.id) return;
+    handledRowFocusId.current = rowFocus.id;
+    const { target } = rowFocus;
+    if (target.kind === 'appended') {
+      const last = array.rows[array.rows.length - 1];
+      if (last !== undefined) {
+        if (firstMemberId !== undefined && chain !== undefined) {
+          const moved = chain.focusBinding(bindingKeyOf(firstMemberId, last.rowKey));
+          if (moved) return;
+        }
+        const fallback = removeButtons.current?.get(String(last.rowKey)) ?? addButton.current;
+        focusTarget(fallback, Platform.OS);
+      }
+      return;
+    }
+    if (target.kind === 'move') {
+      const key = String(target.rowKey);
+      const preferred =
+        target.direction === 'up'
+          ? (moveUpButtons.current?.get(key) ?? moveDownButtons.current?.get(key) ?? null)
+          : (moveDownButtons.current?.get(key) ?? moveUpButtons.current?.get(key) ?? null);
+      focusTarget(preferred, Platform.OS);
+      return;
+    }
     // The Web target focuses the host element itself. iOS moves screen reader focus through the
     // native tag; Android's accessibility-focus call is a no-op, so there the polite live region
     // that states how many rows remain is what tells the reader the removal landed.
     focusTarget(
-      rowFocus.kind === 'add'
+      target.kind === 'add'
         ? addButton.current
-        : (removeButtons.current?.get(String(rowFocus.rowKey)) ?? null),
+        : (removeButtons.current?.get(String(target.rowKey)) ?? null),
       Platform.OS,
     );
-  }, [rowFocus]);
+  }, [rowFocus, array.rows, firstMemberId, chain]);
   const removeRow = (rowKey: string | number, index: number): void => {
     const next = array.rows[index + 1] ?? array.rows[index - 1];
     setRefusal(undefined);
@@ -1078,21 +1271,64 @@ function RecordsView({
     const liveRegionChanged = status !== announcement;
     setStatus(announcement);
     announceUpdate(announcement, Platform.OS, liveRegionChanged);
-    setRowFocus(next === undefined ? { kind: 'add' } : { kind: 'remove', rowKey: next.rowKey });
+    requestRowFocus(next === undefined ? { kind: 'add' } : { kind: 'remove', rowKey: next.rowKey });
+  };
+  const moveRow = (
+    rowKey: string | number,
+    rawRowName: string | undefined,
+    index: number,
+    delta: -1 | 1,
+  ): void => {
+    const target = index + delta;
+    if (target < 0 || target >= array.rows.length) return;
+    setRefusal(undefined);
+    const error = tryMoveRow(array.moveRow, rowKey, target, copy);
+    if (error !== undefined) {
+      setRefusal(error);
+      return;
+    }
+    // Compute fallback positional names against the post-move index so assigned rows are announced
+    // with their updated position name rather than their pre-move position.
+    const movedRowName = renderRowName(node.label, rawRowName, target);
+    const announcement = copy.rankMoved(movedRowName, target + 1, array.rows.length);
+    const liveRegionChanged = status !== announcement;
+    setStatus(announcement);
+    announceUpdate(announcement, Platform.OS, liveRegionChanged);
+    const focusDirection: 'up' | 'down' =
+      target === 0
+        ? 'down'
+        : target === array.rows.length - 1
+          ? 'up'
+          : delta === -1
+            ? 'up'
+            : 'down';
+    requestRowFocus({ kind: 'move', rowKey, direction: focusDirection });
   };
   const appendRow = (): void => {
     setRefusal(undefined);
     const row: WireRecord =
       node.naturalKey === undefined ? {} : { [node.naturalKey]: freeNaturalKey(array.rows) };
     const error = tryAppendRow(array.append, row, copy);
-    if (error !== undefined) setRefusal(error);
+    if (error !== undefined) {
+      setRefusal(error);
+      return;
+    }
+    const nextTotal = array.rows.length + 1;
+    const announcement = copy.rowAdded(nextTotal, nextTotal);
+    const liveRegionChanged = status !== announcement;
+    setStatus(announcement);
+    announceUpdate(announcement, Platform.OS, liveRegionChanged);
+    requestRowFocus({ kind: 'appended' });
   };
+  const canReorder = array.mutations.move && array.rows.length > 1;
   return (
     <View accessibilityRole={props.accessibilityRole} accessibilityLabel={props.accessibilityLabel}>
       <Text style={styles.subheading}>{node.label}</Text>
       {array.rows.length === 0 ? <Text style={styles.muted}>{copy.rowsEmpty()}</Text> : null}
       {array.rows.map((row, index) => {
         const rowName = renderRowName(node.label, row.rowName, index);
+        const canMoveUp = index > 0;
+        const canMoveDown = index < array.rows.length - 1;
         return (
           <View
             key={row.bindingKey}
@@ -1110,26 +1346,82 @@ function RecordsView({
                 translate={translate}
               />
             ))}
-            {array.mutations.remove ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={copy.removeRow(rowName)}
-                style={styles.option}
-                ref={(instance) => {
-                  const key = String(row.rowKey);
-                  if (instance === null) {
-                    removeButtons.current?.delete(key);
-                    return;
-                  }
-                  if (removeButtons.current === null) {
-                    removeButtons.current = new Map();
-                  }
-                  removeButtons.current.set(key, instance);
-                }}
-                onPress={() => removeRow(row.rowKey, index)}
-              >
-                <Text style={styles.body}>{copy.removeRow(rowName)}</Text>
-              </Pressable>
+            {canReorder || array.mutations.remove ? (
+              <View style={styles.row}>
+                {canReorder ? (
+                  <>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={copy.rankMoveUp(rowName)}
+                      accessibilityState={{ disabled: !canMoveUp }}
+                      aria-disabled={!canMoveUp}
+                      disabled={!canMoveUp}
+                      style={styles.option}
+                      ref={(instance) => {
+                        const key = String(row.rowKey);
+                        if (instance === null) {
+                          moveUpButtons.current?.delete(key);
+                          return;
+                        }
+                        if (moveUpButtons.current === null) {
+                          moveUpButtons.current = new Map();
+                        }
+                        moveUpButtons.current.set(key, instance);
+                      }}
+                      onPress={() => {
+                        if (canMoveUp) moveRow(row.rowKey, row.rowName, index, -1);
+                      }}
+                    >
+                      <Text style={styles.body}>{copy.rankMoveUp(rowName)}</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={copy.rankMoveDown(rowName)}
+                      accessibilityState={{ disabled: !canMoveDown }}
+                      aria-disabled={!canMoveDown}
+                      disabled={!canMoveDown}
+                      style={styles.option}
+                      ref={(instance) => {
+                        const key = String(row.rowKey);
+                        if (instance === null) {
+                          moveDownButtons.current?.delete(key);
+                          return;
+                        }
+                        if (moveDownButtons.current === null) {
+                          moveDownButtons.current = new Map();
+                        }
+                        moveDownButtons.current.set(key, instance);
+                      }}
+                      onPress={() => {
+                        if (canMoveDown) moveRow(row.rowKey, row.rowName, index, 1);
+                      }}
+                    >
+                      <Text style={styles.body}>{copy.rankMoveDown(rowName)}</Text>
+                    </Pressable>
+                  </>
+                ) : null}
+                {array.mutations.remove ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={copy.removeRow(rowName)}
+                    style={styles.option}
+                    ref={(instance) => {
+                      const key = String(row.rowKey);
+                      if (instance === null) {
+                        removeButtons.current?.delete(key);
+                        return;
+                      }
+                      if (removeButtons.current === null) {
+                        removeButtons.current = new Map();
+                      }
+                      removeButtons.current.set(key, instance);
+                    }}
+                    onPress={() => removeRow(row.rowKey, index)}
+                  >
+                    <Text style={styles.body}>{copy.removeRow(rowName)}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             ) : null}
           </View>
         );
@@ -1148,10 +1440,8 @@ function RecordsView({
         </Pressable>
       ) : null}
       {refusal === undefined ? null : (
-        <View>
-          <Text style={styles.danger} accessibilityRole="alert">
-            {refusal.sentence}
-          </Text>
+        <View accessibilityRole="alert" accessibilityLiveRegion="assertive">
+          <Text style={styles.danger}>{refusal.sentence}</Text>
           {refusal.detail === undefined ? null : <Text style={styles.muted}>{refusal.detail}</Text>}
         </View>
       )}
@@ -1222,6 +1512,8 @@ function ErrorSummaryView({
   const summaryRef = useRef<ViewInstance | null>(null);
   const firstReasonRef = useRef<PressableInstance | null>(null);
   const handledSubmitRef = useContext(HandledSubmitContext);
+  const tone = useContext(ErrorSummaryToneContext);
+  const isAlert = tone === 'alert';
   const previousMessageRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     const liveRegionChanged = previousMessageRef.current !== props.accessibilityLabel;
@@ -1238,15 +1530,23 @@ function ErrorSummaryView({
       : summaryRef.current;
     focusTarget(target, Platform.OS);
   }, [handledSubmitRef, form.submitCount, props.accessibilityLabel]);
+  const textStyle = isAlert ? styles.danger : styles.body;
   return (
     <View
       ref={summaryRef}
       // Programmatic focus only: the summary takes focus after a refused submit without joining
       // the tab order.
       tabIndex={-1}
-      accessibilityRole={props.accessibilityRole}
-      accessibilityLiveRegion={props.accessibilityLiveRegion}
-      style={styles.calloutDanger}
+      {...(isAlert
+        ? {
+            accessibilityRole: props.accessibilityRole,
+            accessibilityLiveRegion: props.accessibilityLiveRegion,
+          }
+        : {
+            role: 'status',
+            accessibilityLiveRegion: 'polite',
+          })}
+      style={isAlert ? styles.calloutDanger : styles.callout}
     >
       {withKeys(node.items, (item) => `${item.targetId}\u0000${item.message}`).map(
         ({ item, key }, index) => {
@@ -1259,7 +1559,7 @@ function ErrorSummaryView({
               : undefined);
           if (binding === undefined || !focusable.has(binding)) {
             return (
-              <Text key={key} ref={index === 0 ? firstReasonRef : undefined} style={styles.danger}>
+              <Text key={key} ref={index === 0 ? firstReasonRef : undefined} style={textStyle}>
                 {sentence}
               </Text>
             );
@@ -1274,7 +1574,7 @@ function ErrorSummaryView({
               }}
               style={styles.option}
             >
-              <Text style={styles.danger}>{sentence}</Text>
+              <Text style={textStyle}>{sentence}</Text>
             </Pressable>
           );
         },
@@ -1306,6 +1606,8 @@ export interface RenderedFormProps {
   readonly viewportWidth?: number | undefined;
   /** The width band to paint at, when the host already decided it rather than measured it. */
   readonly sizeClass?: NativeSizeClass | undefined;
+  /** Active locale tag for built-in RTL layout direction; defaults to the session's resolved locale. */
+  readonly locale?: string | undefined;
 }
 
 /**
@@ -1323,9 +1625,11 @@ export function RenderedForm({
   theme: themeOverride,
   viewportWidth,
   sizeClass,
+  locale,
 }: RenderedFormProps): ReactElement {
   const layout = useLayout();
   const sessionFields = useFormFields();
+  const sessionLocale = useLocaleAttributes(locale);
   const declarations = fields ?? sessionFields;
   const nodes = useMemo(
     () => renderLayout({ layout, fields: declarations, translate }),
@@ -1335,6 +1639,8 @@ export function RenderedForm({
     <LayoutTree
       nodes={nodes}
       translate={translate}
+      locale={sessionLocale.lang}
+      direction={sessionLocale.dir}
       {...(components === undefined ? {} : { components })}
       {...(layoutOverride === undefined ? {} : { layout: layoutOverride })}
       {...(themeOverride === undefined ? {} : { theme: themeOverride })}
@@ -1371,6 +1677,12 @@ export function ErrorSummary({ fields, translate }: ErrorSummaryProps): ReactEle
     translate,
     idPrefix,
   });
+  // A decided failure (any visible blocker or non-required blocker) is an assertive alert; a
+  // list containing only untouched unanswered required fields is a polite status region.
+  const hasDecidedFailure =
+    summary.visibleBlockers.length > 0 ||
+    summary.unansweredBlockers.some((blocker) => blocker.kind !== 'required');
+  const tone: 'alert' | 'status' = hasDecidedFailure ? 'alert' : 'status';
   // A surrounding focus session survives responsive moves of the summary. Standalone hosts keep
   // the same marker here, which still outlives the painted summary as its reasons leave and return.
   const sharedHandledSubmitRef = useContext(SharedHandledSubmitContext);
@@ -1389,9 +1701,11 @@ export function ErrorSummary({ fields, translate }: ErrorSummaryProps): ReactEle
     if (node === undefined) handledSubmitRef.current = summary.submitCount;
   }, [handledSubmitRef, node, summary.submitCount]);
   return node === undefined ? null : (
-    <HandledSubmitContext.Provider value={handledSubmitRef}>
-      <NodeView node={node} translate={translate} enclosingLevel={2} orderPath="0" />
-    </HandledSubmitContext.Provider>
+    <ErrorSummaryToneContext.Provider value={tone}>
+      <HandledSubmitContext.Provider value={handledSubmitRef}>
+        <NodeView node={node} translate={translate} enclosingLevel={2} orderPath="0" />
+      </HandledSubmitContext.Provider>
+    </ErrorSummaryToneContext.Provider>
   );
 }
 

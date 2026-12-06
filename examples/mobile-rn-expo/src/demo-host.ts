@@ -1,6 +1,6 @@
 import { mediaAcceptMatches, sha256Hex, utf8BytesOf } from '@azx-pbc/axiom-runtime';
 import type { WireRecord } from '@azx-pbc/axiom-runtime';
-import type { HostActions, MediaCaptureRequest } from '@azx-pbc/axiom-native';
+import type { HostActions, HostPositionResult, MediaCaptureRequest } from '@azx-pbc/axiom-native';
 
 /**
  * The capabilities this demonstration device brings when the host passes none.
@@ -70,15 +70,26 @@ function demoReference(request: MediaCaptureRequest | undefined): WireRecord {
   };
 }
 
-/** The demo capabilities, with both ports present so a caller never has to check for them. */
+/** The stand-in coordinate reported when no location hardware is attached. */
+export const DEMO_POSITION: Extract<HostPositionResult, { readonly outcome: 'granted' }> =
+  Object.freeze({
+    outcome: 'granted',
+    latitude: 37.7749,
+    longitude: -122.4194,
+    accuracy: 10,
+  });
+
+/** The demo capabilities, with every stand-in port present so a caller never has to check for them. */
 export interface DemoHostActions extends HostActions {
   readonly scanBarcode: NonNullable<HostActions['scanBarcode']>;
   /** A stand-in is always committed: this port has no cancel answer to give. */
   readonly captureMedia: (fieldId: string, request?: MediaCaptureRequest) => Promise<WireRecord>;
+  readonly capturePosition: NonNullable<HostActions['capturePosition']>;
 }
 
 /** The ports this device answers itself; a host that supplies one overrides it by name. */
 export const DEMO_HOST_ACTIONS: DemoHostActions = {
   scanBarcode: () => Promise.resolve(DEMO_SCAN_CODE),
   captureMedia: (_fieldId, request) => Promise.resolve(demoReference(request)),
+  capturePosition: () => Promise.resolve(DEMO_POSITION),
 };

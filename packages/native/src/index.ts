@@ -9,6 +9,7 @@ export type {
 } from './controls.js';
 export { HOST_COPY_LOCALES, HostCopyContext, hostCopy, useHostCopy } from './copy.js';
 export type { BufferParams, ExtraBufferReason, HostCopy, HostCopyLocale } from './copy.js';
+export { nativeDefer } from './defer.js';
 export { Control } from './fields.js';
 export { HostActionsContext, useHostActions } from './host.js';
 export type {

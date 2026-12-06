@@ -2110,7 +2110,7 @@ describe('typed host capture action ports', () => {
       { captureMedia },
     );
 
-    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
     await waitFor(() => {
       expect(captureMedia).toHaveBeenCalledWith('f_photo', {
         label: 'Site photo',
@@ -2264,10 +2264,10 @@ describe('typed host capture action ports', () => {
       { captureMedia },
     );
 
-    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
     await waitFor(() => expect(JSON.parse(valueOf('f_pet_document'))).toEqual([first]));
 
-    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
     await waitFor(() => expect(JSON.parse(valueOf('f_pet_document'))).toEqual([first, second]));
 
     fireEvent.click(screen.getByLabelText('Remove PDF · 1 KB'));
@@ -2314,17 +2314,19 @@ describe('typed host capture action ports', () => {
       { captureMedia },
     );
 
-    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
     expect(await screen.findByText(/2\.5 MB/u)).toBeDefined();
     expect(valueOf('f_photo')).toBe('null');
 
     // react-native-web's Pressable updates PressResponder inside useEffect, which can lag behind
     // the DOM commit that MutationObserver observes inside waitFor; flush passive effects first.
     await waitFor(() =>
-      expect(screen.getByLabelText('Attach file').getAttribute('aria-disabled')).not.toBe('true'),
+      expect(
+        screen.getByLabelText('Site photo: Attach file').getAttribute('aria-disabled'),
+      ).not.toBe('true'),
     );
     await act(async () => {});
-    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
     expect(await screen.findByText(/Site photo takes/u)).toBeDefined();
     expect(valueOf('f_photo')).toBe('null');
   });
@@ -2354,7 +2356,7 @@ describe('typed host capture action ports', () => {
         { captureMedia },
       );
 
-      fireEvent.click(screen.getByLabelText('Attach file'));
+      fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
       await waitFor(() => expect(JSON.parse(valueOf('f_voice'))).toEqual(voice));
     },
   );
@@ -2396,17 +2398,17 @@ describe('typed host capture action ports', () => {
       </HostActionsContext.Provider>,
     );
 
-    fireEvent.click(screen.getByLabelText('Joindre un fichier'));
+    fireEvent.click(screen.getByLabelText('Site photo: Joindre un fichier'));
     // The extension list names its types as words and the refusal names the captured one, so no
     // wire spelling reaches the reader.
     expect(await screen.findByText(/Le fichier est une vidéo MP4/u)).toBeDefined();
     expect(valueOf('f_voice')).toBe(JSON.stringify(voice));
 
-    fireEvent.click(screen.getByLabelText('Joindre un fichier'));
+    fireEvent.click(screen.getByLabelText('Site photo: Joindre un fichier'));
     expect(await screen.findByText(/le minimum est 1 ko/u)).toBeDefined();
     expect(valueOf('f_voice')).toBe(JSON.stringify(voice));
 
-    fireEvent.click(screen.getByLabelText('Joindre un fichier'));
+    fireEvent.click(screen.getByLabelText('Site photo: Joindre un fichier'));
     expect(await screen.findByText(/la limite est 5 Mo/u)).toBeDefined();
     expect(valueOf('f_voice')).toBe(JSON.stringify(voice));
   });
@@ -2811,7 +2813,7 @@ describe('typed host capture action ports', () => {
       </HostActionsContext.Provider>,
     );
 
-    const attachButton = screen.getByLabelText('Attach file');
+    const attachButton = screen.getByLabelText('Site photo: Attach file');
     // Double-tap while first capture is in-flight: button is disabled and second tap is ignored.
     fireEvent.click(attachButton);
     expect(attachButton.getAttribute('aria-disabled')).toBe('true');
@@ -2829,7 +2831,7 @@ describe('typed host capture action ports', () => {
     });
 
     // Once settled, a subsequent capture appends cleanly as well.
-    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
     await waitFor(() => {
       expect(JSON.parse(valueOf('f_docs'))).toEqual([concurrent, first, second]);
     });
@@ -3231,7 +3233,7 @@ describe('typed host capture action ports', () => {
     );
 
     expect(JSON.parse(valueOf('f_photos'))).toEqual([existing]);
-    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
     await waitFor(() => {
       expect(JSON.parse(valueOf('f_photos'))).toEqual([existing, captured]);
     });
@@ -3271,7 +3273,7 @@ describe('typed host capture action ports', () => {
       { captureMedia },
     );
 
-    const attachButton = screen.getByLabelText('Attach file');
+    const attachButton = screen.getByLabelText('Site photo: Attach file');
     // Dispatch two synchronous clicks inside one act batch so React has not re-rendered pending=true
     // between the first and second press.
     act(() => {
@@ -4193,7 +4195,7 @@ describe('a media preview', () => {
 
     expect(screen.getByRole('img', { name: 'JPEG · 2 KB' })).toBeDefined();
     expect(mediaSrc).toHaveBeenCalledWith(photo);
-    expect(screen.queryByLabelText('Attach file')).toBeNull();
+    expect(screen.queryByLabelText('Site photo: Attach file')).toBeNull();
     expect(screen.queryByLabelText('Remove JPEG · 2 KB')).toBeNull();
   });
 
@@ -4226,7 +4228,7 @@ describe('a media preview', () => {
       { mediaSrc },
     );
 
-    expect(screen.queryByLabelText('Attach file')).toBeNull();
+    expect(screen.queryByLabelText('Site photo: Attach file')).toBeNull();
     expect(screen.queryByLabelText('Site photo')).toBeNull();
     // Both the stored value and its preview state the friendly type and size, never the storage id.
     expect(screen.getAllByLabelText('JPEG · 2 KB')).toHaveLength(2);
@@ -4268,7 +4270,7 @@ describe('a media preview', () => {
       </HostActionsContext.Provider>,
     );
 
-    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
     fireEvent.click(screen.getByRole('button', { name: 'Toggle access' }));
 
     await act(async () => {
@@ -4314,7 +4316,7 @@ describe('a media preview', () => {
       </HostActionsContext.Provider>,
     );
 
-    fireEvent.click(screen.getByLabelText('Attach file'));
+    fireEvent.click(screen.getByLabelText('Site photo: Attach file'));
     fireEvent.click(screen.getByRole('button', { name: 'Make read-only' }));
     await act(async () => {
       settle?.(mediaReference('m_captured', 'image/jpeg'));

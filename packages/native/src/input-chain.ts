@@ -11,7 +11,7 @@ import type { Context } from 'react';
  * controls exposing `focus` (and optionally `blur`) satisfy this shape directly.
  */
 export interface InputChainTarget {
-  readonly focus?: () => void;
+  readonly focus?: () => boolean | void;
   readonly blur?: () => void;
 }
 
@@ -135,8 +135,8 @@ export function createInputChain(): InputChainRegistry {
       if (entry === undefined) return false;
       const focus = Reflect.get(entry.target, 'focus');
       if (typeof focus !== 'function') return false;
-      Reflect.apply(focus, entry.target, []);
-      return true;
+      const moved: unknown = Reflect.apply(focus, entry.target, []);
+      return moved !== false;
     },
     focusableBindings() {
       if (!focusableIsStale) return focusable;

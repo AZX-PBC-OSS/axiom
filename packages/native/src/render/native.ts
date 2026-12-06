@@ -179,8 +179,8 @@ export function toNativeProps(
             item.label === undefined ? item.message : `${item.label}: ${item.message}`,
           )
           .join('. '),
-        // A refused submit is the one announcement that interrupts: the reader pressed Submit
-        // and the page above the viewport now states why it did not go.
+        // Decided failures interrupt assertively when the reader submits or a blocking rule
+        // fails; `ErrorSummaryView` downgrades untouched required-only summaries to polite status.
         accessibilityLiveRegion: 'assertive',
         invalid: true,
       };

@@ -408,7 +408,7 @@ describe('the default fixture list', () => {
     renderAt(PHONE_SCREEN);
     openFixture('audio-note');
 
-    fireEvent.click(screen.getByLabelText(copy.attachMedia()));
+    fireEvent.click(screen.getByLabelText(`Voice note: ${copy.attachMedia()}`));
 
     // The declaration accepts `audio/*` only, so a reference of any other media type would be
     // refused with the control's constraint sentence instead of stored. The remove control the
@@ -457,7 +457,7 @@ describe('the default fixture list', () => {
     );
     openFixture('audio-note');
 
-    fireEvent.click(screen.getByLabelText(copy.attachMedia()));
+    fireEvent.click(screen.getByLabelText(`Voice note: ${copy.attachMedia()}`));
 
     await waitFor(() => {
       expect(screen.getByLabelText(copy.removeMedia('Voice note'))).toBeDefined();

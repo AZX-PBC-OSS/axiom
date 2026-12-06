@@ -159,9 +159,10 @@ function AppShell({
   );
   const locale = chosenLocale ?? localeOfAdmission(admission) ?? hostLocale;
   const chromeCopy = hostChrome(locale);
+  const normalizedLocale = (locale ?? 'en').replaceAll('_', '-');
   const localeAttributes: LocaleAttributes = {
-    lang: locale ?? 'en',
-    dir: directionOf(locale ?? 'en'),
+    lang: normalizedLocale,
+    dir: directionOf(normalizedLocale),
   };
   const split = sizeClass !== 'compact';
   // The detail pane, not the screen, is the container an authored form is painted in, so a
@@ -638,7 +639,11 @@ function FormSession({
     );
   const formColumn = (
     <NativeViewportProvider {...(paneWidth === undefined ? {} : { width: paneWidth })}>
-      <RenderedForm fields={fields} translate={translate} />
+      <RenderedForm
+        fields={fields}
+        translate={translate}
+        {...(locale === undefined ? {} : { locale })}
+      />
       {/* A document that declares an alternative or a condition on an option is the one the
           confirmation journey is for; every other form keeps the summary it already had. The
           same declaration is what makes a write stage at all, so a form without the panel has

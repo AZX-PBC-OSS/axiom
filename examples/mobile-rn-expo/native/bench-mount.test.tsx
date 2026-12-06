@@ -80,4 +80,29 @@ describe('the scale screen, mounted', () => {
     expect(firstScalarInput().value).toBe('2.5');
     expect(cellWidthPercent('f_000')).toBe(33.33);
   });
+
+  it('grants read_write access to nested repeating-row members so measure rows are editable', () => {
+    openScale();
+
+    const firstRowLabel = screen.getByTestId('control:f_measure_label:m_0').querySelector('input');
+    const firstRowValue = screen.getByTestId('control:f_measure_value:m_0').querySelector('input');
+    const firstRowDeviation = screen
+      .getByTestId('control:f_measure_deviation:m_0')
+      .querySelector('input');
+    if (
+      !(firstRowLabel instanceof HTMLInputElement) ||
+      !(firstRowValue instanceof HTMLInputElement) ||
+      !(firstRowDeviation instanceof HTMLInputElement)
+    ) {
+      throw new Error('expected editable inputs inside the first measure row');
+    }
+
+    expect(firstRowLabel.readOnly).toBe(false);
+    expect(firstRowValue.readOnly).toBe(false);
+    expect(firstRowDeviation.readOnly).toBe(false);
+
+    fireEvent.change(firstRowValue, { target: { value: '15' } });
+    fireEvent.blur(firstRowValue);
+    expect(firstRowValue.value).toBe('15');
+  });
 });

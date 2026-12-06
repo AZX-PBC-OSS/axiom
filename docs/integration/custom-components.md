@@ -66,9 +66,9 @@ A field's `control` property is a semantic UI hint that your adapter maps to you
 
 | Schema `control`                            | Mantine component                | How to write values                                            |
 | ------------------------------------------- | -------------------------------- | -------------------------------------------------------------- |
-| `text`, `email`, `phone`, `url`, `password` | TextInput                        | `setValue(event.currentTarget.value)`                          |
+| `text`, `email`, `phone`, `url`, `password` | TextInput                        | Call `setNull()` when empty, else `setValue(next)`             |
 | `barcode`                                   | TextInput + optional scan button | Write the typed or decoded string through the same binding     |
-| `textarea`                                  | Textarea                         | `setValue(event.currentTarget.value)`                          |
+| `textarea`                                  | Textarea                         | Call `setNull()` when empty, else `setValue(next)`             |
 | `integer`                                   | NumberInput                      | Pass the integer, or call `setNull()` when cleared             |
 | `decimal`, `money`, `percentage`            | TextInput + `useBufferedInput`   | Commit the buffer's canonical decimal string                   |
 | `select`, `combobox`                        | Select                           | Pass the selected option code coerced to the field's primitive |
@@ -106,7 +106,11 @@ const label = requiredLabel(node.label, field.a11y.required);
   error={errorSentence} // only when field.showError
   {...(errorSentence === undefined ? {} : { errorProps: { id: field.a11y.errorId } })}
   value={field.text}
-  onChange={(event) => field.setValue(event.currentTarget.value)}
+  onChange={(event) => {
+    const next = event.currentTarget.value;
+    if (next === '') field.setNull();
+    else field.setValue(next);
+  }}
 />;
 ```
 

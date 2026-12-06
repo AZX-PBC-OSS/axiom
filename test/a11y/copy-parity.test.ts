@@ -287,6 +287,7 @@ const NATIVE_SHARED = [
   'invalidValue',
   'unavailableOption',
   'emptyOptions',
+  'noMatches',
   'undeterminedOption',
   'loadMoreOptions',
   'deferredValue',
@@ -301,6 +302,7 @@ const NATIVE_SHARED = [
   'stepStateBlocked',
   'rowsEmpty',
   'nestedListRefused',
+  'rowAdded',
   'rowRemoved',
   'rowAtPosition',
   'requiredMarker',
@@ -314,12 +316,19 @@ const NATIVE_SHARED = [
   'rankMoveUp',
   'rankMoveDown',
   'rankRemove',
+  'rankMoved',
+  'integerStep',
   'addressLine1',
   'addressLine2',
   'addressCity',
   'addressRegion',
   'addressPostalCode',
   'addressCountry',
+  'coordinateLatitude',
+  'coordinateLongitude',
+  'coordinateRange',
+  'coordinateOutOfRange',
+  'coordinateNotDecimal',
   'signed',
   'captureSignature',
   'captureFailed',
@@ -334,6 +343,8 @@ const NATIVE_SHARED = [
   'formRenderError',
   'positionCapture',
   'positionRequesting',
+  'positionIdleHint',
+  'positionManualHint',
   'positionDenied',
   'positionUnavailable',
   'positionTimedOut',
@@ -355,6 +366,12 @@ const NATIVE_SHARED = [
 const NATIVE_OWNED = [
   'screenUnavailable',
   'optionsNeedDependencies',
+  'searchOptions',
+  'stepPrevious',
+  'stepNext',
+  'positionClear',
+  'timeFormat',
+  'instantFormat',
   // The offline draft cache is this example's own surface: the reference renderer takes the
   // cache's copy from the host that owns the store.
   'cacheLoading',
@@ -386,26 +403,26 @@ const NATIVE_OWNED = [
  * between the two catalogues, so a case below asserts that nothing in `COPY_KEYS` sits outside
  * `NATIVE_SHARED`, `NATIVE_OWNED` and this table.
  *
- * - A picker's chrome is a browser's. A device paints every offered option as a visible radio, so
- *   it has no placeholder, no combobox hint, no matches line, no freeform tag entry, no
+ * - A browser dropdown's chrome is a browser's. A device paints offered options as visible chips
+ *   (with a search input on `combobox` that uses `searchOptions` and `noMatches`), so it has no
+ *   select placeholder, no keyboard combobox hint, no freeform tag entry hint/count, no
  *   deprecated suffix, and no country dropdown to name or expand (`selectPlaceholder`,
- *   `comboboxHint`, `noMatches`, `freeformTagsHint`, `freeformTagsCount`, `deprecatedSuffix`,
+ *   `comboboxHint`, `freeformTagsHint`, `freeformTagsCount`, `deprecatedSuffix`,
  *   `addressCountryPlaceholder`, `countryName`).
  * - The error summary states its reasons and no heading (`summaryHeading`), and native paints no
- *   tally line of its own for unanswered fields, held values, refused writes, added rows or a
- *   row's heading: a control shows the value it holds, the summary names each failing field, and
- *   a row is named by `rowAtPosition` (`invalidSelection`, `withheldValue`, `writeRefused`,
- *   `notAnswered`, `unanswered`, `rowAdded`, `rowHeading`).
- * - A captured file or coordinate states its failure through `mediaFailed` and the position
- *   sentences, and its value through the display port, which formats a coordinate, a byte size
- *   and a media type itself (`mediaTypeName`, `mediaTooLarge`, `mediaServerRefused`,
- *   `coordinateLatitude`, `coordinateLongitude`, `coordinateRange`, `coordinateOutOfRange`,
- *   `coordinateNotDecimal`, `positionIdleHint`, `positionManualHint`, `positionAccuracyLabel`,
+ *   tally line of its own for unanswered fields, held values, refused writes, or a row's heading:
+ *   a control shows the value it holds, the summary names each failing field, and a row is named
+ *   by `rowAtPosition` (`invalidSelection`, `withheldValue`, `writeRefused`, `notAnswered`,
+ *   `unanswered`, `rowHeading`).
+ * - A captured file or coordinate formats its media type, byte sizes, and recorded accuracy or
+ *   capture timestamp through the display port rather than separate web summary chrome
+ *   (`mediaTypeName`, `mediaTooLarge`, `mediaServerRefused`, `positionAccuracyLabel`,
  *   `positionCapturedAtLabel`, `positionMetres`, `positionCapturedAt`).
- * - A quantity is an amount entry with a unit choice and a ranking is a list reordered by move
- *   controls, so the browser's stepper and picker sentences are not said (`rankAdd`, `rankEmpty`,
- *   `rankAddTo`, `rankMoved`, `rankRemoved`, `quantityAmount`, `quantityUnit`, `quantityStep`,
- *   `integerStep`, `percentageSign`, `memberScope`).
+ * - A quantity is an amount entry with a unit choice, a slider uses `integerStep`, and a ranking
+ *   toggles chips directly and announces moves with `rankMoved`, so the browser's add-to-rank,
+ *   empty-rank, rank-removed, quantity stepper, percentage affix, and hidden member-scope
+ *   sentences are not said (`rankAdd`, `rankEmpty`, `rankAddTo`, `rankRemoved`, `quantityAmount`,
+ *   `quantityUnit`, `quantityStep`, `percentageSign`, `memberScope`).
  */
 const NATIVE_OMITS = [
   'mediaTypeName',
@@ -413,10 +430,8 @@ const NATIVE_OMITS = [
   'withheldValue',
   'unanswered',
   'notAnswered',
-  'rowAdded',
   'selectPlaceholder',
   'comboboxHint',
-  'noMatches',
   'deprecatedSuffix',
   'freeformTagsHint',
   'freeformTagsCount',
@@ -428,23 +443,14 @@ const NATIVE_OMITS = [
   'rankAdd',
   'rankEmpty',
   'rankAddTo',
-  'rankMoved',
   'rankRemoved',
   'quantityAmount',
   'quantityUnit',
   'quantityStep',
-  'integerStep',
   'percentageSign',
   'addressCountryPlaceholder',
   'memberScope',
   'countryName',
-  'coordinateLatitude',
-  'coordinateLongitude',
-  'coordinateRange',
-  'coordinateOutOfRange',
-  'coordinateNotDecimal',
-  'positionIdleHint',
-  'positionManualHint',
   'positionAccuracyLabel',
   'positionCapturedAtLabel',
   'positionMetres',
@@ -509,6 +515,12 @@ const BUFFER_PARAMS = {
 const NATIVE_OWNED_CASES = {
   screenUnavailable: (copy) => copy.screenUnavailable('s_verify'),
   optionsNeedDependencies: (copy) => copy.optionsNeedDependencies(['Start date', 'End date']),
+  searchOptions: (copy) => copy.searchOptions('State'),
+  stepPrevious: (copy) => copy.stepPrevious(),
+  stepNext: (copy) => copy.stepNext(),
+  positionClear: (copy) => copy.positionClear('Site'),
+  timeFormat: (copy) => copy.timeFormat(),
+  instantFormat: (copy) => copy.instantFormat(),
   cacheLoading: (copy) => copy.cacheLoading(),
   cacheOpenFailed: (copy) => copy.cacheOpenFailed(),
   cacheOpenFailedDetail: (copy) => copy.cacheOpenFailedDetail(),

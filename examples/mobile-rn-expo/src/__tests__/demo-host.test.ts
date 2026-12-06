@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEMO_HOST_ACTIONS, DEMO_SCAN_CODE } from '../demo-host';
+import { createCancellationPort } from '@azx-pbc/axiom-runtime';
+import { DEMO_HOST_ACTIONS, DEMO_POSITION, DEMO_SCAN_CODE } from '../demo-host';
+import { statesSource } from '../options';
 
 /**
  * The capabilities the demonstration device answers itself.
@@ -68,5 +70,54 @@ describe('the demonstration scan port', () => {
 
   it('reports a code a plain upper-case code rule admits', () => {
     expect(DEMO_SCAN_CODE).toMatch(/^[A-Z0-9-]{4,32}$/u);
+  });
+});
+
+describe('the demonstration position port', () => {
+  it('reports a granted position within valid latitude and longitude bounds', async () => {
+    const result = await DEMO_HOST_ACTIONS.capturePosition('f_location', {
+      label: 'Site location',
+    });
+    expect(result).toEqual(DEMO_POSITION);
+    expect(result.outcome).toBe('granted');
+    if (result.outcome === 'granted') {
+      expect(result.latitude).toBeGreaterThanOrEqual(-90);
+      expect(result.latitude).toBeLessThanOrEqual(90);
+      expect(result.longitude).toBeGreaterThanOrEqual(-180);
+      expect(result.longitude).toBeLessThanOrEqual(180);
+    }
+  });
+});
+
+describe('the delivery states option loader', () => {
+  const signal = createCancellationPort().begin();
+  const request = (query: string) => ({
+    sourceId: 'us_states',
+    fieldId: 'f_state',
+    dependsOn: {},
+    query,
+    cursor: null,
+    pageSize: 50,
+    signal,
+  });
+
+  it('returns all five delivery states for an empty or whitespace query', async () => {
+    const empty = await statesSource(request(''));
+    const spaces = await statesSource(request('   '));
+    expect(empty.items.map((item) => item.value)).toEqual(['AK', 'CA', 'HI', 'OR', 'TX']);
+    expect(empty.nextCursor).toBeNull();
+    expect(spaces.items).toEqual(empty.items);
+  });
+
+  it('filters delivery states case-insensitively by state name or state code', async () => {
+    const byName = await statesSource(request('ore'));
+    expect(byName.items).toEqual([{ value: 'OR', labelKey: 'Oregon' }]);
+
+    const byCode = await statesSource(request('  tx  '));
+    expect(byCode.items).toEqual([{ value: 'TX', labelKey: 'Texas' }]);
+
+    const none = await statesSource(request('zzzz'));
+    expect(none.items).toEqual([]);
+    expect(none.nextCursor).toBeNull();
   });
 });

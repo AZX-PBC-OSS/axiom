@@ -187,6 +187,22 @@ describe('the shipped nine-locale native host copy catalogue', () => {
     expect(copy.positionTimedOut().length).toBeGreaterThan(0);
     expect(copy.positionFailed().length).toBeGreaterThan(0);
     expect(copy.positionInvalidReading().length).toBeGreaterThan(0);
+    expect(copy.positionClear('Site').length).toBeGreaterThan(0);
+    expect(copy.coordinateLatitude().length).toBeGreaterThan(0);
+    expect(copy.coordinateLongitude().length).toBeGreaterThan(0);
+    expect(copy.coordinateRange('-90', '90').length).toBeGreaterThan(0);
+    expect(copy.coordinateOutOfRange('Latitude', '-90', '90').length).toBeGreaterThan(0);
+    expect(copy.coordinateNotDecimal('Latitude').length).toBeGreaterThan(0);
+    expect(copy.integerStep('Count', 'increase').length).toBeGreaterThan(0);
+    expect(copy.integerStep('Count', 'decrease').length).toBeGreaterThan(0);
+    expect(copy.rowAdded(1, 2).length).toBeGreaterThan(0);
+    expect(copy.rankMoved('Row 1', 1, 2).length).toBeGreaterThan(0);
+    expect(copy.noMatches().length).toBeGreaterThan(0);
+    expect(copy.searchOptions('State').length).toBeGreaterThan(0);
+    expect(copy.stepPrevious().length).toBeGreaterThan(0);
+    expect(copy.stepNext().length).toBeGreaterThan(0);
+    expect(copy.timeFormat().length).toBeGreaterThan(0);
+    expect(copy.instantFormat().length).toBeGreaterThan(0);
 
     expect(copy.screenUnavailable('screen_1').length).toBeGreaterThan(0);
 

@@ -5,7 +5,7 @@ import type {
   CompiledField,
   CompiledSchema,
 } from '@azx-pbc/axiom-runtime';
-import { type HostCopy, renderNativeFormError } from '@azx-pbc/axiom-native';
+import { type HostCopy, nativeDefer, renderNativeFormError } from '@azx-pbc/axiom-native';
 import { DEVICE_OPTION_SOURCES } from './options';
 import type { VectorDocument } from './schema';
 
@@ -24,7 +24,7 @@ import type { VectorDocument } from './schema';
  */
 export type SharedFormProps = Pick<
   FormProviderProps,
-  'valueDisplay' | 'renderError' | 'optionSources' | 'context' | 'redacted'
+  'valueDisplay' | 'renderError' | 'optionSources' | 'defer' | 'context' | 'redacted'
 > &
   AccessSource;
 
@@ -54,6 +54,7 @@ export function sharedFormProps({
     valueDisplay: copy.display,
     renderError: renderNativeFormError,
     optionSources,
+    defer: nativeDefer,
     ...(input.context === undefined ? {} : { context: input.context }),
     ...(input.redacted === undefined ? {} : { redacted: input.redacted }),
   };
@@ -73,7 +74,7 @@ export function sharedFormProps({
  * included, because a member is its own field reference and an unmentioned one resolves just as
  * read-only as an unmentioned top-level field.
  */
-function editableAccess(artifact: CompiledSchema): readonly AccessEntry[] {
+export function editableAccess(artifact: CompiledSchema): readonly AccessEntry[] {
   const entries: AccessEntry[] = [];
   const visit = (fields: readonly CompiledField[]): void => {
     for (const field of fields) {

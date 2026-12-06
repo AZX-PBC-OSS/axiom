@@ -3,8 +3,15 @@ import type { AccessEntry, CompiledSchema, WireValue } from '@azx-pbc/axiom-runt
 import type { ReactElement } from 'react';
 import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { RenderedForm, useNativeTheme } from '@azx-pbc/axiom-native';
+import {
+  RenderedForm,
+  nativeDefer,
+  renderNativeFormError,
+  useHostCopy,
+  useNativeTheme,
+} from '@azx-pbc/axiom-native';
 import type { NativeTheme } from '@azx-pbc/axiom-native';
+import { editableAccess } from '../form-config';
 import { screenArtifact, screenValues } from './screen';
 
 /** The documents one mounted scale screen paints, built once per mount. */
@@ -30,6 +37,7 @@ interface ScaleDocuments {
  */
 export function ScaleScreen(): ReactElement {
   const active = useNativeTheme();
+  const copy = useHostCopy();
   const styles = useMemo(() => createStyles(active), [active]);
   const documents = useMemo(() => scaleDocuments(), []);
   return (
@@ -38,6 +46,9 @@ export function ScaleScreen(): ReactElement {
       initialValues={documents.values}
       idFactory={seededIdFactory('bench_screen')}
       access={documents.access}
+      valueDisplay={copy.display}
+      renderError={renderNativeFormError}
+      defer={nativeDefer}
     >
       <View style={styles.screen} testID="scale-screen">
         <Text style={styles.text}>Scale screen</Text>
@@ -53,7 +64,7 @@ function scaleDocuments(): ScaleDocuments {
   return {
     artifact,
     values: screenValues(),
-    access: artifact.fields.map((field) => ({ fieldId: field.fieldId, access: 'read_write' })),
+    access: editableAccess(artifact),
   };
 }
 

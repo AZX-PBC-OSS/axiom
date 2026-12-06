@@ -233,7 +233,7 @@
     },
     {
       "file": "docs/integration/react-native.md",
-      "line": 106,
+      "line": 108,
       "source": "import type { ReactElement, ReactNode } from 'react';\nimport { View } from 'react-native';\nimport { useLocaleAttributes } from '@azx-pbc/axiom-react';\n\nfunction LocaleFrame(props: {\n  readonly locale: string;\n  readonly children: ReactNode;\n}): ReactElement {\n  // Mounted under `FormProvider`: the attributes describe the locale the artifact actually renders.\n  const { lang, dir } = useLocaleAttributes(props.locale);\n  return (\n    <View {...{ lang, dir }} accessibilityLanguage={lang} style={{ direction: dir }}>\n      {props.children}\n    </View>\n  );\n}"
     },
     {

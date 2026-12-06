@@ -229,7 +229,12 @@ export function NativeConfigurator({
         {verdictWord(summary.verdict, copy)}
       </Text>
       {notice === undefined || choice !== undefined || staged !== undefined ? null : (
-        <Text style={styles.danger} accessibilityRole="alert" testID="configurator-notice">
+        <Text
+          style={styles.danger}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+          testID="configurator-notice"
+        >
           {notice}
         </Text>
       )}
@@ -282,7 +287,11 @@ export function NativeConfigurator({
             }}
           />
           {notice === undefined ? null : (
-            <Text style={styles.danger} accessibilityRole="alert">
+            <Text
+              style={styles.danger}
+              accessibilityRole="alert"
+              accessibilityLiveRegion="assertive"
+            >
               {notice}
             </Text>
           )}

@@ -29,6 +29,8 @@ export const HOST_COPY = {
     `${label} needs ${String(expected)} ${expected === 1 ? 'row' : 'rows'} (${String(actual)} present).`,
   rowAddFailed: 'Could not add a new row.',
   rowRemoveFailed: 'Could not remove the row.',
+  nestedListRefused:
+    'This list contains another list, and this form cannot show that yet. Move the inner list to the top level.',
   signFailed: (detail: string): string => `The signature was not captured: ${detail}.`,
   uploadFailed: (detail: string): string => `The file could not be read: ${detail}.`,
   submitBlocked: 'This form cannot be submitted yet',
