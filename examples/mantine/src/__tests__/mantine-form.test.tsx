@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { compile } from '@azx-pbc/axiom-compiler';
 import { MantineProvider } from '@mantine/core';
-import { FormProvider, renderLayout, useField } from '@azx-pbc/axiom-react';
+import { FormProvider, renderLayout, useField, useForm } from '@azx-pbc/axiom-react';
 import type { RenderControlNode } from '@azx-pbc/axiom-react';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -895,5 +895,115 @@ describe('Mantine adapter parity for clearing text and nested row containers', (
 
     expect(screen.getByTestId('raw-f_wattage-kitchen').textContent).toBe('"100W"');
     expect(screen.getByTestId('raw-f_wattage-garage').textContent).toBe('"250W"');
+  });
+
+  it('omits hidden scalar and nested record members inside a visible record', () => {
+    const compiled = compile(
+      JSON.stringify({
+        schemaId: 's_mantine_hidden_record_members',
+        schemaVersion: 1,
+        exprVersion: 1,
+        locales: ['en'],
+        defaultLocale: 'en',
+        fields: [
+          {
+            fieldId: 'f_record',
+            primitive: 'record',
+            labelKey: 'l.record',
+            fields: [
+              { fieldId: 'f_open', primitive: 'string', control: 'text', labelKey: 'l.open' },
+              { fieldId: 'f_secret', primitive: 'string', control: 'text', labelKey: 'l.secret' },
+              {
+                fieldId: 'f_nested',
+                primitive: 'record',
+                labelKey: 'l.nested',
+                fields: [
+                  {
+                    fieldId: 'f_nested_leaf',
+                    primitive: 'string',
+                    control: 'text',
+                    labelKey: 'l.nested_leaf',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        rules: [],
+        layout: [
+          {
+            kind: 'section',
+            titleKey: 'l.section',
+            columns: 1,
+            children: [{ kind: 'field', fieldId: 'f_record', colSpan: 1 }],
+          },
+        ],
+        messages: {
+          'form.title': { en: 'Record visibility' },
+          'l.section': { en: 'Details' },
+          'l.record': { en: 'Primary record' },
+          'l.open': { en: 'Visible sibling' },
+          'l.secret': { en: 'Hidden scalar' },
+          'l.nested': { en: 'Hidden nested record' },
+          'l.nested_leaf': { en: 'Nested leaf' },
+        },
+      }),
+    );
+    if (!compiled.ok) throw new Error('hidden record member schema failed to compile');
+
+    let exported: Readonly<Record<string, unknown>> | undefined;
+    function ExportButton(): ReactElement {
+      const form = useForm();
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            exported = form.exportSubmission();
+          }}
+        >
+          Read export
+        </button>
+      );
+    }
+
+    const { container } = render(
+      <MantineProvider>
+        <FormProvider
+          compiled={compiled.schema}
+          initialValues={{
+            f_record: {
+              f_open: 'initial-open',
+              f_secret: 'SECRET-SCALAR',
+              f_nested: { f_nested_leaf: 'SECRET-LEAF' },
+            },
+          }}
+          access={[
+            { fieldId: 'f_record', access: 'read_write' },
+            { fieldId: 'f_open', access: 'read_write' },
+            { fieldId: 'f_secret', access: 'hidden' },
+            { fieldId: 'f_nested', access: 'hidden' },
+            { fieldId: 'f_nested_leaf', access: 'read_write' },
+          ]}
+        >
+          <MantineForm />
+          <ExportButton />
+        </FormProvider>
+      </MantineProvider>,
+    );
+
+    expect(screen.queryByRole('textbox', { name: 'Hidden scalar' })).toBeNull();
+    expect(screen.queryByText('Hidden scalar')).toBeNull();
+    expect(screen.queryByTestId('single-record-f_nested')).toBeNull();
+    expect(screen.queryByText('Hidden nested record')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Nested leaf' })).toBeNull();
+    expect(container.textContent).not.toContain('SECRET-SCALAR');
+    expect(container.textContent).not.toContain('SECRET-LEAF');
+
+    const visibleInput = screen.getByRole('textbox', { name: 'Visible sibling' });
+    expect(visibleInput).toHaveProperty('disabled', false);
+    expect(visibleInput).toHaveProperty('readOnly', false);
+    fireEvent.change(visibleInput, { target: { value: 'updated-open' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Read export' }));
+    expect(exported?.['f_record']).toEqual({ f_open: 'updated-open' });
   });
 });

@@ -323,7 +323,8 @@ export interface FormFieldState {
    * `undetermined` when the record holds a value the declaration refuses, and `deferred` when
    * the server redacted the value and only that tier can settle the requirement. Presence is
    * metadata, so a stored `write_only` value this device may not read is `satisfied`. An array
-   * member holds no value of its own, so its answer folds up from its rows.
+   * member holds no value of its own, so its answer folds up from its non-hidden rows
+   * (`row.access !== 'hidden'`).
    */
   readonly missingRequired: RequiredStatus;
   /**
@@ -683,9 +684,12 @@ interface DeclaredField {
   /**
    * Whether this declaration's control is stated per row rather than withheld as a payload.
    *
-   * It is the access question, and it differs from `rowScoped` for a container: an array one row
-   * merely masks is still on screen with that row's value withheld, so its own answer decides its
-   * visibility, while an array a row *hides* takes the whole row set off screen.
+   * It is the access question, and it differs from `rowScoped` for nested records and arrays:
+   * a row-addressed record member and its descendants still travel as one intra-row record payload
+   * for delivery (`rowScoped: false`), while each row states its own visibility so a per-row
+   * `hidden` entry hides only that row (`[ACCESS-1.3.5]`). A top-level array one row merely masks
+   * stays on screen with that row's value withheld, while an array a row *hides* takes the whole
+   * row set off screen; nested arrays inside rows are unaddressable in v1 and fold.
    */
   readonly rowsOnScreen: boolean;
   /** Whether every ancestor that carries this field's value permits delivery. */
@@ -972,8 +976,14 @@ function walkDeclarations(
       ? context.snapshot.access.ownDelivery(field.fieldId).deliverable
       : subtreeDeliverable(context, field);
     const deliverable = itemMember ? ancestorsDeliverable && own : containerPayload && own;
+    const fieldRow =
+      itemMember && parent !== undefined
+        ? { path: [field.fieldId], array: parent }
+        : row === undefined
+          ? undefined
+          : { path: [...row.path, field.fieldId], array: row.array };
     const rowsOnScreen =
-      rowScoped ||
+      (fieldRow !== undefined && field.primitive !== 'array') ||
       (!itemMember &&
         field.primitive === 'array' &&
         !context.snapshot.access.hiddenRow(field.fieldId));
@@ -982,12 +992,6 @@ function walkDeclarations(
       !context.layoutHidden.has(field.fieldId) &&
       derivedAccess(context, rowsOnScreen, field) !== 'hidden' &&
       !hiddenByRule(context, field.fieldId);
-    const fieldRow =
-      itemMember && parent !== undefined
-        ? { path: [field.fieldId], array: parent }
-        : row === undefined
-          ? undefined
-          : { path: [...row.path, field.fieldId], array: row.array };
     const identityAncestorCount = itemMember ? ancestors.length - 1 : ancestors.length;
     const identityAncestorsDeliverable = ancestors.every(
       (ancestor, index) =>
@@ -1807,12 +1811,13 @@ function requiredStatus(
 }
 
 /**
- * An item member's requirement, folded up from its rows.
+ * An item member's requirement, folded up from its non-hidden rows (`row.access !== 'hidden'`).
  *
  * A member of an array holds one value per row and none of its own, so asking `empty()` at a
- * field-level path would answer `missing` for every record. The rows answer instead: a row
- * missing the member makes the field `missing`, a row that cannot decide makes it
- * `undetermined`, and zero rows satisfy it vacuously.
+ * field-level path would answer `missing` for every record. The rows answer instead: a visible
+ * row missing the member makes the field `missing`, a visible row that cannot decide makes it
+ * `undetermined`, hidden rows (`row.access === 'hidden'`) are excluded from the fold, and zero
+ * non-hidden rows satisfy it vacuously.
  *
  * Zero rows only satisfy a requirement when the engine actually addressed the rows: an array
  * whose identity is withheld or does not reconcile has no rows to answer, so a requirement that
@@ -1823,10 +1828,16 @@ function foldedRequired(
   addressed: boolean,
   requirement: boolean,
 ): RequiredStatus {
-  if (rows.some((row) => row.missingRequired === 'missing')) return 'missing';
-  if (rows.some((row) => row.missingRequired === 'undetermined')) return 'undetermined';
+  if (rows.some((row) => row.access !== 'hidden' && row.missingRequired === 'missing')) {
+    return 'missing';
+  }
+  if (rows.some((row) => row.access !== 'hidden' && row.missingRequired === 'undetermined')) {
+    return 'undetermined';
+  }
   // A row the server redacted is a handoff; one row's missing value still outranks it above.
-  if (rows.some((row) => row.missingRequired === 'deferred')) return 'deferred';
+  if (rows.some((row) => row.access !== 'hidden' && row.missingRequired === 'deferred')) {
+    return 'deferred';
+  }
   return !addressed && requirement ? 'undetermined' : 'satisfied';
 }
 
@@ -2192,15 +2203,18 @@ function memberRowStates(
   const visible = declared.visible;
   const systemComputed = isSystemComputed(context, field.fieldId, array.fieldId);
   return addressing.rows.map((row) => {
-    const rowArrayAccess = context.snapshot.access.accessFor({
+    // Meet the array's row access with every intermediate record container and the member itself
+    // so per-row restrictions on a nested record propagate to its descendants in that row.
+    let access = context.snapshot.access.accessFor({
       fieldId: array.fieldId,
       rowKey: row.rowKey,
     });
-    const memberRowAccess = context.snapshot.access.accessFor({
-      fieldId: field.fieldId,
-      rowKey: row.rowKey,
-    });
-    const access = meetAccess(memberRowAccess, rowArrayAccess);
+    for (const segment of declared.rowPath) {
+      access = meetAccess(
+        access,
+        context.snapshot.access.accessFor({ fieldId: segment, rowKey: row.rowKey }),
+      );
+    }
     const raw = rawAt(row.item, declared.rowPath);
     const read = readValueAt(row.item, declared.rowPath, field);
     const wire = read.kind === 'value' ? read.value : undefined;

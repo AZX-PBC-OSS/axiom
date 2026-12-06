@@ -30,9 +30,10 @@ import { noteBindingDiffExamination } from './measurement.js';
  *
  * A binding is one field, or one row of it. The snapshot selects the derived entry's facts for
  * that binding and adds nothing: a field binding states the field's own answer, and a row
- * binding states the row's value and its per-row facts beside the field's delivery and
- * visibility. It is frozen, and the engine hands back the same object while its facts hold, so
- * a control can use it as an identity and a sibling's write leaves it alone.
+ * binding states the row's value and its per-row facts beside the field's delivery, with
+ * `visible` conjuncting field visibility and the row's own resolved access not being `hidden`.
+ * It is frozen, and the engine hands back the same object while its facts hold, so a control can
+ * use it as an identity and a sibling's write leaves it alone.
  */
 export interface EngineFieldState {
   readonly fieldId: string;
@@ -200,6 +201,16 @@ export function absentRowSnapshot(
 }
 
 /**
+ * Whether one binding is visible on screen.
+ *
+ * A row binding inherits its field's visibility and hides when that row's own resolved access is
+ * `hidden`, keeping `visible` consistent with `access` on per-row snapshots.
+ */
+export function isBindingVisible(field: FormFieldState, row: FormRowState | undefined): boolean {
+  return field.visible && (row === undefined || row.access !== 'hidden');
+}
+
+/**
  * The snapshot one binding delivers, or `undefined` when the field declares no such row.
  *
  * A row binding takes its value and per-row facts from the row entry and its delivery facts
@@ -228,7 +239,7 @@ export function snapshotOf(
     ...(field.control === undefined ? {} : { control: field.control }),
     ...(field.labelKey === undefined ? {} : { labelKey: field.labelKey }),
     ...(field.descriptionKey === undefined ? {} : { descriptionKey: field.descriptionKey }),
-    visible: field.visible,
+    visible: isBindingVisible(field, row),
     // A row binding states the access of its own row, which a container's row rule or a
     // session write decides differently from the field's.
     access: row?.access ?? field.access,
@@ -309,7 +320,11 @@ export function differingBindings(
   );
   for (const row of next.rows ?? []) {
     const before = previousRows.get(rowKeyToken(row.rowKey));
-    if (before === undefined || !sameData(before, row)) {
+    if (
+      before === undefined ||
+      isBindingVisible(previous, before) !== isBindingVisible(next, row) ||
+      !sameData(before, row)
+    ) {
       changed.push({ fieldId: next.fieldId, rowKey: row.rowKey });
     }
   }

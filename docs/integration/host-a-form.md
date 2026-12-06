@@ -508,6 +508,8 @@ If hidden values should also be stripped from exported submissions, group them i
 
 `renderLayout` renders a `record` placement as a single group (`kind: "record"`) titled with the record's label. Bind each child using its own `fieldId` (`useField("f_vin")`), without a dotted path or row key. When the record's `visible` rule is false, all member controls stay hidden; when true, member rules and individual member `visible` rules apply normally.
 
+Hosts omit hidden members at both levels: leaf controls guard on `field.visible`, and container members (`record`, `records`) guard on `useFieldVisible(member.fieldId, rowKey)` so edits to child values do not re-render container subtrees.
+
 ### Wizard focus and document direction are page obligations
 
 Axiom does not move DOM focus or mutate `document.documentElement`. In multi-step wizards and RTL locales, your app handles both:

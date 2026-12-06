@@ -10,6 +10,7 @@ import {
   renderRowName,
   renderValueText,
   useField,
+  useFieldVisible,
   useFormFields,
   useHasHostRenderError,
   useIdPrefix,
@@ -814,6 +815,16 @@ function RecordView({
 /** A member node: a control, a nested record, or a nested repeating record. */
 type MemberNode = RenderRecordNode['members'][number];
 
+/** Localized refusal painted where a repeating row declares a nested repeating array. */
+function NestedRecordsRefusal({ fieldId }: { readonly fieldId: string }): ReactElement {
+  const copy = useHostCopy();
+  return (
+    <p className="ax-hint" data-nested-records={fieldId}>
+      {copy.nestedListRefused()}
+    </p>
+  );
+}
+
 /** One record member: a control, a nested record, or a nested repeating record. */
 function MemberView({
   member,
@@ -823,17 +834,34 @@ function MemberView({
   readonly member: MemberNode;
   readonly translate: RenderTranslate;
   readonly rowKey?: string | number;
-}): ReactElement {
-  const copy = useHostCopy();
+}): ReactElement | null {
+  if (member.kind === 'field') {
+    return (
+      <Control node={member} translate={translate} {...(rowKey === undefined ? {} : { rowKey })} />
+    );
+  }
+  return (
+    <VisibleContainerMemberView
+      member={member}
+      translate={translate}
+      {...(rowKey === undefined ? {} : { rowKey })}
+    />
+  );
+}
+
+/** A nested record or repeating-record member, omitted when its binding is not visible. */
+function VisibleContainerMemberView({
+  member,
+  translate,
+  rowKey,
+}: {
+  readonly member: Exclude<MemberNode, { readonly kind: 'field' }>;
+  readonly translate: RenderTranslate;
+  readonly rowKey?: string | number;
+}): ReactElement | null {
+  const visible = useFieldVisible(member.fieldId, rowKey);
+  if (!visible) return null;
   switch (member.kind) {
-    case 'field':
-      return (
-        <Control
-          node={member}
-          translate={translate}
-          {...(rowKey === undefined ? {} : { rowKey })}
-        />
-      );
     case 'record':
       return (
         <RecordView
@@ -843,16 +871,13 @@ function MemberView({
         />
       );
     case 'records':
-      // v1 addresses no row for an array nested inside another array's row: the engine refuses
-      // the binding (`IDENTITY_UNSUPPORTED`), so there is no list a host could paint here. Say
-      // so in a sentence instead of throwing the form away.
-      return rowKey === undefined ? (
-        <RecordsView node={member} translate={translate} />
-      ) : (
-        <p className="ax-hint" data-nested-records={member.fieldId}>
-          {copy.nestedListRefused()}
-        </p>
-      );
+      if (rowKey !== undefined) {
+        // v1 addresses no row for an array nested inside another array's row: the engine refuses
+        // the binding (`IDENTITY_UNSUPPORTED`), so there is no list a host could paint here. Say
+        // so in a sentence instead of throwing the form away.
+        return <NestedRecordsRefusal fieldId={member.fieldId} />;
+      }
+      return <RecordsView node={member} translate={translate} />;
   }
 }
 

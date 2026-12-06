@@ -4,6 +4,7 @@ import {
   renderValueText,
   useField,
   useFieldArray,
+  useFieldVisible,
   useFormatMessage,
   useLayout,
   useWizard,
@@ -391,9 +392,8 @@ function MemberView(props: {
   readonly locale: string;
   readonly rowKey?: string | number;
   readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
-}): ReactElement {
+}): ReactElement | null {
   const { member, rowKey } = props;
-  const copy = useStudioCopy();
   switch (member.kind) {
     case 'field':
       return canPaintField(member.declaration) ? (
@@ -411,22 +411,51 @@ function MemberView(props: {
         />
       );
     case 'record':
+    case 'records':
       return (
-        <RecordView
-          node={member}
+        <VisibleContainerMemberView
+          member={member}
           locale={props.locale}
           onValueChange={props.onValueChange}
           {...(rowKey === undefined ? {} : { rowKey })}
+        />
+      );
+  }
+}
+
+/** A nested record or repeating-record member, omitted when its binding is not visible. */
+function VisibleContainerMemberView(props: {
+  readonly member: Exclude<RenderRecordNode['members'][number], { readonly kind: 'field' }>;
+  readonly locale: string;
+  readonly rowKey?: string | number;
+  readonly onValueChange: (fieldId: string, value: WireValue | undefined) => void;
+}): ReactElement | null {
+  const visible = useFieldVisible(props.member.fieldId, props.rowKey);
+  const copy = useStudioCopy();
+  if (!visible) return null;
+  switch (props.member.kind) {
+    case 'record':
+      return (
+        <RecordView
+          node={props.member}
+          locale={props.locale}
+          onValueChange={props.onValueChange}
+          {...(props.rowKey === undefined ? {} : { rowKey: props.rowKey })}
         />
       );
     case 'records':
       // v1 addresses no row for an array nested inside another array's row: the engine refuses
       // the binding, so there is no list this adapter could paint. Say so instead of throwing
       // the form away; the outer rows still paint.
-      return rowKey === undefined ? (
-        <RecordsView node={member} locale={props.locale} onValueChange={props.onValueChange} />
-      ) : (
-        <p data-nested-records={member.fieldId}>{copy.preview.nestedUnavailable}</p>
+      if (props.rowKey !== undefined) {
+        return <p data-nested-records={props.member.fieldId}>{copy.preview.nestedUnavailable}</p>;
+      }
+      return (
+        <RecordsView
+          node={props.member}
+          locale={props.locale}
+          onValueChange={props.onValueChange}
+        />
       );
   }
 }

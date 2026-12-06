@@ -460,8 +460,13 @@ interface ControlProps {
 
 type ControlField = FieldProps & Pick<ControlComponentProps, 'trySetValue'>;
 
-export function Control({ node, rowKey, translate }: ControlProps): ReactElement {
+/**
+ * One control, bound to its session binding. Returns `null` when `!field.visible` (including
+ * hidden bindings and absent rows).
+ */
+export function Control({ node, rowKey, translate }: ControlProps): ReactElement | null {
   const field = useField(node.fieldId, rowKey);
+  if (!field.visible) return null;
   return (
     <ControlBinding
       // A binding's local drafts and refusal belong to its control id. Reusing the public Control

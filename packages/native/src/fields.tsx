@@ -262,7 +262,10 @@ interface ResolvedErrorItem {
   readonly text: string;
 }
 
-/** One control, bound to its session binding. */
+/**
+ * One control, bound to its session binding. Returns `null` when `!field.visible` (including
+ * hidden bindings and absent rows).
+ */
 export function Control({
   node,
   rowKey,
@@ -274,8 +277,33 @@ export function Control({
   /** The enclosing row's reader-authored name; assigned row keys stay internal. */
   readonly rowName?: string | undefined;
   readonly translate: RenderTranslate;
-}): ReactElement {
+}): ReactElement | null {
   const field = useField(node.fieldId, rowKey);
+  if (!field.visible) return null;
+  return (
+    <ControlBody
+      node={node}
+      field={field}
+      {...(rowKey === undefined ? {} : { rowKey })}
+      {...(rowName === undefined ? {} : { rowName })}
+      translate={translate}
+    />
+  );
+}
+
+function ControlBody({
+  node,
+  field,
+  rowKey,
+  rowName,
+  translate,
+}: {
+  readonly node: RenderControlNode;
+  readonly field: ReturnType<typeof useField>;
+  readonly rowKey?: string | number | undefined;
+  readonly rowName?: string | undefined;
+  readonly translate: RenderTranslate;
+}): ReactElement {
   const activeTheme = useNativeTheme();
   const styles = fieldStylesFor(activeTheme);
   const components = useControlComponents();

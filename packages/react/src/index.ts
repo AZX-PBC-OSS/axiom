@@ -44,6 +44,7 @@ export type { FormErrorBoundaryProps, FormRenderError } from './FormErrorBoundar
 export { useHasHostRenderError } from './render-error-context.js';
 export { seededIdFactory } from './store/ids.js';
 export { useField } from './useField.js';
+export { useFieldVisible } from './useFieldVisible.js';
 export { useFieldValue } from './render/field-value.js';
 export type { FieldValue } from './render/field-value.js';
 export { useFieldArray } from './useFieldArray.js';

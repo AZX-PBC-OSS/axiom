@@ -31,6 +31,7 @@ import type {
 import type { ReactElement } from 'react';
 import { AccessibilityInfo, Platform, Pressable, Text, TextInput } from 'react-native';
 import {
+  Control,
   ErrorSummary,
   FormFocusProvider,
   HostActionsContext,
@@ -3008,5 +3009,362 @@ describe('field.mayWrite enforcement, QuantityEntry readOnly, and write guard re
     expect(paintedControl('f_code').textContent).not.toContain(
       hostCopy('en').notEditable('Asset code', 'read_only'),
     );
+  });
+});
+
+describe('hidden record and repeating-row members', () => {
+  const MEMBER_LABELS: Readonly<Record<string, string>> = {
+    'l.section': 'Details',
+    'l.toggle': 'Show conditional member',
+    'l.record': 'Primary record',
+    'l.visible': 'Visible sibling',
+    'l.secret': 'Hidden scalar',
+    'l.conditional': 'Conditional member',
+    'l.nested_record': 'Hidden nested record',
+    'l.nested_leaf': 'Nested leaf',
+    'l.rows': 'Entries',
+    'l.row_key': 'Row key',
+    'l.row_note': 'Row note',
+    'l.row_hidden': 'Hidden row column',
+    'l.subrows': 'Nested row list',
+    'l.sub_tag': 'Subitem tag',
+  };
+
+  const memberTranslate: RenderTranslate = (key) => MEMBER_LABELS[key] ?? key;
+
+  function recordVisibilityDocument(): CompiledSchema {
+    return compiledDocument({
+      schemaId: 's_native_record_member_visibility',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        { fieldId: 'f_toggle', primitive: 'boolean', control: 'switch', labelKey: 'l.toggle' },
+        {
+          fieldId: 'f_record',
+          primitive: 'record',
+          labelKey: 'l.record',
+          fields: [
+            { fieldId: 'f_visible', primitive: 'string', control: 'text', labelKey: 'l.visible' },
+            { fieldId: 'f_secret', primitive: 'string', control: 'text', labelKey: 'l.secret' },
+            {
+              fieldId: 'f_conditional',
+              primitive: 'string',
+              control: 'text',
+              labelKey: 'l.conditional',
+            },
+            {
+              fieldId: 'f_nested_record',
+              primitive: 'record',
+              labelKey: 'l.nested_record',
+              fields: [
+                {
+                  fieldId: 'f_nested_leaf',
+                  primitive: 'string',
+                  control: 'text',
+                  labelKey: 'l.nested_leaf',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_conditional_visible',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_conditional',
+          evaluateOn: 'client',
+          expr: 'f_toggle',
+        },
+      ],
+      layout: sectionOf(['f_toggle', 'f_record']),
+      messages: Object.fromEntries(
+        Object.entries(MEMBER_LABELS).map(([key, text]) => [key, { en: text }]),
+      ),
+    });
+  }
+
+  it('omits hidden scalar and nested record members inside a visible record', () => {
+    const doc = recordVisibilityDocument();
+    let handle: FormHandle | undefined;
+    const { container } = render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{
+          f_toggle: false,
+          f_record: {
+            f_visible: 'open-value',
+            f_secret: 'SECRET-SCALAR',
+            f_nested_record: { f_nested_leaf: 'SECRET-LEAF' },
+          },
+        }}
+        access={[
+          { fieldId: 'f_toggle', access: 'read_write' },
+          { fieldId: 'f_record', access: 'read_write' },
+          { fieldId: 'f_visible', access: 'read_write' },
+          { fieldId: 'f_secret', access: 'hidden' },
+          { fieldId: 'f_conditional', access: 'read_write' },
+          { fieldId: 'f_nested_record', access: 'hidden' },
+          { fieldId: 'f_nested_leaf', access: 'read_write' },
+        ]}
+        idPrefix="native-rec-vis"
+        idFactory={seededIdFactory('native-rec-vis')}
+      >
+        <RenderedForm translate={memberTranslate} />
+        <FormHandleCapture
+          onHandle={(next) => {
+            handle = next;
+          }}
+        />
+      </FormProvider>,
+    );
+
+    expect(screen.queryByTestId('control:f_secret:')).toBeNull();
+    expect(screen.queryByText('Hidden scalar')).toBeNull();
+    expect(screen.queryByText('Hidden nested record')).toBeNull();
+    expect(screen.queryByTestId('control:f_nested_leaf:')).toBeNull();
+    expect(screen.queryByTestId('control:f_conditional:')).toBeNull();
+    expect(container.textContent).not.toContain('SECRET-SCALAR');
+    expect(container.textContent).not.toContain('SECRET-LEAF');
+
+    const visibleInput = entryOf('f_visible');
+    fireEvent.change(visibleInput, { target: { value: 'updated-native' } });
+    expect(handle?.exportSubmission()['f_record']).toEqual({ f_visible: 'updated-native' });
+  });
+
+  it('toggles a conditionally hidden record member when its visible rule flips', () => {
+    const doc = recordVisibilityDocument();
+    render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{ f_toggle: false, f_record: { f_visible: 'open-value' } }}
+        access={writableAccess(doc.fields)}
+        idPrefix="native-rec-cond"
+        idFactory={seededIdFactory('native-rec-cond')}
+      >
+        <RenderedForm translate={memberTranslate} />
+      </FormProvider>,
+    );
+
+    expect(screen.queryByTestId('control:f_conditional:')).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('Show conditional member'));
+    const conditionalInput = entryOf('f_conditional');
+    fireEvent.change(conditionalInput, { target: { value: 'revealed' } });
+    expect(conditionalInput.value).toBe('revealed');
+
+    fireEvent.click(screen.getByLabelText('Show conditional member'));
+    expect(screen.queryByTestId('control:f_conditional:')).toBeNull();
+  });
+
+  it('omits per-row hidden members in repeating records and keeps nested list refusal working', () => {
+    const doc = compiledDocument({
+      schemaId: 's_native_rows_member_visibility',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+          labelKey: 'l.rows',
+          fields: [
+            { fieldId: 'f_row_key', primitive: 'string', control: 'text', labelKey: 'l.row_key' },
+            { fieldId: 'f_row_note', primitive: 'string', control: 'text', labelKey: 'l.row_note' },
+            {
+              fieldId: 'f_row_hidden',
+              primitive: 'string',
+              control: 'text',
+              labelKey: 'l.row_hidden',
+            },
+            {
+              fieldId: 'f_subrows',
+              primitive: 'array',
+              rowKey: { mode: 'assigned' },
+              labelKey: 'l.subrows',
+              fields: [
+                {
+                  fieldId: 'f_sub_tag',
+                  primitive: 'string',
+                  control: 'text',
+                  labelKey: 'l.sub_tag',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      layout: sectionOf(['f_rows']),
+      messages: Object.fromEntries(
+        Object.entries(MEMBER_LABELS).map(([key, text]) => [key, { en: text }]),
+      ),
+    });
+
+    const { container } = render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{
+          f_rows: [
+            { f_row_key: 'r1', f_row_note: 'visible-r1', f_row_hidden: 'SECRET-COL-1' },
+            { f_row_key: 'r2', f_row_note: 'SECRET-ROW-2', f_row_hidden: 'SECRET-COL-2' },
+          ],
+        }}
+        access={[
+          { fieldId: 'f_rows', access: 'read_write' },
+          { fieldId: 'f_row_key', access: 'read_write' },
+          { fieldId: 'f_row_note', access: 'read_write' },
+          { fieldId: 'f_row_note', rowKey: 'r2', access: 'hidden' },
+          { fieldId: 'f_row_hidden', access: 'hidden' },
+          { fieldId: 'f_subrows', access: 'read_write' },
+          { fieldId: 'f_sub_tag', access: 'read_write' },
+        ]}
+        idPrefix="native-rows-vis"
+        idFactory={seededIdFactory('native-rows-vis')}
+      >
+        <RenderedForm translate={memberTranslate} />
+      </FormProvider>,
+    );
+
+    expect(screen.queryByTestId('control:f_row_hidden:r1')).toBeNull();
+    expect(screen.queryByTestId('control:f_row_hidden:r2')).toBeNull();
+    expect(screen.queryByTestId('control:f_row_note:r2')).toBeNull();
+    expect(container.textContent).not.toContain('SECRET-COL-1');
+    expect(container.textContent).not.toContain('SECRET-COL-2');
+    expect(container.textContent).not.toContain('SECRET-ROW-2');
+
+    const row1Input = entryOf('f_row_note', 'r1');
+    fireEvent.change(row1Input, { target: { value: 'edited-r1' } });
+    expect(row1Input.value).toBe('edited-r1');
+
+    const refusals = screen.getAllByTestId('nested-records:f_subrows');
+    expect(refusals).toHaveLength(2);
+    for (const refusal of refusals) {
+      expect(refusal.textContent).toBe(hostCopy('en').nestedListRefused());
+    }
+  });
+
+  it('omits the nested repeating-array refusal when hidden by access or a failing visible rule', () => {
+    const doc = compiledDocument({
+      schemaId: 's_native_rows_nested_array_visibility',
+      schemaVersion: 1,
+      exprVersion: 1,
+      locales: ['en'],
+      defaultLocale: 'en',
+      fields: [
+        { fieldId: 'f_toggle', primitive: 'boolean', control: 'switch', labelKey: 'l.toggle' },
+        {
+          fieldId: 'f_rows',
+          primitive: 'array',
+          rowKey: { mode: 'natural', fieldId: 'f_row_key' },
+          labelKey: 'l.rows',
+          fields: [
+            { fieldId: 'f_row_key', primitive: 'string', control: 'text', labelKey: 'l.row_key' },
+            {
+              fieldId: 'f_subrows',
+              primitive: 'array',
+              rowKey: { mode: 'assigned' },
+              labelKey: 'l.subrows',
+              fields: [
+                {
+                  fieldId: 'f_sub_tag',
+                  primitive: 'string',
+                  control: 'text',
+                  labelKey: 'l.sub_tag',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      rules: [
+        {
+          ruleId: 'r_subrows_visible',
+          kind: 'visible',
+          scope: 'field',
+          fieldId: 'f_subrows',
+          evaluateOn: 'client',
+          expr: 'f_toggle',
+        },
+      ],
+      layout: sectionOf(['f_toggle', 'f_rows']),
+      messages: Object.fromEntries(
+        Object.entries(MEMBER_LABELS).map(([key, text]) => [key, { en: text }]),
+      ),
+    });
+
+    const rows = [{ f_row_key: 'r1' }, { f_row_key: 'r2' }];
+
+    // Hidden by access: refusal testID and copy are omitted even when the visible rule passes.
+    const { container: hiddenByAccess, unmount } = render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{ f_toggle: true, f_rows: rows }}
+        access={[
+          { fieldId: 'f_toggle', access: 'read_write' },
+          { fieldId: 'f_rows', access: 'read_write' },
+          { fieldId: 'f_row_key', access: 'read_write' },
+          { fieldId: 'f_subrows', access: 'hidden' },
+          { fieldId: 'f_sub_tag', access: 'read_write' },
+        ]}
+        idPrefix="native-subrows-access"
+        idFactory={seededIdFactory('native-subrows-access')}
+      >
+        <RenderedForm translate={memberTranslate} />
+      </FormProvider>,
+    );
+    expect(screen.queryByTestId('nested-records:f_subrows')).toBeNull();
+    expect(hiddenByAccess.textContent).not.toContain(hostCopy('en').nestedListRefused());
+    unmount();
+
+    // Hidden by failing visible rule: omitted until toggled on, then refusal renders in each row.
+    const { container: conditional } = render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{ f_toggle: false, f_rows: rows }}
+        access={writableAccess(doc.fields)}
+        idPrefix="native-subrows-rule"
+        idFactory={seededIdFactory('native-subrows-rule')}
+      >
+        <RenderedForm translate={memberTranslate} />
+      </FormProvider>,
+    );
+    expect(screen.queryByTestId('nested-records:f_subrows')).toBeNull();
+    expect(conditional.textContent).not.toContain(hostCopy('en').nestedListRefused());
+
+    fireEvent.click(screen.getByLabelText('Show conditional member'));
+    const refusals = screen.getAllByTestId('nested-records:f_subrows');
+    expect(refusals).toHaveLength(2);
+    for (const refusal of refusals) {
+      expect(refusal.textContent).toBe(hostCopy('en').nestedListRefused());
+    }
+  });
+
+  it('renders nothing when Control is mounted directly against a hidden binding', () => {
+    const doc = recordVisibilityDocument();
+    const node = renderLayout({
+      layout: [{ kind: 'field', nodeId: 'direct', fieldId: 'f_toggle', colSpan: 1, visible: true }],
+      fields: doc.fields,
+      translate: memberTranslate,
+    })[0];
+    if (node?.kind !== 'field') throw new Error('expected direct control node');
+
+    const { container } = render(
+      <FormProvider
+        compiled={doc}
+        initialValues={{ f_toggle: true }}
+        access={[{ fieldId: 'f_toggle', access: 'hidden' }]}
+        idPrefix="native-direct-hidden"
+        idFactory={seededIdFactory('native-direct-hidden')}
+      >
+        <Control node={node} translate={memberTranslate} />
+      </FormProvider>,
+    );
+
+    expect(container.innerHTML).toBe('');
   });
 });

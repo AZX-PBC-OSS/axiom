@@ -18,6 +18,7 @@ import {
   renderValueText,
   useField,
   useFieldArray,
+  useFieldVisible,
   useFields,
   useForm,
   useFormState,
@@ -519,16 +520,38 @@ function MemberControl({
   readonly member: RenderRecordsNode['members'][number];
   readonly rowKey?: string | number;
   readonly translate: RenderTranslate;
-}): ReactElement {
+}): ReactElement | null {
+  if (member.kind === 'field') {
+    return (
+      <MantineControl
+        node={member}
+        translate={translate}
+        {...(rowKey === undefined ? {} : { rowKey })}
+      />
+    );
+  }
+  return (
+    <VisibleContainerMemberControl
+      member={member}
+      translate={translate}
+      {...(rowKey === undefined ? {} : { rowKey })}
+    />
+  );
+}
+
+/** A nested record or repeating-record member, omitted when its binding is not visible. */
+function VisibleContainerMemberControl({
+  member,
+  rowKey,
+  translate,
+}: {
+  readonly member: Exclude<RenderRecordsNode['members'][number], { readonly kind: 'field' }>;
+  readonly rowKey?: string | number;
+  readonly translate: RenderTranslate;
+}): ReactElement | null {
+  const visible = useFieldVisible(member.fieldId, rowKey);
+  if (!visible) return null;
   switch (member.kind) {
-    case 'field':
-      return (
-        <MantineControl
-          node={member}
-          translate={translate}
-          {...(rowKey === undefined ? {} : { rowKey })}
-        />
-      );
     case 'record':
       return (
         <RecordView
@@ -538,15 +561,16 @@ function MemberControl({
         />
       );
     case 'records':
-      // v1 addresses no row for an array nested inside another array's row: the engine refuses
-      // the binding (`IDENTITY_UNSUPPORTED`), so state that plainly instead of throwing out of render.
-      return rowKey === undefined ? (
-        <RecordsView node={member} translate={translate} />
-      ) : (
-        <Text size="sm" c="dimmed" data-testid={`nested-records-${member.fieldId}`}>
-          {HOST_COPY.nestedListRefused}
-        </Text>
-      );
+      if (rowKey !== undefined) {
+        // v1 addresses no row for an array nested inside another array's row: the engine refuses
+        // the binding (`IDENTITY_UNSUPPORTED`), so state that plainly instead of throwing out of render.
+        return (
+          <Text size="sm" c="dimmed" data-testid={`nested-records-${member.fieldId}`}>
+            {HOST_COPY.nestedListRefused}
+          </Text>
+        );
+      }
+      return <RecordsView node={member} translate={translate} />;
   }
 }
 
