@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { isRecord } from '@azx-pbc/axiom-runtime';
 import type { OptionItem } from '@azx-pbc/axiom-runtime';
@@ -170,7 +170,8 @@ describe('CacheScreen in-flight submit guard', () => {
     expect(causes).toHaveLength(1);
     expect(causes[0]).toBeInstanceOf(Error);
 
-    // Second attempt retries cleanly and succeeds.
+    // Second attempt retries cleanly and succeeds once PressResponder's effect flushes.
+    await act(async () => {});
     fireEvent.click(submitButton);
 
     await waitFor(() => {

@@ -142,6 +142,8 @@ describe('the cached screen reports store and handle failures', () => {
     await waitFor(() => {
       expect(submit.getAttribute('aria-disabled')).not.toBe('true');
     });
+    // Flush react-native-web Pressable's useEffect so PressResponder picks up disabled=false.
+    await act(async () => {});
     // The replacement has everything it needs, so the handle it superseded is released once.
     expect(firstCloses).toBe(1);
     expect(screen.getByDisplayValue('Grace Hopper')).toBeDefined();
@@ -177,6 +179,7 @@ describe('the cached screen reports store and handle failures', () => {
           .getAttribute('aria-disabled'),
       ).not.toBe('true');
     });
+    await act(async () => {});
     expect(screen.getByDisplayValue('Grace Hopper')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: hostCopy('en').cacheSubmit() }));
     await screen.findByTestId(/^cache-status:/u);
