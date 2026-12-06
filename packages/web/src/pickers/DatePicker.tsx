@@ -123,13 +123,16 @@ function displayText(iso: string | undefined, language: Locale): string {
   return isCivilDateString(iso) ? formatCivilDate(iso, language) : iso;
 }
 
-/** The `Date` a compiled bound names, whether stated as a civil date or an ISO instant. */
+/** The local calendar `Date` a compiled bound names, whether stated as a civil date or an ISO instant. */
 function boundDate(bound: number | string | undefined): Date | undefined {
   if (typeof bound !== 'string') return undefined;
   const direct = civilDate(bound);
   if (direct !== undefined) return direct;
-  const prefix = /^(\d{4}-\d{2}-\d{2})T/u.exec(bound)?.[1];
-  return prefix === undefined ? undefined : civilDate(prefix);
+  if (!/^\d{4}-\d{2}-\d{2}T/u.test(bound)) return undefined;
+  const instant = new Date(bound);
+  if (Number.isNaN(instant.getTime())) return undefined;
+  const key = `${String(instant.getFullYear()).padStart(4, '0')}-${pad2(instant.getMonth() + 1)}-${pad2(instant.getDate())}`;
+  return civilDate(key);
 }
 
 /**

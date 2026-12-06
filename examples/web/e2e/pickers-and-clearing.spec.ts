@@ -1,24 +1,10 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
-import { control, openFixture } from './journeys.js';
+import { committedValues, control, openFixture } from './journeys.js';
 
 /**
  * Date, time, date-time, and schedule pickers across desktop keyboard and mobile touch viewports,
  * including clear-to-null round trips, compiled instant calendar bounds, and error recovery.
  */
-
-async function committedValues(page: Page): Promise<Record<string, unknown>> {
-  return page.locator('[data-committed-field]').evaluateAll((nodes) => {
-    const out: Record<string, unknown> = {};
-    for (const node of nodes) {
-      const id = node.getAttribute('data-committed-field');
-      if (id === null) continue;
-      const value: unknown = JSON.parse(node.textContent ?? 'null');
-      if (value !== null) out[id] = value;
-    }
-    return out;
-  });
-}
 
 test.describe('pickers and clearing', () => {
   test('enters and clears Date, Time, and DateTime via keyboard on desktop', async ({ page }) => {
@@ -36,12 +22,13 @@ test.describe('pickers and clearing', () => {
     await page.keyboard.type('45');
     await expect.poll(async () => (await committedValues(page))['f_close']).toBe('18:45');
 
-    // Clear the optional closing time back to null (absent in submission projection) without snapping back.
+    // Clear the optional closing time back to null without snapping back and keep focus in the group.
     await control(page, 'f_close').getByRole('button', { name: 'Clear time' }).click();
-    await expect.poll(async () => (await committedValues(page))['f_close']).toBeUndefined();
+    await expect.poll(async () => (await committedValues(page))['f_close']).toBeNull();
     await expect(control(page, 'f_close').getByRole('button', { name: 'Clear time' })).toHaveCount(
       0,
     );
+    await expect(closeHours).toBeFocused();
 
     // Date & DateTime entry via keyboard, Enter commit, calendar bounds, and clearing to null.
     await page.goto('/?fixture=controls&doc=slider-range');
@@ -58,9 +45,9 @@ test.describe('pickers and clearing', () => {
     await dateInput.press('Enter');
     await dateInput.blur();
     await expect(dateInput).toHaveValue('');
-    await expect.poll(async () => (await committedValues(page))['f_visit_on']).toBeUndefined();
+    await expect.poll(async () => (await committedValues(page))['f_visit_on']).toBeNull();
 
-    // DateTime enforces compiled ISO instant bounds (2026-01-01..2026-12-31) on its calendar.
+    // DateTime enforces compiled ISO instant bounds (2026-01-01..2026-12-31 UTC) in local time.
     const arriveInput = control(page, 'f_arrive_at').locator('input');
     await arriveInput.fill('2026-01-05');
     await arriveInput.press('Enter');
@@ -76,11 +63,24 @@ test.describe('pickers and clearing', () => {
     await page.keyboard.press('Escape');
     await expect(calendar).toHaveCount(0);
 
+    // In Australia/Sydney (UTC+11 in Dec/Jan), maximum 2026-12-31T23:59:59.999Z reaches
+    // 1 January 2027 10:59 AEDT, so Jan 1 2027 must stay enabled while Jan 2 2027 is disabled.
+    await arriveInput.fill('2026-12-20');
+    await arriveInput.press('Enter');
+    await control(page, 'f_arrive_at').getByRole('button', { name: 'Choose a date' }).click();
+    const decCalendar = page.getByRole('dialog', { name: 'Choose a date' });
+    await expect(decCalendar).toBeVisible();
+    await decCalendar.getByRole('button', { name: 'Next month' }).click();
+    await expect(decCalendar.getByRole('button', { name: /January 1st, 2027/ })).toBeEnabled();
+    await expect(decCalendar.getByRole('button', { name: /January 2nd, 2027/ })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(decCalendar).toHaveCount(0);
+
     // Clear DateTime back to null; clock segments disable again with no snap-back.
     await arriveInput.fill('');
     await arriveInput.blur();
     await expect(arriveInput).toHaveValue('');
-    await expect.poll(async () => (await committedValues(page))['f_arrive_at']).toBeUndefined();
+    await expect.poll(async () => (await committedValues(page))['f_arrive_at']).toBeNull();
     await expect(
       control(page, 'f_arrive_at').getByRole('spinbutton', { name: 'Hours' }),
     ).toHaveAttribute('aria-disabled', 'true');

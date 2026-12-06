@@ -27,7 +27,6 @@ import type {
   EvaluationEnv,
   SchemaCatalogue,
   Upcasters,
-  WireRecord,
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { admitOfflineArtifact } from '@azx-pbc/axiom-runtime/cache';
@@ -59,7 +58,7 @@ import type { HostActions, HostCopy } from '@azx-pbc/axiom-web';
 import { AppBar, AppFooter, STUDIO_URL, useMediaQuery } from './app-bar';
 import { captureBrowserPosition } from './browser-position';
 import { useCaptureHost } from './capture-host';
-import { isMediaRecord } from './media-store';
+import { isMediaRecord, mediaUrlOf } from './media-store';
 import type { FormWidth } from './app-bar';
 import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -98,7 +97,6 @@ import { showcaseOf } from './showcase';
 import { BranchTryIt, branchDemoOf } from './try-it';
 import type { Theme } from './theme';
 import {
-  apiPath,
   loadPrincipals,
   loadServedRecord,
   servedApiBase,
@@ -1485,14 +1483,6 @@ function ActionBar({
   );
 }
 
-/** Resolves a stored media reference to its demo-server route when it carries an id. */
-function mediaUrlOf(reference: WireRecord): string | undefined {
-  const id = reference['id'];
-  return typeof id === 'string' && id !== ''
-    ? apiPath(`/media/${encodeURIComponent(id)}`)
-    : undefined;
-}
-
 /** The form body, the submit action and the receipt it produces. */
 function SubmitPanel({
   stage,
@@ -2098,14 +2088,14 @@ function MediaPreview({
       <strong>{label}</strong>
       <div className="media-preview__items">
         {present.map((media) => {
-          const src = apiPath(`/media/${encodeURIComponent(media.id)}`);
+          const src = mediaUrlOf(media);
           return (
             <figure key={media.id}>
-              {online && media.mime.startsWith('image/') ? (
+              {online && src !== undefined && media.mime.startsWith('image/') ? (
                 <img src={src} alt="" width={96} height={72} />
-              ) : online && media.mime.startsWith('audio/') ? (
+              ) : online && src !== undefined && media.mime.startsWith('audio/') ? (
                 <audio src={src} controls preload="metadata" aria-label={label} />
-              ) : online ? (
+              ) : online && src !== undefined ? (
                 <a href={src} rel="noreferrer" target="_blank">
                   {media.mime}
                 </a>

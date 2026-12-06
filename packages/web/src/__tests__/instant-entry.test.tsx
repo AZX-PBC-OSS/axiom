@@ -2,11 +2,12 @@
 import { FormProvider, useField } from '@azx-pbc/axiom-react';
 import { canonicalizeRestricted } from '@azx-pbc/axiom-runtime';
 import type { CompiledSchema, WireValue } from '@azx-pbc/axiom-runtime';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReactElement } from 'react';
 import { RenderedForm } from '@azx-pbc/axiom-web';
 import { message } from './compiled-message.js';
+import { mountControl, storedValue } from './control-harness.js';
 
 /**
  * An instant is entered as a local date and a local clock, and stored as the wire's canonical
@@ -113,5 +114,125 @@ describe('a date-time whose stored instant carries seconds', () => {
   it('hides the seconds segment when the stored seconds are zero', () => {
     render(surface(new Date(2026, 8, 1, 9, 30, 0).toISOString()));
     expect(screen.queryByRole('spinbutton', { name: 'Seconds' })).toBeNull();
+  });
+});
+
+function localDayOf(iso: string): number {
+  return new Date(iso).getDate();
+}
+
+describe('date-time calendar bounds and clearing', () => {
+  it('enforces compiled ISO instant bounds on the calendar and clears to null', () => {
+    const { container } = mountControl(
+      'datetime',
+      {
+        primitive: 'instant',
+        field: {
+          minimum: '2026-09-10T00:00:00.000Z',
+          maximum: '2026-09-20T23:59:59.999Z',
+        },
+      },
+      {
+        initialValues: { f_value: new Date(2026, 8, 15, 10, 0, 0).toISOString() },
+        locale: 'en',
+      },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a date' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('5').closest('button')?.disabled).toBe(true);
+    expect(within(dialog).getByText('15').closest('button')?.disabled).toBe(false);
+    expect(within(dialog).getByText('25').closest('button')?.disabled).toBe(true);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(storedValue(container)).toBeNull();
+    expect(input.value).toBe('');
+  });
+
+  it('derives the minimum calendar day from the instant local date rather than its ISO date prefix', () => {
+    // 2026-09-10T01:00:00.000+14:00 is 2026-09-09T11:00:00.000Z, whose local calendar date is
+    // Sept 9 across every timezone from UTC-11 through UTC+12 while its ISO prefix is 2026-09-10.
+    const minimum = '2026-09-10T01:00:00.000+14:00';
+    const minDay = localDayOf(minimum);
+    mountControl(
+      'datetime',
+      {
+        primitive: 'instant',
+        field: { minimum },
+      },
+      {
+        initialValues: { f_value: new Date(2026, 8, 15, 10, 0, 0).toISOString() },
+        locale: 'en',
+      },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a date' }));
+    const dialog = screen.getByRole('dialog');
+    expect(
+      within(dialog)
+        .getByText(String(minDay - 1))
+        .closest('button')?.disabled,
+    ).toBe(true);
+    expect(within(dialog).getByText(String(minDay)).closest('button')?.disabled).toBe(false);
+  });
+
+  it('derives the maximum calendar day from the instant local date rather than its ISO date prefix', () => {
+    // 2026-09-10T23:00:00.000-12:00 is 2026-09-11T11:00:00.000Z, whose local calendar date is
+    // Sept 11 across every timezone from UTC-11 through UTC+12 while its ISO prefix is 2026-09-10.
+    const maximum = '2026-09-10T23:00:00.000-12:00';
+    const maxDay = localDayOf(maximum);
+    mountControl(
+      'datetime',
+      {
+        primitive: 'instant',
+        field: { maximum },
+      },
+      {
+        initialValues: { f_value: new Date(2026, 8, 10, 10, 0, 0).toISOString() },
+        locale: 'en',
+      },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a date' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(String(maxDay)).closest('button')?.disabled).toBe(false);
+    expect(
+      within(dialog)
+        .getByText(String(maxDay + 1))
+        .closest('button')?.disabled,
+    ).toBe(true);
+  });
+
+  it('aligns UTC Z-instant bounds with the host timezone local calendar days', () => {
+    const minimum = '2026-09-10T00:00:00.000Z';
+    const maximum = '2026-09-20T23:00:00.000Z';
+    const minDay = localDayOf(minimum);
+    const maxDay = localDayOf(maximum);
+    mountControl(
+      'datetime',
+      {
+        primitive: 'instant',
+        field: { minimum, maximum },
+      },
+      {
+        initialValues: { f_value: new Date(2026, 8, 15, 10, 0, 0).toISOString() },
+        locale: 'en',
+      },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a date' }));
+    const dialog = screen.getByRole('dialog');
+    expect(
+      within(dialog)
+        .getByText(String(minDay - 1))
+        .closest('button')?.disabled,
+    ).toBe(true);
+    expect(within(dialog).getByText(String(minDay)).closest('button')?.disabled).toBe(false);
+    expect(within(dialog).getByText(String(maxDay)).closest('button')?.disabled).toBe(false);
+    expect(
+      within(dialog)
+        .getByText(String(maxDay + 1))
+        .closest('button')?.disabled,
+    ).toBe(true);
   });
 });

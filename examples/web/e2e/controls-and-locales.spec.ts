@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
 import {
+  committedValues,
   control,
   goToLastStep,
   goToStep,
@@ -18,24 +18,8 @@ import {
  * quantity inline layout and stepping, rank keyboard ordering, and repeating row reordering.
  */
 
-async function committedValues(page: Page): Promise<Record<string, unknown>> {
-  return page.locator('[data-committed-field]').evaluateAll((nodes) => {
-    const out: Record<string, unknown> = {};
-    for (const node of nodes) {
-      const id = node.getAttribute('data-committed-field');
-      if (id === null) continue;
-      const value: unknown = JSON.parse(node.textContent ?? 'null');
-      if (value !== null) out[id] = value;
-    }
-    return out;
-  });
-}
-
 test.describe('controls and locales', () => {
-  test('accepts comma-decimal money in es and de locales and renders clean percentage controls', async ({
-    page,
-  }) => {
-    // Spanish comma-decimal money entry on the served signup workspace.
+  test('commits Spanish comma-decimal money on the served signup workspace', async ({ page }) => {
     await openFixture(page, 'signup');
     await openSettings(page);
     await page
@@ -47,7 +31,17 @@ test.describe('controls and locales', () => {
     await budget.blur();
     await expect(control(page, 'f_budget').locator('[data-value-display]')).toContainText('245,75');
 
-    // German comma-decimal money & decimal/integer percentage on preference-profile.
+    const sent = page.waitForRequest((request) => request.url().includes('/submissions'));
+    await submit(page);
+    const posted = JSON.parse((await sent).postData() ?? '{}') as {
+      readonly values?: { readonly f_budget?: unknown };
+    };
+    expect(posted.values?.f_budget).toEqual({ minor: '24575', currency: 'AUD', scale: 2 });
+  });
+
+  test('commits German comma-decimal money and percentage controls cleanly on preference-profile', async ({
+    page,
+  }) => {
     await page.goto('/?fixture=controls&doc=preference-profile&locale=de');
     await expect(page.locator('[data-render-tree]')).toBeVisible();
     await page.locator('[data-wizard-next]').click();

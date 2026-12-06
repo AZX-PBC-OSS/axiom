@@ -571,3 +571,145 @@ describe('signature copy externalization and unmount hygiene', () => {
     expect(context.drawImage).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('responsive canvas sizing and ink preservation across resize', () => {
+  it('scales canvas width and 8:3 height to match a narrow container via ResizeObserver', () => {
+    let resizeCallback: (() => void) | undefined;
+    class MockResizeObserver {
+      constructor(cb: () => void) {
+        resizeCallback = cb;
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+    const clientWidthSpy = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(320);
+    try {
+      const { container } = render(
+        <SignatureCapture name="Consent" store={async () => undefined} />,
+      );
+      const canvas = container.querySelector<HTMLCanvasElement>('canvas[data-signature-canvas]');
+      expect(canvas).not.toBeNull();
+      expect(canvas?.style.width).toBe('320px');
+      expect(canvas?.style.height).toBe('120px');
+
+      clientWidthSpy.mockReturnValue(240);
+      act(() => {
+        resizeCallback?.();
+      });
+      expect(canvas?.style.width).toBe('240px');
+      expect(canvas?.style.height).toBe('90px');
+    } finally {
+      clientWidthSpy.mockRestore();
+    }
+  });
+
+  it('preserves and rescales drawn ink across resize and keeps it storable and undoable', async () => {
+    vi.useFakeTimers();
+    let resizeCallback: (() => void) | undefined;
+    class MockResizeObserver {
+      constructor(cb: () => void) {
+        resizeCallback = cb;
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+    const clientWidthSpy = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(400);
+    const store = vi.fn(async () => MEDIA);
+    try {
+      const { container } = render(<SignatureCapture name="Consent" store={store} />);
+      const canvas = container.querySelector<HTMLCanvasElement>('canvas[data-signature-canvas]');
+      if (canvas === null) throw new Error('missing signature canvas');
+      expect(canvas.style.width).toBe('400px');
+      expect(canvas.style.height).toBe('150px');
+
+      drawStroke(canvas);
+      expect(screen.getByRole('status').textContent).toBe('Signature drawn.');
+
+      vi.mocked(context.arc).mockClear();
+      clientWidthSpy.mockReturnValue(200);
+      act(() => {
+        resizeCallback?.();
+      });
+      expect(canvas.style.width).toBe('200px');
+      expect(canvas.style.height).toBe('75px');
+      // Restored strokes are redrawn onto the resized canvas with coordinates scaled by 0.5.
+      const redrawnArcs = vi.mocked(context.arc).mock.calls;
+      expect(redrawnArcs.length).toBeGreaterThan(0);
+      for (const [x, y] of redrawnArcs) {
+        expect(x).toBeLessThanOrEqual(50);
+        expect(y).toBeLessThanOrEqual(50);
+      }
+
+      // The restored stroke still passes the minimum-stroke check and stores a PNG.
+      fireEvent.click(screen.getByRole('button', { name: 'Use this signature' }));
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(store).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('status').textContent).toBe('Signature saved.');
+    } finally {
+      clientWidthSpy.mockRestore();
+    }
+  });
+
+  it('does not resurrect cleared ink on a subsequent resize', async () => {
+    vi.useFakeTimers();
+    let resizeCallback: (() => void) | undefined;
+    class MockResizeObserver {
+      constructor(cb: () => void) {
+        resizeCallback = cb;
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+    const clientWidthSpy = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(400);
+    const store = vi.fn(async () => MEDIA);
+    try {
+      const { container } = render(<SignatureCapture name="Consent" store={store} />);
+      const canvas = container.querySelector<HTMLCanvasElement>('canvas[data-signature-canvas]');
+      if (canvas === null) throw new Error('missing signature canvas');
+
+      drawStroke(canvas);
+      expect(screen.getByRole('status').textContent).toBe('Signature drawn.');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+      expect(screen.getByRole('status').textContent).toBe('Draw your signature above.');
+
+      vi.mocked(context.arc).mockClear();
+      clientWidthSpy.mockReturnValue(240);
+      act(() => {
+        resizeCallback?.();
+      });
+      expect(canvas.style.width).toBe('240px');
+      expect(vi.mocked(context.arc)).not.toHaveBeenCalled();
+      expect(screen.getByRole('status').textContent).toBe('Draw your signature above.');
+      expect((screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement).disabled).toBe(
+        true,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Use this signature' }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Draw a longer stroke, or type your name instead.',
+      );
+      expect(store).not.toHaveBeenCalled();
+    } finally {
+      clientWidthSpy.mockRestore();
+    }
+  });
+});

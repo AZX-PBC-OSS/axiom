@@ -4,7 +4,7 @@ import {
   useFormState,
   useFormatMessage,
 } from '@azx-pbc/axiom-react';
-import type { WireRecord, WireValue } from '@azx-pbc/axiom-runtime';
+import type { WireValue } from '@azx-pbc/axiom-runtime';
 import type { AccessOverlay } from '@azx-pbc/axiom-runtime';
 import {
   ErrorSummary,
@@ -20,7 +20,8 @@ import artifactJson from './fixtures/capture-demo.artifact.json';
 import { useCaptureHost } from './capture-host';
 import { establishDemoPrincipal } from './demo-session';
 import { readArtifact } from '@azx-pbc/example-shared/fixtures';
-import { apiPath, servedApiBase } from './served';
+import { mediaUrlOf } from './media-store';
+import { servedApiBase } from './served';
 import { LocaleShell } from './locale-shell';
 
 /**
@@ -46,14 +47,6 @@ const ACCESS: AccessOverlay = {
 
 /** The form starts empty: this fixture captures, it does not open a record. */
 const VALUES: Readonly<Record<string, WireValue>> = {};
-
-/** The bytes of one stored reference, from the route that serves them to this session. */
-function mediaUrlOf(reference: WireRecord): string | undefined {
-  const id = reference['id'];
-  return typeof id === 'string' && id !== ''
-    ? apiPath(`/media/${encodeURIComponent(id)}`)
-    : undefined;
-}
 
 /** Opening the demo session the media store writes under, then the form it makes usable. */
 type FixtureSession =

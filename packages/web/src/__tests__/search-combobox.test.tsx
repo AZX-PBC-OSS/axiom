@@ -20,7 +20,8 @@ import type { ControlFixture } from './control-harness.js';
  * The domain answers a page per request, so every case here reads what the loader was asked and
  * what the reader can see: the picker a combobox now paints, one request per settled text, a
  * page that never paints after its query moved, the busy and no-match sentences, and a record
- * that changes only when an option is chosen.
+ * that changes only when an option is chosen or the entry is cleared to empty (writing `null`
+ * and restoring the first page).
  */
 
 afterEach(() => {

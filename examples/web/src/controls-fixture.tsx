@@ -116,7 +116,7 @@ export function ControlsFixture(): ReactElement {
   const params = new URLSearchParams(window.location.search);
   const docName = params.get('doc') ?? 'time-window';
   const locale = params.get('locale') ?? 'en';
-  const selected = DOCS[docName] ?? DOCS['time-window'];
+  const selected = DOCS[docName];
   if (selected === undefined) throw new Error(`unknown controls fixture doc: ${docName}`);
   const copy = useMemo(() => formCopy(locale), [locale]);
   const actions = useMemo<HostActions>(

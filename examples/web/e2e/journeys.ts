@@ -192,3 +192,19 @@ export async function optionCounts(page: Page): Promise<Readonly<Record<string, 
   const body = (await response.json()) as { options?: Readonly<Record<string, number>> };
   return body.options ?? {};
 }
+
+/**
+ * The committed values emitted by the controls fixture's hidden `<output data-committed-field>`
+ * nodes, retaining literal `null` so cleared fields are distinguished from absent readouts.
+ */
+export async function committedValues(page: Page): Promise<Record<string, unknown>> {
+  return page.locator('[data-committed-field]').evaluateAll((nodes) => {
+    const out: Record<string, unknown> = {};
+    for (const node of nodes) {
+      const id = node.getAttribute('data-committed-field');
+      if (id === null) continue;
+      out[id] = JSON.parse(node.textContent ?? 'null') as unknown;
+    }
+    return out;
+  });
+}

@@ -3,7 +3,8 @@ import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CompiledSchema } from '@azx-pbc/axiom-runtime';
 import { FormProvider, fieldErrorId, seededIdFactory } from '@azx-pbc/axiom-react';
-import { RenderedForm } from '@azx-pbc/axiom-web';
+import { FormCopyContext, HostActionsContext, RenderedForm, formCopy } from '@azx-pbc/axiom-web';
+import { messagesOf } from './compiled-message.js';
 import { mountControl, schemaFor } from './control-harness.js';
 
 afterEach(cleanup);
@@ -123,5 +124,57 @@ describe('a single captured reference', () => {
     expect(describedBy).toContain(fieldErrorId('contract', 'f_value'));
     expect(value.getAttribute('aria-invalid')).toBe('true');
     expect(document.getElementById(fieldErrorId('contract', 'f_value'))).not.toBeNull();
+  });
+
+  it('omits aria-invalid on generic action wrappers in MediaEntry', () => {
+    const schema: CompiledSchema = {
+      schemaId: 'media_aria',
+      schemaVersion: 1,
+      exprVersion: 1,
+      fields: [
+        { fieldId: 'f_photo', primitive: 'media_ref', control: 'media_capture', labelKey: 'l.p' },
+      ],
+      rules: [
+        {
+          ruleId: 'r_p',
+          kind: 'required',
+          scope: 'field',
+          fieldId: 'f_photo',
+          evaluateOn: 'client',
+          expr: { kind: 'literal', domain: 'boolean', value: true },
+        },
+      ],
+      layout: [
+        {
+          kind: 'section',
+          titleKey: 'l.p',
+          columns: 1,
+          children: [{ kind: 'field', fieldId: 'f_photo', colSpan: 1 }],
+        },
+      ],
+      messages: messagesOf({ 'l.p': 'Photo' }),
+    };
+    const { container } = render(
+      <HostActionsContext.Provider value={{ captureMedia: async () => undefined }}>
+        <FormCopyContext.Provider value={formCopy('en')}>
+          <FormProvider
+            compiled={schema}
+            initialValues={{ f_photo: null }}
+            access={[{ fieldId: 'f_photo', access: 'read_write' }]}
+            showErrors="always"
+            idPrefix="m"
+            idFactory={seededIdFactory('m')}
+          >
+            <RenderedForm fields={schema.fields} translate={() => 'Photo'} />
+          </FormProvider>
+        </FormCopyContext.Provider>
+      </HostActionsContext.Provider>,
+    );
+    const actions = container.querySelector('[data-binding="f_photo"] .ax-actions');
+    expect(actions).not.toBeNull();
+    expect(actions?.hasAttribute('aria-invalid')).toBe(false);
+    expect(
+      container.querySelector('[data-binding="f_photo"] output')?.getAttribute('aria-invalid'),
+    ).toBe('true');
   });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -1635,6 +1635,73 @@ describe('the calendar and the chosen window', () => {
     // listbox reads the window the press committed rather than the first one offered.
     expect(container.querySelector('[role="listbox"]')?.getAttribute('aria-activedescendant')).toBe(
       second.id,
+    );
+  });
+});
+
+describe('accessible naming while empty, loading, or failed, focus stability, and clearing', () => {
+  const SLOT_A = slot('s1', '2026-09-02', '2026-09-02T09:00:00.000Z', '2026-09-02T10:00:00.000Z');
+  const SLOT_B = slot('s2', '2026-09-03', '2026-09-03T11:00:00.000Z', '2026-09-03T12:00:00.000Z');
+
+  it('names the empty-day panel via role=group while loading, empty, and failed, and transitions cleanly to listbox', async () => {
+    let resolvePage: ((page: OptionPage) => void) | undefined;
+    const container = mountSchedule({
+      loader: () =>
+        new Promise<OptionPage>((resolve) => {
+          resolvePage = resolve;
+        }),
+    });
+
+    const labelFor = container.querySelector('label.ax-label')?.getAttribute('for') ?? '';
+    expect(labelFor).not.toBe('');
+    const loadingGroup = screen.getByRole('group', { name: 'Visit slot' });
+    expect(loadingGroup.id).toBe(labelFor);
+    expect(loadingGroup.getAttribute('aria-busy')).toBe('true');
+
+    await waitFor(() => {
+      expect(resolvePage).toBeDefined();
+    });
+    await act(async () => {
+      resolvePage?.(pageOf(SLOT_A, SLOT_B));
+    });
+
+    const list = await waitFor(() => screen.getByRole('listbox', { name: 'Visit slot' }));
+    expect(list.id).toBe(labelFor);
+
+    // Selecting a different day keeps DayPicker mounted (same button element stays in DOM and focused).
+    const day3 = screen.getByRole('button', { name: /^3, / });
+    day3.focus();
+    fireEvent.click(day3);
+    expect(day3.isConnected).toBe(true);
+    expect(document.activeElement).toBe(day3);
+
+    // Choose a slot, then clear it back to null.
+    const option = within(container).getByRole('option');
+    fireEvent.click(option);
+    expect(committed(container)).toEqual(SLOT_B);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+    expect(committed(container)).toBeNull();
+  });
+
+  it('exposes the accessible name on the empty and failed day panels', async () => {
+    const emptyContainer = mountSchedule({ page: pageOf() });
+    await waitFor(() => expect(statusOf(emptyContainer)).toBe('No availability is offered'));
+    const emptyGroup = screen.getByRole('group', { name: 'Visit slot' });
+    expect(emptyGroup.id).toBe(emptyContainer.querySelector('label.ax-label')?.getAttribute('for'));
+    cleanup();
+
+    const failedContainer = mountSchedule({
+      loader: async () => {
+        throw new Error('service unreachable');
+      },
+    });
+    await waitFor(() => {
+      expect(failedContainer.querySelector('[data-schedule-failed]')).not.toBeNull();
+    });
+    const failedGroup = screen.getByRole('group', { name: 'Visit slot' });
+    expect(failedGroup.id).toBe(
+      failedContainer.querySelector('label.ax-label')?.getAttribute('for'),
     );
   });
 });

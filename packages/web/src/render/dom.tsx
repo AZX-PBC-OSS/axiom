@@ -130,6 +130,11 @@ function expandFieldIds(
   }
 }
 
+/** A layout-view union arm the compiler proves unreachable. */
+function assertNeverLayoutNode(value: never): never {
+  throw new Error(`unreachable layout node: ${JSON.stringify(value)}`);
+}
+
 function collectStepFieldIds(
   nodes: readonly LayoutNodeView[],
   declarations: readonly CompiledField[],
@@ -152,6 +157,8 @@ function collectStepFieldIds(
       case 'sop_block':
       case 'summary_card':
         break;
+      default:
+        assertNeverLayoutNode(node);
     }
   }
 }
@@ -165,19 +172,33 @@ function stepIdForTarget(
 ): string | undefined {
   const visit = (nodes: readonly LayoutNodeView[]): string | undefined => {
     for (const node of nodes) {
-      if (node.kind === 'step') {
-        if (!node.visible) continue;
-        const placed = new Set<string>();
-        collectStepFieldIds(node.children, declarations, placed);
-        for (const fieldId of placed) {
-          const base = fieldDomId(idPrefix, fieldId);
-          if (targetId === base || targetId.startsWith(`${base}%40`)) return node.stepId;
+      switch (node.kind) {
+        case 'step': {
+          if (!node.visible) break;
+          const placed = new Set<string>();
+          collectStepFieldIds(node.children, declarations, placed);
+          for (const fieldId of placed) {
+            const base = fieldDomId(idPrefix, fieldId);
+            if (targetId === base || targetId.startsWith(`${base}%40`)) return node.stepId;
+          }
+          break;
         }
-        continue;
-      }
-      if (node.kind === 'wizard' || node.kind === 'section' || node.kind === 'group') {
-        const found = visit(node.children);
-        if (found !== undefined) return found;
+        case 'wizard':
+        case 'section':
+        case 'group': {
+          const found = visit(node.children);
+          if (found !== undefined) return found;
+          break;
+        }
+        case 'field':
+        case 'heading':
+        case 'callout':
+        case 'divider':
+        case 'sop_block':
+        case 'summary_card':
+          break;
+        default:
+          return assertNeverLayoutNode(node);
       }
     }
     return undefined;
@@ -961,7 +982,7 @@ function RecordsView({
   };
   const moveRow = (
     rowKey: string | number,
-    rowName: string,
+    authoredName: string | undefined,
     index: number,
     delta: -1 | 1,
   ): void => {
@@ -969,7 +990,7 @@ function RecordsView({
     if (target < 0 || target >= array.rows.length) return;
     setRefusal(undefined);
     try {
-      array.move(index, target);
+      array.moveRow(rowKey, target);
     } catch (error) {
       setRefusal({
         sentence: copy.rowRefused(),
@@ -977,7 +998,10 @@ function RecordsView({
       });
       return;
     }
-    setStatus(copy.rankMoved(rowName, target + 1, array.rows.length));
+    // Resolve the name at the post-move index so positional rows announce the same label the
+    // focused button carries after the reorder rather than the old position.
+    const movedName = renderRowName(node.label, authoredName, target);
+    setStatus(copy.rankMoved(movedName, target + 1, array.rows.length));
     setFocusTarget({ kind: 'move', action: delta === -1 ? 'up' : 'down', rowKey });
   };
   /** Remember the editable control the reader is using, so a removal elsewhere can restore it. */
@@ -1061,7 +1085,7 @@ function RecordsView({
                             ref={(element) => registerMoveButton('up', row.rowKey, element)}
                             aria-label={copy.rankMoveUp(rowName)}
                             disabled={index === 0}
-                            onClick={() => moveRow(row.rowKey, rowName, index, -1)}
+                            onClick={() => moveRow(row.rowKey, row.rowName, index, -1)}
                           >
                             <span aria-hidden="true">↑</span>
                           </button>
@@ -1070,7 +1094,7 @@ function RecordsView({
                             ref={(element) => registerMoveButton('down', row.rowKey, element)}
                             aria-label={copy.rankMoveDown(rowName)}
                             disabled={index === array.rows.length - 1}
-                            onClick={() => moveRow(row.rowKey, rowName, index, 1)}
+                            onClick={() => moveRow(row.rowKey, row.rowName, index, 1)}
                           >
                             <span aria-hidden="true">↓</span>
                           </button>

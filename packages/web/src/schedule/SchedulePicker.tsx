@@ -330,7 +330,16 @@ function ScheduleView({
       <div
         className="ax-schedule-day"
         data-schedule-day=""
-        {...(dayChoices.length === 0 ? { id: controlId, tabIndex: -1 } : {})}
+        {...(dayChoices.length === 0
+          ? {
+              id: controlId,
+              role: 'group',
+              'aria-label': label,
+              ...(describedBy === undefined ? {} : { 'aria-describedby': describedBy }),
+              ...(busy || (pages.readable && pages.loading) ? { 'aria-busy': true } : {}),
+              tabIndex: -1,
+            }
+          : {})}
       >
         {/* A day heading states the day the windows below belong to. With no window offered there
             is no day to name, and the status line is the only sentence: a title claiming "no

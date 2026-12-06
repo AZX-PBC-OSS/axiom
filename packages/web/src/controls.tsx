@@ -41,7 +41,7 @@ import type {
   WireValue,
 } from '@azx-pbc/axiom-runtime';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, Context, KeyboardEvent, ReactElement } from 'react';
+import type { ChangeEvent, Context, KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { formCopy, useHostCopy } from './copy.js';
 import type { FormCopy, HostCopy, WebBufferReason } from './copy.js';
 import { valueDirection } from './direction.js';
@@ -1141,13 +1141,19 @@ function Entry({
         }
         return <ReadOnlyValue field={field} id={id} control={node.control} />;
       }
+      const options = node.declaration.options;
+      const heldCode = unmatchedDeclaredCode(options, field.value);
+      const heldSentence =
+        heldCode === undefined ? undefined : heldCodeSentence(field, translate, copy);
       return (
         <ChoiceRadioGroup
           node={node}
           field={field}
           shared={shared}
-          translate={translate}
+          entries={declaredChoiceEntries(node, field, translate, copy)}
           variant={plan.family === 'rating' ? 'rating' : 'plain'}
+          {...(heldSentence === undefined ? {} : { heldSentence })}
+          showEmpty={heldCode === undefined}
         />
       );
     }
@@ -1595,23 +1601,28 @@ function ChoiceRadioGroup({
   node,
   field,
   shared,
-  translate,
+  entries,
   variant,
+  busy = false,
+  heldSentence,
+  showEmpty = true,
+  bodyFallback,
+  footer,
 }: {
   readonly node: RenderControlNode;
   readonly field: FieldProps;
   readonly shared: SharedProps;
-  readonly translate: RenderTranslate;
+  readonly entries: readonly ChoiceEntry[];
   readonly variant: 'plain' | 'rating';
+  readonly busy?: boolean;
+  readonly heldSentence?: string;
+  readonly showEmpty?: boolean;
+  readonly bodyFallback?: ReactNode;
+  readonly footer?: ReactNode;
 }): ReactElement {
   const copy = useHostCopy();
   const write = useFieldWrite(field);
-  const options = node.declaration.options ?? [];
-  // A held code no option matches is stated beside the group rather than as another radio: a
-  // radio for it would be a second selectable answer, while the record's value is not one.
-  const heldCode = unmatchedDeclaredCode(options, field.value);
-  const heldSentence =
-    heldCode === undefined ? undefined : heldCodeSentence(field, translate, copy);
+  const groupDisabled = shared.disabled || busy;
   return (
     <fieldset
       className={variant === 'rating' ? 'ax-radio-group ax-rating' : 'ax-radio-group'}
@@ -1621,8 +1632,8 @@ function ChoiceRadioGroup({
       tabIndex={-1}
       aria-invalid={shared['aria-invalid']}
       aria-describedby={shared['aria-describedby']}
-      aria-busy={shared['aria-busy']}
-      disabled={shared.disabled}
+      aria-busy={busy ? true : shared['aria-busy']}
+      disabled={groupDisabled}
       onBlur={(event) => {
         if (event.currentTarget.contains(event.relatedTarget)) return;
         shared.onBlur();
@@ -1631,44 +1642,43 @@ function ChoiceRadioGroup({
       <legend className="ax-label">
         <ControlLabel node={node} field={field} copy={copy} />
       </legend>
-      {options.map((option, index) => {
-        const code = String(option.code);
-        const value = optionCodeValue(node.declaration, option.code);
-        return (
-          <label key={code} className="ax-choice">
-            <input
-              id={`${shared.id}-${String(index)}`}
-              className="ax-control--radio"
-              type="radio"
-              name={shared.id}
-              value={code}
-              checked={sameWireValue(field.value, value)}
-              disabled={shared.disabled}
-              aria-required={shared['aria-required']}
-              onChange={() => write(value)}
-            />
-            <span>
-              {variant === 'rating' ? (
-                <span className="ax-rating-star" aria-hidden="true">
-                  ★{' '}
-                </span>
-              ) : null}
-              {translate(option.labelKey)}
-              {option.deprecated === true ? copy.deprecatedSuffix() : null}
-            </span>
-          </label>
-        );
-      })}
+      {bodyFallback !== undefined
+        ? bodyFallback
+        : entries.map((entry, index) => (
+            <label key={entry.key} className="ax-choice">
+              <input
+                id={`${shared.id}-${String(index)}`}
+                className="ax-control--radio"
+                type="radio"
+                name={shared.id}
+                value={entry.code}
+                checked={sameWireValue(field.value, entry.value)}
+                disabled={groupDisabled}
+                aria-required={shared['aria-required']}
+                onChange={() => write(entry.value)}
+              />
+              <span>
+                {variant === 'rating' ? (
+                  <span className="ax-rating-star" aria-hidden="true">
+                    ★{' '}
+                  </span>
+                ) : null}
+                {entry.label}
+                {entry.deprecated === true ? copy.deprecatedSuffix() : null}
+              </span>
+            </label>
+          ))}
       {heldSentence === undefined ? null : (
         <p className="ax-hint" data-held-value="">
           {heldSentence}
         </p>
       )}
-      {heldCode === undefined && options.length === 0 ? (
+      {showEmpty && entries.length === 0 ? (
         <p className="ax-hint" role="status" data-empty-options="">
           {copy.emptyOptions()}
         </p>
       ) : null}
+      {footer}
     </fieldset>
   );
 }
@@ -3127,7 +3137,7 @@ function AsyncChoice({
             node.declaration,
           )}
           multiple={false}
-          allowClear={node.control !== 'radio'}
+          allowClear={node.control !== 'radio' && node.control !== 'rating'}
           onFocus={handoff.onListFocus}
         />
         <OptionsStatus pages={pages} copy={copy} controlId={shared.id} />
@@ -3159,65 +3169,35 @@ function AsyncChoice({
     );
   }
   if (node.control === 'radio' || node.control === 'rating') {
+    const entries = pages.readable
+      ? hostChoiceEntries(
+          displayedItems,
+          [],
+          node.label,
+          translate,
+          copy,
+          display,
+          node.declaration,
+        )
+      : [];
+    const heldFallback =
+      !pages.readable && heldValue !== undefined ? (
+        <p className="ax-hint" data-readonly={field.fieldId}>
+          <bdi>{renderFieldText(field, display)}</bdi>
+        </p>
+      ) : undefined;
     return (
-      <fieldset
-        className={node.control === 'rating' ? 'ax-radio-group ax-rating' : 'ax-radio-group'}
-        id={shared.id}
-        tabIndex={-1}
-        aria-invalid={shared['aria-invalid']}
-        aria-describedby={shared['aria-describedby']}
-        aria-busy={busy ? true : shared['aria-busy']}
-        disabled={shared.disabled || busy}
-        onBlur={(event) => {
-          if (event.currentTarget.contains(event.relatedTarget)) return;
-          shared.onBlur();
-        }}
-      >
-        <legend className="ax-label">
-          <ControlLabel node={node} field={field} copy={copy} />
-        </legend>
-        {pages.readable ? (
-          displayedItems.map((item, index) => {
-            const label =
-              item.labelKey === ''
-                ? renderValueText(item.value, display, node.declaration.primitive)
-                : translate(item.labelKey);
-            const reason = unavailableOptionReason(item, label, translate, copy);
-            return (
-              <label key={canonicalizeRestricted(item.value)} className="ax-choice">
-                <input
-                  id={`${shared.id}-${String(index)}`}
-                  className="ax-control--radio"
-                  type="radio"
-                  name={shared.id}
-                  value={String(index)}
-                  checked={sameWireValue(item.value, field.value)}
-                  disabled={shared.disabled || busy || reason !== undefined}
-                  aria-required={shared['aria-required']}
-                  onChange={() => {
-                    if (item.available !== false) write(item.value);
-                  }}
-                />
-                <span>
-                  {node.control === 'rating' ? (
-                    <span className="ax-rating-star" aria-hidden="true">
-                      ★{' '}
-                    </span>
-                  ) : null}
-                  {label}
-                  {item.deprecated === true ? copy.deprecatedSuffix() : null}
-                  {reason === undefined ? null : ` (${reason})`}
-                </span>
-              </label>
-            );
-          })
-        ) : heldValue === undefined ? null : (
-          <p className="ax-hint" data-readonly={field.fieldId}>
-            <bdi>{renderFieldText(field, display)}</bdi>
-          </p>
-        )}
-        <OptionsStatus pages={pages} copy={copy} controlId={shared.id} />
-      </fieldset>
+      <ChoiceRadioGroup
+        node={node}
+        field={field}
+        shared={shared}
+        entries={entries}
+        variant={node.control === 'rating' ? 'rating' : 'plain'}
+        busy={busy}
+        showEmpty={false}
+        {...(heldFallback === undefined ? {} : { bodyFallback: heldFallback })}
+        footer={<OptionsStatus pages={pages} copy={copy} controlId={shared.id} />}
+      />
     );
   }
   return (
@@ -3274,8 +3254,9 @@ function assertNeverPlan(value: never): never {
  * A host-loaded domain the reader can search, `[MODEL-3.1.8]`.
  *
  * The input is the query and nothing else: what the reader types narrows the host's pages, and
- * the record changes only when an option is chosen. Enter on text that names nothing writes
- * nothing, Escape restores the committed value, and emptying the entry restores the first page.
+ * the record changes only when an option is chosen or the entry is cleared to empty (writing
+ * `null`). Enter on text that names nothing writes nothing, Escape restores the committed value,
+ * and emptying the entry clears the field to `null` and restores the first page.
  * The committed label is read from the domain the pages have offered rather than from the last
  * page, so a value chosen out of a search keeps its words when the search moves on; it is not
  * painted as one of the current matches, because the page the reader is looking at may not hold
@@ -5396,62 +5377,43 @@ function BufferedEntry({
       onBlur={blur}
     />
   );
+  const stepper = (
+    <span className="ax-stepper" data-stepper="">
+      <button
+        type="button"
+        className="ax-stepper__button"
+        aria-label={copy.integerStep(node.label, 'decrease')}
+        aria-controls={id}
+        disabled={stepperDisabled || nextDown === undefined}
+        onClick={() => stepTo(-step)}
+      >
+        −
+      </button>
+      {input}
+      <button
+        type="button"
+        className="ax-stepper__button"
+        aria-label={copy.integerStep(node.label, 'increase')}
+        aria-controls={id}
+        disabled={stepperDisabled || nextUp === undefined}
+        onClick={() => stepTo(step)}
+      >
+        +
+      </button>
+    </span>
+  );
   return (
     <>
       {integer ? (
         percentage ? (
           <span className="ax-percentage">
-            <span className="ax-stepper" data-stepper="">
-              <button
-                type="button"
-                className="ax-stepper__button"
-                aria-label={copy.integerStep(node.label, 'decrease')}
-                aria-controls={id}
-                disabled={stepperDisabled || nextDown === undefined}
-                onClick={() => stepTo(-step)}
-              >
-                −
-              </button>
-              {input}
-              <button
-                type="button"
-                className="ax-stepper__button"
-                aria-label={copy.integerStep(node.label, 'increase')}
-                aria-controls={id}
-                disabled={stepperDisabled || nextUp === undefined}
-                onClick={() => stepTo(step)}
-              >
-                +
-              </button>
-            </span>
+            {stepper}
             <span className="ax-control-suffix" id={`${id}-unit`}>
               {copy.percentageSign()}
             </span>
           </span>
         ) : (
-          <span className="ax-stepper" data-stepper="">
-            <button
-              type="button"
-              className="ax-stepper__button"
-              aria-label={copy.integerStep(node.label, 'decrease')}
-              aria-controls={id}
-              disabled={stepperDisabled || nextDown === undefined}
-              onClick={() => stepTo(-step)}
-            >
-              −
-            </button>
-            {input}
-            <button
-              type="button"
-              className="ax-stepper__button"
-              aria-label={copy.integerStep(node.label, 'increase')}
-              aria-controls={id}
-              disabled={stepperDisabled || nextUp === undefined}
-              onClick={() => stepTo(step)}
-            >
-              +
-            </button>
-          </span>
+          stepper
         )
       ) : prefix === undefined && suffix === undefined && !percentage ? (
         input

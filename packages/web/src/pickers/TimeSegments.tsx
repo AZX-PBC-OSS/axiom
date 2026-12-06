@@ -73,6 +73,7 @@ export function TimeSegments(props: TimeSegmentsProps): ReactElement {
   const hour12 = usesHour12(props.locale);
   const parts = partsOf(props.value);
   const typedRef = useRef<TypedState | null>(null);
+  const firstSegmentRef = useRef<HTMLDivElement | null>(null);
   const writable = !props.disabled && !props.readOnly;
   const write = (next: Parts): void => {
     props.onChange(textOf(next, props.seconds));
@@ -139,13 +140,15 @@ export function TimeSegments(props: TimeSegmentsProps): ReactElement {
       if (event.key === 'Home') {
         event.preventDefault();
         typedRef.current = null;
-        write({ ...parts, [segment]: 0 });
+        const next = segment === 'hours' && hour12 ? toHour24(1, parts.hours >= 12) : 0;
+        write({ ...parts, [segment]: next });
         return;
       }
       if (event.key === 'End') {
         event.preventDefault();
         typedRef.current = null;
-        write({ ...parts, [segment]: segment === 'hours' ? 23 : 59 });
+        const next = segment === 'hours' ? (hour12 ? toHour24(12, parts.hours >= 12) : 23) : 59;
+        write({ ...parts, [segment]: next });
         return;
       }
       if (/^[0-9]$/u.test(event.key)) {
@@ -218,6 +221,7 @@ export function TimeSegments(props: TimeSegmentsProps): ReactElement {
               </button>
             ) : null}
             <div
+              {...(index === 0 ? { ref: firstSegmentRef } : {})}
               {...(index !== 0 || props.controlId === undefined ? {} : { id: props.controlId })}
               className="ax-time-segments"
               data-segment={segment.id}
@@ -279,6 +283,8 @@ export function TimeSegments(props: TimeSegmentsProps): ReactElement {
           className="ax-button ax-button--secondary ax-time-clear"
           onClick={() => {
             typedRef.current = null;
+            // Move focus before the clear button unmounts so keyboard users stay inside the group.
+            firstSegmentRef.current?.focus();
             props.onClear?.();
             props.onBlur();
           }}
